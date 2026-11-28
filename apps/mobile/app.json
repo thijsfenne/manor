@@ -51,6 +51,7 @@
         }
       ],
       "expo-notifications",
+      "./plugins/notification-service/withNotificationService.js",
       [
         "expo-camera",
         {

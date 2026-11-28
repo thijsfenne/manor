@@ -325,6 +325,13 @@ describe('the waiting notice', () => {
     ])
   })
 
+  it('reads a question as plain words, since neither door renders Markdown', () => {
+    const pings = fold(workspace([chat({ id: 'chat_1', title: 'Manor' })]), [
+      turn('t1', 'running'), ask('r1', '**Ship** it `today`?\n- or [tomorrow](https://example.com)'),
+    ])
+    expect(pings).toEqual([{ chatId: 'chat_1', key: 'ask:r1', title: 'Manor', body: 'Smith needs you: Ship it today? or tomorrow' }])
+  })
+
   it('names a dm by its persona and stays out of a settled chat', () => {
     const dm = chat({ id: 'dm_smith', kind: 'dm', projectId: null, memberIds: ['smith'], title: 'old name' })
     const settled = chat({ id: 'chat_2', title: 'Done work', settledAt: 2_000 })

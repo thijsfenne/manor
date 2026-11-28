@@ -139,7 +139,10 @@ describe('mobile completion pushes', () => {
     expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body))[0])).toEqual([
       { to: TOKEN, sound: 'default', title: 'Belasting 2026', body: 'Sage asks: Neem ik de werkkamer mee?', data: { chatId }, threadId: chatId },
       { to: TOKEN, sound: 'default', title: 'Belasting 2026', body: 'Smith is waiting for your approval: Mag Smith Safari bedienen?', data: { chatId }, threadId: chatId },
-      { to: TOKEN, sound: 'default', title: 'Smith', body: 'Asks: Nog een vraag?', data: { chatId: dm.id }, threadId: dm.id },
+      {
+        to: TOKEN, sound: 'default', title: 'Smith', body: 'Asks: Nog een vraag?',
+        data: { chatId: dm.id, agentId: 'smith', sender: 'Smith' }, threadId: dm.id, mutableContent: true,
+      },
     ])
   })
 
@@ -175,6 +178,7 @@ describe('mobile completion pushes', () => {
       chatId: dm.id,
       title: 'Smith',
       body: 'Gebouwd.',
+      sender: { agentId: 'smith', name: 'Smith' },
     })
   })
 
@@ -202,6 +206,7 @@ describe('mobile completion pushes', () => {
       chatId,
       title: 'Smith',
       body: 'No useful title yet.',
+      sender: { agentId: 'smith', name: 'Smith' },
     })
   })
 
@@ -248,6 +253,14 @@ describe('mobile completion pushes', () => {
     expect(pushPreview('  One  \n\n Two \r\nThree\nFour')).toBe('One\nTwo\nThree…')
     expect(pushPreview('x'.repeat(300))).toBe(`${'x'.repeat(239)}…`)
     expect(pushPreview(' \n ')).toBe('Replied.')
+  })
+
+  it('previews an answer as plain words, never as Markdown', () => {
+    expect(pushPreview('## Klaar\n\nDe **datumlabels** kloppen, zie [de diff](/Users/x/diff.md).\n- `pnpm test` groen\n- tweede')).toBe(
+      'Klaar\nDe datumlabels kloppen, zie de diff.\npnpm test groen…',
+    )
+    // Only a bounded window is flattened; a reply longer than it still reads as cut.
+    expect(pushPreview(`Kort.${' '.repeat(2_000)}`)).toBe('Kort.…')
   })
 
   it('sends a host notice without a chat to open', async () => {

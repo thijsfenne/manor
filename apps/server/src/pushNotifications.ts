@@ -1,3 +1,4 @@
+import { plainNotificationText, plainPreview } from '@manor/client-runtime/plain-preview'
 import { COMPLETION_NOTICE_FLOOR_MS, type AgentConfig, type Chat, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
 import { z } from 'zod'
 import { NEW_CHAT_TITLE } from './chatTitle.js'
@@ -69,6 +70,11 @@ interface PushNotice {
   chatId?: string
   title: string
   body: string
+  /**
+   * The persona the notice speaks for, when the title is her name. The phone's
+   * notification extension draws it as a message from her, with her face.
+   */
+  sender?: { agentId: string; name: string }
 }
 
 /**
@@ -143,10 +149,15 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
         body: JSON.stringify(batch.map((token) => ({
           to: token,
           sound: 'default',
-          title: notice.title,
+          title: plainPreview(notice.title) || notice.title,
           body: notice.body,
-          data: notice.chatId === undefined ? {} : { chatId: notice.chatId },
+          data: {
+            ...(notice.chatId === undefined ? {} : { chatId: notice.chatId }),
+            ...(notice.sender === undefined ? {} : { agentId: notice.sender.agentId, sender: plainPreview(notice.sender.name) || notice.sender.name }),
+          },
           threadId: notice.chatId,
+          // Lets the iOS extension rewrite the notice as a message from the persona.
+          ...(notice.sender === undefined ? {} : { mutableContent: true }),
         }))),
       })
       if (!response.ok) throw new Error(`Expo push answered ${response.status}`)
@@ -212,9 +223,11 @@ export async function awaitingInputNotice(
   const chat = await store.getChat(chatId)
   const first = questions[0]
   if (chat === undefined || first === undefined || chat.kind === 'side' || chat.settledAt !== null) return null
-  const name = agents.find((agent) => agent.id === agentId)?.name ?? 'Manor'
+  const agent = agents.find((candidate) => candidate.id === agentId)
+  const name = agent?.name ?? 'Manor'
+  const sender = speakerIsPlace(chat) && agent !== undefined ? { sender: { agentId: agent.id, name: agent.name } } : {}
   // Only that one waits: what it is for stays on the card.
-  if (first.secret !== undefined) return { chatId, title: speakerIsPlace(chat) ? name : chat.title, body: 'A secret request is waiting' }
+  if (first.secret !== undefined) return { chatId, title: speakerIsPlace(chat) ? name : chat.title, body: 'A secret request is waiting', ...sender }
   const verb = first.optionsOnly === true ? 'is waiting for your approval' : 'asks'
   const ask = pushPreview(first.question)
   // A child's question is answered in the chat that started it, so the notice opens there.
@@ -228,7 +241,7 @@ export async function awaitingInputNotice(
     return root.settledAt !== null ? null : { chatId: root.id, title: root.title, body: `${chat.title} ${verb}: ${ask}` }
   }
   return speakerIsPlace(chat)
-    ? { chatId, title: name, body: `${verb[0]!.toUpperCase()}${verb.slice(1)}: ${ask}` }
+    ? { chatId, title: name, body: `${verb[0]!.toUpperCase()}${verb.slice(1)}: ${ask}`, ...sender }
     : { chatId, title: chat.title, body: `${name} ${verb}: ${ask}` }
 }
 
@@ -250,28 +263,25 @@ export async function completionNotice(
   const result = events.filter((event) => event.type === 'turn_result' && event.ts >= startedAt).at(-1)
   if (result?.type === 'turn_result' && (result.routineOutcome === 'quiet' || result.quiet === true)) return null
   const latest = latestReply(events, startedAt)
-  const nameOf = (agentId: string | undefined) =>
-    agentId === undefined ? undefined : agents.find((agent) => agent.id === agentId)?.name
-  const speaker = nameOf(latest?.agentId) ?? (chat.kind === 'dm' ? nameOf(chat.memberIds[0]) : undefined)
-  const name = speaker ?? 'Manor'
+  const agentOf = (agentId: string | undefined) =>
+    agentId === undefined ? undefined : agents.find((agent) => agent.id === agentId)
+  const speaker = agentOf(latest?.agentId) ?? (chat.kind === 'dm' ? agentOf(chat.memberIds[0]) : undefined)
+  const name = speaker?.name ?? 'Manor'
   const preview = latest === undefined
     ? chat.kind === 'run' ? 'Tap to open the result.' : 'The turn has ended.'
     : pushPreview(latest.text)
-  return speakerIsPlace(chat)
-    ? { chatId, title: name, body: preview }
-    : { chatId, title: chat.title, body: `${name}: ${preview}` }
+  if (!speakerIsPlace(chat)) return { chatId, title: chat.title, body: `${name}: ${preview}` }
+  return { chatId, title: name, body: preview, ...(speaker === undefined ? {} : { sender: { agentId: speaker.id, name: speaker.name } }) }
 }
 
-/** Push providers render plain text; keep at most three source lines and 240 chars. */
+/** Push providers render plain text, Markdown included; keep at most three lines of words and 240 chars. */
 export function pushPreview(text: string): string {
-  const lines = text
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
+  // Flattening reads a bounded window, so a very long reply cannot stall the server.
+  const window = PUSH_PREVIEW_CHARS * 4
+  const lines = plainNotificationText(text.slice(0, window)).split('\n')
   const selected = lines.slice(0, PUSH_PREVIEW_LINES).join('\n')
   if (selected === '') return 'Replied.'
-  const truncated = lines.length > PUSH_PREVIEW_LINES || selected.length > PUSH_PREVIEW_CHARS
+  const truncated = lines.length > PUSH_PREVIEW_LINES || selected.length > PUSH_PREVIEW_CHARS || text.length > window
   if (!truncated) return selected
   return `${selected.slice(0, PUSH_PREVIEW_CHARS - 1).trimEnd()}…`
 }

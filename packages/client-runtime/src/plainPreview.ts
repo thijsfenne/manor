@@ -14,7 +14,20 @@
  * that provably has no partner left in the string.
  */
 export function plainPreview(text: string): string {
-  return flattenMarkdown(text).replace(/\s+/g, ' ').trim()
+  return flattenMarkdown(text, true).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * The words of a reply for a system notification, which renders no Markdown on any
+ * platform: every line loses its heading, list or quote marker and a code fence line
+ * goes, but the lines themselves stay so the notice can show the first few.
+ */
+export function plainNotificationText(text: string): string {
+  return flattenMarkdown(text.replace(/\r\n?/g, '\n'), true)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join('\n')
 }
 
 /**
@@ -28,19 +41,28 @@ export function plainDraftText(text: string): string {
     .trim()
 }
 
-function flattenMarkdown(text: string): string {
+/**
+ * `everyLine` strips the marker that opens each line and drops code fence lines, for
+ * text that still has its newlines; without it only the first line's marker goes,
+ * which is all a draft copied into another app should lose.
+ */
+function flattenMarkdown(text: string, everyLine = false): string {
   // Markdown autolinks use angle brackets too. Flatten those before removing HTML,
   // otherwise `<https://…>` looks like a tag and loses the URL with the brackets.
   let out = text.replace(/<((?:https?|mailto):[^>\s]+)>/g, '$1')
   out = out.replace(/<\/?[^>\n]+>/g, '')
+  out = everyLine ? out.replace(FENCE_LINE, '').replace(LINE_MARKER_EVERY, '') : out.replace(LINE_MARKER, '')
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement)
   return out
 }
 
+// Whatever opens a line: heading hashes, a quote arrow, a bullet or a number. Only at
+// a line's start, because "1." halfway through a sentence is prose.
+const LINE_MARKER = /^[ \t]{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,9}[.)]\s+)/
+const LINE_MARKER_EVERY = new RegExp(LINE_MARKER.source, 'gm')
+const FENCE_LINE = /^[ \t]{0,3}(?:```|~~~)[^\n]*$/gm
+
 const RULES: readonly (readonly [RegExp, string])[] = [
-  // Whatever opens the line: heading hashes, a quote arrow, a bullet or a number.
-  // Once, not globally, because "1." halfway through a sentence is prose.
-  [/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d{1,9}[.)]\s+)/, ''],
   // A link keeps its label and drops its target, which in an agent's reply is a
   // machine-length absolute path and the least readable thing in the line. The
   // second rule is the same link with its closing paren cut off by the 120-char

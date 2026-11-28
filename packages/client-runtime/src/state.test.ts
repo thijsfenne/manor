@@ -921,6 +921,22 @@ describe('the sidebar preview', () => {
     expect(scheduled.chats[0]).not.toHaveProperty('lastMessageFromUser')
   })
 
+  it('ends a line it cut with an ellipsis', () => {
+    const chat: Chat = {
+      id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
+      memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
+      lastMessagePreview: 'Look into it', createdAt: 1, lastMessageAt: 1, settledAt: null,
+      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+    }
+    const long = reduce({ ...emptyWorkspace, chats: [chat] }, {
+      type: 'event', chatId: 'dm_1',
+      event: { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: 'sage', messageId: 'm1', text: 'woord '.repeat(40) },
+    })
+    const line = long.chats[0]?.lastMessagePreview ?? ''
+    expect(line.length).toBeLessThanOrEqual(120)
+    expect(line.endsWith('woord…')).toBe(true)
+  })
+
   it('never shows the wake prompt Manor sent a persona', () => {
     const chat: Chat = {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,

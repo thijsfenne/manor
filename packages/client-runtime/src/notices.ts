@@ -1,4 +1,5 @@
 import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, projectThreadOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type WorkHandoff } from '@manor/contracts'
+import { plainPreview } from './plainPreview'
 import { PROVIDERS } from './runtimes'
 import { sessionStatus, QUIET_SESSION } from './sessionStatus'
 import type { WorkspaceShape } from './quietState'
@@ -155,7 +156,7 @@ function waitingPing(before: WorkspaceShape, after: WorkspaceShape, msg: ServerM
   const name = after.agents.find((agent) => agent.id === agentId)?.name
   const wants = first.optionsOnly === true ? 'needs your approval' : 'needs you'
   const lead = chat.kind === 'dm' || name === undefined ? `${wants[0]!.toUpperCase()}${wants.slice(1)}` : `${name} ${wants}`
-  return { chatId: chat.id, key: `ask:${requestId}`, title, body: clip(`${lead}: ${first.question.replace(/\s+/g, ' ').trim()}`) }
+  return { chatId: chat.id, key: `ask:${requestId}`, title, body: clip(`${lead}: ${plainPreview(first.question)}`) }
 }
 
 /**
@@ -341,7 +342,7 @@ function helperAskNotices(before: WorkspaceShape, after: WorkspaceShape): AppNot
     const root = subagentLineage(after.subagents, child.id)[0]
     const chat = chatOf(after, root?.parentChatId ?? null)
     if (chat === null || sitsSettled(after, chat)) return []
-    const question = child.ask.questions[0]?.question.replace(/\s+/g, ' ').trim() ?? ''
+    const question = plainPreview(child.ask.questions[0]?.question ?? '')
     return [{
       key: `ask:${child.ask.requestId}`, kind: 'waiting', slot: chat.id, chatId: chat.id,
       title: clip(`${child.title} needs you${question === '' ? '' : `: ${question}`}`), body: noticeText(after, chat).title,
@@ -523,8 +524,8 @@ function noticeText(state: WorkspaceShape, chat: Chat): { title: string; body: s
     id === undefined ? undefined : state.agents.find((agent) => agent.id === id)?.name
   // A dm wears the persona's current name for the same reason its row does: the
   // title frozen in when the chat was made would keep a rename in the banner forever.
-  const title = (chat.kind === 'dm' ? nameOf(chat.memberIds[0]) : undefined)
-    ?? (chat.kind === 'project' && chat.title === 'New chat' ? 'New Session' : chat.title)
+  const title = plainPreview((chat.kind === 'dm' ? nameOf(chat.memberIds[0]) : undefined)
+    ?? (chat.kind === 'project' && chat.title === 'New chat' ? 'New Session' : chat.title))
   const said = chat.lastMessagePreview?.trim() ?? ''
   if (said === '') return { title, body: 'Finished.' }
   // Naming the speaker earns its space only where the title does not already say it.

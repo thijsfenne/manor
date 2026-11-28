@@ -8,7 +8,7 @@ import { happy, sad, sleepy, unsure } from '@manor/blobatar/expression'
 import { _parts } from '@manor/blobatar/internal'
 import type { AvatarFinish } from '@manor/contracts'
 import { Image } from 'expo-image'
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { StyleSheet, View, type ColorValue, type ViewStyle } from 'react-native'
 import Animated, {
   Easing,
@@ -608,6 +608,36 @@ function StillFace({ face, size }: { face: Face; size: number }) {
     <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
       <Body face={face} />
       <Eyes face={face} />
+    </Svg>
+  )
+}
+
+/** How much of the plate the figure takes, so the round crop iOS gives a sender keeps all of her. */
+const PLATE_FIGURE = 0.62
+
+/**
+ * Her face at rest on the library's own plate, the picture an iOS notification shows as
+ * its sender. The figure sits smaller than on a row because the system crops the picture
+ * round. `svgRef` is how the picture is captured.
+ */
+export function PlatedFace({ name, color, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, svgRef }: Pick<BlobatarProps, 'name' | 'color' | 'shape' | 'tone' | 'finish' | 'size'> & { svgRef: Ref<Svg> }) {
+  const hue = accentHue(color)
+  const face = useMemo(() => faceOf({ name, size, tone, hue, shape, finish }), [finish, hue, name, shape, size, tone])
+  const plate = useMemo(
+    () => _parts(name, { tone, background: 'square', traits: BLOB_FACE_TRAITS, ...(hue === undefined ? {} : { hue }), ...(shape === undefined ? {} : { shape }) }).bg,
+    [hue, name, shape, tone],
+  )
+  const lift = blobShapeOf(name, shape)?.lift ?? 0
+  const inset = (BOX * (1 - PLATE_FIGURE)) / 2
+  return (
+    <Svg height={size} ref={svgRef} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
+      {plate === undefined ? null : <Path d={plate.d} fill={plate.fill} />}
+      {face === null ? null : (
+        <G transform={`translate(${inset} ${inset + lift * PLATE_FIGURE}) scale(${PLATE_FIGURE})`}>
+          <Body face={face} />
+          <Eyes face={face} />
+        </G>
+      )}
     </Svg>
   )
 }

@@ -749,7 +749,10 @@ const previewOf = (event: ThreadEvent): string | null => {
   // Flattening is linear in what it reads, so it reads a bounded window: a long
   // reply cannot make every arriving event pay for text the row will never show.
   const shown = event.type === 'user_message' ? withQuoteExcerpts(splitUserMessage(event).visible, event.quotes) : event.text
-  const text = plainPreview(shown.slice(0, PREVIEW_LIMIT * 4)).slice(0, PREVIEW_LIMIT)
+  const flat = plainPreview(shown.slice(0, PREVIEW_LIMIT * 4))
+  // A cut line says so, since the notice for it shows up to three lines and may fit all of it.
+  const cut = flat.length > PREVIEW_LIMIT || shown.length > PREVIEW_LIMIT * 4
+  const text = cut ? `${flat.slice(0, PREVIEW_LIMIT - 1).trimEnd()}…` : flat
   return text === '' ? null : text
 }
 

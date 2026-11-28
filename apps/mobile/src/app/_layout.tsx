@@ -19,6 +19,7 @@ import { lockPortrait } from '@/lib/viewerOrientation'
 import { chatIdFromNotificationResponse, Notifications } from '@/lib/notifications'
 import { notificationOpen } from '@/lib/notificationRoute'
 import { NoticeStack } from '@/components/NoticeStack'
+import { NotificationFaces } from '@/components/NotificationFaces'
 import { colors } from '@/theme'
 
 export default function RootLayout() {
@@ -56,6 +57,7 @@ export default function RootLayout() {
                 <Stack.Screen name="(tabs)" />
               </Stack>
               <ForegroundNotices />
+              <NotificationFaces />
               <StatusBar style="auto" />
             </WorkspaceProvider>
           </ConnectionProvider>

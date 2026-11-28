@@ -17,7 +17,7 @@ import { FullWindowOverlay } from 'react-native-screens'
 import { actionNotice, isActionNotice, VISIBLE_NOTICES, type NoticeEntry, type NoticeKind, type NoticeTarget } from '@manor/client-runtime/notices'
 import { glassRise, glassSink } from '@/lib/glassMotion'
 import { rubberBand } from '@/lib/rubberBand'
-import { noticeStore } from '@/lib/notices'
+import { noticeStore, noticeTitleLines } from '@/lib/notices'
 import { useWindowInsets } from '@/lib/windowInsets'
 import { useWorkspaceActions, useWorkspaceData } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing } from '@/theme'
@@ -124,7 +124,7 @@ function NoticeCard({ entry, stackTop, onOpen }: { entry: NoticeEntry; stackTop:
                   )}
                 </View>
                 <View style={styles.text}>
-                  <Text numberOfLines={1} style={styles.title}>{entry.title}</Text>
+                  <Text numberOfLines={noticeTitleLines(entry)} style={styles.title}>{entry.title}</Text>
                   {entry.body === '' ? null : <Text numberOfLines={1} style={styles.body}>{entry.body}</Text>}
                 </View>
               </Pressable>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { plainDraftText, plainPreview } from '@manor/client-runtime/plain-preview'
+import { plainDraftText, plainNotificationText, plainPreview } from '@manor/client-runtime/plain-preview'
 
 describe('plainPreview', () => {
   it('drops emphasis markers and keeps the words', () => {
@@ -40,6 +40,26 @@ describe('plainPreview', () => {
     expect(plainPreview('1. eerste punt')).toBe('eerste punt')
     expect(plainPreview('> geciteerd')).toBe('geciteerd')
     expect(plainPreview('  \n\n  ')).toBe('')
+  })
+
+  it('strips the marker of every line, so a heading or list further down leaves no hashes or dashes', () => {
+    expect(plainPreview('Klaar.\n\n## Wat er veranderde\n- **eerste**\n2. tweede')).toBe('Klaar. Wat er veranderde eerste tweede')
+    expect(plainPreview('Zie:\n```ts\nconst a = 1\n```')).toBe('Zie: const a = 1')
+  })
+})
+
+describe('plainNotificationText', () => {
+  it('flattens every line of a reply and keeps the lines', () => {
+    expect(plainNotificationText('## Klaar\r\n\nDit is **vet**, *schuin* en `code`.\n\n- [de link](https://manor.test/x)\n1. tweede\n> citaat'))
+      .toBe('Klaar\nDit is vet, schuin en code.\nde link\ntweede\ncitaat')
+  })
+
+  it('drops code fence lines but keeps the code', () => {
+    expect(plainNotificationText('Run:\n```bash\npnpm test\n```\nDone.')).toBe('Run:\npnpm test\nDone.')
+  })
+
+  it('leaves prose that only looks like Markdown alone', () => {
+    expect(plainNotificationText('2 * 3 = 6 in snake_case_name and *.ts')).toBe('2 * 3 = 6 in snake_case_name and *.ts')
   })
 })
 
