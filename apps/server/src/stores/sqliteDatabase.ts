@@ -40,6 +40,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '016_paired_devices.sql' },
   { file: '017_single_browser_sessions.sql' },
   { file: '018_preview_speaker.sql', after: recordPreviewSpeakers },
+  { file: '019_endless_rooms_unsettled.sql' },
 ]
 
 /** The `user_version` the last migration sets. */

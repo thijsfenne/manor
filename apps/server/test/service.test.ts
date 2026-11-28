@@ -1320,6 +1320,30 @@ describe('ManorService', () => {
     expect(picked.chats.find((chat) => chat.id === chatId)?.settledAt).toBeNull()
   })
 
+  it('keeps the send order of a Settle and an Unsettle sent back to back', async () => {
+    const store = createMemoryStore({ agents: roster })
+    const { chatId } = await seededChat(store)
+    const { manor, reply } = service(store)
+
+    await Promise.all([
+      manor.handle({ type: 'set_chat_settled', chatId, settled: true }, reply),
+      manor.handle({ type: 'set_chat_settled', chatId, settled: false }, reply),
+    ])
+
+    expect((await store.getChat(chatId))?.settledAt).toBeNull()
+  })
+
+  it('refuses to settle a dm, which would silence its pushes', async () => {
+    const store = createMemoryStore({ agents: roster })
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
+    const { manor, replies, reply } = service(store)
+
+    await manor.handle({ type: 'set_chat_settled', chatId: dm.id, settled: true }, reply)
+
+    expect(replies).toContainEqual({ type: 'notice', kind: 'error', text: 'A DM or a group never settles.' })
+    expect((await store.getChat(dm.id))?.settledAt).toBeNull()
+  })
+
   it('archives and restores a project chat without deleting its messages', async () => {
     const store = createMemoryStore({ agents: roster })
     const { chatId } = await seededChat(store)

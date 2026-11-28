@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A direct message that was set aside before direct messages stopped settling, in August 2026, sends phone notifications again when its agent answers or asks something. The server now also refuses to settle a direct message or a group.
+
 ## 0.4.0, 2026-11-28
 
 - An agent that proposes a Session, saves a routine or delivers a file now answers in the language you wrote in. Before, the reply after such a step sometimes came out in English.

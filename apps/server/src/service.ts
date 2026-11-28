@@ -1386,7 +1386,14 @@ export class ManorService {
       case 'open_session_folder':
         await this.sessionModule.handle(message, { reply, ack })
         return
-      case 'set_chat_settled':
+      case 'set_chat_settled': {
+        // A dm and a group are endless threads; a stamp on one silences its pushes and wakes.
+        // Read on Unsettle too, so a Settle and an Unsettle reach the lifecycle in the order sent.
+        const kind = (await this.options.store.getChat(message.chatId))?.kind
+        if (message.settled && (kind === 'dm' || kind === 'group')) {
+          reply({ type: 'notice', kind: 'error', text: 'A DM or a group never settles.' })
+          return
+        }
         await this.workModule.setSettled(message.chatId, message.settled)
         // A merged Session's folder leaves disk on settle and comes back on reopen.
         if (message.settled) {
@@ -1397,6 +1404,7 @@ export class ManorService {
           })
         }
         return
+      }
       case 'create_project_thread':
       case 'remove_project_thread':
         try {

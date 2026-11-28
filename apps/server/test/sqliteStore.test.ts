@@ -14,6 +14,7 @@ import { sage, recording, scratchFor, until } from './helpers.js'
 import { Orchestrator } from '../src/orchestrator.js'
 import { DEFAULT_HOUSE_SETTINGS, GoalReportSchema, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
+import { completionNotice } from '../src/pushNotifications.js'
 import { WorkModule } from '../src/workModule.js'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
 import type { Store } from '../src/store.js'
@@ -283,6 +284,27 @@ describe('persistent SQLite store', () => {
     opened.push(migrated)
     const left = migrated.db.prepare("SELECT collection FROM records WHERE key = 'k' ORDER BY collection").all().map((row) => row.collection)
     expect(left).toEqual(['houseSettings'])
+  })
+
+  it('clears a settled stamp a dm or a group carries from before they were endless, so the dm pushes again', async () => {
+    const { store, filename } = fixture()
+    const session = (await store.listChats()).find((chat) => chat.kind === 'project')!
+    const dm = await store.createChat({ kind: 'dm', memberIds: [sage.id], title: 'Sage' })
+    new SqliteRecords(store.db, 'agents').set('nova', { ...sage, id: 'nova', name: 'Nova' })
+    const group = await store.createChat({ kind: 'group', memberIds: [sage.id, 'nova'], title: 'Crew' })
+    await expect(store.setChatSettled(dm.id, true)).rejects.toThrow('never settles')
+    // The stamp an older server wrote, straight into the record.
+    store.db.prepare("UPDATE records SET value = json_set(value, '$.settledAt', 1) WHERE collection = 'chats'").run()
+    await store.appendEvent(dm.id, { type: 'agent_message', agentId: sage.id, turnId: 'tu', text: 'Booked.' })
+    expect(await completionNotice(store, [sage], dm.id, 0)).toBeNull()
+    store.db.exec('PRAGMA user_version = 18')
+    store.close()
+    const migrated = createSqliteStore({ filename })
+    opened.push(migrated)
+    expect((await migrated.getChat(dm.id))?.settledAt).toBeNull()
+    expect((await migrated.getChat(group.id))?.settledAt).toBeNull()
+    expect((await migrated.getChat(session.id))?.settledAt).toBeTypeOf('number')
+    expect(await completionNotice(migrated, [sage], dm.id, 0)).toMatchObject({ chatId: dm.id, title: 'Sage', body: 'Booked.' })
   })
 
   it('keeps a 32 MiB page cache for transcript reads', () => {

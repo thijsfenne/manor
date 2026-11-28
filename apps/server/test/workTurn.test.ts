@@ -56,23 +56,19 @@ describe('Work handoff routing', () => {
   it('answers a new user message after settle while retaining the manual settled marker', async () => {
     const h = await harness()
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    for (const chatId of [dm.id, h.chatId]) {
-      await h.store.setChatSettled(chatId, true)
-      h.orchestrator.stopChat(chatId)
-      await h.orchestrator.submitUserMessage(chatId, '@Sage one more question.')
-      expect(h.seen.at(-1)?.threadId).toBe(chatId)
-      expect((await h.store.getChat(chatId))?.settledAt).not.toBeNull()
-    }
-    expect(h.seen).toHaveLength(2)
-    h.orchestrator.stopChat(dm.id)
+    await h.store.setChatSettled(h.chatId, true)
+    h.orchestrator.stopChat(h.chatId)
+    await h.orchestrator.submitUserMessage(h.chatId, '@Sage one more question.')
+    expect(h.seen.at(-1)?.threadId).toBe(h.chatId)
+    expect((await h.store.getChat(h.chatId))?.settledAt).not.toBeNull()
+    expect(h.seen).toHaveLength(1)
     await h.orchestrator.submitUserMessage(dm.id, 'Run the next scheduled check.', [], {
       source: 'routine', routineId: 'routine_1', routineName: 'Daily check',
       targetAgentId: 'sage', previousRunAt: null,
     })
     // DM routines nudge once when the mock reply omits the outcome marker.
-    expect(h.seen).toHaveLength(4)
+    expect(h.seen).toHaveLength(3)
     expect(h.seen.at(-1)?.threadId).toBe(dm.id)
-    expect((await h.store.getChat(dm.id))?.settledAt).not.toBeNull()
   })
 
   it('offers the bounded tool only to a direct ordinary Chat turn', async () => {

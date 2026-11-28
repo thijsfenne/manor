@@ -657,6 +657,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       const chat = chats.get(chatId)
       if (chat === undefined)
         throw new Error(`unknown chat ${chatId}`)
+      if (settled && (chat.kind === 'dm' || chat.kind === 'group'))
+        throw new Error('A DM or a group never settles.')
       const now = Date.now()
       // Picking a chat back up records when, the way the database column does, so
       // the sweep below can tell a rescue from a chat nobody has touched.
