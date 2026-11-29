@@ -54,6 +54,13 @@ describe('result feedback', () => {
 })
 
 describe('WorkModule creation', () => {
+  it('stores a proposal line without persona names, since the mode is not chosen yet', async () => {
+    const h = await harness()
+    const { workHandoffId } = await propose(h, { firstExecutor: 'Smith' })
+    const note = (await h.store.loadEvents(h.source.id)).find((event) => event.type === 'system_note' && event.workHandoffId === workHandoffId)
+    expect(note).toMatchObject({ text: 'Session “Ship handoffs” awaits acceptance in Manor.' })
+  })
+
   it('keeps legacy persona kickoffs out of Single while preserving Multiple acceptance', async () => {
     const h = await harness()
     const { handoff } = await h.store.reserveWorkHandoff({

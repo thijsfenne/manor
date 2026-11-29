@@ -401,14 +401,13 @@ export class WorkModule {
       // Out of every directory read until it has started or failed: see below.
       if (unpublished && briefCard) { reservedId = saved.id; this.starting.add(saved.id) }
       if (unpublished) {
-        const team = supporting.length === 0 ? '' : ` Starting team: ${supporting.map((agent) => agent.name).join(', ')}.`
         const label = (saved.revision ?? 1) > 1 ? ` (v${saved.revision})` : ''
         saved = await store.finalizeWorkHandoff(saved.id, null, {
           type: 'system_note',
           kind: 'info',
-          text: lead === undefined
-            ? `Session “${title}”${label} awaits acceptance in ${project.name}.`
-            : `Session “${title}”${label} awaits acceptance in ${project.name}, led by ${lead.name}. Starts: ${firstExecutor?.name ?? lead.name}.${team}`,
+          // No persona here: this line is stored before the mode is chosen, and Single runs
+          // without one. The card names the lead while Multiple is on offer or running.
+          text: `Session “${title}”${label} awaits acceptance in ${project.name}.`,
           workHandoffId: saved.id,
           workHandoffPhase: 'created',
         })

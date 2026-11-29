@@ -1498,7 +1498,7 @@ describe('DM briefs and reports', () => {
     expect(await wakeText(h.wakes.at(-1))).toContain('Pass no provider, model, effort or runtimeReason')
     const from = h.timeline.length
     const result = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_brief' }, {
-      assignmentKey: `brief-${brief.id}`, project: h.projectId, title: 'Export button', task: 'Add an export button.',
+      assignmentKey: `brief-${brief.id}`, project: h.projectId, title: 'Export button', task: 'Add an export button.', firstExecutor: 'Wren',
       provider: 'claude', model: 'claude-sonnet-5-5', effort: 'high', runtimeReason: 'small UI change',
     }) as { workChatId: string | null; proposedRuntime?: unknown }
     // The thread reads a started Session, not a proposal of its own runtime.
@@ -1514,6 +1514,12 @@ describe('DM briefs and reports', () => {
       entry.message.event.type === 'system_note' && entry.message.event.workHandoffId === card.id)).toBe(true)
     const chat = await h.store.getChat(card.workChatId!)
     expect({ mode: chat?.mode, model: chat?.singleOverride?.model, effort: chat?.singleOverride?.effort }).toEqual({ mode: 'single', model: 'claude-opus-5-5', effort: 'xhigh' })
+    // The brief names Wren as firstExecutor, but it starts in Single: the record keeps it, no stored line the user reads names it.
+    expect(card.firstExecutor?.agentName).toBe('Wren')
+    const lines = [...await h.store.loadEvents(h.threadChatId), ...await h.store.loadEvents(card.workChatId!)]
+      .flatMap((event) => event.type === 'system_note' || event.type === 'user_message' ? [event.text] : [])
+    expect(lines).toContain('Session “Export button” awaits acceptance in Manor.')
+    expect(lines.join('\n')).not.toMatch(/Wren|led by|Starts:/)
     // With no runtime picked in the DM, the house default wins over the thread's proposal.
     const k = await harness()
     const plain = await k.acceptBrief('plain', { mode: 'single' })
