@@ -943,7 +943,7 @@ export function projectThreadFeed(rows: readonly Row[]): Row[] {
     const advised = Object.keys(held).length > 0
     // A question alone in its stretch still folds when it carries advice: its row is where the advice opens.
     if (items.length === 1 && !advised) feed.push(items[0]!)
-    else if (items.length > 0) feed.push({ kind: 'thread_bundle', key: `bundle:${start}`, items, summary: threadBundleSummary(items), ...(advised ? { advice: held } : {}) })
+    else if (items.length > 0) feed.push(reusedBundle(`bundle:${start}`, items, advised ? held : undefined))
     items = []
   }
   for (const row of rows) {
@@ -989,6 +989,27 @@ export function projectThreadFeed(rows: readonly Row[]): Row[] {
   }
   close()
   return feed
+}
+
+/**
+ * A stretch whose rows are the same objects as last time keeps its bundle, so a streamed
+ * delta neither recounts every earlier stretch nor redraws its fold. Keyed by the first
+ * row, which a rebuilt row list carries over unchanged (`reuseRows`).
+ */
+const bundles = new WeakMap<Row, ThreadBundleRow>()
+function reusedBundle(key: string, items: Row[], advice: Readonly<Record<string, string>> | undefined): ThreadBundleRow {
+  const held = bundles.get(items[0]!)
+  if (held !== undefined && held.key === key && held.items.length === items.length && held.items.every((item, index) => item === items[index]) &&
+    sameAdvice(held.advice, advice)) return held
+  const bundle: ThreadBundleRow = { kind: 'thread_bundle', key, items, summary: threadBundleSummary(items), ...(advice === undefined ? {} : { advice }) }
+  bundles.set(items[0]!, bundle)
+  return bundle
+}
+
+function sameAdvice(a: Readonly<Record<string, string>> | undefined, b: Readonly<Record<string, string>> | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
 }
 
 /**
@@ -1039,7 +1060,22 @@ export function threadQuestionAdvice(rows: readonly Row[], turns = adviceTurns(r
 }
 
 /** A finished turn's reply as plain words, its messages one paragraph each. */
-const replyText = (turn: TurnRow): string => plainDraftText(turn.answer.map((reply) => reply.text).join('\n\n'))
+const replyText = perRow((turn: TurnRow): string => plainDraftText(turn.answer.map((reply) => reply.text).join('\n\n')))
+
+/**
+ * A fact read off one row on every delta. Rows are not changed once built, and a rebuilt
+ * row that says the same is handed back as the same object (`reuseRows`), so the answer
+ * holds for as long as the row lives and a delta only works out the rows it changed.
+ */
+function perRow<R extends object, V>(read: (row: R) => V): (row: R) => V {
+  const known = new WeakMap<R, V>()
+  return (row) => {
+    if (known.has(row)) return known.get(row) as V
+    const value = read(row)
+    known.set(row, value)
+    return value
+  }
+}
 
 /** The wakes that bring a Session's report, result or question; a brief or the seed is the user's business. */
 const SESSION_WAKES: ReadonlySet<string> = new Set(['question', 'report', 'result'])
@@ -1051,21 +1087,21 @@ const ENDS_ON_QUESTION = /\?[\s*_`"'”’)\]]*$/
  * A finished wake turn that asked nothing and handed nothing over, so it can sit in a
  * bundle. A reply that ends on a question asks the user in words, so it stands on its own.
  */
-const quietWakeTurn = (turn: TurnRow): boolean =>
+const quietWakeTurn = perRow((turn: TurnRow): boolean =>
   turn.live === undefined &&
   turn.asks.length === 0 &&
   !ENDS_ON_QUESTION.test(turn.answer.at(-1)?.text ?? '') &&
   turn.drafts.length === 0 &&
   (turn.files ?? []).length === 0 &&
   (turn.connects ?? []).length === 0 &&
-  (turn.note === undefined || turn.note.kind === 'info')
+  (turn.note === undefined || turn.note.kind === 'info'))
 
 /** A Session card the user acts on: a proposal to accept, a result to confirm, a commit that did not land. */
-function threadCardWaits(row: WorkHandoffRow): boolean {
+const threadCardWaits = perRow((row: WorkHandoffRow): boolean => {
   if (row.replacedBy !== undefined || closedWorkHandoff(row) !== null) return false
   const shape = threadWorkCard(row).shape
   return shape === 'proposal' || shape === 'full'
-}
+})
 
 /**
  * A bundle's one line, counted from its items. A Session counts under its overview group
@@ -1355,13 +1391,13 @@ const isOwnBeat = (row: Row): boolean =>
  * The message a new bundle starts at: one of the user's, or in a turn the user steered, their last
  * steer, so every message the user sends starts the next stretch.
  */
-function stretchKeyOf(row: Row): string | undefined {
+const stretchKeyOf = perRow((row: Row): string | undefined => {
   if (isOwnBeat(row)) return row.key
   if (row.kind !== 'turn') return undefined
   let key: string | undefined
   for (const item of row.timeline) if (item.kind === 'user' && isOwnBeat(item.row)) key = item.key
   return key
-}
+})
 
 /** Where the feed draws a row: in its own place, or in the bundle it folded into. */
 export const feedIndexOf = (feed: readonly Row[], key: string): number =>
@@ -1494,7 +1530,7 @@ export function projectWorkHandoffs(
   /** The chat these rows belong to; without it Confirm's request keeps its text. */
   chatId?: string,
 ): Row[] {
-  const byId = new Map(handoffs.map((handoff) => [handoff.id, handoff]))
+  const byId = byIdOf(handoffs)
   const anchor = new Map<string, SystemEvent>()
   for (const row of rows) {
     if (row.kind === 'event' && row.event.type === 'system_note' && row.event.workHandoffId !== undefined && isCardNote(row.event)) {
@@ -1517,10 +1553,61 @@ export function projectWorkHandoffs(
       continue
     }
     if (anchor.get(handoff.id)?.id !== row.event.id) continue
-    projected.push(workHandoffRow(handoff, row.event, chats, projects, agents, byId, checkoutStatus, live))
+    projected.push(cachedWorkHandoffRow(handoff, row.event, chats, projects, agents, handoffs, checkoutStatus, live))
   }
   const shown = changed ? projected : [...rows]
   return chatId === undefined ? shown : withConfirmCards(shown, handoffs.filter((handoff) => handoff.workChatId === chatId))
+}
+
+/** Lists from the workspace keep their identity until they change, so their id index is built once per list. */
+const idIndexes = new WeakMap<readonly { id: string }[], ReadonlyMap<string, unknown>>()
+function byIdOf<T extends { id: string }>(list: readonly T[]): ReadonlyMap<string, T> {
+  const held = idIndexes.get(list) as ReadonlyMap<string, T> | undefined
+  if (held !== undefined) return held
+  const index = new Map(list.map((item) => [item.id, item]))
+  idIndexes.set(list, index)
+  return index
+}
+
+/**
+ * A card row is rebuilt only when something it reads changed. The transcript asks for
+ * every card of the thread on each streamed delta and each durable event, and a long
+ * project thread holds hundreds of cards that read the same lists every time.
+ */
+const cardRows = new WeakMap<WorkHandoff, {
+  note: SystemEvent
+  chats: readonly Chat[]
+  projects: readonly Project[]
+  agents: readonly AgentConfig[]
+  handoffs: readonly WorkHandoff[]
+  checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>
+  live: SessionLive
+  row: WorkHandoffRow
+}>()
+
+function cachedWorkHandoffRow(
+  handoff: WorkHandoff,
+  note: SystemEvent,
+  chats: readonly Chat[],
+  projects: readonly Project[],
+  agents: readonly AgentConfig[],
+  handoffs: readonly WorkHandoff[],
+  checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>,
+  live: (chatId: string) => SessionLive,
+): WorkHandoffRow {
+  const byId = byIdOf(handoffs)
+  // The one Session whose live state the row reads: its own, or for a forwarded brief the one its thread started.
+  const sessionChatId = handoff.forwardedAt === undefined || handoff.threadHandoffId === undefined
+    ? handoff.workChatId
+    : byId.get(handoff.threadHandoffId)?.workChatId ?? null
+  const now = sessionChatId === null ? QUIET_SESSION : live(sessionChatId)
+  const held = cardRows.get(handoff)
+  if (held !== undefined && held.note === note && held.chats === chats && held.projects === projects && held.agents === agents &&
+    held.handoffs === handoffs && held.checkoutStatus === checkoutStatus &&
+    held.live.running === now.running && held.live.background === now.background && held.live.asking === now.asking) return held.row
+  const row = workHandoffRow(handoff, note, chats, projects, agents, byId, checkoutStatus, live)
+  cardRows.set(handoff, { note, chats, projects, agents, handoffs, checkoutStatus, live: { ...now }, row })
+  return row
 }
 
 /** Confirm's commit request reads as its steps, following the turn that answers it. */
@@ -1580,9 +1667,11 @@ function workHandoffRow(
   checkoutStatus: Readonly<Record<string, Extract<ServerMessage, { type: 'checkout_status' }>>>,
   live: (chatId: string) => SessionLive,
 ): WorkHandoffRow {
-  const project = projects.find((candidate) => candidate.id === handoff.projectId)
+  const project = byIdOf(projects).get(handoff.projectId)
+  const chatById = byIdOf(chats)
   // A hidden project's archived thread is not somewhere to open or to hand a brief to.
-  const liveThreadId = chats.some((chat) => chat.id === project?.threadChatId && chat.archivedAt === null) ? project?.threadChatId : undefined
+  const threadChat = project?.threadChatId == null ? undefined : chatById.get(project.threadChatId)
+  const liveThreadId = threadChat !== undefined && threadChat.archivedAt === null ? project?.threadChatId : undefined
   // A forwarded brief has no session of its own: it reads the one its thread started.
   const linked = handoff.forwardedAt === undefined || handoff.threadHandoffId === undefined ? undefined : byId.get(handoff.threadHandoffId)
   if (handoff.forwardedAt !== undefined) {
@@ -1605,7 +1694,7 @@ function workHandoffRow(
       },
     }
   }
-  const target = handoff.workChatId === null ? undefined : chats.find((chat) => chat.id === handoff.workChatId)
+  const target = handoff.workChatId === null ? undefined : chatById.get(handoff.workChatId)
   const lead = agents.find((agent) => agent.id === handoff.leadAgentId)
   const supporting = handoff.supportingAgentIds.map((agentId, index) => {
     const agent = agents.find((candidate) => candidate.id === agentId)

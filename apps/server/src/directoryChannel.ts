@@ -1,4 +1,4 @@
-import { diffDirectory, type DirectoryMessage } from '@manor/contracts'
+import { diffDirectory, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
 
 /**
  * How each socket receives the directory. A client that opened its socket with
@@ -6,12 +6,27 @@ import { diffDirectory, type DirectoryMessage } from '@manor/contracts'
  * `directory_patch` against it; any other client, such as an older phone build, gets
  * every listing whole. Every directory frame to a socket goes through `payload`, in
  * send order, so the listing recorded here is always the one that client holds.
+ * Every socket gets settled Sessions lean (`leanHandoff`).
  */
 export interface DirectoryChannel {
   /** Reads the opt-in from the upgrade request's URL, which also carries the token: never log it. */
   connect(socket: object, requestUrl: string | undefined): void
   /** The frame that brings this socket to `message`, which it then holds. */
   payload(socket: object, message: DirectoryMessage): string
+}
+
+/**
+ * A settled Session whose commit landed, without what no client reads once it has: the
+ * brief, the changed file list (the completion holds the files), screenshots, learnings
+ * and the commit body. Its card is one line everywhere (`workCardLine`); its Confirm
+ * cards still read the earlier rounds and the commit subject, so those stay.
+ */
+export function leanHandoff(handoff: WorkHandoff): WorkHandoff {
+  if (handoff.state !== 'settled' || handoff.goalCompletion?.status !== 'complete') return handoff
+  const { task: _task, kickoff: _kickoff, goalChangedFiles: _files, goalReport, ...rest } = handoff
+  if (goalReport === undefined) return rest
+  const { evidence: _evidence, learnings: _learnings, commit, ...report } = goalReport
+  return { ...rest, goalReport: { ...report, ...(commit === undefined ? {} : { commit: { subject: commit.subject } }) } }
 }
 
 export function createDirectoryChannel(): DirectoryChannel {
@@ -21,6 +36,16 @@ export function createDirectoryChannel(): DirectoryChannel {
   // one share that base too, so each encoding is made once and reused by the rest.
   const whole = new WeakMap<DirectoryMessage, string>()
   const patches = new WeakMap<DirectoryMessage, WeakMap<DirectoryMessage, string>>()
+  const leanListings = new WeakMap<DirectoryMessage, DirectoryMessage>()
+
+  const leanListing = (message: DirectoryMessage) => {
+    let lean = leanListings.get(message)
+    if (lean === undefined) {
+      lean = { ...message, workHandoffs: message.workHandoffs.map(leanHandoff) }
+      leanListings.set(message, lean)
+    }
+    return lean
+  }
 
   const encodeWhole = (message: DirectoryMessage) => {
     let text = whole.get(message)
@@ -49,7 +74,8 @@ export function createDirectoryChannel(): DirectoryChannel {
     connect(socket, requestUrl) {
       if (new URL(requestUrl ?? '/', 'http://manor.invalid').searchParams.get('directory') === 'patch') patching.add(socket)
     },
-    payload(socket, message) {
+    payload(socket, listing) {
+      const message = leanListing(listing)
       if (!patching.has(socket)) return encodeWhole(message)
       const base = held.get(socket)
       held.set(socket, message)

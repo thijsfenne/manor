@@ -3707,7 +3707,14 @@ export const WorkAttachmentSchema = z.object({
 })
 export type WorkAttachment = z.infer<typeof WorkAttachmentSchema>
 
-/** Durable provenance between an endless Chat and one bounded project Work thread. */
+/**
+ * Durable provenance between an endless Chat and one bounded project Work thread.
+ *
+ * On the wire, the directory sends a settled Session whose commit landed without `task`,
+ * `kickoff`, `goalChangedFiles`, the report's `evidence` and `learnings`, and the commit
+ * body (the server's `leanHandoff`). Read them only on a Session that is active or not yet
+ * committed; an optimistic Unsettle holds such a record lean until the next listing.
+ */
 export const WorkHandoffSchema = z.object({
   id: z.string(),
   sourceChatId: z.string(),

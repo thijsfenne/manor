@@ -118,6 +118,28 @@ describe('the shared Work handoff projection', () => {
       .toMatchObject({ mode: 'single', singleDriver: 'claude', singleModel: 'claude-opus-5-5' })
   })
 
+  it('keeps a card row across deltas and rebuilds it when its Session, chat or live state changes', () => {
+    const accepted = { ...handoff, acceptedAt: 1 }
+    const handoffs = [accepted]
+    const chats = [target]
+    const projects = [project]
+    const agents = [lead]
+    const status = {}
+    const quiet = () => ({ running: false, background: false, asking: false })
+    const card = (live = quiet, chatList = chats) =>
+      projectWorkHandoffs(rows, handoffs, chatList, projects, agents, status, live)[0] as WorkHandoffRow
+    const first = card()
+    expect(card()).toBe(first)
+    expect(card(quiet, [{ ...target, title: 'Renamed' }]).title).toBe('Renamed')
+    expect(card(() => ({ running: true, background: false, asking: false }))).toMatchObject({ session: 'working' })
+    expect(card()).toMatchObject({ session: first.session, title: first.title })
+    // A caller that hands back one object and flips it in place still gets a fresh row.
+    const reused = { running: true, background: false, asking: false }
+    expect(card(() => reused)).toMatchObject({ session: 'working' })
+    reused.running = false
+    expect(card(() => reused)).toMatchObject({ session: first.session })
+  })
+
   it('offers isolation only after checkout_status confirms Git roots for that Work', () => {
     const withFolders = { ...project, repoPaths: ['/repo'] }
     const status = { type: 'checkout_status' as const, chatId: target.id, mode: 'current' as const,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { applyDirectoryPatch, type Chat, type DirectoryMessage } from '@manor/contracts'
-import { createDirectoryChannel } from '../src/directoryChannel.js'
+import { applyDirectoryPatch, type Chat, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
+import { createDirectoryChannel, leanHandoff } from '../src/directoryChannel.js'
 
 const chat = (id: string, title = id): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
@@ -51,5 +51,49 @@ describe('directory channel', () => {
     expect(fromSecond).not.toBe(fromThird)
     expect(applyDirectoryPatch(second, JSON.parse(fromSecond))).toEqual(next)
     expect(applyDirectoryPatch(third, JSON.parse(fromThird))).toEqual(next)
+  })
+})
+
+describe('lean settled Sessions', () => {
+  const completion: NonNullable<WorkHandoff['goalCompletion']> = {
+    status: 'complete', operation: 'commit', requestEventId: 'confirm_1',
+    repos: [{ path: '/repo', branch: 'main', before: 'a', tree: 'b', files: ['src/a.ts', 'src/b.ts'] }],
+  }
+  const settled: WorkHandoff = {
+    id: 'handoff_1', sourceChatId: 'dm_1', sourceTurnId: 'turn_1', workChatId: 'work_1', projectId: 'project_1',
+    projectName: 'Manor', title: 'Ship it', leadAgentId: 'sage', leadAgentName: 'Sage', supportingAgentIds: [],
+    supportingAgentNames: [], state: 'settled', result: null, resultAt: null, version: 4, createdAt: 1, acceptedAt: 2,
+    task: 'A long brief', kickoff: 'The kickoff', goalReachedAt: 3, goalConfirmedAt: 4, goalChangedFiles: ['src/a.ts', 'src/b.ts'],
+    goalReport: {
+      result: 'Shipped.', points: ['One line'], evidence: [{ id: 'shot', name: 'shot.png' }],
+      learnings: [{ kind: 'note', text: 'A note' }], commit: { subject: 'Ship it', body: 'Why.' },
+    },
+    goalCompletion: completion, goalConfirmations: [{ confirmedAt: 4, version: 3, completion }],
+  }
+  const { task: _task, kickoff: _kickoff, goalChangedFiles: _files, ...kept } = settled
+  const lean: WorkHandoff = { ...kept, goalReport: { result: 'Shipped.', points: ['One line'], commit: { subject: 'Ship it' } } }
+
+  it('keeps what a landed Session still draws and drops the rest', () => {
+    expect(leanHandoff(settled)).toEqual(lean)
+  })
+
+  it('sends an active Session, a blocked commit and an unconfirmed one whole', () => {
+    const active = { ...settled, state: 'active' as const }
+    const blocked = { ...settled, goalCompletion: { ...completion, status: 'blocked' as const } }
+    const { goalCompletion: _completion, ...unconfirmed } = settled
+    for (const handoff of [active, blocked, unconfirmed]) expect(leanHandoff(handoff)).toBe(handoff)
+  })
+
+  it('sends every socket the lean record and patches nothing for an unchanged one', () => {
+    const channel = createDirectoryChannel()
+    const patching = {}
+    const whole = {}
+    channel.connect(patching, PATCHING)
+    channel.connect(whole, '/ws?token=secret')
+    const first: DirectoryMessage = { type: 'directory', projects: [], chats: [], workHandoffs: [settled] }
+    expect(JSON.parse(channel.payload(patching, first)).workHandoffs).toEqual([lean])
+    expect(JSON.parse(channel.payload(whole, first)).workHandoffs).toEqual([lean])
+    const patch = JSON.parse(channel.payload(patching, { ...first, chats: [chat('a')], workHandoffs: [{ ...settled }] }))
+    expect(patch.workHandoffs).toEqual({ changed: [] })
   })
 })

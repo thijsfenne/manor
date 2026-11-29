@@ -5,7 +5,7 @@ import { composeAgentNotesBundle } from './agentNotes.js'
 import type { AdvanceChatSummary } from './chatSummary.js'
 import { listDmFiles } from './dmFiles.js'
 import type { MemoryTarget } from './memoryTarget.js'
-import type { Orchestrator } from './orchestrator.js'
+import { usageFrom, type Orchestrator } from './orchestrator.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import type { Store } from './store.js'
 import { subagentSummary } from './subagents.js'
@@ -363,12 +363,13 @@ export class ChatModule {
    * cannot be resurrected as running by the snapshot response.
    */
   private async snapshot(chatId: string, after?: string, count?: number, since?: EventSync): Promise<ServerMessage> {
-    const [{ events, sync, rewritten }, usage, overrides, chat] = await Promise.all([
+    const [{ events, sync, rewritten }, overrides, chat] = await Promise.all([
       this.options.store.loadThread(chatId, since),
-      this.options.orchestrator.usage(chatId),
       this.options.orchestrator.overrides(chatId),
       this.options.store.getChat(chatId),
     ])
+    // From the events just read: a long thread is not cached, and a second read of it doubled the open.
+    const usage = usageFrom(events)
     const activeTurn = this.options.orchestrator.activeTurn(chatId)
     const subagent = chat === undefined ? undefined : subagentSummary(chat)
     const at = after === undefined ? -1 : events.map((event) => event.id).lastIndexOf(after)
