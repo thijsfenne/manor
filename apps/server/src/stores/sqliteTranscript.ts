@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { planProgress, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent } from '@manor/contracts'
-import type { SkillBundleFile, UnresolvedOutboundSubmission } from '../store.js'
+import type { SkillBundleFile, TurnSweepMark, UnresolvedOutboundSubmission } from '../store.js'
 import { previewLine } from './previewLine.js'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { SqliteRecords } from './sqliteDatabase.js'
@@ -69,6 +69,20 @@ export class SqliteTranscript {
   tail(chatId: string): ThreadEvent[] {
     const row = this.db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY CAST(substr(event_id, 5) AS INTEGER) DESC LIMIT 1').get(chatId)
     return row === undefined ? [] : [JSON.parse(String(row.payload)) as ThreadEvent]
+  }
+  newestPosition(): TurnSweepMark | undefined {
+    const row = this.db.prepare('SELECT seq, chat_id, event_id FROM events ORDER BY seq DESC LIMIT 1').get()
+    return row === undefined ? undefined : { seq: Number(row.seq), chatId: String(row.chat_id), eventId: String(row.event_id) }
+  }
+  /**
+   * Chats with an event after `mark`, or undefined once the marked event is gone: a new row
+   * takes the highest seq plus one, so only a standing mark proves later rows sort after it.
+   * Event ids restart in every chat, so the chat id tells a reused seq from the marked row.
+   */
+  chatsAfter(mark: TurnSweepMark): string[] | undefined {
+    const standing = this.db.prepare('SELECT 1 FROM events WHERE seq = ? AND chat_id = ? AND event_id = ?').get(mark.seq, mark.chatId, mark.eventId)
+    if (standing === undefined) return undefined
+    return this.db.prepare('SELECT DISTINCT chat_id FROM events WHERE seq > ?').all(mark.seq).map((row) => String(row.chat_id))
   }
   append(chatId: string, event: ThreadEvent): void {
     this.db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)').run(chatId, event.id, JSON.stringify(event))

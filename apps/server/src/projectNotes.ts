@@ -166,7 +166,11 @@ export async function loadNotesEvidence(
     if (!checked.has(key)) checked.set(key, landedNoteCommit(root, hash))
     return checked.get(key)!
   }
+  // `reconcileNotes` reads a Session only through a row that names it, so a Session no row
+  // names needs no chat read. A turn's start can wait on this.
+  const named = new Set(rows.map(noteHandoff))
   for (const handoff of handoffs) {
+    if (!named.has(shortNoteId(handoff.id))) continue
     const chat = await store.getChat(handoff.workChatId!)
     const settled = chat?.settledAt != null
     sessions.push({ handoff, settled })

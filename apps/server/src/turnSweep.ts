@@ -142,7 +142,10 @@ export interface SweepOptions {
   agents: readonly AgentConfig[]
   /** Reports what was closed, so a boot that swept something says so out loud. */
   onSwept?: (count: number) => void
-  /** Reuses this boot read when recovering durable waiting input. */
+  /**
+   * Reuses this boot read when recovering durable waiting input. Every listed chat is
+   * reported, an unread one with none, so recovery reads no transcript again.
+   */
   onRecoveryInputs?: (chatId: string, events: readonly WaitingInput[]) => void
 }
 
@@ -152,20 +155,29 @@ export interface SweepOptions {
  * would render the honest snapshot and then watch it change under it, which is the
  * same "it was there a second ago" defect as showing nothing.
  *
- * Every chat is read, not just the recently active ones. Manor is single-user with a
- * handful of chats, a swept turn carries a note and is never swept twice, and the
- * alternative is a cutoff that decides some old crash is not worth explaining.
+ * Only chats with an event since the last boot that finished this sweep are read. A
+ * killed process leaves what this closes in a chat it wrote to, so every other chat,
+ * settled Sessions above all, holds nothing to close. That is exact, not a cutoff by age.
+ * Before the first mark, or once the marked event is gone, every chat is read.
  */
 export async function sweepUnterminatedTurns({ store, agents, onSwept, onRecoveryInputs }: SweepOptions): Promise<number> {
   const named = new Map([...agents.map((agent) => [agent.id, agent.name] as const), [SUBAGENT_VOICE.id, SUBAGENT_VOICE.name] as const])
+  // The mark before the chat list, so a chat created in between has only events above it.
+  const scope = await store.turnSweepScope()
   const chats = await store.listChats()
+  const changed = scope.chatIds === undefined ? undefined : new Set(scope.chatIds)
+  const read = changed === undefined ? chats : chats.filter((chat) => changed.has(chat.id))
+  if (changed !== undefined) for (const chat of chats) if (!changed.has(chat.id)) onRecoveryInputs?.(chat.id, [])
   let swept = 0
+  let waiting = false
 
   const sweepChat = async (chatId: string): Promise<number> => {
     const events = await store.loadEvents(chatId)
-    onRecoveryInputs?.(chatId, events.filter((event): event is WaitingInput =>
+    const inputs = events.filter((event): event is WaitingInput =>
       event.type === 'user_message' && event.source === undefined &&
-      (event.dispatchState === 'started' || event.dispatchState === 'pending')))
+      (event.dispatchState === 'started' || event.dispatchState === 'pending'))
+    if (inputs.length > 0) waiting = true
+    onRecoveryInputs?.(chatId, inputs)
     let closed = 0
     // Serial within one chat: appends to a single chat are serialised anyway, and
     // this is the order the notes are written in.
@@ -200,9 +212,9 @@ export async function sweepUnterminatedTurns({ store, agents, onSwept, onRecover
   // unbounded burst of transcript reads at the moment the process can least absorb
   // one, and each of those reads can now be several pages of its own.
   let cursor = 0
-  const workers = Array.from({ length: Math.min(SWEEP_CONCURRENCY, chats.length) }, async () => {
+  const workers = Array.from({ length: Math.min(SWEEP_CONCURRENCY, read.length) }, async () => {
     for (;;) {
-      const chat = chats[cursor]
+      const chat = read[cursor]
       cursor += 1
       if (chat === undefined) return
       const closed = await sweepChat(chat.id)
@@ -212,6 +224,8 @@ export async function sweepUnterminatedTurns({ store, agents, onSwept, onRecover
     }
   })
   await Promise.all(workers)
+  // Recovery runs a waiting input only after boot, so the mark moves once a boot finds none.
+  if (!waiting) await store.markTurnSweep(scope.through)
 
   if (swept > 0) onSwept?.(swept)
   return swept

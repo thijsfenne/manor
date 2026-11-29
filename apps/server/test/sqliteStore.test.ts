@@ -768,6 +768,13 @@ async function pendingProposal(store: Store, title = 'Pending task') {
 }
 
 describe('durable Work proposals', () => {
+  it('reads one Session record by id, the same as the list holds', async () => {
+    const { store } = fixture()
+    const proposal = await pendingProposal(store)
+    expect(await store.getWorkHandoff(proposal.id)).toEqual(proposal)
+    expect(await store.getWorkHandoff('missing')).toBeUndefined()
+  })
+
   it('reopens a confirmed result on a new message, preserving its commit and manual Unsettle across restart', async () => {
     const { store, filename } = fixture()
     const proposal = await pendingProposal(store)

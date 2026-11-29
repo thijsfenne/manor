@@ -12,7 +12,7 @@ import { sessionChangedFiles } from '../goalReview.js'
 import { attachmentFields } from '../handoffAttachments.js'
 import { nextRunAfter } from '../routineSchedule.js'
 import type { NoteAges } from '../noteMarkers.js'
-import { checkChatDraft, checkGroupMembers, checkRoutineDraft, assertEventId, deriveAgentId, isLaterEventId, SIDE_CHAT_TITLE, stampEvent, scrubPersistedEvent, type ChatDraft, type ChatSummary, type ChatWorktree, type ClaimedRoutine, type DraftEvent, type OutboundThreadDecision, type RoutineRunRecord, type Store, ENDED_ROUTINE, RUNNING_ONE_TIME, SUPERSEDED_PROPOSAL, withRoutineDefaults, withUnreadRun, } from '../store.js'
+import { checkChatDraft, checkGroupMembers, checkRoutineDraft, assertEventId, deriveAgentId, isLaterEventId, SIDE_CHAT_TITLE, stampEvent, scrubPersistedEvent, type ChatDraft, type ChatSummary, type ChatWorktree, type ClaimedRoutine, type DraftEvent, type OutboundThreadDecision, type RoutineRunRecord, type Store, type TurnSweepMark, ENDED_ROUTINE, RUNNING_ONE_TIME, SUPERSEDED_PROPOSAL, withRoutineDefaults, withUnreadRun, } from '../store.js'
 export interface SqliteStoreOptions {
   filename: string
   seed?: boolean
@@ -121,6 +121,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   const projectSetup = new SqliteRecords<{ version: number }>(db, 'projectSetup')
   const setupSteps = new SqliteRecords<boolean>(db, 'setupSteps')
   const noteAges = new SqliteRecords<NoteAges>(db, 'noteAges')
+  const turnSweep = new SqliteRecords<TurnSweepMark>(db, 'turnSweep')
   let projectCounter = 0
   let chatCounter = 0
   let mcpCounter = 0
@@ -723,6 +724,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     listWorkHandoffs: () => [...workHandoffs.values()].map((row) => ({ ...row })),
+    getWorkHandoff: (handoffId) => workHandoffs.get(handoffId),
     workHandoffForSourceTurn(sourceChatId, sourceTurnId) {
       return [...workHandoffs.values()].find((row) => row.sourceChatId === sourceChatId && row.sourceTurnId === sourceTurnId && row.version > 0)
     },
@@ -1142,6 +1144,16 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     loadEvents: (chatId) => events.get(chatId) ?? [],
+    turnSweepScope() {
+      const mark = turnSweep.get('through')
+      const chatIds = mark === undefined ? undefined : events.chatsAfter(mark)
+      return { through: events.newestPosition(), ...(chatIds === undefined ? {} : { chatIds }) }
+    },
+    markTurnSweep(through) {
+      if (through === undefined) turnSweep.delete('through')
+      else turnSweep.set('through', through)
+      return undefined
+    },
     loadThread(chatId, since) {
       // Read first: it is `get` that notices a write from outside and starts a new epoch.
       const thread = events.get(chatId) ?? []
@@ -1612,8 +1624,8 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 */
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
-  'getProject', 'chatsForProject', 'listWorkHandoffs', 'workHandoffForSourceTurn',
-  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadThread', 'loadDocument', 'documentIds',
+  'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
+  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',

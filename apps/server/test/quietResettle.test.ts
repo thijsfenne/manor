@@ -75,6 +75,16 @@ describe('quiet re-settle', () => {
     expect(h.stopped.length).toBe(stops)
   })
 
+  it('does not read the Session record of a settled room, which the hourly worktree sweep idles', async () => {
+    const h = await harness()
+    const { workChatId } = await acceptedWork(h)
+    await h.module.setSettled(workChatId, true)
+    const read = vi.spyOn(h.store, 'workHandoffForTarget')
+
+    expect(await h.module.resettleWhenQuiet(workChatId)).toBe(false)
+    expect(read).not.toHaveBeenCalled()
+  })
+
   it('leaves a Session that was never settled open when its turn ends quietly', async () => {
     const h = await harness()
     const { workChatId } = await acceptedWork(h)

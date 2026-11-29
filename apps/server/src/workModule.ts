@@ -484,7 +484,9 @@ export class WorkModule {
   }
 
   private async handoffFor(reference: string): Promise<WorkHandoff> {
-    const handoff = (await this.options.store.listWorkHandoffs()).find((row) => row.id === reference || row.workChatId === reference)
+    // By id first: callers loop over handoffs, and a scan parses every Session's record.
+    const { store } = this.options
+    const handoff = await store.getWorkHandoff(reference) ?? await store.workHandoffForTarget(reference)
     if (handoff === undefined) throw new Error(`unknown work handoff for ${reference}`)
     return handoff
   }
@@ -1416,10 +1418,11 @@ export class WorkModule {
   private async quietAfterReopen(chatId: string): Promise<boolean> {
     const { store, orchestrator } = this.options
     if (!orchestrator.isIdle(chatId) || (this.options.awaitingInput?.()[chatId]?.length ?? 0) > 0) return false
-    const [room, handoff, reopenedAt] = await Promise.all([
-      store.getChat(chatId), store.workHandoffForTarget(chatId), store.chatReopenedAt(chatId),
-    ])
+    const [room, reopenedAt] = await Promise.all([store.getChat(chatId), store.chatReopenedAt(chatId)])
     if (room === undefined || room.kind !== 'project' || room.settledAt !== null || room.archivedAt !== null || reopenedAt === undefined) return false
+    // Read only for a room that can still be quiet: it parses every Session's record, and
+    // the hourly worktree sweep idles settled project chats.
+    const handoff = await store.workHandoffForTarget(chatId)
     if (handoff === undefined || handoff.state !== 'active' || handoff.acceptedAt === null) return false
     // A result to confirm, or a confirmed one whose commit or merge still needs the user, is not quiet.
     if (handoff.goalReport !== undefined && handoff.goalReachedAt !== undefined && handoff.goalConfirmedAt === undefined) return false

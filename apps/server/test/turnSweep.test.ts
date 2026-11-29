@@ -189,4 +189,54 @@ describe('sweepUnterminatedTurns', () => {
     expect(await sweepUnterminatedTurns({ store, agents, onSwept: (n) => (reported = n) })).toBe(0)
     expect(reported).toBe(0)
   })
+
+  it('reads only chats with events since the last clean boot, and reports the rest as waiting on nothing', async () => {
+    const store = createMemoryStore()
+    const project = await store.createProject('Manor')
+    const quiet = await store.createChat({ projectId: project.id })
+    const active = await store.createChat({ projectId: project.id })
+    await store.appendEvent(quiet.id, { type: 'turn_result', turnId: 'turn_1', agentId: 'smith' })
+    await sweepUnterminatedTurns({ store, agents })
+    await store.appendEvent(active.id, { type: 'tool_use', turnId: 'turn_2', agentId: 'smith', tool: 'Bash' })
+
+    const read: string[] = []
+    const inputs = new Map<string, readonly unknown[]>()
+    const watched = { ...store, loadEvents: (chatId: string) => { read.push(chatId); return store.loadEvents(chatId) } }
+    expect(await sweepUnterminatedTurns({ store: watched, agents, onRecoveryInputs: (chatId, events) => inputs.set(chatId, events) })).toBe(1)
+    expect(read).toEqual([active.id])
+    expect(inputs.get(quiet.id)).toEqual([])
+    expect(inputs.size).toBe((await store.listChats()).length)
+  })
+
+  it('keeps the mark while an input waits, so the next boot reads that chat again', async () => {
+    const store = createMemoryStore()
+    const project = await store.createProject('Manor')
+    const quiet = await store.createChat({ projectId: project.id })
+    const asking = await store.createChat({ projectId: project.id })
+    await store.appendEvent(quiet.id, { type: 'turn_result', turnId: 'turn_1', agentId: 'smith' })
+    await sweepUnterminatedTurns({ store, agents })
+    await store.appendEvent(asking.id, { type: 'user_message', text: 'Later.', mentions: [], dispatchState: 'pending' })
+    await sweepUnterminatedTurns({ store, agents })
+
+    const read: string[] = []
+    const inputs = new Map<string, readonly unknown[]>()
+    const watched = { ...store, loadEvents: (chatId: string) => { read.push(chatId); return store.loadEvents(chatId) } }
+    await sweepUnterminatedTurns({ store: watched, agents, onRecoveryInputs: (chatId, events) => inputs.set(chatId, events) })
+    expect(read).toEqual([asking.id])
+    expect(inputs.get(asking.id)).toHaveLength(1)
+  })
+
+  it('reads every chat once the marked event is gone, even when a new chat reuses its position and id', async () => {
+    const store = createMemoryStore()
+    const project = await store.createProject('Manor')
+    const dropped = await store.createChat({ projectId: project.id })
+    const marked = await store.appendEvent(dropped.id, { type: 'turn_result', turnId: 'turn_1', agentId: 'smith' })
+    await sweepUnterminatedTurns({ store, agents })
+    await store.deleteChat(dropped.id)
+    const fresh = await store.createChat({ projectId: project.id })
+    const reused = await store.appendEvent(fresh.id, { type: 'tool_use', turnId: 'turn_2', agentId: 'smith', tool: 'Bash' })
+
+    expect(reused.id).toBe(marked.id)
+    expect(await sweepUnterminatedTurns({ store, agents })).toBe(1)
+  })
 })

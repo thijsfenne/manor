@@ -72,6 +72,8 @@ export function scrubPersistedEvent<T extends DraftEvent | ThreadEvent>(event: T
   return scrub(event) as T
 }
 export type WorkHandoffNote = Extract<DraftEvent, { type: 'system_note' }>
+/** A position in the event log: the newest event when a boot sweep began. */
+export interface TurnSweepMark { seq: number; chatId: string; eventId: string }
 export interface UnresolvedOutboundSubmission {
   chatId: string
   event: Extract<ThreadEvent, { type: 'outbound_draft_submission' }>
@@ -334,6 +336,7 @@ export interface Store {
   deleteChat(chatId: string): Promise<void>
   /** Published proposals, accepted handoffs and unfinished reservations. */
   listWorkHandoffs(): Promise<WorkHandoff[]>
+  getWorkHandoff(handoffId: string): Promise<WorkHandoff | undefined>
   workHandoffForSourceTurn(sourceChatId: string, sourceTurnId: string): Promise<WorkHandoff | undefined>
   workHandoffForTarget(workChatId: string): Promise<WorkHandoff | undefined>
   /** Idempotently reserves one assignment within its source turn. */
@@ -454,6 +457,14 @@ export interface Store {
   deleteSkill(skillId: string): Promise<void>
   loadEvents(chatId: string): Promise<readonly ThreadEvent[]>
   /**
+   * What the boot sweep reads: the chats with an event after the last mark, or every chat
+   * (`chatIds` absent) before the first mark or once the marked event is gone. `through` is
+   * the newest event now, undefined while there is none.
+   */
+  turnSweepScope(): Promise<{ through: TurnSweepMark | undefined; chatIds?: string[] }>
+  /** Once a boot sweep closed everything it read and found no input waiting. */
+  markTurnSweep(through: TurnSweepMark | undefined): Promise<void>
+  /**
    * The thread with where its rewrites stand, read in one go so the two agree.
    * `rewritten` names the events rewritten in place after `since`; it is absent when
    * no `since` was given or when that cannot be told, and the caller then sends the
@@ -469,7 +480,11 @@ export interface Store {
    * transaction so a refused or discarded message never leaves one behind.
    */
   appendEvent(chatId: string, draft: DraftEvent, originals?: readonly DocumentOriginal[]): Promise<ThreadEvent>
-  /** Overwrites one existing event, same id. Used to settle a live compact note. */
+  /**
+   * Overwrites one existing event, same id. Used to settle a live compact note. A rewrite,
+   * here or in `patchEvent`, that leaves something for the boot sweep to close (a pending
+   * input, an open turn) must come with an appended event, or the next boot skips the chat.
+   */
   replaceEvent(chatId: string, event: ThreadEvent): Promise<void>
   /**
    * Rewrites one event from its stored copy in a single transaction, so two writers that

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { legacyNoteSources, notesContext, noteText, reconcileNotes, sourceNote } from '../src/projectNotes.js'
+import { legacyNoteSources, loadNotesEvidence, notesContext, noteText, reconcileNotes, sourceNote } from '../src/projectNotes.js'
+import type { Store } from '../src/store.js'
 import { landedNoteCommit, currentSessionCommits } from '../src/workCompletion.js'
 
 const now = Date.UTC(2026, 9, 17)
@@ -31,6 +32,26 @@ describe('Notes evidence', () => {
     expect(result[3]).toContain('- [x] Export button:')
     expect(result[3]).toContain('Confirmed 2026-10-17')
     expect(result[3]).not.toMatch(/uncommitted|awaiting Confirm/)
+  })
+
+  it('reads the chat of only the Sessions a row names, both of them behind a shared short id', async () => {
+    const handoffs = ['named', 'unnamed', 'aaaaaaaa-first', 'aaaaaaaa-second'].map((id) => handoff(id, { goalConfirmedAt: now }))
+    const read: string[] = []
+    const store = {
+      listWorkHandoffs: async () => handoffs,
+      getChat: async (chatId: string) => { read.push(chatId); return { settledAt: null } },
+      getProject: async () => undefined,
+      loadChatWorktrees: async () => [],
+    } as unknown as Store
+    // The first row names its Session only through a cached source, so attribution comes before the skip.
+    const bare = '- [ ] Export button: uncommitted, awaiting Confirm'
+    const content = [bare, row('aaaaaaaa-first')].join('\n')
+    const evidence = await loadNotesEvidence(store, 'thread', content, now, new Map([[bare, { handoffId: 'named', updatedAt: now }]]))
+    expect(read.sort()).toEqual(['chat-aaaaaaaa-first', 'chat-aaaaaaaa-second', 'chat-named'])
+    const result = reconcileNotes(evidence.rows, evidence.sessions, evidence.git).map(noteText)
+    expect(result[0]).toMatch(/^- \[x\] /)
+    // Two Sessions behind one short id prove nothing, so that row stays open.
+    expect(result[1]).toMatch(/^- \[ \] /)
   })
 
   it('keeps a Confirmed row open while its merge is blocked, and checks it once Git shows it', () => {
