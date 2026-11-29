@@ -38,11 +38,10 @@ export function Standing({
     state === 'waiting' ? (
       <span className="text-[12px] font-medium text-warn">Waiting</span>
     ) : state === 'running' ? (
-      <Icon
-        icon={LoaderCircleIcon}
-        size={STATUS_MARK_SIZE}
-        className="block size-4 flex-none motion-safe:animate-spin-calm"
-      />
+      // The turn sits on a wrapper: the compositor runs it there, see `--animate-spin-calm`.
+      <span className="block size-4 flex-none motion-safe:animate-spin-calm">
+        <Icon icon={LoaderCircleIcon} size={STATUS_MARK_SIZE} className="block size-4" />
+      </span>
     ) : state === 'unread' ? (
       <span className="block size-1.5 rounded-full bg-ok" />
     ) : lastMessageAt === null ? null : (

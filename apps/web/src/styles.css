@@ -329,7 +329,12 @@
   --ease-drift: cubic-bezier(0.3, 0.7, 0.3, 1);
 
   /* A working glyph's turn. Tailwind's own spin rounds once a second, which reads
-     frantic at badge size; same loop, calmer pace. */
+     frantic at badge size; same loop, calmer pace. Put it on an HTML element that
+     wraps the icon, not on the <svg>: Chromium ran this turn on an svg on the main
+     thread, a style recalc and a full-page layerize every frame (four sidebar
+     spinners took the renderer from about 140 to 670 ms/s of main-thread work,
+     measured with scripts/bench-streaming.mjs), while the same turn on a wrapper ran
+     on the compositor alone. */
   --animate-spin-calm: spin-calm 1.5s linear infinite;
 
   @keyframes spin-calm {
@@ -1615,8 +1620,16 @@ input:focus-visible + .checkbox-box {
     overflow-wrap: anywhere;
   }
 
+  /* The resting transform is the animation's end value, so nothing moves. It keeps the
+     word transformed from the frame it mounts until the mark comes off, which happens
+     in a render that lays out new text anyway. Without it the transform drops back to
+     `none` when the animation ends, and that change costs a layout of its own: one
+     extra layout per streamed frame (measured with scripts/bench-streaming.mjs). Only
+     on new words: a transform on every word makes each its own stacking context and
+     triples the cost of every layout. */
   .reveal-word-new {
     animation: reveal-word 220ms var(--ease-arrive);
+    transform: translateY(0);
   }
 }
 

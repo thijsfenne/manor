@@ -10,7 +10,7 @@ import { PlanRing } from './PlanRing'
 const MARK = {
   // Solid, so drawn without a stroke: one would trace the check's cut-out shut.
   completed: { icon: CheckmarkCircleSolidIcon, tone: 'text-muted', text: 'text-muted', said: 'Done. ', stroke: 0 },
-  in_progress: { icon: LoaderCircleIcon, tone: 'text-text motion-safe:animate-spin-calm', text: 'text-text', said: 'In progress. ' },
+  in_progress: { icon: LoaderCircleIcon, tone: 'text-text', text: 'text-text', said: 'In progress. ', spin: true },
   // The step in progress while its turn compacts: still the current step, but still.
   paused: { icon: PauseCircleIcon, tone: 'text-muted', text: 'text-text', said: 'Paused. ' },
   pending: { icon: DashedLineCircleIcon, tone: 'text-muted', text: 'text-text', said: 'To do. ' },
@@ -95,7 +95,10 @@ export function TodoList({ todos, label, title, foldKey }: { todos: readonly Tas
                 >
                   <div className="flex items-start gap-2 pb-1.5">
                     <span className="flex h-[1lh] flex-none items-center" aria-hidden>
-                      <Icon icon={row.icon} size={15} className={row.tone} {...('stroke' in row ? { strokeWidth: row.stroke } : {})} />
+                      {'spin' in row
+                        // The turn sits on a wrapper: the compositor runs it there, see `--animate-spin-calm`.
+                        ? <span className="block size-[15px] motion-safe:animate-spin-calm"><Icon icon={row.icon} size={15} className={`block ${row.tone}`} /></span>
+                        : <Icon icon={row.icon} size={15} className={row.tone} {...('stroke' in row ? { strokeWidth: row.stroke } : {})} />}
                     </span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       <span className="sr-only">{row.said}</span>
