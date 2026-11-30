@@ -191,7 +191,7 @@ export function FileViewer({ files, index, onIndex, onClose }: FileViewerProps) 
       )}
 
       {/* The bottom 64px stay clear for a message box under the strip. */}
-      <div className="flex-none overflow-x-auto overscroll-contain px-6 pt-3 pb-16 [scrollbar-width:none]">
+      <div className="flex-none overflow-x-auto overscroll-contain px-6 pt-3 pb-16 scrollbar-hidden">
         <div className="mx-auto flex w-max gap-1.5 p-0.5">
           {files.map((item, position) => (
             <button

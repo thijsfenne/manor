@@ -282,8 +282,7 @@ function DeliveredPage({ file }: { file: DeliveredFile }) {
  * script (`postMessage` to this window; the sandbox and CSP stay closed). Only messages
  * from this frame's own page count, and every number is clamped, because the page is
  * untrusted. Far off screen the frame unmounts and keeps its last size. A page that would
- * shrink below `MIN_PAGE_SCALE` keeps that scale and scrolls sideways in its box, which
- * then grows by the height of a classic scrollbar so the page's bottom stays in view.
+ * shrink below `MIN_PAGE_SCALE` keeps that scale and scrolls sideways in its box.
  */
 function FittedFrame({ url, title, theme, pageWidth, framed }: {
   url: string
@@ -297,7 +296,6 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
   const frameRef = useRef<HTMLIFrameElement>(null)
   usePageLinks(frameRef)
   const [available, setAvailable] = useState(0)
-  const [scrollbar, setScrollbar] = useState(0)
   const [near, setNear] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [size, setSize] = useState<PageSize>()
@@ -312,10 +310,7 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
   useLayoutEffect(() => {
     const box = boxRef.current
     if (box === null) return
-    const measure = () => {
-      setAvailable(box.clientWidth)
-      setScrollbar(box.offsetHeight - box.clientHeight)
-    }
+    const measure = () => setAvailable(box.clientWidth)
     measure()
     const resize = new ResizeObserver(measure)
     resize.observe(box)
@@ -395,7 +390,7 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
       ref={boxRef}
       className={`relative min-w-0 ${scrolls ? 'overflow-x-auto overflow-y-hidden' : 'overflow-hidden'}`}
       initial={false}
-      animate={{ height: drawn + (scrolls ? scrollbar : 0) }}
+      animate={{ height: drawn }}
       transition={reduceMotion ? { duration: 0 } : DISCLOSURE}
     >
       {available === 0 ? null : (

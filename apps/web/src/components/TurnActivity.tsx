@@ -440,7 +440,7 @@ function ActivityScroll({ children, revision, followEnd }: { children: ReactNode
       <ol
         ref={scroller}
         data-activity-scroller
-        className="flex max-h-[264px] list-none flex-col gap-1 overflow-y-auto py-1 pr-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex max-h-[264px] list-none flex-col gap-1 scrollbar-hidden overflow-y-auto py-1 pr-2"
         onScroll={sync}
       >
         {children}

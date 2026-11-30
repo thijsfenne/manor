@@ -78,7 +78,7 @@ export function ReminderCalendar({
                     >
                       {Number(day.slice(8))}
                     </span>
-                    <div className="flex min-h-0 flex-col gap-0.5 overflow-y-auto [scrollbar-width:none]">
+                    <div className="flex min-h-0 flex-col gap-0.5 scrollbar-hidden overflow-y-auto">
                       {items.map((reminder) => {
                         const list = lists.find((candidate) => candidate.id === reminder.listId)
                         const selected = reminder.id === selectedId

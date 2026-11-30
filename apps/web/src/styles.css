@@ -880,98 +880,39 @@ pre,
 }
 
 /*
- * A scroller with no bar, for a strip where even a passing bar would cover what it
- * holds: a tab row, the decision dock. Both properties are needed: `scrollbar-width` is the standard one, the
- * `-webkit-` pseudo-element is what Safari reads. Scrolling itself is untouched, and
- * so is the keyboard: the element keeps its own focusability and its scroll keys.
+ * No scroller draws a native bar: Chromium draws a styled bar as a classic one that takes
+ * its width from the content once a list scrolls. `scrollbars.ts` floats one thin thumb
+ * over the edge of the scroller the user moves instead, and fades it out a second after.
+ * Both properties are needed: `scrollbar-width` is the standard one, the `-webkit-`
+ * pseudo-element is what Safari reads. Scrolling itself and the keyboard are untouched.
+ *
+ * `scrollbar-hidden` marks a strip where even a passing thumb would cover what it holds
+ * (a tab row, the decision dock); `scrollbars.ts` never shows one there.
  */
-.scrollbar-hidden {
-  scrollbar-width: none;
-}
-
-.scrollbar-hidden::-webkit-scrollbar {
-  display: none;
-}
-
-/*
- * Every other scroller's bar: no track, a thin rounded thumb inset from the edge, shown
- * only while the user scrolls. `scrollbars.ts` sets `data-scrollbar="on"` on the scroller
- * the user moves and `off` a second after it stops, and the thumb fades out from there.
- * Resting the pointer on the thumb's spot shows it a shade stronger, also while it is
- * dragged, so a hidden bar can still be grabbed. The thumb mixes the text colour into
- * nothing, so each theme in light and dark gets a quiet bar without its own token.
- *
- * The fade animates a registered colour property, because Chromium does not animate the
- * scrollbar pseudo-elements themselves. A keyframe rather than a transition, so a
- * scroller's own `transition-*` utility does not cut it short. Every element resets the
- * property, so a nested scroller does not light up with the one around it.
- *
- * Chromium, which the desktop shell runs, draws the `-webkit-` rules: a 10px bar whose
- * thumb keeps a 2px transparent border, so 6px shows. Chromium ignores those rules on
- * any element that sets `scrollbar-width` or `scrollbar-color`, which is why the
- * standard pair is only for engines without the thumb pseudo-element. That same rule keeps
- * `scrollbar-hidden` and `[scrollbar-width:none]` hidden here. A classic bar keeps its
- * 10px gutter while hidden; only an overlay bar could give it back, and styled bars are
- * never overlay bars.
- *
- * Layered, so a component's own scrollbar utility still wins.
- */
-@property --scrollbar-thumb {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
-}
-
 @layer base {
   * {
-    --scrollbar-thumb: transparent;
-  }
-
-  [data-scrollbar='on'] {
-    --scrollbar-thumb: color-mix(in srgb, var(--color-text) 16%, transparent);
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    [data-scrollbar='off'] {
-      animation: scrollbar-fade 300ms var(--ease-fade);
-    }
+    scrollbar-width: none;
   }
 
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-    background: transparent;
-  }
-
-  ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-
-  ::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: 9999px;
-    background: var(--scrollbar-thumb) padding-box;
-  }
-
-  ::-webkit-scrollbar-thumb:hover,
-  ::-webkit-scrollbar-thumb:active {
-    background-color: color-mix(in srgb, var(--color-text) 30%, transparent);
-  }
-
-  /* Without the thumb pseudo-element the bar cannot be grabbed while hidden, so it stays. */
-  @supports not selector(::-webkit-scrollbar-thumb) {
-    * {
-      scrollbar-width: thin;
-      scrollbar-color: color-mix(in srgb, var(--color-text) 16%, transparent) transparent;
-    }
+    display: none;
   }
 }
 
-@keyframes scrollbar-fade {
-  from {
-    --scrollbar-thumb: color-mix(in srgb, var(--color-text) 16%, transparent);
-  }
+/*
+ * The thumb mixes the text colour into nothing, so each theme in light and dark gets a
+ * quiet bar without its own token. `scrollbars.ts` sets its place and opacity; it takes no
+ * pointer events, so it never covers what lies beneath it.
+ */
+.overlay-scrollbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-text) 16%, transparent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /*
