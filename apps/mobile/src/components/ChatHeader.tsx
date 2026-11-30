@@ -157,7 +157,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
               </View>
             </GlassPressable>
           </View>
-          <GlassIconButton accessibilityLabel="Files" icon={Files01Icon} onPress={dm.onFiles} />
+          <GlassIconButton accessibilityLabel="Library" icon={Files01Icon} onPress={dm.onFiles} />
         </View>
       </View>
     )

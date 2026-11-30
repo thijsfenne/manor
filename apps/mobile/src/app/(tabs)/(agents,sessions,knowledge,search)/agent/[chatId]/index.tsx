@@ -98,7 +98,7 @@ function AgentPage({ agent, chatId }: { agent: AgentConfig; chatId: string }) {
         </View>
 
         <View style={styles.group}>
-          <Row icon={Files01Icon} label="Files" onPress={() => router.push({ pathname: '/files/[chatId]', params: { chatId } })} />
+          <Row icon={Files01Icon} label="Library" onPress={() => router.push({ pathname: '/files/[chatId]', params: { chatId } })} />
           <Row icon={Clock01Icon} label="Scheduled tasks" onPress={() => openList('tasks')} value={holdings.tasks.length === 0 ? 'None yet' : `${tasksOn} on`} />
           <Row icon={BoxIcon} label="Skills" onPress={() => openList('skills')} value={`${holdings.skills.length} on`} />
           <Row icon={ConnectIcon} label="Connectors" last onPress={() => openList('connectors')} value={`${holdings.connectors.length} on`} />

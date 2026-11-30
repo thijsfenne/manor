@@ -86,7 +86,13 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
     () => filterDmFiles(files ?? [], filter).filter((file) => needle === '' || file.name.toLowerCase().includes(needle)),
     [files, filter, needle],
   )
-  const viewIndex = viewing === null ? -1 : listed.findIndex((file) => file.id === viewing)
+  // The full-screen grid's All splits by kind, so pictures and documents each get their rows.
+  const groups = grid && filter === 'all'
+    ? [{ label: 'Media', files: filterDmFiles(listed, 'media') }, { label: 'Files', files: filterDmFiles(listed, 'files') }].filter((group) => group.files.length > 0)
+    : groupDmFiles(listed, now)
+  // The viewer steps through the files in the order the groups show them.
+  const ordered = groups.flatMap((group) => group.files)
+  const viewIndex = viewing === null ? -1 : ordered.findIndex((file) => file.id === viewing)
 
   const authorOf = (file: DmFile): { name: string; face: ReactNode } => {
     if (file.agentId === undefined) {
@@ -127,8 +133,8 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
         {listed.length > 0 ? null
           : needle !== '' ? <p className="m-0 text-[14px] text-dim">No files match.</p>
           : filter !== 'all' ? <p className="m-0 text-[14px] text-dim">{DM_FILTER_EMPTY[filter]}</p> : null}
-        {groupDmFiles(listed, now).map((group) => {
-          const limit = shown[group.label] ?? (grid ? GRID_COLUMNS : DM_FILES_SHOWN)
+        {groups.map((group) => {
+          const limit = shown[group.label] ?? (grid ? GRID_PAGE : DM_FILES_SHOWN)
           return (
             <section key={group.label} className="flex flex-col gap-1.5" aria-label={group.label}>
               <span className="pl-0.5 text-meta font-medium text-dim">{group.label}</span>
@@ -150,7 +156,7 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
                   <button
                     type="button"
                     className={`col-span-full flex min-h-[34px] w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-label text-muted outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${grid ? '' : 'hover:bg-user-bg'}`}
-                    onClick={() => setShown((current) => ({ ...current, [group.label]: limit + (grid ? GRID_COLUMNS * 3 : DM_FILES_MORE) }))}
+                    onClick={() => setShown((current) => ({ ...current, [group.label]: limit + (grid ? GRID_PAGE : DM_FILES_MORE) }))}
                   >
                     Show more
                   </button>
@@ -163,15 +169,16 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
       </div>
       {viewIndex < 0 ? null : (
         <Suspense fallback={null}>
-          <FileViewer files={listed} index={viewIndex} onIndex={(index) => setViewing(listed[index]?.id ?? null)} onClose={() => setViewing(null)} />
+          <FileViewer files={ordered} index={viewIndex} onIndex={(index) => setViewing(ordered[index]?.id ?? null)} onClose={() => setViewing(null)} />
         </Suspense>
       )}
     </>
   )
 }
 
-/** The full-screen grid fills whole rows: one row per group, three more per Show more. */
+/** The full-screen grid fills whole rows: three per group, three more per Show more. */
 const GRID_COLUMNS = 6
+const GRID_PAGE = GRID_COLUMNS * 3
 
 /** One file in the full-screen grid: the picture or the type glyph above its name; a click opens the viewer. */
 function FileTile({ file, onOpen }: { file: DmFile; onOpen: () => void }) {

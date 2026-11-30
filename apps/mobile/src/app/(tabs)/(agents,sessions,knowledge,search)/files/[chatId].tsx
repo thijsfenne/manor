@@ -34,7 +34,7 @@ function DmFiles() {
   }, [live, getDmFiles, chatId]))
 
   return (
-    <SectionScaffold onBack={back} title="Files">
+    <SectionScaffold onBack={back} title="Library">
       <FileLibrary
         agents={workspace.agents}
         name={name}

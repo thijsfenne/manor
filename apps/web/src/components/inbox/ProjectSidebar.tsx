@@ -19,7 +19,7 @@ type OverviewProps = Parameters<typeof ProjectSessionsOverview>[0]
 
 const TABS: { id: ProjectSidebarTab; label: string }[] = [
   { id: 'sessions', label: 'Sessions' },
-  { id: 'files', label: 'Files' },
+  { id: 'files', label: 'Library' },
   { id: 'context', label: 'Context' },
 ]
 
@@ -75,19 +75,20 @@ export interface ProjectSidebarProps {
   readyRowOf: (row: SessionOverviewRow) => WorkHandoffRow | undefined
   resultActions: WorkResultActions
   readiness: SessionReadiness
-  /** The Files and Context tabs, each told whether it is full screen, what to search, and when to reload. */
+  /** The Library and Context tabs, each told whether it is full screen, what to search, and when to reload. */
   files: (options: { grid: boolean; query: string }) => ReactNode
   context: (refresh: number) => ReactNode
 }
 
 /**
- * A project thread's sidebar (2026-11-30): Sessions, Files and Context behind one door,
- * the tabs in its header. All three go full screen over the thread; Sessions and Files
+ * A project thread's sidebar (2026-11-30): Sessions, Library and Context behind one door,
+ * the tabs in its header. All three go full screen over the thread; Sessions and Library
  * search, Context refreshes. A Session beside the thread enters full screen from its own
  * header. Its open state and last tab are kept per thread (`chatCollapsed`), full screen is not.
  */
 export function ProjectSidebar({ threadId, full, onFull, detail, onClose, overview, overviewProps, readyRowOf, resultActions, readiness, files, context }: ProjectSidebarProps) {
   const [tab, setTab] = useSidebarTab(threadId)
+  const searchLabel = tab === 'sessions' ? 'Search Sessions' : 'Search library'
   // The pane remounts as it moves between beside, full screen and the list beside a
   // Session, so a search outlives those moves here, for the app session only.
   const [query, setQueryState] = useState(() => openSearches.get(threadId) ?? null)
@@ -127,7 +128,7 @@ export function ProjectSidebar({ threadId, full, onFull, detail, onClose, overvi
         {tab === 'context' ? (
           <IconButton icon={RefreshIcon} label="Refresh context" onClick={() => setRefresh((value) => value + 1)} />
         ) : (
-          <IconButton icon={Search01Icon} label={`Search ${tab}`} selected={searching} onClick={() => {
+          <IconButton icon={Search01Icon} label={searchLabel} selected={searching} onClick={() => {
             setFocusSearch(!searching)
             setQuery(searching ? null : '')
           }} />
@@ -155,8 +156,8 @@ export function ProjectSidebar({ threadId, full, onFull, detail, onClose, overvi
             <input
               autoFocus={focusSearch}
               value={query}
-              placeholder={tab === 'sessions' ? 'Search Sessions' : 'Search files'}
-              aria-label={tab === 'sessions' ? 'Search Sessions' : 'Search files'}
+              placeholder={searchLabel}
+              aria-label={searchLabel}
               className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-text outline-none placeholder:text-dim"
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {

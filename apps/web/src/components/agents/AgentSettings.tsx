@@ -53,7 +53,7 @@ const PAGE_TITLES: Record<Exclude<Page, 'root'>, string> = {
   face: 'Face',
   instructions: 'Instructions',
   memory: 'Memory',
-  files: 'Files',
+  files: 'Library',
   skills: 'Skills',
   connections: 'Connectors',
   subagents: 'Subagents',
@@ -453,7 +453,7 @@ function RootPage({ draft, agent, registry, notes, taskCount, hasFiles, pin, onP
       <Group title="Knows">
         <Row icon={File01Icon} label="Instructions" value={`${lines} ${lines === 1 ? 'line' : 'lines'}`} onClick={() => open('instructions')} />
         <Row icon={Book02Icon} label="Memory" value={notesValue(draft.memoryScope, notes)} onClick={() => open('memory')} />
-        {hasFiles ? <Row icon={Files01Icon} label="Files" onClick={() => open('files')} /> : null}
+        {hasFiles ? <Row icon={Files01Icon} label="Library" onClick={() => open('files')} /> : null}
         <Row icon={BoxIcon} label="Skills" value={`${draft.skillIds?.length ?? 0} on`} onClick={() => open('skills')} />
         <Row icon={ConnectIcon} label="Connectors" value={`${attachedServers(draft, registry).length} on`} onClick={() => open('connections')} />
       </Group>
