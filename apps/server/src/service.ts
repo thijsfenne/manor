@@ -1319,7 +1319,9 @@ export class ManorService {
         if (!checked.success) {
           const issue = checked.error.issues[0]
           const where = issue?.path.length ? `${issue.path.join('.')}: ` : ''
-          reply({ type: 'notice', kind: 'error', text: `${where}${issue?.message ?? 'invalid rules'}` })
+          // A bad rule key comes wrapped; its own issue says what is wrong with it.
+          const reason = issue?.code === 'invalid_key' ? issue.issues[0]?.message ?? issue.message : issue?.message
+          reply({ type: 'notice', kind: 'error', text: `${where}${reason ?? 'invalid rules'}` })
           return
         }
         const saved = await autoRules.write(checked.data)

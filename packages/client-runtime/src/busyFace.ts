@@ -587,9 +587,31 @@ function snug(head: Head) {
     const { seconds } = moveInfo(id)
     return Array.from({ length: Math.ceil(seconds * 20) + 1 }, (_, i) => poseAt(id, Math.min(seconds, i / 20))).filter((pose) => !turned(pose))
   })
-  const fits = (drawn: number) => poses.every((pose) => eyesAt(head, pose, 1, drawn).every((eye) => eyeReach({ ...eye, a: eye.a + SNUG_ROOM, b: eye.b + SNUG_ROOM }).every((point) => inside(head.core, point))))
+  // A disk about the centre that touches no edge lies wholly inside the core, so a point in
+  // it needs no walk round the outline. Most eye points are there; only those near the edge walk.
+  const [cx, cy] = head.c
+  const clear = inside(head.core, head.c) ? Math.min(...head.core.map((point, i) => edgeDistance(head.c, point, head.core[(i + 1) % head.core.length]!))) - 1e-9 : 0
+  const within = (point: Pair) => Math.hypot(point[0] - cx, point[1] - cy) < clear || inside(head.core, point)
+  const holds = (pose: Pose, drawn: number) => eyesAt(head, pose, 1, drawn).every((eye) => eyeReach({ ...eye, a: eye.a + SNUG_ROOM, b: eye.b + SNUG_ROOM }).every(within))
+  // A step that fails usually fails on the pose the step before failed on, so that one goes first.
+  let lastMiss = 0
+  const fits = (drawn: number) => {
+    if (poses.length > 0 && !holds(poses[lastMiss]!, drawn)) return false
+    const miss = poses.findIndex((pose) => !holds(pose, drawn))
+    if (miss === -1) return true
+    lastMiss = miss
+    return false
+  }
   for (let step = 20; step > SNUGGEST * 20; step -= 1) if (fits(step / 20)) return step / 20
   return SNUGGEST
+}
+
+/** How far a point lies from the segment between two others. */
+function edgeDistance([x, y]: Pair, [ax, ay]: Pair, [bx, by]: Pair) {
+  const [dx, dy] = [bx - ax, by - ay]
+  const length = dx * dx + dy * dy
+  const u = length === 0 ? 0 : clamp(((x - ax) * dx + (y - ay) * dy) / length, 0, 1)
+  return Math.hypot(x - (ax + u * dx), y - (ay + u * dy))
 }
 
 /**

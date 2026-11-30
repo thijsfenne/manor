@@ -1,7 +1,7 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 const responseSchema = z.object({
-  answers: z.record(z.object({
+  answers: z.record(z.string(), z.object({
     type: z.literal('choice'),
     choice: z.string(),
     confidence: z.number().min(0).max(1),

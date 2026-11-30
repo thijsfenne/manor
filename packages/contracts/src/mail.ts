@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 /**
  * The Mail door: a triage place for the user's Inbox, not a mail client. The host reads

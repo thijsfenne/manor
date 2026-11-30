@@ -1,8 +1,8 @@
-import type { BrowserToolName } from '@manor/contracts'
-import { z } from 'zod'
+import { UrlStringSchema, type BrowserToolName } from '@manor/contracts'
+import { z } from 'zod/v4'
 
 const Page = z.object({
-  url: z.string().url(),
+  url: UrlStringSchema,
   title: z.string(),
   visibleText: z.string(),
   focusedSelector: z.string().nullable().optional(),

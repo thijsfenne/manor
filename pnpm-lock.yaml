@@ -247,7 +247,7 @@ importers:
         specifier: ^8.18.0
         version: 8.21.2
       zod:
-        specifier: ^3.24.0
+        specifier: ^3.25.0
         version: 3.25.76
     devDependencies:
       '@huggingface/transformers':
@@ -631,7 +631,7 @@ importers:
   packages/contracts:
     dependencies:
       zod:
-        specifier: ^3.24.0
+        specifier: ^3.25.0
         version: 3.25.76
     devDependencies:
       '@types/node':

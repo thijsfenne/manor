@@ -197,21 +197,42 @@ export function claimFlight(motion: ArrivalMotion, rowKey: string) {
 export const FIELD_FLIGHT_MS = FLIGHT_END_MS
 
 /**
+ * The slide alone, as one style the whole list shares. A row that did not arrive carries
+ * nothing else, so it takes this instead of setting up motion of its own on every mount.
+ */
+export function useSlideStyle(motion: ArrivalMotion | undefined) {
+  const slide = motion?.slide
+  return useAnimatedStyle(() => ({ transform: [{ translateY: slide?.get() ?? 0 }] }))
+}
+
+/**
  * One transcript row in a DM. It carries the chat's slide, and when it arrived it fades
  * in (`fade`) or comes up from the field (`send`). The arrival is read once, on mount:
- * a row that scrolls out and back later just appears.
+ * a row that scrolls out and back later just appears, with `slideStyle` alone.
  */
-export function ArrivalRow({ motion, rowKey, arrival, still, children }: {
+export function ArrivalRow({ motion, slideStyle, rowKey, arrival, still, children }: {
   motion: ArrivalMotion
+  /** From `useSlideStyle`, once per list. */
+  slideStyle: ReturnType<typeof useSlideStyle>
   rowKey: string
   arrival: Arrival | undefined
   still: boolean
   children: ReactNode
 }) {
   const [arrived] = useState(arrival)
-  const appear = useSharedValue(arrived === undefined ? 1 : 0)
+  if (arrived === undefined) return <Animated.View style={[styles.row, slideStyle]}>{children}</Animated.View>
+  return <MovingRow arrived={arrived} motion={motion} rowKey={rowKey} still={still}>{children}</MovingRow>
+}
+
+function MovingRow({ motion, rowKey, arrived, still, children }: {
+  motion: ArrivalMotion
+  rowKey: string
+  arrived: Arrival
+  still: boolean
+  children: ReactNode
+}) {
+  const appear = useSharedValue(0)
   useEffect(() => {
-    if (arrived === undefined) return undefined
     if (arrived === 'fade' || still) {
       // Opacity only, so it stays under Reduce Motion, which asks for this fade instead of travel.
       appear.set(withDelay(still ? 0 : FADE_DELAY_MS, withTiming(1, { duration: still ? STILL_FADE_MS : FADE_MS, reduceMotion: ReduceMotion.Never })))

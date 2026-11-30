@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { MAIL_LABELS, MAIL_REASON_MAX, MailLabelSchema, type AttachedMcpServer, type MailLabel } from '@manor/contracts'
 import type { McpToolServer } from './stdio.js'
 

@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 /**
  * Pairing a phone or a browser with the Mac. Settings on the Mac makes a one-time code
@@ -19,13 +19,13 @@ export const DeviceTokenSchema = z.string().regex(/^[0-9a-f-]{36}\.[A-Za-z0-9_-]
 export const DeviceNameSchema = z.string().trim().min(1).max(80)
 
 export const PairRedeemRequestSchema = z.object({ code: PairingCodeSchema, name: DeviceNameSchema })
-export const PairRedeemResponseSchema = z.object({ token: DeviceTokenSchema, deviceId: z.string().uuid() })
+export const PairRedeemResponseSchema = z.object({ token: DeviceTokenSchema, deviceId: z.guid() })
 /** `GET /pair/device` with the token as a bearer: who the server takes this device for. */
-export const PairDeviceResponseSchema = z.object({ deviceId: z.string().uuid(), name: z.string() })
+export const PairDeviceResponseSchema = z.object({ deviceId: z.guid(), name: z.string() })
 export const PairErrorSchema = z.object({ error: z.string() })
 
 export const PairedDeviceSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   pairedAt: z.number().int().nonnegative(),
   lastSeenAt: z.number().int().nonnegative().nullable(),

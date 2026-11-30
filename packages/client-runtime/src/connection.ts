@@ -88,15 +88,26 @@ export const connectionBackoffMs = (attempt: number): number =>
   Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** attempt)
 
 /**
- * Asks the server for each directory after the first as a patch. Web and the phone
+ * Asks the server for each directory after the first as a patch, and names the listing
+ * this client already holds, so a reconnect is patched from it too. Web and the phone
  * both open their socket here, so they opt in together; a build from before this
  * keeps getting whole listings.
  */
-function socketUrl(url: string, token: string | null): string {
+function socketUrl(url: string, token: string | null, since: string | undefined): string {
   const target = new URL(url)
   if (token !== null && token !== '') target.searchParams.set('token', token)
   target.searchParams.set('directory', 'patch')
+  if (since !== undefined) target.searchParams.set('since', since)
   return target.toString()
+}
+
+function isDirectoryFrame(raw: string): boolean {
+  try {
+    const type: unknown = (JSON.parse(raw) as { type?: unknown }).type
+    return type === 'directory' || type === 'directory_patch'
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -201,6 +212,18 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   const held = new Set<string>()
   // Not cleared with the socket: a position is what makes a copy from before a reconnect usable.
   const synced = new Map<string, EventSync>()
+  // The last whole listing delivered, kept across sockets for the same reason. The server
+  // patches against it, and the listing a patch rebuilds goes on as an ordinary
+  // `directory`.
+  let directory: DirectoryMessage | undefined
+  const wholeDirectory = (message: ServerMessage): ServerMessage => {
+    if (message.type === 'directory_patch' && directory !== undefined) {
+      directory = applyDirectoryPatch(directory, message)
+      return directory
+    }
+    if (message.type === 'directory') directory = message
+    return message
+  }
 
   const show = (status: ConnectionStatus) => {
     if (status === shown) return
@@ -252,26 +275,12 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     let opened = false
     let socket: SocketAdapter
     try {
-      socket = options.sockets.create(socketUrl(options.url, token))
+      socket = options.sockets.create(socketUrl(options.url, token, directory?.listing))
     } catch {
       retryLater()
       return
     }
     activeSocket = socket
-
-    // The last whole listing this socket delivered. The server patches against it, and
-    // the listing a patch rebuilds goes on as an ordinary `directory`. A patch with no
-    // listing under it cannot be read, like any other frame outside the contract.
-    let directory: DirectoryMessage | undefined
-    const wholeDirectory = (message: ServerMessage): ServerMessage | null => {
-      if (message.type === 'directory_patch') {
-        if (directory === undefined) return null
-        directory = applyDirectoryPatch(directory, message)
-        return directory
-      }
-      if (message.type === 'directory') directory = message
-      return message
-    }
 
     // The retry is set before callers hear of the loss, so a reconnect or dispose they
     // run in `onClose` cancels it.
@@ -317,11 +326,21 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       if (disposed || activeSocket !== socket || typeof frame.data !== 'string') return
       heard()
       const parsed = parseServerMessage(frame.data)
+      if (parsed?.type === 'directory_patch' && directory === undefined) {
+        // A patch with no listing under it cannot be read. Only the sidebar is behind, so
+        // the chat copies stay; the next socket brings the listing whole.
+        options.onInvalidMessage?.(frame.data)
+        return
+      }
       const message = parsed === null ? null : wholeDirectory(withMediaOrigin(parsed, options.url))
       if (message === null) {
         // It may have been some chat's event, so no copy can be trusted to be whole.
         held.clear()
         synced.clear()
+        // A listing or patch this client could not read leaves its copy behind the
+        // server's. Patching it further, or naming it on the next socket, would keep
+        // that gap for good, so the copy goes and the next socket asks for it whole.
+        if (isDirectoryFrame(frame.data)) directory = undefined
         options.onInvalidMessage?.(frame.data)
         return
       }

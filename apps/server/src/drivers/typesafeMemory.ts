@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import type { MemoryRowRanker } from '../structuredMemory.js'
 
 export const TYPESAFE_MEMORY_THRESHOLD = 0.75
@@ -10,7 +10,7 @@ export function createTypesafeMemoryRanker(apiKey: string | undefined): MemoryRo
 
 const responseSchema = z.object({
   model: z.string(),
-  answers: z.record(z.object({ type: z.literal('noul'), noul: z.number().min(0).max(1) })),
+  answers: z.record(z.string(), z.object({ type: z.literal('noul'), noul: z.number().min(0).max(1) })),
   usage: z.object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() }),
 })
 

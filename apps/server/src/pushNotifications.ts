@@ -1,6 +1,6 @@
 import { plainNotificationText, plainPreview } from '@manor/client-runtime/plain-preview'
 import { COMPLETION_NOTICE_FLOOR_MS, type AgentConfig, type Chat, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { NEW_CHAT_TITLE } from './chatTitle.js'
 import type { DesktopPresence } from './desktopPresence.js'
 import type { Store } from './store.js'

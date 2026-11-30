@@ -50,14 +50,15 @@ export function withActivity(
   chatId: string,
   next: ChatActivity,
 ): Record<string, ChatActivity> {
-  const current = activity[chatId]
+  // A chat with no entry reads as idle, so an idle entry for it changes nothing but the
+  // map's identity, and that identity is what every list is memoized on.
+  const current = activity[chatId] ?? IDLE
   // Every field, not just the two the sidebar draws. `runStartedAt` and `sawStart`
   // change without the dot changing — a `turn_state: running` for a turn a delta had
   // already registered moves both and neither of the others — and an early-out blind
   // to them silently kept the old values, which is a run that can never be announced.
   // `awaitingInput` is the same trap: a question lands mid-run and moves nothing else.
   if (
-    current &&
     current.unread === next.unread &&
     current.runStartedAt === next.runStartedAt &&
     current.sawStart === next.sawStart &&

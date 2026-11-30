@@ -1,4 +1,5 @@
-import { z } from 'zod'
+import { UrlStringSchema } from '@manor/contracts'
+import { z } from 'zod/v4'
 import type { BrowserActor, BrowserBroker } from './browserBroker.js'
 import { EffectDeclinedError, type EffectBroker } from './effectBroker.js'
 import { BROWSER_FILL_LOGIN_TOOL } from './effectPolicy.js'
@@ -16,7 +17,7 @@ export type LoginFillResult =
 const Lookup = z.object({
   tabId: z.string(),
   pageId: z.number(),
-  origin: z.string().url(),
+  origin: UrlStringSchema,
   login: z.object({ id: z.string(), username: z.string() }).optional(),
   passwordField: z.boolean(),
 })

@@ -107,6 +107,10 @@ test('Slack formatting refuses unsupported nodes, empty content and oversized do
   assert.equal(SlackRichTextSchema.safeParse(document([{ type: 'actions', elements: [] }])).success, false)
   assert.equal(SlackRichTextSchema.safeParse(document([{ type: 'rich_text_quote', elements: [{ type: 'text', text: ' ' }] }])).success, false)
   assert.equal(SlackRichTextSchema.safeParse(document([section([{ type: 'link', url: 'javascript:alert(1)' }])])).success, false)
+  // A link is checked and kept as written: a leading space fails the scheme check, and an accepted address is not rewritten.
+  assert.equal(SlackRichTextSchema.safeParse(document([section([{ type: 'link', url: ' https://a.test' }])])).success, false)
+  const kept = SlackRichTextSchema.parse(document([section([{ type: 'link', url: 'HTTPS://A.test/x y' }])]))
+  assert.equal(JSON.stringify(kept).includes('HTTPS://A.test/x y'), true)
   assert.equal(SlackRichTextSchema.safeParse(document([section([{ type: 'text', text: 'a'.repeat(10_001) }, { type: 'text', text: 'b'.repeat(10_001) }])])).success, false)
   assert.equal(SlackRichTextSchema.safeParse(document([{ type: 'rich_text_list', style: 'ordered', offset: -1, elements: [section([{ type: 'text', text: 'Hi' }])] }])).success, false)
 })
@@ -147,7 +151,7 @@ test('a session answer stored under an older word for the user reads as the user
   }
 })
 
-import { applyDirectoryPatch, diffDirectory, type Chat, type DirectoryMessage, type Project, type SubagentSummary, type WorkHandoff } from './index.js'
+import { applyDirectoryPatch, diffDirectory, directoryMarks, type Chat, type DirectoryMessage, type Project, type SubagentSummary, type WorkHandoff } from './index.js'
 
 const listedProject: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project' }
 const listedChat = (id: string, extra: Partial<Chat> = {}): Chat => ({
@@ -174,7 +178,7 @@ const listing: DirectoryMessage = {
   runningTurns: { a: ['t'] },
 }
 const rebuilt = (base: DirectoryMessage, next: DirectoryMessage) => {
-  const patch = diffDirectory(base, next)
+  const patch = diffDirectory(directoryMarks(base), next)
   const whole = applyDirectoryPatch(base, patch)
   assert.deepEqual(whole, next)
   return { patch, whole }

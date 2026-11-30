@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 /**
  * The Connectors page's Composio marketplace: the app catalogue, which apps are

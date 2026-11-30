@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import type { ProviderUsage, UsageWindow } from '@manor/contracts'
 import { childProcessEnv } from '../childEnv.js'
 import type { ChildLike } from './claudeDriver.js'

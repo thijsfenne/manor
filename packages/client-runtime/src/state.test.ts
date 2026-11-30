@@ -1,6 +1,7 @@
 import { MAX_SESSION_DIFF_FILES, type AgentConfig, type Chat, type Routine, type ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
+  activityOf,
   askMoreMyMindObjects,
   askMyMindObjects,
   clearArtifactRequest,
@@ -1520,7 +1521,7 @@ describe('leaving a chat on the phone', () => {
 
   it('gives up the selection, so a turn that ends afterwards shows unread', () => {
     const open = { ...emptyWorkspace, openChatId: 'dm_1' }
-    expect(reduce(open, done).activity.dm_1?.unread).toBe(false)
+    expect(activityOf(reduce(open, done), 'dm_1').unread).toBe(false)
 
     const left = leaveChat(open, 'dm_1')
     expect(left.openChatId).toBeNull()
@@ -1535,6 +1536,10 @@ describe('leaving a chat on the phone', () => {
 })
 
 describe('the state the lists read', () => {
+  it('keeps the activity map when a chat with no activity is opened', () => {
+    expect(selectChat(emptyWorkspace, 'dm_1').activity).toBe(emptyWorkspace.activity)
+  })
+
   it('holds still through a streamed text frame and moves with a slice a list reads', () => {
     const listedOf = createListedState()
     const open = reduce(emptyWorkspace, { type: 'snapshot', chatId: 'dm_1', events: [], usage: {} })

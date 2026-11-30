@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { SecretDestinationSchema, type UserInputQuestion } from '@manor/contracts'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { childProcessEnv } from './childEnv.js'
 import { isSignallableGroupPid, terminateCliTree } from './drivers/childTermination.js'
 import type { InteractionBroker } from './interactionBroker.js'

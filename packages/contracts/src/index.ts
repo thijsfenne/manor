@@ -1,6 +1,6 @@
 export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, clampsEffort } from './runtimeCatalog.js'
 import { CATALOG_DRIVERS, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 export * from './pairing.js'
 import { PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
 export * from './slackRichText.js'
@@ -32,6 +32,8 @@ import {
   SetComposioKeyMessageSchema,
 } from './composioApps.js'
 export * from './directoryPatch.js'
+export { UrlStringSchema } from './urlString.js'
+import { UrlStringSchema } from './urlString.js'
 import { SlackRichTextSchema, type SlackRichText } from './slackRichText.js'
 import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME } from './vaultImages.js'
 
@@ -1827,7 +1829,7 @@ export const OutboundDraftThreadSchema = z.object({
     text: z.string().max(OUTBOUND_DRAFT_BODY_MAX),
   }).strict(),
   earlierCount: z.number().int().nonnegative().max(10_000),
-  openUrl: z.string().url().max(2_000).optional(),
+  openUrl: UrlStringSchema.max(2_000).optional(),
 }).strict()
 export type OutboundDraftThread = z.infer<typeof OutboundDraftThreadSchema>
 
@@ -1986,7 +1988,7 @@ export const OutboundDraftSubmissionEventSchema = z.object({
   agentId: z.string(),
   turnId: z.string(),
   draftId: z.string().min(1).max(120),
-  submissionId: z.string().uuid(),
+  submissionId: z.guid(),
   status: z.enum(['started', 'failed', 'uncertain', 'delivered']),
   delivery: z.enum(['recorded', 'delivered']).optional(),
   message: z.string().optional(),
@@ -3541,7 +3543,7 @@ export const SessionRepoSchema = z.object({
   uncommitted: z.array(SessionFileStatSchema).max(MAX_SESSION_DIFF_FILES),
   // The repository the branch pushes to, `owner/repo` on a known host and the folder's
   // name otherwise, with its web page where there is one. Never carries credentials.
-  remote: z.object({ name: z.string().max(300), url: z.string().url().max(2_000).optional() }).optional(),
+  remote: z.object({ name: z.string().max(300), url: UrlStringSchema.max(2_000).optional() }).optional(),
 })
 export type SessionRepo = z.infer<typeof SessionRepoSchema>
 
@@ -4331,7 +4333,7 @@ export const ReminderChangesSchema = z.object({
   due: ReminderDueSchema.nullable().optional(),
   flagged: z.boolean().optional(),
   priority: ReminderPrioritySchema.optional(),
-  url: z.string().trim().url().max(2_000).optional(),
+  url: z.string().trim().pipe(UrlStringSchema.max(2_000)).optional(),
   tags: z.array(z.string().trim().min(1).max(100)).max(50).optional(),
   repeat: ReminderRepeatSchema.omit({ custom: true }).nullable().optional(),
   assigneeId: z.string().min(1).nullable().optional(),
@@ -4601,7 +4603,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // A one-time pairing link; the reply `pairing_link` goes to the asking socket only.
   z.object({ type: z.literal('create_pairing_link'), ...optionalRequestId }),
   // Forgets one paired device and closes its open connections at once.
-  z.object({ type: z.literal('revoke_device'), deviceId: z.string().uuid(), ...optionalRequestId }),
+  z.object({ type: z.literal('revoke_device'), deviceId: z.guid(), ...optionalRequestId }),
   // Adds or removes Manor's own `tailscale serve` mapping, and nothing else.
   z.object({ type: z.literal('set_tailscale_serve'), on: z.boolean(), ...optionalRequestId }),
   // Show one of the listed log files in Finder. Paths outside that list are refused.
@@ -4992,6 +4994,8 @@ export type BrowserToolName = z.infer<typeof BrowserToolNameSchema>
  * socket last received, and the id sequence only when it changed. Without `order`
  * the base sequence stands with each changed item swapped in at its own place.
  */
+export const DirectoryListingSchema = z.string().min(1).max(80)
+
 const directoryListPatch = <T extends z.ZodTypeAny>(item: T) => z.object({
   changed: z.array(item),
   order: z.array(z.string()).optional(),
@@ -5004,6 +5008,12 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   // Sent on connect and whenever the project/chat lists change.
   z.object({
     type: z.literal('directory'),
+    /**
+     * Names this listing for a client that asks for patches. Coming back on a new
+     * socket, it sends the name as `since`, and a server that still has its marks
+     * answers with a patch against it rather than the whole listing.
+     */
+    listing: DirectoryListingSchema.optional(),
     projects: z.array(ProjectSchema),
     chats: z.array(ChatSchema),
     workHandoffs: z.array(WorkHandoffSchema).default([]),
@@ -5044,6 +5054,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   // whole `directory` with `applyDirectoryPatch`, so reducers only ever see that one.
   z.object({
     type: z.literal('directory_patch'),
+    /** The listing the patched copy now is. */
+    listing: DirectoryListingSchema.optional(),
     projects: directoryListPatch(ProjectSchema),
     chats: directoryListPatch(ChatSchema),
     workHandoffs: directoryListPatch(WorkHandoffSchema),
@@ -5289,7 +5301,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
         status: z.literal('ready'),
         messages: z.array(OutboundThreadMessageSchema).max(50),
         truncated: z.boolean(),
-        openUrl: z.string().url().max(2_000).optional(),
+        openUrl: UrlStringSchema.max(2_000).optional(),
       }),
       z.object({ status: z.literal('error'), message: z.string() }),
     ]),
@@ -5570,8 +5582,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('vault_files'),
     files: z.array(z.string()),
     folders: z.array(z.string()).optional(),
-    previews: z.record(z.string()).optional(),
-    images: z.record(z.string()).optional(),
+    previews: z.record(z.string(), z.string()).optional(),
+    images: z.record(z.string(), z.string()).optional(),
     attachmentFolder: z.string().optional(),
     truncated: z.boolean(),
   }),

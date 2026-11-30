@@ -1,4 +1,5 @@
-import { diffDirectory, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
+import { randomUUID } from 'node:crypto'
+import { diffDirectory, directoryMarks, type DirectoryMarks, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
 
 /**
  * How each socket receives the directory. A client that opened its socket with
@@ -6,6 +7,12 @@ import { diffDirectory, type DirectoryMessage, type WorkHandoff } from '@manor/c
  * `directory_patch` against it; any other client, such as an older phone build, gets
  * every listing whole. Every directory frame to a socket goes through `payload`, in
  * send order, so the listing recorded here is always the one that client holds.
+ *
+ * Each listing carries a name. A patching client that comes back on a new socket sends
+ * the name of the listing it holds as `since`, and while the server still keeps that
+ * listing's marks its first frame is a patch too. A name from before a restart, or one
+ * too old to keep, gets the whole listing.
+ *
  * Every socket gets settled Sessions lean (`leanHandoff`).
  */
 export interface DirectoryChannel {
@@ -29,57 +36,81 @@ export function leanHandoff(handoff: WorkHandoff): WorkHandoff {
   return { ...rest, goalReport: { ...report, ...(commit === undefined ? {} : { commit: { subject: commit.subject } }) } }
 }
 
+/** How many past listings a returning client can still be patched from. */
+export const KEPT_LISTINGS = 64
+
+interface Named {
+  listing: string
+  message: DirectoryMessage
+  marks: DirectoryMarks
+  whole?: string
+  /** Patch texts to this listing, by the name of the listing they start from. */
+  patches: Map<string, string>
+}
+
 export function createDirectoryChannel(): DirectoryChannel {
-  const patching = new WeakSet<object>()
-  const held = new WeakMap<object, DirectoryMessage>()
+  const boot = randomUUID()
+  let count = 0
+  // Per patching socket, the listing it holds: null until its first frame. A socket
+  // with no entry asked for whole listings.
+  const held = new WeakMap<object, string | null>()
+  const named = new WeakMap<DirectoryMessage, Named>()
+  const kept = new Map<string, DirectoryMarks>()
+  // The store builds fresh item objects for every listing, so an item is stamped with a
+  // revision that changes only when its encoding does. Marks then hold numbers, not text.
+  let revisions = new Map<string, { text: string; revision: number }>()
+  let revision = 0
+
+  const name = (listed: DirectoryMessage): Named => {
+    let entry = named.get(listed)
+    if (entry !== undefined) return entry
+    const message = { ...listed, workHandoffs: listed.workHandoffs.map(leanHandoff) }
+    const seen = new Map<string, { text: string; revision: number }>()
+    const marks = directoryMarks(message, (item, list) => {
+      const key = `${list}\0${item.id}`
+      const text = JSON.stringify(item)
+      const before = revisions.get(key)
+      const stamp = before?.text === text ? before : { text, revision: ++revision }
+      seen.set(key, stamp)
+      return stamp.revision
+    })
+    revisions = seen
+    const listing = `${boot}.${++count}`
+    entry = { listing, message: { ...message, listing }, marks, patches: new Map() }
+    named.set(listed, entry)
+    kept.set(listing, marks)
+    if (kept.size > KEPT_LISTINGS) kept.delete(kept.keys().next().value!)
+    return entry
+  }
+
   // A broadcast hands every socket the same listing, and sockets that heard the last
   // one share that base too, so each encoding is made once and reused by the rest.
-  const whole = new WeakMap<DirectoryMessage, string>()
-  const patches = new WeakMap<DirectoryMessage, WeakMap<DirectoryMessage, string>>()
-  const leanListings = new WeakMap<DirectoryMessage, DirectoryMessage>()
+  const encodeWhole = (entry: Named) => (entry.whole ??= JSON.stringify(entry.message))
 
-  const leanListing = (message: DirectoryMessage) => {
-    let lean = leanListings.get(message)
-    if (lean === undefined) {
-      lean = { ...message, workHandoffs: message.workHandoffs.map(leanHandoff) }
-      leanListings.set(message, lean)
-    }
-    return lean
-  }
-
-  const encodeWhole = (message: DirectoryMessage) => {
-    let text = whole.get(message)
+  const encodePatch = (base: string, marks: DirectoryMarks, entry: Named) => {
+    let text = entry.patches.get(base)
     if (text === undefined) {
-      text = JSON.stringify(message)
-      whole.set(message, text)
-    }
-    return text
-  }
-
-  const encodePatch = (base: DirectoryMessage, next: DirectoryMessage) => {
-    let fromBase = patches.get(base)
-    if (fromBase === undefined) {
-      fromBase = new WeakMap()
-      patches.set(base, fromBase)
-    }
-    let text = fromBase.get(next)
-    if (text === undefined) {
-      text = JSON.stringify(diffDirectory(base, next))
-      fromBase.set(next, text)
+      text = JSON.stringify(diffDirectory(marks, entry.message, entry.marks))
+      entry.patches.set(base, text)
     }
     return text
   }
 
   return {
     connect(socket, requestUrl) {
-      if (new URL(requestUrl ?? '/', 'http://manor.invalid').searchParams.get('directory') === 'patch') patching.add(socket)
+      const params = new URL(requestUrl ?? '/', 'http://manor.invalid').searchParams
+      if (params.get('directory') !== 'patch') return
+      const since = params.get('since')
+      held.set(socket, since !== null && kept.has(since) ? since : null)
     },
-    payload(socket, listing) {
-      const message = leanListing(listing)
-      if (!patching.has(socket)) return encodeWhole(message)
+    payload(socket, message) {
       const base = held.get(socket)
-      held.set(socket, message)
-      return base === undefined ? encodeWhole(message) : encodePatch(base, message)
+      // Read before naming `message`, which may push the base's marks out.
+      const marks = base == null ? undefined : kept.get(base)
+      const entry = name(message)
+      if (base === undefined) return encodeWhole(entry)
+      held.set(socket, entry.listing)
+      return base === null || marks === undefined ? encodeWhole(entry) : encodePatch(base, marks, entry)
     },
   }
 }

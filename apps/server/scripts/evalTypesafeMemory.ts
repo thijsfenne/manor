@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { rankTypesafeMemory, TYPESAFE_MEMORY_THRESHOLD } from '../src/drivers/typesafeMemory.js'
 import { MAX_STRUCTURED_MEMORY_CHARS, structuredProjectSlug } from '../src/structuredMemory.js'
 import { composeEvaluatedMemory, memorySelectionPasses } from './memoryRetrievalChecks.js'

@@ -1,5 +1,5 @@
 import type { AgentConfig } from '@manor/contracts'
-import { chatList, chatListPins, createListedState, type ChatListRow } from '@manor/client-runtime/state'
+import { chatList, chatListPins, type ChatListRow } from '@manor/client-runtime/state'
 import { router, useFocusEffect, useIsFocused } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -14,6 +14,7 @@ import { UsageButton } from '@/components/UsageButton'
 import { Text } from '@/components/Text'
 import { relativeTime } from '@/lib/time'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useListed } from '@/lib/listed'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 const newRequestId = () => `mobile-dm-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -36,8 +37,7 @@ export default function DirectScreen() {
 function DirectList() {
   const { workspace, status, openChat, createChat, createdChat, clearCreatedChat } = useWorkspace()
   // On the slices the list reads, so a streamed reply elsewhere does not rebuild it.
-  const [listedOf] = useState(createListedState)
-  const listed = listedOf(workspace)
+  const listed = useListed(workspace)
   const agents = workspace.agents
   const rows = useMemo(() => chatList(listed), [listed])
   // The personas pinned to the top on the Mac, at most two, chief first.

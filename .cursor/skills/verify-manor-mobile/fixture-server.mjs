@@ -3,6 +3,7 @@
  * Isolated WebSocket fixture for Manor mobile verification.
  * Not the live house (43179), not the desktop spike (43180), not the maintainer's Tailscale host.
  */
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { CONTEXT_CLEARED_NOTE, ServerMessageSchema, chatCommandOf } from '../../../packages/contracts/src/index.ts'
@@ -1471,13 +1472,17 @@ const listings = new Map([
 //   worst  the same house with worst-case strings (long, one-character, CJK, emoji, empty,
 //          unbreakable compounds, newlines) plus extra rows for long lists and counts.
 //   empty  no projects, chats, agents, routines, DM files, plugins or skills: empty states.
+//   large  the same house at the size of a long-used install, for speed measurements: about 1,300
+//          settled Sessions with 560 full result cards in the directory, a Session of about
+//          4,000 events (`Lange sessie`), 8,000 older events in Smith's DM and 2,000 in the
+//          Manor thread, each shaped like real turns (tool calls, diffs, usage).
 // Record ids never change, so transcripts, reactions and handles keep working. Everything
 // is applied in place to the data built above, before the server starts, and what it sends
 // still passes `ServerMessageSchema.parse` in `send()`.
 // ───────────────────────────────────────────────────────────────────────────────────────
 const DATA_VARIANT = process.env.MANOR_MOBILE_VERIFY_DATA ?? ''
-if (!['', 'worst', 'empty'].includes(DATA_VARIANT)) {
-  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst" or "empty", not "${DATA_VARIANT}".`)
+if (!['', 'worst', 'empty', 'large'].includes(DATA_VARIANT)) {
+  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty" or "large", not "${DATA_VARIANT}".`)
   process.exit(1)
 }
 
@@ -1736,8 +1741,85 @@ function applyWorstData() {
   })
 }
 
+/** Directory chats, result cards and long chats in the numbers a long-used install reaches. */
+function applyLargeData() {
+  const words = 'de het een export knop chat bestand titel tests groen review diff map pad sessie lijst regel kort lang telefoon scherm markdown'.split(' ')
+  const prose = (seed, length) => {
+    let out = ''
+    for (let index = 0; out.length < length; index += 1) out += `${words[(seed * 7 + index * 13) % words.length]}${index % 11 === 10 ? '. ' : ' '}`
+    return out.trim()
+  }
+  const code = (seed) => Array.from({ length: 22 }, (_, line) => `  const value${line} = compute(${seed + line}, '${words[(seed + line) % words.length]}')`).join('\n')
+  const turns = (prefix, agentId, count, startTs) => Array.from({ length: count }, (_, index) => {
+    const ts = startTs + index * 600_000
+    const turnId = `turn-${prefix}-${index}`
+    const a = { agentId, turnId }
+    const calls = Array.from({ length: 8 }, (_, call) => {
+      const toolCallId = `${prefix}-call-${index}-${call}`
+      const shell = call % 2 === 0
+      return [
+        { id: `${prefix}-c${index}-${call}`, ts: ts + 2_000 + call * 2, type: 'tool_use', ...a, toolCallId, tool: shell ? 'Shell' : 'Read',
+          ...(shell
+            ? { subject: 'Run the checks', detail: `pnpm --filter @manor/mobile exec vitest run src/lib/${words[call]}.test.ts --reporter=dot`, command: `cd apps/mobile && pnpm exec vitest run src/lib/${words[call]}.test.ts --reporter=dot 2>&1 | tail -40; echo "exit $?"; git status --short | head -20; git diff --stat | tail -5` }
+            : { detail: `apps/mobile/src/components/${words[call]}/${words[(call + index) % words.length]}View.tsx`, targets: [`apps/mobile/src/components/${words[call]}View.tsx`] }) },
+        { id: `${prefix}-r${index}-${call}`, ts: ts + 2_001 + call * 2, type: 'tool_result', ...a, toolCallId, outcome: 'success',
+          ...(shell ? { output: prose(index + call, 90) } : {}) },
+      ]
+    }).flat()
+    const fileChanges = index % 4 !== 3 ? [0, 1].map((file) => ({
+      path: `apps/mobile/src/components/${words[(index + file) % words.length]}.tsx`, status: 'edited', added: 6, removed: 4,
+      edits: [{ path: `apps/mobile/src/components/${words[(index + file) % words.length]}.tsx`, before: code(index), after: code(index + 1), offset: { before: 40, after: 40 } }],
+    })) : undefined
+    return [
+      { id: `${prefix}-u${index}`, ts, type: 'user_message', text: prose(index, 1_200), mentions: [] },
+      { id: `${prefix}-m${index}a`, ts: ts + 1_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}a`,
+        text: `${prose(index + 1, 260)}\n\n- ${prose(index + 2, 60)}\n- ${prose(index + 3, 60)}\n\n\`\`\`ts\n${code(index).split('\n').slice(0, 4).join('\n')}\n\`\`\`` },
+      ...calls,
+      { id: `${prefix}-m${index}b`, ts: ts + 60_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}b`, text: prose(index + 4, 300) },
+      { id: `${prefix}-t${index}`, ts: ts + 60_001, type: 'turn_result', ...a, usage: { inputTokens: 120_000 + index, outputTokens: 2_400 },
+        contextTokens: 80_000 + index, ...(fileChanges === undefined ? {} : { fileChanges, fileChangeRoots: ['/tmp/manor-mobile-verify/Manor'] }) },
+    ]
+  }).flat()
+  const longAgo = now - 400 * 86_400_000
+
+  // Long chats: older history in front of what each room already shows.
+  snapshots['chat-dm-smith'].unshift(...turns('lsm', 'agent-smith', 380, longAgo))
+  snapshots['chat-thread-manor'].unshift(...turns('lth', '__single__', 95, longAgo))
+  directory.chats.push({ ...chat({ id: 'chat-long-session', projectId: 'project-manor', title: 'Lange sessie', preview: 'Klaar. De tests draaien groen.', minutesAgo: 3 }), mode: 'single' })
+  snapshots['chat-long-session'] = turns('lss', '__single__', 190, now - 190 * 600_000 - 300_000)
+
+  // The directory: settled Sessions spread over the three projects, 560 of them with a full result card.
+  const projectsByIndex = [['project-manor', 'Manor', 'chat-thread-manor'], ['project-notes', 'Notities', 'chat-thread-notes'], ['project-stilte', 'Stilte', 'chat-thread-stilte']]
+  for (let index = 0; index < 1_300; index += 1) {
+    const [projectId, projectName, threadId] = projectsByIndex[index % 3]
+    const id = `chat-large-${index}`
+    const title = prose(index, 34)
+    const minutesAgo = 600 + index * 97
+    directory.chats.push({ ...chat({ id, projectId, title, preview: prose(index + 5, 90), minutesAgo, settledMinutesAgo: minutesAgo - 30 }), mode: 'single' })
+    // Opens on an empty transcript; without a snapshot `open_chat` would never answer.
+    snapshots[id] = []
+    if (index >= 560) continue
+    const completedAt = now - (minutesAgo - 20) * 60_000
+    const completion = { status: 'complete', operation: 'commit', completedAt,
+      repos: [{ path: `/tmp/manor-mobile-verify/${projectName}`, files: Array.from({ length: 6 }, (_, file) => `apps/mobile/src/components/${words[(index + file) % words.length]}.tsx`), before: 'a1b2c3d', branch: 'main', tree: 't1e2f3a' }] }
+    directory.workHandoffs.push({
+      id: `handoff-large-${index}`, sourceChatId: threadId, sourceTurnId: `turn-large-${index}`, workChatId: id,
+      projectId, projectName, title, task: prose(index + 9, 2_200),
+      authorAgentId: '__single__', leadAgentId: 'agent-wren', leadAgentName: 'Wren',
+      supportingAgentIds: [], supportingAgentNames: [], state: 'settled', result: prose(index + 3, 140), resultAt: completedAt,
+      version: 6, createdAt: now - minutesAgo * 60_000, acceptedAt: now - minutesAgo * 60_000 + 10_000,
+      goalReachedAt: completedAt - 60_000, goalConfirmedAt: completedAt,
+      goalReport: { result: prose(index + 6, 160), points: [prose(index, 50), prose(index + 1, 50)], limitations: prose(index + 2, 90) },
+      goalChangedFiles: Array.from({ length: 10 }, (_, file) => `apps/mobile/src/components/${words[(index + file) % words.length]}/${words[file]}.tsx`),
+      goalCompletion: completion,
+      goalConfirmations: [{ confirmedAt: completedAt, version: 5, completion }],
+    })
+  }
+}
+
 if (DATA_VARIANT === 'worst') applyWorstData()
 if (DATA_VARIANT === 'empty') applyEmptyData()
+if (DATA_VARIANT === 'large') applyLargeData()
 
 function send(socket, message) {
   socket.send(JSON.stringify(ServerMessageSchema.parse(message)))
@@ -1745,8 +1827,15 @@ function send(socket, message) {
 
 function broadcast(message) {
   for (const client of server.clients) {
-    if (client.readyState === client.OPEN) send(client, message)
+    if (client.readyState === client.OPEN) send(client, message === directory ? named(directory) : message)
   }
+}
+
+// The listing is named by its content, so a phone that comes back holding the current
+// one gets an empty patch, as the real server answers a `since` it still keeps.
+function named(listing) {
+  const { listing: _, ...rest } = listing
+  return { ...rest, listing: `fixture.${createHash('sha1').update(JSON.stringify(rest)).digest('hex')}` }
 }
 
 // The Mac's vault and mymind, which decide whether Knowledge and Artifacts sit in the
@@ -1874,8 +1963,12 @@ const overrides = new Map()
 const server = new WebSocketServer({ server: http, path: '/ws' })
 http.listen(PORT, HOST)
 
-server.on('connection', (socket) => {
-  send(socket, directory)
+server.on('connection', (socket, request) => {
+  const listing = named(directory)
+  const since = new URL(request.url ?? '/', 'http://fixture.invalid').searchParams.get('since')
+  send(socket, since === listing.listing
+    ? { type: 'directory_patch', listing: listing.listing, projects: { changed: [] }, chats: { changed: [] }, workHandoffs: { changed: [] }, ...(listing.subagents === undefined ? {} : { subagents: { changed: [] } }), runningTurns: listing.runningTurns ?? {}, ...(listing.awaitingInput === undefined ? {} : { awaitingInput: listing.awaitingInput }), ...(listing.backgroundChatIds === undefined ? {} : { backgroundChatIds: listing.backgroundChatIds, backgroundWork: listing.backgroundWork }) }
+    : listing)
   send(socket, roster)
   send(socket, routines)
   send(socket, plugins.servers)
@@ -1976,7 +2069,7 @@ server.on('connection', (socket) => {
           if (src !== undefined) Object.assign(project, { repoIcon: offer, repoIconSrc: src })
         }
         console.log(`update_project ${project.id} name=${project.name} icon=${project.icon} repoIcon=${project.repoIcon?.path ?? 'none'} letters=${project.letters === true} folders=${project.repoPaths.length} memoryScope=${project.memoryScope ?? 'project'} sentMemoryScope=${message.memoryScope ?? 'none'}`)
-        send(socket, directory)
+        send(socket, named(directory))
       }
       send(socket, project === undefined
         ? { type: 'notice', kind: 'error', text: 'That project no longer exists.', requestId: message.requestId }
@@ -2021,7 +2114,12 @@ server.on('connection', (socket) => {
       delete activeTurns['chat-secret-token']
     }
     if (message.type === 'open_chat' && snapshots[message.chatId] !== undefined) {
-      send(socket, { type: 'snapshot', chatId: message.chatId, events: snapshots[message.chatId], usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
+      // As the Mac does: a copy that holds exactly the events up to `after` gets only what follows.
+      const events = snapshots[message.chatId]
+      // The fixture keeps no rewrite positions, so a copy that names a sync position gets it whole.
+      const at = message.after === undefined || message.sync !== undefined ? -1 : events.findLastIndex((event) => event.id === message.after)
+      const held = at >= 0 && at + 1 === message.count
+      send(socket, { type: 'snapshot', chatId: message.chatId, events: held ? events.slice(at + 1) : events, ...(held ? { after: message.after } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
       const agentId = workOnOpen.get(message.chatId)
       if (agentId !== undefined) {
         workOnOpen.delete(message.chatId)
@@ -2058,11 +2156,11 @@ server.on('connection', (socket) => {
       }
       handoff.goalConfirmedAt = Date.now()
       handoff.goalCompletion = { status: 'pending', operation: 'commit', repos: [] }
-      send(socket, directory)
+      send(socket, named(directory))
       if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       setTimeout(() => {
         handoff.goalCompletion = { status: 'complete', operation: 'commit', repos: [], completedAt: Date.now() }
-        if (socket.readyState === socket.OPEN) send(socket, directory)
+        if (socket.readyState === socket.OPEN) send(socket, named(directory))
       }, 3_000)
       return
     }
@@ -2085,7 +2183,7 @@ server.on('connection', (socket) => {
       }]
       proposed.acceptedAt = Date.now()
       proposed.workChatId = workChatId
-      send(socket, directory)
+      send(socket, named(directory))
       send(socket, { type: 'ack', requestId: message.requestId, workChatId })
       if (proposed.id === 'handoff-labels') workOnOpen.set(workChatId, message.mode === 'single' ? '__single__' : proposed.leadAgentId)
       return

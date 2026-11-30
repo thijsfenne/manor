@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { env, pipeline } from '@huggingface/transformers'
 import { MAX_STRUCTURED_MEMORY_CHARS, structuredProjectSlug } from '../src/structuredMemory.js'
 import { createSemanticMemoryRanker } from '../src/semanticMemory.js'

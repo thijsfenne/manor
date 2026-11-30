@@ -15,7 +15,6 @@ import type { AgentConfig } from '@manor/contracts'
 import { ProjectMark } from '@/components/ProjectMark'
 import { markLetters } from '@manor/client-runtime/project-icons'
 import {
-  createListedState,
   inbox,
   projectThreads,
   type InboxChat,
@@ -42,6 +41,7 @@ import { SessionMark } from '@/components/SessionMark'
 import { Text } from '@/components/Text'
 import { relativeTime } from '@/lib/time'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useListed } from '@/lib/listed'
 import { colors, fonts, glassTints, radius, spacing, squircle, tracking, useScheme } from '@/theme'
 
 type InboxRow =
@@ -77,8 +77,7 @@ function ProjectInbox() {
   // those Sessions out. The Search tab still reaches every Session, a thread's included.
   // Memoized on the slices the lists read, not on `workspace`: a streamed reply gives the
   // workspace a new identity every frame, and this screen stays mounted under an open chat.
-  const [listedOf] = useState(createListedState)
-  const listed = listedOf(workspace)
+  const listed = useListed(workspace)
   const agents = workspace.agents
   const directory = useMemo(() => inbox(listed, { hideThreadSessions: true }), [listed])
   const threads = useMemo(() => projectThreads(listed), [listed])

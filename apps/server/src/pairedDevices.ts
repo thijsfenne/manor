@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DatabaseSync } from 'node:sqlite'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { PAIRING_PATH, PairDeviceResponseSchema, PairErrorSchema, PairRedeemRequestSchema, PairRedeemResponseSchema } from '@manor/contracts'
 
 /** How long a pairing link from Settings works. */

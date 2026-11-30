@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import { EFFORTS, MAX_MESSAGE_ATTACHMENTS, MODELS, SINGLE_DRIVERS, effortsFor, type SingleRuntime } from '@manor/contracts'
 
 export const WORK_TOOL_NAME = 'start_work' as const

@@ -2,7 +2,7 @@ import type { AgentConfig, SkillConfig } from '@manor/contracts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 export interface SkillUsage {
   count: number

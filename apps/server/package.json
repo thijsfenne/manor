@@ -36,7 +36,7 @@
     "tsdav": "^2.3.4",
     "unpdf": "^1.8.1",
     "ws": "^8.18.0",
-    "zod": "^3.24.0"
+    "zod": "^3.25.0"
   },
   "devDependencies": {
     "@huggingface/transformers": "4.3.0",

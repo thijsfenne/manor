@@ -259,7 +259,7 @@ describe('running snapshots', () => {
     })
 
     expect(afterSnapshot.threads['chat_1']?.liveTurns).toEqual([])
-    expect(afterSnapshot.activity['chat_1']?.runningTurns).toEqual([])
+    expect(activityOf(afterSnapshot, 'chat_1').runningTurns).toEqual([])
   })
 
   it('treats a stop note as a durable end', () => {

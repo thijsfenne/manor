@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 /**
  * Emoji reactions in a DM (2026-11-26). The user reacts to an agent's message, the agent

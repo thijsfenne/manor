@@ -3,9 +3,10 @@ import type { ServerMessage } from './index.js'
 /**
  * The directory is the whole sidebar, broadcast again on every message, turn end and
  * title change while usually one or two chats moved. The server diffs each socket's
- * next listing against the last one that socket received (`diffDirectory`), and the
+ * next listing against the marks of the one that client holds (`diffDirectory`), and the
  * client rebuilds the whole listing from its own copy (`applyDirectoryPatch`), so
- * everything past the socket keeps reading an ordinary `directory`.
+ * everything past the socket keeps reading an ordinary `directory`. A client coming back
+ * on a new socket names the listing it holds, so the server can patch that one too.
  */
 export type DirectoryMessage = Extract<ServerMessage, { type: 'directory' }>
 export type DirectoryPatchMessage = Extract<ServerMessage, { type: 'directory_patch' }>
@@ -15,7 +16,32 @@ interface ListPatch<T> {
   order?: string[]
 }
 
-type WholeFields = Pick<DirectoryMessage, 'awaitingInput' | 'runningTurns' | 'nativeSubagents' | 'backgroundChatIds' | 'backgroundWork'>
+type WholeFields = Pick<DirectoryMessage, 'listing' | 'awaitingInput' | 'runningTurns' | 'nativeSubagents' | 'backgroundChatIds' | 'backgroundWork'>
+
+type DirectoryList = 'projects' | 'chats' | 'workHandoffs' | 'subagents'
+
+/** One list of a listing as a diff reads it: the ids in order, and a stamp per id. */
+interface ListMarks {
+  ids: string[]
+  stamps: unknown[]
+}
+
+/**
+ * A listing as a later patch needs it: each list's ids in order and, per item, a stamp
+ * that differs whenever the item does. Far smaller than the listing, so the server can
+ * keep the marks of every listing a client that is away may still hold.
+ */
+export interface DirectoryMarks {
+  projects: ListMarks
+  chats: ListMarks
+  workHandoffs: ListMarks
+  subagents?: ListMarks
+}
+
+/** How a listing's items are stamped; the default stamp is the item's own encoding. */
+export type DirectoryStamp = (item: { id: string }, list: DirectoryList) => unknown
+
+const NO_MARKS: ListMarks = { ids: [], stamps: [] }
 
 // Directory items are never mutated once built, so an encoding holds for as long as
 // its item lives, and a base diffed for every socket in a broadcast is encoded once.
@@ -30,14 +56,24 @@ function encoded(item: object): string {
   return text
 }
 
-function diffList<T extends { id: string }>(base: readonly T[], next: readonly T[]): ListPatch<T> {
-  const before = new Map(base.map((item) => [item.id, item]))
-  const changed = next.filter((item) => {
-    const old = before.get(item.id)
-    return old === undefined || (old !== item && encoded(old) !== encoded(item))
-  })
-  const moved = base.length !== next.length || next.some((item, index) => base[index]?.id !== item.id)
-  return moved ? { changed, order: next.map((item) => item.id) } : { changed }
+function listMarks(items: readonly { id: string }[], list: DirectoryList, stamp: DirectoryStamp): ListMarks {
+  return { ids: items.map((item) => item.id), stamps: items.map((item) => stamp(item, list)) }
+}
+
+export function directoryMarks(listing: DirectoryMessage, stamp: DirectoryStamp = encoded): DirectoryMarks {
+  return {
+    projects: listMarks(listing.projects, 'projects', stamp),
+    chats: listMarks(listing.chats, 'chats', stamp),
+    workHandoffs: listMarks(listing.workHandoffs, 'workHandoffs', stamp),
+    ...(listing.subagents === undefined ? {} : { subagents: listMarks(listing.subagents, 'subagents', stamp) }),
+  }
+}
+
+function diffList<T extends { id: string }>(base: ListMarks, next: readonly T[], marks: ListMarks): ListPatch<T> {
+  const before = new Map(base.ids.map((id, index) => [id, base.stamps[index]]))
+  const changed = next.filter((item, index) => !before.has(item.id) || before.get(item.id) !== marks.stamps[index])
+  const moved = base.ids.length !== next.length || next.some((item, index) => base.ids[index] !== item.id)
+  return moved ? { changed, order: marks.ids } : { changed }
 }
 
 function applyList<T extends { id: string }>(base: T[], patch: ListPatch<T>): T[] {
@@ -54,6 +90,7 @@ function applyList<T extends { id: string }>(base: T[], patch: ListPatch<T>): T[
 /** The small fields travel whole on both messages, and one a listing left out stays out. */
 function wholeFields(message: WholeFields): WholeFields {
   const fields: WholeFields = {}
+  if (message.listing !== undefined) fields.listing = message.listing
   if (message.awaitingInput !== undefined) fields.awaitingInput = message.awaitingInput
   if (message.runningTurns !== undefined) fields.runningTurns = message.runningTurns
   if (message.nativeSubagents !== undefined) fields.nativeSubagents = message.nativeSubagents
@@ -62,14 +99,17 @@ function wholeFields(message: WholeFields): WholeFields {
   return fields
 }
 
-/** What turns `base` into `next` for a client that already holds `base`. */
-export function diffDirectory(base: DirectoryMessage, next: DirectoryMessage): DirectoryPatchMessage {
+/**
+ * What turns the listing `base` marks into `next` for a client that holds it. `marks`
+ * must be `next`'s own, stamped the way `base` was.
+ */
+export function diffDirectory(base: DirectoryMarks, next: DirectoryMessage, marks: DirectoryMarks = directoryMarks(next)): DirectoryPatchMessage {
   return {
     type: 'directory_patch',
-    projects: diffList(base.projects, next.projects),
-    chats: diffList(base.chats, next.chats),
-    workHandoffs: diffList(base.workHandoffs, next.workHandoffs),
-    ...(next.subagents === undefined ? {} : { subagents: diffList(base.subagents ?? [], next.subagents) }),
+    projects: diffList(base.projects, next.projects, marks.projects),
+    chats: diffList(base.chats, next.chats, marks.chats),
+    workHandoffs: diffList(base.workHandoffs, next.workHandoffs, marks.workHandoffs),
+    ...(next.subagents === undefined ? {} : { subagents: diffList(base.subagents ?? NO_MARKS, next.subagents, marks.subagents ?? NO_MARKS) }),
     ...wholeFields(next),
   }
 }

@@ -60,7 +60,7 @@ describe('Auto rule file', () => {
   it.each([
     ['a model from another provider', { task: { description: 'Task', driver: 'claude', model: 'gpt-6-luna', effort: 'low' } }, 'task.model'],
     ['fast on a model without it', { task: { description: 'Task', driver: 'grok', model: 'grok-4.6', effort: 'high', speed: 'fast' as const } }, 'task.speed'],
-    ['the reserved defer key', { defer: { description: 'Task', driver: 'codex', model: 'gpt-6-luna', effort: 'low' } }, 'defer'],
+    ['the reserved defer key', { defer: { description: 'Task', driver: 'codex', model: 'gpt-6-luna', effort: 'low' } }, 'defer: defer is reserved for the classifier'],
     ['the mock runtime', { task: { description: 'Task', driver: 'mock', model: 'mock', effort: 'low' } }, 'task.driver'],
     ['no rules at all', {}, ''],
   ])('refuses %s with the reason and leaves the file untouched', async (_name, invalid, where) => {

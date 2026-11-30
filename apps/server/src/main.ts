@@ -6,7 +6,7 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import {
   BrowserToolNameSchema,
   ClientMessageSchema,

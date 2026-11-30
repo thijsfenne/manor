@@ -4,7 +4,7 @@ import QuoteDownIcon from '@hugeicons/core-free-icons/QuoteDownIcon'
 import Search01Icon from '@hugeicons/core-free-icons/Search01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { rankSearchResults, type SearchChat, type SearchResult } from '@manor/client-runtime/search-ranking'
-import { chatList, createListedState, inbox, personaOf, projectThreads } from '@manor/client-runtime/state'
+import { chatList, inbox, personaOf, projectThreads } from '@manor/client-runtime/state'
 import { buildNoteIndex, resolveNote } from '@manor/client-runtime/vault-notes'
 import { SEARCH_QUERY_MAX, searchMatchKind, searchWords, type SearchMessageHit, type SearchNoteHit } from '@manor/contracts'
 import { router, useFocusEffect } from 'expo-router'
@@ -25,6 +25,7 @@ import { useTabReset } from '@/lib/tabNavigation'
 import { leaveEventReveal } from '@/lib/threadReveal'
 import { relativeTime } from '@/lib/time'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useListed } from '@/lib/listed'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
 /** Typing is a burst; one search on the Mac per pause, not per key. */
@@ -59,11 +60,13 @@ export default function SearchScreen() {
 
   const keyboardUp = useKeyboardState((state) => state.isVisible)
 
-  const [listedOf] = useState(createListedState)
-  const listed = listedOf(workspace)
+  const listed = useListed(workspace)
   const agents = workspace.agents
+  const searching = needle !== ''
   // Every DM, group, project thread and Session, settled and archived ones included, the way the Mac's palette finds them.
+  // Built only while there is a query: the tab stays mounted behind the others.
   const chats = useMemo<SearchChat[]>(() => {
+    if (!searching) return []
     const sessions = inbox(listed)
     const byId = new Map<string, SearchChat>()
     for (const row of projectThreads(listed)) {
@@ -77,7 +80,7 @@ export default function SearchScreen() {
       byId.set(entry.chat.id, { chatId: entry.chat.id, title: entry.chat.title, projectName: entry.projectName, lastMessageAt: entry.chat.lastMessageAt })
     }
     return [...byId.values()]
-  }, [listed])
+  }, [listed, searching])
 
   useEffect(() => {
     if (needle === '' || !live) return

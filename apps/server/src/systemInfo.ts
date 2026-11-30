@@ -4,7 +4,7 @@ import path from 'node:path'
 import { readBuildInfo, SERVER_ROOT } from './serverRoot.js'
 import { promisify } from 'node:util'
 import { DriverSchema, type SystemInfo } from '@manor/contracts'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import type { DriverSet } from './drivers/index.js'
 import { gitBinary } from './gitBinary.js'
 

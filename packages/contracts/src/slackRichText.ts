@@ -1,4 +1,5 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
+import { UrlStringSchema } from './urlString.js'
 
 // Slack's composer formatting, without arbitrary interactive Block Kit payloads.
 const style = z.object({
@@ -14,7 +15,7 @@ const text = z.object({
 }).strict()
 const link = z.object({
   type: z.literal('link'),
-  url: z.string().max(3_000).url().refine((value) => /^(https?:|mailto:)/i.test(value)),
+  url: UrlStringSchema.max(3_000).refine((value) => /^(https?:|mailto:)/i.test(value)),
   text: z.string().min(1).max(20_000).optional(),
   style: style.optional(),
 }).strict()

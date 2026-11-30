@@ -39,7 +39,7 @@ import { useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, { useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { ARRIVAL_SPENT_MS, ArrivalRow, FIELD_FLIGHT_MS, SendFlightField, armArrival, claimFlight, disarmArrival, requestFlight, useArrivalMotion, type ArrivalMotion, type FieldFlight } from '@/components/ArrivalMotion'
+import { ARRIVAL_SPENT_MS, ArrivalRow, FIELD_FLIGHT_MS, SendFlightField, armArrival, claimFlight, disarmArrival, requestFlight, useArrivalMotion, useSlideStyle, type ArrivalMotion, type FieldFlight } from '@/components/ArrivalMotion'
 import { AskCard } from '@/components/AskCard'
 import { SecretCard } from '@/components/SecretCard'
 import { DM_FACE_ROOM, DmWorkingIndicator } from '@/components/DmWorkingIndicator'
@@ -1473,6 +1473,7 @@ function LiveTranscript({
     })
   }
   const arrivalMotion = arrival?.motion
+  const slideStyle = useSlideStyle(arrivalMotion)
   useLayoutEffect(() => {
     if (arrivalMotion === undefined || arrivals.armed === 0) return
     armArrival(arrivalMotion)
@@ -1631,7 +1632,7 @@ function LiveTranscript({
       {...(arrivalMotion === undefined ? {} : { onScrollBeginDrag: () => disarmArrival(arrivalMotion) })}
       ref={listRef}
       renderItem={({ item }) => arrivalMotion === undefined ? renderRow(item) : (
-        <ArrivalRow arrival={arrivals.keys.get(listKeyOf(item))} motion={arrivalMotion} rowKey={listKeyOf(item)} still={arrival?.still ?? false}>
+        <ArrivalRow arrival={arrivals.keys.get(listKeyOf(item))} motion={arrivalMotion} slideStyle={slideStyle} rowKey={listKeyOf(item)} still={arrival?.still ?? false}>
           {renderRow(item)}
         </ArrivalRow>
       )}

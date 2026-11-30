@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 /**
  * Connect cards: an agent needed an account that is not connected, and Manor shows a

@@ -207,23 +207,39 @@ describe('workspace connection', () => {
       memberIds: [], agentIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
       settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
     })
-    const patch = { type: 'directory_patch', projects: { changed: [] }, chats: { changed: [chat('b', 'Renamed')] }, workHandoffs: { changed: [] } }
+    const patch = { type: 'directory_patch', listing: 'boot.2', projects: { changed: [] }, chats: { changed: [chat('b', 'Renamed')] }, workHandoffs: { changed: [] } }
 
+    // A patch with no listing under it cannot be applied.
+    sockets[0]?.receive(patch)
+    expect(invalid).toHaveBeenCalledOnce()
     expect(new URL(sockets[0]!.url).searchParams.get('directory')).toBe('patch')
     expect(new URL(sockets[0]!.url).searchParams.get('token')).toBe('token')
+    expect(new URL(sockets[0]!.url).searchParams.has('since')).toBe(false)
     sockets[0]?.open()
-    sockets[0]?.receive({ type: 'directory', projects: [], chats: [chat('a'), chat('b')], workHandoffs: [] })
+    sockets[0]?.receive({ type: 'directory', listing: 'boot.1', projects: [], chats: [chat('a'), chat('b')], workHandoffs: [] })
     sockets[0]?.receive(patch)
     const [first, second] = messages as DirectoryMessage[]
-    expect(second).toEqual({ type: 'directory', projects: [], chats: [chat('a'), chat('b', 'Renamed')], workHandoffs: [] })
+    expect(second).toEqual({ type: 'directory', listing: 'boot.2', projects: [], chats: [chat('a'), chat('b', 'Renamed')], workHandoffs: [] })
     expect(second?.chats[0]).toBe(first?.chats[0])
     expect(second?.projects).toBe(first?.projects)
-    // A new socket holds no listing yet, so a patch on it cannot be applied.
+    // A new socket names the listing the client holds, and the server patches from it.
     connection.reconnect()
+    expect(new URL(sockets[1]!.url).searchParams.get('since')).toBe('boot.2')
     sockets[1]?.open()
-    sockets[1]?.receive(patch)
-    expect(messages).toHaveLength(2)
+    sockets[1]?.receive({ ...patch, listing: 'boot.3', chats: { changed: [chat('a', 'Again')] } })
+    expect(messages.at(-1)).toEqual({ type: 'directory', listing: 'boot.3', projects: [], chats: [chat('a', 'Again'), chat('b', 'Renamed')], workHandoffs: [] })
     expect(invalid).toHaveBeenCalledOnce()
+    // A patch it could not read leaves the copy behind: no later patch lands on it, and
+    // the next socket asks for the whole listing instead of naming it.
+    sockets[1]?.receive({ ...patch, listing: 'boot.4', chats: { changed: [{ id: 'b' }] } })
+    // Only the sidebar is behind then: a chat copy read since keeps its position.
+    sockets[1]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], usage: {}, sync: { epoch: 'run-1', rev: 1 } })
+    sockets[1]?.receive({ ...patch, listing: 'boot.5', chats: { changed: [chat('a', 'Later')] } })
+    expect(messages.filter((message) => message.type === 'directory')).toHaveLength(3)
+    expect(invalid).toHaveBeenCalledTimes(3)
+    expect(connection.syncOf('chat-1')).toEqual({ epoch: 'run-1', rev: 1 })
+    connection.reconnect()
+    expect(new URL(sockets[2]!.url).searchParams.has('since')).toBe(false)
     connection.dispose()
   })
 

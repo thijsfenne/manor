@@ -1,5 +1,5 @@
 import { readWallClock } from '@manor/contracts'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 
 export const ROUTINE_TOOL_NAMES = ['routine_list', 'routine_save', 'routine_cancel'] as const
 export type RoutineToolName = (typeof ROUTINE_TOOL_NAMES)[number]

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { z } from 'zod'
+import { z } from 'zod/v4'
 import type { ProviderUsage } from '@manor/contracts'
 
 /** Cursor Agent's own usage RPC, the same account reading its `/usage` view uses. */
