@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
 import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, RefreshIcon, Search01Icon, SidebarRightIcon } from '@hugeicons/core-free-icons'
 import { useSidebarTab, type ProjectSidebarTab } from '../../chatCollapsed'
 import type { SessionOverview, SessionOverviewRow, WorkHandoffRow } from '../../state'
-import { DISCLOSURE, DISCLOSURE_OUT } from '../../motion'
+import { DISCLOSURE } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
 import { useTopBarSlot } from '../TopBar'
@@ -12,6 +12,7 @@ import { ResultRow, type SessionReadiness } from '../WorkDecisionDock'
 import type { WorkResultActions } from '../WorkResultBody'
 import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import { ProjectSessionsOverview, ProposalRow, SessionRow } from './ProjectSessionsOverview'
 
 type OverviewProps = Parameters<typeof ProjectSessionsOverview>[0]
@@ -52,6 +53,13 @@ export function ProjectSidebarToggle({ open, waiting, onToggle }: { open: boolea
 }
 
 const openSearches = new Map<string, string | null>()
+// Threads whose sidebar the toggle just opened: only that mount slides in. Coming back
+// from full screen or from a Session beside the thread stands there at once.
+const opening = new Set<string>()
+/** Called by the closed toggle just before it opens the sidebar of `threadId`. */
+export function markSidebarOpening(threadId: string) {
+  opening.add(threadId)
+}
 
 export interface ProjectSidebarProps {
   threadId: string
@@ -92,36 +100,34 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
   const [refresh, setRefresh] = useState(0)
   // Only the Search button puts the caret in the field; a search restored on remount leaves focus alone.
   const [focusSearch, setFocusSearch] = useState(false)
-  // Closing plays the way out first; the stage drops the pane once it has gone.
-  const [closing, setClosing] = useState(false)
   const pick = (next: ProjectSidebarTab) => {
     setTab(next)
     setQuery(null)
     // Context has no full screen, so picking it brings the thread back.
     if (next === 'context' && full) onBackToThread()
   }
-  const searching = query !== null && tab !== 'context'
+  // The narrow list beside a Session has no room for Search; its full screen exit sits in the Session's header.
+  const searching = query !== null && tab !== 'context' && !detail
   const needle = searching ? query : ''
   const wide = full && !detail
+  const panelId = useId()
+  const [slide] = useState(() => opening.has(threadId) && !full)
+  useEffect(() => { opening.delete(threadId) }, [threadId])
 
   const header = (
     <>
-      <div role="tablist" aria-label="Project sidebar" className="order-1 flex min-w-0 flex-1 items-center gap-0.5">
-        {TABS.map((entry) => (
-          <button
-            key={entry.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.id}
-            className={`h-7 flex-none cursor-pointer rounded-button border-0 px-2.5 [font:inherit] text-[13px] ${
-              tab === entry.id ? 'bg-icon-fill text-text' : 'bg-transparent text-muted hover:text-text'
-            }`}
-            onClick={() => pick(entry.id)}
-          >
-            {entry.label}
-          </button>
-        ))}
+      {/* The bar's group insets 16px; the pill's edge lines up with the folds' 8px below it. */}
+      <div className="order-1 -ml-2 flex min-w-0 flex-1 items-center">
+        <SegmentedControl
+          // The narrow list beside a Session shares its bar with the window's own controls.
+          dense={detail}
+          label="Project sidebar"
+          value={tab}
+          onChange={pick}
+          options={TABS.map((entry) => ({ value: entry.id, label: entry.label, tabId: `${panelId}-${entry.id}`, panelId }))}
+        />
       </div>
+      {detail ? null : (
       <div className="order-3 flex flex-none items-center gap-0.5">
         {tab === 'context' ? (
           <IconButton icon={RefreshIcon} label="Refresh context" onClick={() => setRefresh((value) => value + 1)} />
@@ -134,24 +140,20 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
             <IconButton icon={full ? ArrowShrink01Icon : ArrowExpand01Icon} label={full ? 'Exit full screen' : 'Full screen'} onClick={() => onFull(!full)} />
           </>
         )}
-        {detail ? null : (
-          <>
-            <span aria-hidden="true" className="mx-1.5 h-4 w-px flex-none bg-line" />
-            <ProjectSidebarToggle open waiting={0} onToggle={() => (full ? onClose() : setClosing(true))} />
-          </>
-        )}
+        <span aria-hidden="true" className="mx-1.5 h-4 w-px flex-none bg-line" />
+        <ProjectSidebarToggle open waiting={0} onToggle={onClose} />
       </div>
+      )}
     </>
   )
 
   return (
     <motion.div
       className="relative flex h-full min-h-0 min-w-0 flex-col bg-bg"
-      // Opening and closing slide the pane in from the edge; full screen comes and goes at once.
-      initial={full ? false : { opacity: 0, x: 16 }}
-      animate={closing ? { opacity: 0, x: 16 } : { opacity: 1, x: 0 }}
-      transition={closing ? DISCLOSURE_OUT : DISCLOSURE}
-      onAnimationComplete={() => { if (closing) onClose() }}
+      // Opening slides the pane in from the edge; closing and full screen are instant.
+      initial={slide ? { opacity: 0, x: 16 } : false}
+      animate={{ opacity: 1, x: 0 }}
+      transition={DISCLOSURE}
     >
       <SidebarHeader>{header}</SidebarHeader>
       {searching ? (
@@ -175,7 +177,7 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
           </label>
         </div>
       ) : null}
-      <main aria-label={TABS.find((entry) => entry.id === tab)?.label} className="min-h-0 min-w-0 flex-1">
+      <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${tab}`} className="min-h-0 min-w-0 flex-1">
         {tab === 'sessions' ? (
           wide
             ? <SessionsTimeline overview={overview} query={needle} props={overviewProps} readyRowOf={readyRowOf} resultActions={resultActions} readiness={readiness} />
@@ -183,7 +185,7 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
         ) : tab === 'files' ? (
           <div className={`flex h-full min-h-0 flex-col ${wide ? 'mx-auto w-full max-w-[960px]' : ''}`}>{files({ grid: wide, query: needle })}</div>
         ) : context(refresh)}
-      </main>
+      </div>
     </motion.div>
   )
 }

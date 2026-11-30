@@ -1,9 +1,9 @@
 import { useEffect, type ReactNode } from 'react'
 import { DmRuntimePicker, namesDmRuntime } from '../DmRuntimePicker'
-import { BotIcon, Cancel01Icon } from '@hugeicons/core-free-icons'
+import { ArrowShrink01Icon, BotIcon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { isFolder, isOpenRoom, type Chat, type DesktopBrowserBridge, type MessageQuote, type MessageReply, type NoteQuote, type PageContextAttachment } from '@manor/contracts'
 import { SessionsOverviewDoor, SettleButton } from '../inbox/ProjectSessionsOverview'
-import { ProjectSidebarToggle } from '../inbox/ProjectSidebar'
+import { markSidebarOpening, ProjectSidebarToggle } from '../inbox/ProjectSidebar'
 import { ProjectSidebarPane } from './ProjectSidebarPane'
 import { ChatPane } from '../ChatPane'
 import { ChatPanelRegion, type SidebarRoom } from '../ChatPanelRegion'
@@ -311,7 +311,7 @@ export function ChatStage({
   }
 
   const chatPane = (chat: Chat, side: 'left' | 'right') => <StageChatPane kit={kit} chat={chat} side={side} />
-  // Keyed by thread, so a close still animating never carries over to the next project.
+  // Keyed by thread, so one project's tab, search and slide never carry over to the next.
   const sidebarPane = (thread: Chat) => <ProjectSidebarPane key={thread.id} kit={kit} thread={thread} />
 
   return (
@@ -435,7 +435,7 @@ export function StageChatPane({
   const { manor, phone, open, stage, split, nav, dialogs, rightPanel, replies, reveals, focusMode } = kit
   const { workspace, status } = manor
   const { visibleSplit, roomUp, canSplit, roomThreadOf } = stage
-  const { overviewShown, stageThreadId, sessionOverview, paneSplit, closeSessionsSide, showOverview, forgetRoom, sidebarDetail } = split
+  const { overviewShown, stageThreadId, sessionOverview, paneSplit, closeSessionsSide, showOverview, forgetRoom, sidebarDetail, setSidebarFull } = split
   const { pageContextsByChat, removePageContext } = kit.pageContexts
   const { revealEvent, clearRevealEvent, reveal } = reveals
   // Methods by name: the compiler keys a call like `replies.set(…)` on `replies`, and every
@@ -453,7 +453,10 @@ export function StageChatPane({
   // Sessions overview opens as a popover instead, as before the sidebar (2026-10-12).
   const sessionsShown = overviewShown || roomUp
   const overviewDoor = pane !== undefined || side !== 'left' || stageThreadId !== chat.id || sessionOverview === null ? null
-    : canSplit ? (sessionsShown ? null : <ProjectSidebarToggle open={false} waiting={waitingOnYou(sessionOverview)} onToggle={showOverview} />)
+    : canSplit ? (sessionsShown ? null : <ProjectSidebarToggle open={false} waiting={waitingOnYou(sessionOverview)} onToggle={() => {
+      markSidebarOpening(chat.id)
+      showOverview()
+    }} />)
     : (
       <SessionsOverviewDoor
         threadId={chat.id}
@@ -487,8 +490,12 @@ export function StageChatPane({
     }
   const closePane = visibleSplit === null || roomUp ? undefined : () => closeSplitSide(side)
   // A Session beside its thread stands where the sidebar was, so the sidebar's door stands at its far right.
+  // Opened from full screen, the narrow list beside it has no room, so the exit stands beside that door.
   const roomDoor = roomUp && side === 'right' && pane === undefined && visibleSplit?.leftChatId != null ? (
-    <ProjectSidebarToggle open waiting={0} onToggle={() => closeSessionsSide(visibleSplit.leftChatId!)} />
+    <span className="flex flex-none items-center gap-0.5">
+      {sidebarDetail ? <IconButton icon={ArrowShrink01Icon} label="Exit full screen" onClick={() => setSidebarFull(false)} /> : null}
+      <ProjectSidebarToggle open waiting={0} onToggle={() => closeSessionsSide(visibleSplit.leftChatId!)} />
+    </span>
   ) : null
   const items = visibleSplit === null ? kit.railItems : paneRailFor(kit, chat)
   const paneLayout = visibleSplit === null

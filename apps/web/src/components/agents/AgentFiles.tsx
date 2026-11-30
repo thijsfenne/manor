@@ -128,11 +128,11 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
           : needle !== '' ? <p className="m-0 text-[14px] text-dim">No files match.</p>
           : filter !== 'all' ? <p className="m-0 text-[14px] text-dim">{DM_FILTER_EMPTY[filter]}</p> : null}
         {groupDmFiles(listed, now).map((group) => {
-          const limit = shown[group.label] ?? DM_FILES_SHOWN
+          const limit = shown[group.label] ?? (grid ? GRID_COLUMNS : DM_FILES_SHOWN)
           return (
             <section key={group.label} className="flex flex-col gap-1.5" aria-label={group.label}>
               <span className="pl-0.5 text-meta font-medium text-dim">{group.label}</span>
-              <div className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3' : 'rounded-lg border border-line bg-surface-2 p-1'}>
+              <div className={grid ? 'grid grid-cols-6 gap-3' : 'rounded-lg border border-line bg-surface-2 p-1'}>
                 {group.files.slice(0, limit).map((file) => grid ? (
                   <FileTile key={file.id} file={file} onOpen={() => setViewing(file.id)} />
                 ) : (
@@ -149,8 +149,8 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
                 {group.files.length <= limit ? null : (
                   <button
                     type="button"
-                    className="col-span-full flex min-h-[34px] w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-label text-muted outline-none hover:bg-user-bg hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
-                    onClick={() => setShown((current) => ({ ...current, [group.label]: limit + DM_FILES_MORE }))}
+                    className={`col-span-full flex min-h-[34px] w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-label text-muted outline-none hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${grid ? '' : 'hover:bg-user-bg'}`}
+                    onClick={() => setShown((current) => ({ ...current, [group.label]: limit + (grid ? GRID_COLUMNS * 3 : DM_FILES_MORE) }))}
                   >
                     Show more
                   </button>
@@ -169,6 +169,9 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
     </>
   )
 }
+
+/** The full-screen grid fills whole rows: one row per group, three more per Show more. */
+const GRID_COLUMNS = 6
 
 /** One file in the full-screen grid: the picture or the type glyph above its name; a click opens the viewer. */
 function FileTile({ file, onOpen }: { file: DmFile; onOpen: () => void }) {

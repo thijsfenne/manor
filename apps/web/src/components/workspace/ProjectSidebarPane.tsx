@@ -77,6 +77,8 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
       readiness={readiness}
       files={({ grid, query }) => (
         <AgentFiles
+          // The grid pages by whole rows and the list by five, so each starts its own count.
+          key={grid ? 'grid' : 'list'}
           chatId={thread.id}
           name={project?.name ?? thread.title}
           emptyLine="Files you attach and files the thread makes show up here."

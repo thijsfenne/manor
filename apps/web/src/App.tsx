@@ -655,6 +655,9 @@ function Workspace({
   // split's focused pane alone. Only those chats keep their news out of the stack.
   const focusedId = newChatDraft === null ? (open?.id ?? null) : null
   const coveredThreadId = splitActions.sidebarFull ? splitActions.stageThreadId : null
+  // A project room's panes change width at once (full screen, its Session detail), so the
+  // top bar's groups above them snap too instead of easing after them.
+  const roomBar = stage.roomUp || splitActions.overviewShown
   useEffect(() => {
     const browserColumn = browserViewedId === null ? [] : [browserViewedId]
     // The project sidebar in full screen covers its thread, so the thread's news still reaches
@@ -829,7 +832,7 @@ function Workspace({
           leadWidth={NAV_RAIL_WIDTH + (sidebarCollapsed || sidebarOverlay ? 0 : sidebarWidth)}
           railWidth={NAV_RAIL_WIDTH}
           animate={!sidebarResizing && motion !== 'instant'}
-          split={splitShown && splitActions.barRatio !== null ? { ratio: splitActions.barRatio, animate: !splitResizing } : null}
+          split={splitShown && splitActions.barRatio !== null ? { ratio: splitActions.barRatio, animate: !splitResizing && !roomBar } : null}
           status={status}
           covered={focusMode}
           sidebar={{ collapsed: sidebarCollapsed, ...(sidebarHandle === undefined ? {} : { onToggle: sidebarHandle }) }}

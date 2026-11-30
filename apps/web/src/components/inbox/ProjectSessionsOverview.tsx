@@ -81,7 +81,8 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
   // The chat whose delete question is up, as in the sidebar.
   const [armed, setArmed] = useState<{ id: string; title: string } | null>(null)
   const askDelete = onAskDelete ?? setArmed
-  const gutter = compact ? 'px-1.5' : 'px-1'
+  // The pane's sides match its top, beside the thread and in full screen alike.
+  const gutter = compact ? 'px-1.5' : 'px-2'
   // Past its restore window a row is as good as gone, and the hourly sweep deletes it.
   const archived = overview.archived.filter((row) => row.chat?.archivedAt != null && !isArchiveExpired(row.chat.archivedAt, now, overview.archiveKeepMs))
   const empty = overview.waiting.length + overview.working.length + overview.background.length + overview.settled.length + archived.length === 0
