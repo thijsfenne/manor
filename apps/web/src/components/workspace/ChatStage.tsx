@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { DmRuntimePicker, namesDmRuntime } from '../DmRuntimePicker'
-import { ArrowShrink01Icon, BotIcon, Cancel01Icon } from '@hugeicons/core-free-icons'
+import { ArrowExpand01Icon, ArrowShrink01Icon, BotIcon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { isFolder, isOpenRoom, type Chat, type DesktopBrowserBridge, type MessageQuote, type MessageReply, type NoteQuote, type PageContextAttachment } from '@manor/contracts'
 import { SessionsOverviewDoor, SettleButton } from '../inbox/ProjectSessionsOverview'
 import { markSidebarOpening, ProjectSidebarToggle } from '../inbox/ProjectSidebar'
@@ -490,10 +490,11 @@ export function StageChatPane({
     }
   const closePane = visibleSplit === null || roomUp ? undefined : () => closeSplitSide(side)
   // A Session beside its thread stands where the sidebar was, so the sidebar's door stands at its far right.
-  // Opened from full screen, the narrow list beside it has no room, so the exit stands beside that door.
+  // Full screen stands beside that door too: it lays the sidebar's list over the thread, the Session
+  // staying on the right, and the narrow list has no room for its own exit.
   const roomDoor = roomUp && side === 'right' && pane === undefined && visibleSplit?.leftChatId != null ? (
     <span className="flex flex-none items-center gap-0.5">
-      {sidebarDetail ? <IconButton icon={ArrowShrink01Icon} label="Exit full screen" onClick={() => setSidebarFull(false)} /> : null}
+      <IconButton icon={sidebarDetail ? ArrowShrink01Icon : ArrowExpand01Icon} label={sidebarDetail ? 'Exit full screen' : 'Full screen'} onClick={() => setSidebarFull(!sidebarDetail)} />
       <ProjectSidebarToggle open waiting={0} onToggle={() => closeSessionsSide(visibleSplit.leftChatId!)} />
     </span>
   ) : null

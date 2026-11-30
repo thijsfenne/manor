@@ -19,7 +19,8 @@ export const FRAME_GUTTER = 4
  * points from the edge, clear of the third light, held in window points as the
  * page zooms so the controls never slide under the lights.
  */
-const LIGHTS_SLOT = 'calc(84px / var(--desktop-zoom, 1))'
+const LIGHTS_POINTS = 84
+const LIGHTS_SLOT = `calc(${LIGHTS_POINTS}px / var(--desktop-zoom, 1))`
 
 /** The lead controls' box, and their room once the lights are gone: over the rail. */
 const LEAD_BUTTON = 32
@@ -34,6 +35,22 @@ const LINE_GAP = 2
 
 /** The first group's own inset from the stage edge, as wide as the pane's text column inset. */
 const GROUP_INSET = 16
+
+/**
+ * How far a group's control may reach into that inset (`--top-bar-pull`), so a tab strip
+ * lines up with content inset 8px below it. Never past the lead controls' line.
+ */
+const GROUP_PULL = 8
+
+/**
+ * How much further right than its inset the first group starts, because a folded sidebar
+ * leaves the lead controls standing over the pane. Counted at 100% zoom: a zoomed-out page
+ * moves the lights' corner a few pixels more, which the room beside the tabs absorbs.
+ */
+export function leadOverhang(leadWidth: number, railWidth: number, lights: boolean): number {
+  const controlsEnd = (lights ? LIGHTS_POINTS : (railWidth - LEAD_BUTTON) / 2) + LEAD_CONTROLS
+  return Math.max(0, controlsEnd + LEAD_GAP - leadWidth - GROUP_INSET)
+}
 
 /**
  * Where a pane's header lands. A pane reads it from context and portals its breadcrumb
@@ -114,6 +131,7 @@ export function TopBar({ leadWidth, railWidth, animate, split, status, covered, 
   // over the rail in full screen. A pinned sidebar puts that hairline over its seam.
   const firstInset = `max(${GROUP_INSET}px, calc(${controlsEnd} + ${LEAD_GAP}px - ${leadWidth}px))`
   const lineLeft = `max(0px, calc(${controlsEnd} + ${LINE_GAP}px - ${leadWidth}px))`
+  const firstPull = `clamp(0px, calc(${GROUP_INSET}px - (${controlsEnd} + ${LEAD_GAP}px - ${leadWidth}px)), ${GROUP_PULL}px)`
   // The groups' basis eases only between two ratios (a focus change, a released drag).
   // The panes below mount at their final basis, so a split opening or closing must not
   // grow the group the doors sit in: they would fly in from the left while the panel is
@@ -196,7 +214,7 @@ export function TopBar({ leadWidth, railWidth, animate, split, status, covered, 
         <div
           data-top-bar-slot="left"
           className={`@container/top-bar relative flex min-w-0 items-center gap-3 pr-2 ${firstMotion}`}
-          style={{ flex: split === null ? '1 1 0%' : `0 1 ${split.ratio * 100}%`, paddingLeft: firstInset }}
+          style={{ flex: split === null ? '1 1 0%' : `0 1 ${split.ratio * 100}%`, paddingLeft: firstInset, '--top-bar-pull': firstPull } as CSSProperties}
         >
           <div ref={leftSlot} className="peer contents" />
           {/* Only before a breadcrumb: a page that puts none in the bar, or only a control
@@ -214,7 +232,7 @@ export function TopBar({ leadWidth, railWidth, animate, split, status, covered, 
             data-top-bar-slot="right"
             // The line stands exactly over the pane border: both start at this edge.
             className={`@container/top-bar relative flex min-w-0 items-center gap-3 pr-2 pl-4 before:absolute before:top-1/2 before:left-0 before:h-5 before:w-px before:-translate-y-1/2 before:bg-line before:content-[''] ${secondMotion}`}
-            style={{ flex: `0 1 ${(1 - split.ratio) * 100}%` }}
+            style={{ flex: `0 1 ${(1 - split.ratio) * 100}%`, '--top-bar-pull': `${GROUP_PULL}px` } as CSSProperties}
           >
             <div ref={rightSlot} className="contents" />
             {connection}

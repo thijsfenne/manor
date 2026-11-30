@@ -54,7 +54,6 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
       full={split.sidebarFull}
       detail={split.sidebarDetail}
       onFull={split.setSidebarFull}
-      onBackToThread={backToThread}
       onClose={() => split.closeSessionsSide(thread.id)}
       overview={split.sessionOverview ?? NO_SESSIONS}
       overviewProps={{

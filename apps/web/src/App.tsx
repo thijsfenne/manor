@@ -29,7 +29,7 @@ import { NAV_RAIL_WIDTH } from './components/NavRail'
 import { Sidebar } from './components/Sidebar'
 import type { AgentPins } from './components/chats/ChatListView'
 import { cleanDraft, draftOf } from './persona'
-import { FRAME_GUTTER, TOP_BAR_HEIGHT, TopBar, TopBarSlotContext, type TopBarSlot } from './components/TopBar'
+import { FRAME_GUTTER, TOP_BAR_HEIGHT, TopBar, TopBarSlotContext, leadOverhang, useTrafficLights, type TopBarSlot } from './components/TopBar'
 import { NoticeStack } from './components/NoticeStack'
 import { providerUpdateNotice, useProviderUpdates } from './components/ProviderUpdates'
 import { sessionGitNotice, useSessionGitToast } from './components/session/SessionGitToast'
@@ -161,6 +161,8 @@ function Workspace({
    * already spending 330 of those pixels, and the transcript pays for both.
    */
   const chromeWidth = phone ? 0 : NAV_RAIL_WIDTH + FRAME_GUTTER
+  const leadWidth = NAV_RAIL_WIDTH + (sidebarCollapsed || sidebarOverlay ? 0 : sidebarWidth)
+  const lights = useTrafficLights()
   const reservedWidth = (sidebarCollapsed || sidebarOverlay ? 0 : sidebarWidth) + chromeWidth
   /** The room the pinned sidebar holds as the user left it, also while it is folded for a panel. */
   const sidebarRoomWidth = sidebarOverlay || (sidebarCollapsed && !sidebarFoldedForPanel) ? 0 : sidebarWidth
@@ -603,6 +605,7 @@ function Workspace({
     openDm,
     clearDraft,
     closeSidebarOverlay,
+    listInset: leadOverhang(leadWidth, NAV_RAIL_WIDTH, lights),
   })
   const { onChatStage, paneSplit, openRight, openPinnedDm, dropLane, splitDrag, sidebarGrab, railGrab } = splitActions
   const { resizing: splitResizing } = stage.ratio
@@ -829,7 +832,7 @@ function Workspace({
       )}
       {phone ? null : (
         <TopBar
-          leadWidth={NAV_RAIL_WIDTH + (sidebarCollapsed || sidebarOverlay ? 0 : sidebarWidth)}
+          leadWidth={leadWidth}
           railWidth={NAV_RAIL_WIDTH}
           animate={!sidebarResizing && motion !== 'instant'}
           split={splitShown && splitActions.barRatio !== null ? { ratio: splitActions.barRatio, animate: !splitResizing && !roomBar } : null}

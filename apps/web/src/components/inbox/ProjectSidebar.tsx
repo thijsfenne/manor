@@ -66,8 +66,6 @@ export interface ProjectSidebarProps {
   /** Laid over the project thread, or beside it. */
   full: boolean
   onFull: (full: boolean) => void
-  /** Leaves full screen for the thread with the sidebar beside it, closing a Session open on the right. */
-  onBackToThread: () => void
   /** Full screen with a Session open on the right: the sidebar is the narrow list on the left. */
   detail: boolean
   onClose: () => void
@@ -84,11 +82,11 @@ export interface ProjectSidebarProps {
 
 /**
  * A project thread's sidebar (2026-11-30): Sessions, Files and Context behind one door,
- * the tabs in its header. Sessions and Files search and go full screen over the thread;
- * Context reloads instead. Its open state and last tab are kept per thread
- * (`chatCollapsed`), full screen is not.
+ * the tabs in its header. All three go full screen over the thread; Sessions and Files
+ * search, Context refreshes. A Session beside the thread enters full screen from its own
+ * header. Its open state and last tab are kept per thread (`chatCollapsed`), full screen is not.
  */
-export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail, onClose, overview, overviewProps, readyRowOf, resultActions, readiness, files, context }: ProjectSidebarProps) {
+export function ProjectSidebar({ threadId, full, onFull, detail, onClose, overview, overviewProps, readyRowOf, resultActions, readiness, files, context }: ProjectSidebarProps) {
   const [tab, setTab] = useSidebarTab(threadId)
   // The pane remounts as it moves between beside, full screen and the list beside a
   // Session, so a search outlives those moves here, for the app session only.
@@ -103,8 +101,6 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
   const pick = (next: ProjectSidebarTab) => {
     setTab(next)
     setQuery(null)
-    // Context has no full screen, so picking it brings the thread back.
-    if (next === 'context' && full) onBackToThread()
   }
   // The narrow list beside a Session has no room for Search; its full screen exit sits in the Session's header.
   const searching = query !== null && tab !== 'context' && !detail
@@ -116,11 +112,10 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
 
   const header = (
     <>
-      {/* The bar's group insets 16px; the pill's edge lines up with the folds' 8px below it. */}
-      <div className="order-1 -ml-2 flex min-w-0 flex-1 items-center">
+      {/* A crumb, so the bar draws its line after the window's controls when the sidebar stands
+          left. The pull lines the pill's edge up with the folds below where the bar has room. */}
+      <div data-top-bar-crumb="" className="order-1 ml-[calc(-1*var(--top-bar-pull,0px))] flex min-w-0 flex-1 items-center">
         <SegmentedControl
-          // The narrow list beside a Session shares its bar with the window's own controls.
-          dense={detail}
           label="Project sidebar"
           value={tab}
           onChange={pick}
@@ -132,14 +127,12 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
         {tab === 'context' ? (
           <IconButton icon={RefreshIcon} label="Refresh context" onClick={() => setRefresh((value) => value + 1)} />
         ) : (
-          <>
-            <IconButton icon={Search01Icon} label={`Search ${tab}`} selected={searching} onClick={() => {
-              setFocusSearch(!searching)
-              setQuery(searching ? null : '')
-            }} />
-            <IconButton icon={full ? ArrowShrink01Icon : ArrowExpand01Icon} label={full ? 'Exit full screen' : 'Full screen'} onClick={() => onFull(!full)} />
-          </>
+          <IconButton icon={Search01Icon} label={`Search ${tab}`} selected={searching} onClick={() => {
+            setFocusSearch(!searching)
+            setQuery(searching ? null : '')
+          }} />
         )}
+        <IconButton icon={full ? ArrowShrink01Icon : ArrowExpand01Icon} label={full ? 'Exit full screen' : 'Full screen'} onClick={() => onFull(!full)} />
         <span aria-hidden="true" className="mx-1.5 h-4 w-px flex-none bg-line" />
         <ProjectSidebarToggle open waiting={0} onToggle={onClose} />
       </div>
@@ -184,7 +177,9 @@ export function ProjectSidebar({ threadId, full, onFull, onBackToThread, detail,
             : <ProjectSessionsOverview threadId={threadId} overview={overview} query={needle} {...overviewProps} />
         ) : tab === 'files' ? (
           <div className={`flex h-full min-h-0 flex-col ${wide ? 'mx-auto w-full max-w-[960px]' : ''}`}>{files({ grid: wide, query: needle })}</div>
-        ) : context(refresh)}
+        ) : (
+          <div className={`h-full min-h-0 ${wide ? 'mx-auto w-full max-w-[720px]' : ''}`}>{context(refresh)}</div>
+        )}
       </div>
     </motion.div>
   )

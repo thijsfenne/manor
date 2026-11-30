@@ -327,6 +327,7 @@ export function useSplitActions(
     openDm,
     clearDraft,
     closeSidebarOverlay,
+    listInset,
   }: {
     manor: Manor
     sidebarView: SidebarView
@@ -344,6 +345,8 @@ export function useSplitActions(
     openDm: (agentId: string, beside?: boolean) => void
     clearDraft: () => void
     closeSidebarOverlay: () => void
+    /** How far the lead controls reach over the stage: the list beside a Session widens by it, so its tabs keep their room. */
+    listInset: number
   },
 ) {
   const { workspace } = manor
@@ -383,7 +386,7 @@ export function useSplitActions(
   const sidebarDetail = sidebarFull && roomUp
   const setSidebarFull = useCallback((full: boolean) => setFullThreadId(full ? stageThreadId : null), [stageThreadId])
   /** The left pane's share of the stage: the list beside a Session in full screen, else the split's own. */
-  const paneRatio = sidebarDetail ? Math.min(0.5, SIDEBAR_LIST_WIDTH / Math.max(stage.stageWidth, 1)) : stage.ratio.ratio
+  const paneRatio = sidebarDetail ? Math.min(0.5, (SIDEBAR_LIST_WIDTH + listInset) / Math.max(stage.stageWidth, 1)) : stage.ratio.ratio
   /** The top bar's split, which follows the panes: one group while the sidebar covers the thread alone. */
   const barRatio = !paneSplit || (sidebarFull && !sidebarDetail) ? null : paneRatio
 
