@@ -540,6 +540,19 @@ describe('the two result cards (2026-10-14)', () => {
     }
   })
 
+  it('labels the recommended option inside its button and gives only the no-change option a hint icon', () => {
+    const fonts = { title: 'Fonts', question: 'Should they stay?', options: ['Keep them', 'Remove them', 'Swap them'], recommended: 'Remove them', noChange: 'Keep them' }
+    const markup = render({ ...base, result: 'Fonts added.', files: 1, operation: 'commit', choices: [fonts] })
+    const button = (option: string) => markup.match(new RegExp(`<button[^>]*><span[^>]*>${option}</span>.*?</button>`))?.[0] ?? ''
+    const hintIcon = 'inline-flex opacity-55'
+    expect(button('Remove them')).toContain('>Recommended</span>')
+    expect(button('Remove them')).not.toContain(hintIcon)
+    expect(button('Keep them')).toContain(hintIcon)
+    expect(button('Swap them')).not.toContain(hintIcon)
+    expect(markup.split('>Recommended</span>')).toHaveLength(2)
+    expect(button('Swap them')).toMatch(/class="[^"]*(?<![:\w-])bg-surface-2(?=[\s"])/)
+  })
+
   it('marks each choice that still needs a pick with a red star, and drops it once picked', () => {
     const fonts = { title: 'Fonts', question: 'Should they stay?', options: ['Keep them', 'Remove them'], noChange: 'Keep them' }
     const theme = { title: 'Theme', options: ['injected', 'fixed'] }

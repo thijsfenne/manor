@@ -79,8 +79,8 @@ function ResultLines({ result, settled }: { result: WorkResult; settled: boolean
 /**
  * The decisions a report leaves to the user, under a divider: each choice's plain question
  * on up to two lines (its title on one line for an older report) and its options as small
- * grey buttons, the picked one in a blue wash. A tap writes `Title: option` into Follow up,
- * which opens, so several picks go to the Session as one message. Follow up stays closed
+ * grey buttons on a light fill, the picked one in a blue wash, the recommended one labelled.
+ * A tap writes `Title: option` into Follow up, which opens, so several picks go to the Session as one message. Follow up stays closed
  * while it holds only picks of a choice's `noChange` option, and Confirm waits until every
  * choice has one (`workConfirmWait`).
  */
@@ -109,13 +109,14 @@ function YourCall({ result, picked, disabled, onPick }: {
                   key={option}
                   accessibilityRole="button"
                   accessibilityLabel={recommended ? `${option}, recommended` : option}
-                  accessibilityHint={option === choice.noChange ? 'Needs no change' : 'Adds this answer to your Follow up message'}
+                  accessibilityHint={option === choice.noChange ? 'Needs no change' : undefined}
                   accessibilityState={{ disabled, selected: on }}
                   disabled={disabled}
                   onPress={() => onPick(choice, option)}
-                  style={({ pressed }) => [styles.option, on && styles.optionOn, disabled && styles.disabled, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.option, on && styles.optionOn, pressed && (on ? styles.pressed : styles.optionPressed), disabled && styles.disabled]}
                 >
                   <Text numberOfLines={1} style={[styles.optionLabel, on && styles.optionLabelOn]}>{option}</Text>
+                  {recommended ? <Text style={[styles.optionBadge, on && styles.optionLabelOn]}>Recommended</Text> : null}
                 </Pressable>
               )
             })}
@@ -526,11 +527,15 @@ const styles = StyleSheet.create({
   answerNeeded: { color: colors.danger, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   choice: { gap: 6 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  // A picked option wears the blue wash with plain text, like the Mac's.
-  option: { maxWidth: '100%', minHeight: 30, justifyContent: 'center', borderRadius: radius.sm, ...squircle, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: 10 },
+  // Options rest on a light fill and press a step deeper; a picked one wears the blue wash
+  // with plain text, like the Mac's, and dims while pressed. The recommended one says so
+  // after its label, in plain text too once picked, since dim on the wash misses 4.5:1.
+  option: { maxWidth: '100%', minHeight: 30, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: colors.surface2, borderRadius: radius.sm, ...squircle, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, paddingHorizontal: 10 },
   optionOn: { borderColor: colors.busy, backgroundColor: colors.busyWash },
-  optionLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13 },
+  optionLabel: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 13 },
   optionLabelOn: { color: colors.text },
+  optionPressed: { backgroundColor: colors.fill },
+  optionBadge: { flexShrink: 0, color: colors.dim, fontFamily: fonts.sans, fontSize: 12 },
   footer: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm },
   mutedText: { color: colors.muted },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6 },

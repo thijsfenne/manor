@@ -24,8 +24,13 @@ interface PillProps {
    * focusable and still showing its hint, because the hint is where the reason lives.
    */
   disabled?: boolean
-  /** `sm` sits inside a card's 13px text, such as a result card's open choices. */
+  /**
+   * `sm` sits inside a card's 13px text, such as a result card's open choices. It rests on
+   * a light fill so the options read as buttons against the card, and hovers a step deeper.
+   */
   size?: 'md' | 'sm'
+  /** A short word after the label in book weight, such as a result card's "Recommended". */
+  badge?: string
   onToggle: () => void
 }
 
@@ -34,7 +39,7 @@ interface PillProps {
  * result card's open choices. Unpicked reads grey in a hairline outline; only the picked
  * one turns blue, a wash with a soft blue edge, so the pick is the one thing that stands out.
  */
-export function Pill({ label, on, struck = false, mono = false, hint, disabled = false, size = 'md', onToggle }: PillProps) {
+export function Pill({ label, on, struck = false, mono = false, hint, badge, disabled = false, size = 'md', onToggle }: PillProps) {
   const ref = useRef<HTMLButtonElement>(null)
   // The pill is the anchor, not the icon: a card that points at the whole thing
   // survives the pointer moving the last two pixels onto the name.
@@ -65,7 +70,9 @@ export function Pill({ label, on, struck = false, mono = false, hint, disabled =
           ? 'cursor-default border-line bg-transparent text-dim opacity-60'
           : on
             ? 'cursor-pointer border-busy/40 bg-busy/15 text-text'
-            : 'cursor-pointer border-line bg-transparent text-muted hover:bg-surface-2 hover:text-text'
+            : size === 'sm'
+              ? 'cursor-pointer border-line bg-surface-2 text-muted hover:bg-user-bg hover:text-text'
+              : 'cursor-pointer border-line bg-transparent text-muted hover:bg-surface-2 hover:text-text'
       }`}
       onClick={disabled ? undefined : onToggle}
       // Keyboard gets the same text the pointer gets, and the whole pill is the one
@@ -75,6 +82,7 @@ export function Pill({ label, on, struck = false, mono = false, hint, disabled =
     >
       {/* The strike is the label's, so it never runs through the icon beside it. */}
       <span className={`min-w-0 truncate ${!on && struck ? 'line-through' : ''}`}>{label}</span>
+      {badge === undefined ? null : <span className="flex-none pl-0.5 text-meta font-normal text-muted">{badge}</span>}
       {hint === undefined ? null : (
         <span
           className="inline-flex opacity-55 hover:opacity-100"

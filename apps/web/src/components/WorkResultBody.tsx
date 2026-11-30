@@ -110,7 +110,8 @@ function ResultLines({ result, settled }: { result: WorkResult; settled: boolean
 /**
  * The decisions a report leaves to the user, under a divider: each choice's plain question
  * on up to two lines (its title on one line for an older report) and its options as small
- * grey buttons, the picked one in a blue wash. A press writes `Title: option` into Follow up,
+ * grey buttons on a light fill, the picked one in a blue wash. The recommended option says
+ * so inside its own button; only the `noChange` option carries a hint. A press writes `Title: option` into Follow up,
  * which opens, so several picks go to the Session as one message. A choice without a pick
  * carries a red star. Follow up stays closed while it holds only picks of a choice's
  * `noChange` option, and Confirm waits until every choice has one (`workConfirmWait`).
@@ -144,7 +145,8 @@ function YourCall({ result, picked, disabled, onPick }: {
                   label={option}
                   on={on}
                   disabled={disabled}
-                  hint={`${recommended ? 'Recommended. ' : ''}${option === choice.noChange ? 'Needs no change.' : 'Adds this answer to your Follow up message.'}`}
+                  hint={option === choice.noChange ? 'Needs no change.' : undefined}
+                  {...(recommended ? { badge: 'Recommended' } : {})}
                   onToggle={() => onPick(choice, option)}
                 />
               )

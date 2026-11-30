@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- On a Session's result card, the answer buttons rest on a light fill so they stand out from the card, and the recommended one says Recommended inside the button instead of in a tooltip. The tooltip that repeated "Adds this answer to your Follow up message" on every option is gone; only an option that needs no change still says so. On the Mac, the web and the phone.
 - The line that records a new Session proposal no longer names a lead or a starting team, so a Session you run as Single, a forwarded brief included, no longer reads as led by a persona. The card still names the lead when you choose Multiple. Agents are also told not to announce a lead when they report a proposal.
 - A direct message that was set aside before direct messages stopped settling, in August 2026, sends phone notifications again when its agent answers or asks something. The server now also refuses to settle a direct message or a group.
 
