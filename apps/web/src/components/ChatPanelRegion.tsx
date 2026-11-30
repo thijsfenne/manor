@@ -578,6 +578,8 @@ export function ChatPanelRegion({
         connected={status === 'live'}
         onAsk={manor.getCanvasFrame}
         onStep={manor.stepCanvasFrame}
+        onSave={manor.saveCanvasFrame}
+        requestEvents={manor.requestEvents}
         onPoint={(quote) => insertQuoteIntoDraft(open.id, { kind: 'layer', ...quote })}
         width={dock.width}
         overlay={dock.overlay}

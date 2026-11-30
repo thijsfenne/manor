@@ -27,8 +27,10 @@ const held = (id: string, revision: number, body: unknown = tree) => ({ [id]: { 
 const onAsk = vi.fn(() => true)
 const onPoint = vi.fn()
 const onStep = vi.fn()
+const onSave = vi.fn(() => true)
+const requestEvents = { subscribe: () => () => {} }
 const props = (extra: Partial<ComponentProps<typeof CanvasPanel>> = {}): ComponentProps<typeof CanvasPanel> => ({
-  chatId: 'dm', frames: [summary('a'), summary('b')], bodies: {}, connected: true, onAsk, onStep, onPoint,
+  chatId: 'dm', frames: [summary('a'), summary('b')], bodies: {}, connected: true, onAsk, onStep, onPoint, onSave, requestEvents,
   width: 420, resizing: false, resizeProps: {}, onClose: () => {}, ...extra,
 })
 const render = (next: ComponentProps<typeof CanvasPanel>) => act(() => {

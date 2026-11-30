@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { CANVAS_LIMITS, importHtml, outlineLayers, parseLayerTree, removeLayer, setLayerStyle, setLayerText, type CanvasLayerTree } from '@manor/canvas'
+import { CANVAS_LIMITS, importHtml, outlineLayers, parseLayerTree, removeLayer, sanitizeStyle, sanitizeTree, setLayerStyle, setLayerText, type CanvasLayerTree } from '@manor/canvas'
 import type { CanvasFrame, CanvasFrameSummary } from '@manor/contracts'
 import { z } from 'zod'
 import { NO_CANVAS_WINDOW, type CanvasPicture } from './canvasPictures.js'
@@ -141,10 +141,19 @@ async function announceFrames(store: Store, chatId: string, announce: CanvasAnno
 }
 
 /**
- * The frames the user took back that a chat's turn has since read with read_canvas and a
- * frameId. A write or edit on such a frame waits for that read, so an agent never silently
- * brings back what was undone. Another turn's read starts the set anew, and a step forgets
- * its frame.
+ * The author of a revision the user made by hand in the canvas editor. No persona has an
+ * empty id, so a revision saved by an agent never reads as the user's.
+ */
+export const HAND_EDIT_AUTHOR = ''
+
+/** A frame the agent must read before it changes it: the user took it back, or edited it by hand since an agent's last write. */
+const guarded = (frame: { redo: boolean; agentId: string }) => frame.redo || frame.agentId === HAND_EDIT_AUTHOR
+
+/**
+ * The guarded frames a chat's turn has since read with read_canvas and a frameId. A write,
+ * edit or removal of such a frame waits for that read, so an agent never silently brings
+ * back what was undone or writes over what the user changed. Another turn's read starts the
+ * set anew, and a step or a hand edit forgets its frame.
  */
 const turnReads = new Map<string, { turnId: string; frames: Set<string> }>()
 
@@ -154,14 +163,23 @@ function noteRead({ chatId, turnId }: CanvasToolContext, frameId: string) {
   else turnReads.set(chatId, { turnId, frames: new Set([frameId]) })
 }
 
-function refuseTakenBack({ chatId, turnId }: CanvasToolContext, frame: { id: string; redo: boolean }) {
-  if (!frame.redo) return
+function refuseUnread({ chatId, turnId }: CanvasToolContext, frame: { id: string; redo: boolean; agentId: string }) {
+  if (!guarded(frame)) return
   const held = turnReads.get(chatId)
   if (held?.turnId === turnId && held.frames.has(frame.id)) return
-  throw new Error(`The user took frame ${frame.id} back to an earlier version. Read it with read_canvas before you change it.`)
+  throw new Error(frame.redo
+    ? `The user took frame ${frame.id} back to an earlier version. Read it with read_canvas before you change it.`
+    : `The user changed frame ${frame.id} by hand. Read it with read_canvas before you change it.`)
 }
 
 const TAKEN_BACK = 'The user took this frame back to an earlier version.'
+const HAND_EDITED = 'The user changed this frame by hand since the last agent write.'
+
+/** The notes a read carries about what the user did to a frame. */
+const userNotes = (frame: { redo: boolean; agentId: string }) => ({
+  ...(frame.redo ? { undone: TAKEN_BACK } : {}),
+  ...(frame.agentId === HAND_EDIT_AUTHOR ? { edited: HAND_EDITED } : {}),
+})
 
 /**
  * Undo and Redo of the Canvas panel. In the chat's order, so a step never lands between an
@@ -173,6 +191,43 @@ export async function stepCanvasFrame(store: Store, chatId: string, frameId: str
     turnReads.get(chatId)?.frames.delete(frameId)
     await announceFrames(store, chatId, announce, false)
     return true
+  })
+}
+
+/** One save from the canvas editor, as the client sent it. */
+export type CanvasHandEdit = { chatId: string; frameId: string; editId: string; baseRevision: number; style: string; tree: unknown }
+
+/**
+ * Stores a frame the user edited by hand as a revision made by the user. Every save of one
+ * editor opening carries the same `editId` and replaces the revision the one before made,
+ * so a long editing stretch costs the frame's history one revision, not one per drag.
+ * Refused when the frame no longer shows `baseRevision`, so a save never lands on an
+ * agent's write the editor did not see. The tree passes the same checks and allowlists as
+ * an agent's HTML. `saved` hears the new revision before the clients hear the list.
+ */
+export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announce, saved }: { announce?: CanvasAnnounce; saved?: (revision: number) => void } = {}) {
+  const { chatId, frameId } = edit
+  return inChatOrder(chatId, async () => {
+    const held = await store.loadCanvasFrame(chatId, frameId)
+    if (held === undefined) throw notOnCanvas(frameId)
+    if (held.revision !== edit.baseRevision) throw new Error('This frame changed since you opened it. Your latest edits were not saved.')
+    let tree: CanvasLayerTree
+    try {
+      // Checked again once cleaned: the allowlists can rewrite a style past what a stored tree may hold.
+      tree = parseLayerTree(sanitizeTree(parseLayerTree(edit.tree)).tree)
+    } catch (error) {
+      throw new Error(`The edited frame was not saved: ${error instanceof Error ? error.message : String(error)}`)
+    }
+    const style = sanitizeStyle(edit.style).style
+    const body = JSON.stringify({ style, tree })
+    await store.saveCanvasFrame(chatId, { id: frameId, title: held.title, width: held.width, height: held.height, body }, { turnId: `edit:${edit.editId}`, agentId: HAND_EDIT_AUTHOR })
+    // A read from before this edit no longer covers it.
+    turnReads.get(chatId)?.frames.delete(frameId)
+    const revision = (await store.loadCanvasFrame(chatId, frameId))?.revision
+    if (revision === undefined) throw notOnCanvas(frameId)
+    saved?.(revision)
+    await announceFrames(store, chatId, announce, false)
+    return revision
   })
 }
 
@@ -211,12 +266,12 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
     const { frameId, layerId } = fieldsOf(tool, CanvasReadInputSchema, input)
     if (frameId === undefined) {
       const frames = await store.listCanvasFrames(chatId)
-      return { frames: frames.map((frame) => ({ frameId: frame.id, title: frame.title, width: frame.width, height: frame.height, ...(frame.redo ? { undone: TAKEN_BACK } : {}) })) }
+      return { frames: frames.map((frame) => ({ frameId: frame.id, title: frame.title, width: frame.width, height: frame.height, ...userNotes(frame) })) }
     }
     const frame = await loadFrame(store, chatId, frameId)
-    const read = { frameId, title: frame.title, width: frame.width, height: frame.height, ...(frame.redo ? { undone: TAKEN_BACK } : {}), style: frame.style, ...outlineOf(frame.tree, layerId) }
+    const read = { frameId, title: frame.title, width: frame.width, height: frame.height, ...userNotes(frame), style: frame.style, ...outlineOf(frame.tree, layerId) }
     // Noted only once the answer is built: a read that failed told the agent nothing.
-    if (frame.redo) noteRead(context, frameId)
+    if (guarded(frame)) noteRead(context, frameId)
     return read
   }
 
@@ -225,7 +280,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
     if (replaced !== undefined) {
       const held = await store.loadCanvasFrame(chatId, replaced)
       if (held === undefined) throw notOnCanvas(replaced)
-      refuseTakenBack(context, held)
+      refuseUnread(context, held)
     }
     const imported = importHtml(html)
     if (imported.tree.roots.length === 0) throw new Error('The HTML has nothing to draw.')
@@ -239,7 +294,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
   if (tool === 'edit_layers') {
     const { frameId, edits } = fieldsOf(tool, CanvasEditInputSchema, input)
     const frame = await loadFrame(store, chatId, frameId)
-    refuseTakenBack(context, frame)
+    refuseUnread(context, frame)
     let tree = frame.tree
     const dropped: string[] = []
     for (const [index, edit] of edits.entries()) {
@@ -267,6 +322,9 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
   }
 
   const { frameId } = fieldsOf(tool, CanvasFrameInputSchema, input)
+  const held = await store.loadCanvasFrame(chatId, frameId)
+  if (held === undefined) throw notOnCanvas(frameId)
+  refuseUnread(context, held)
   if (!await store.removeCanvasFrame(chatId, frameId)) throw notOnCanvas(frameId)
   return { removed: true }
 }

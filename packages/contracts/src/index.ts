@@ -4672,6 +4672,22 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('get_canvas_frame'), chatId: z.string().max(200), frameId: z.string().min(1).max(200), ...optionalRequestId }),
   /** Undo or Redo of one frame in the Canvas panel; the new list reaches every client as `canvas_frames`. */
   z.object({ type: z.literal('step_canvas_frame'), chatId: z.string().max(200), frameId: z.string().min(1).max(200), direction: z.enum(['undo', 'redo']), ...optionalRequestId }),
+  /**
+   * A frame the user edited by hand in the canvas editor. Saved over the revision `edit:`
+   * `editId` made before, so one editor opening keeps one revision, and refused with a
+   * notice when the frame no longer shows `baseRevision`. Answered as `canvas_frame_saved`.
+   */
+  z.object({
+    type: z.literal('save_canvas_frame'),
+    chatId: z.string().max(200),
+    frameId: z.string().min(1).max(200),
+    editId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
+    baseRevision: z.number().int().positive(),
+    // A frame's own style may hold an inline picture, which the style limit does not count.
+    style: z.string().max(1024 * 1024),
+    tree: z.unknown(),
+    ...optionalRequestId,
+  }),
   /** The icon the project's linked folders offer for the icon picker, answered as `repo_icon`. */
   z.object({ type: z.literal('find_repo_icon'), projectId: z.string(), ...optionalRequestId }),
   /** The user's one reaction on an agent message in a DM; `null` removes it. */
@@ -5479,6 +5495,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
    * only on the push for the write that drew the chat's first live frame.
    */
   z.object({ type: z.literal('canvas_frames'), ...optionalRequestId, chatId: z.string(), frames: z.array(CanvasFrameSummarySchema), first: z.literal(true).optional() }),
+  /** Reply to save_canvas_frame, to the socket that asked, ahead of the `canvas_frames` that lists the saved revision. */
+  z.object({ type: z.literal('canvas_frame_saved'), ...optionalRequestId, chatId: z.string(), frameId: z.string(), revision: z.number().int().positive() }),
   /** Reply to get_canvas_frame, to the socket that asked. `null` when the frame is gone or cannot be read. */
   z.object({ type: z.literal('canvas_frame'), ...optionalRequestId, chatId: z.string(), frameId: z.string(), frame: CanvasFrameSchema.nullable() }),
   /** Reply to find_repo_icon, to the socket that asked. `icon` is null when no folder holds one. */

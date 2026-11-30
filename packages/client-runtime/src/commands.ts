@@ -257,6 +257,9 @@ export function createWorkspaceCommands(send: Send, update: Update) {
     getCanvasFrame: (chatId: string, frameId: string) => send({ type: 'get_canvas_frame', chatId, frameId }),
     /** Undo or Redo of one frame; the moved list comes back to every client as `canvas_frames`. */
     stepCanvasFrame: (chatId: string, frameId: string, direction: 'undo' | 'redo') => send({ type: 'step_canvas_frame', chatId, frameId, direction }),
+    /** A frame edited by hand; answered as `canvas_frame_saved` with this request id, or a notice when refused. */
+    saveCanvasFrame: (edit: { chatId: string; frameId: string; editId: string; baseRevision: number; style: string; tree: unknown }, requestId: string) =>
+      send({ type: 'save_canvas_frame', ...edit, requestId }),
     /** The icon a project's folders offer, answered as `repo_icon` into `WorkspaceState.repoIcons`. */
     findRepoIcon: (projectId: string) => send({ type: 'find_repo_icon', projectId }),
     /** Read means shown: send once a run's result is on screen. The dot goes at once. */

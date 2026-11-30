@@ -141,6 +141,9 @@ export function browserRevealAction(
   return awaitingDestination || !knownChat ? 'reveal' : 'none'
 }
 
+/** A frame edited by hand, as the Canvas editor sends it. */
+export type CanvasHandEditRequest = Omit<Extract<ClientMessage, { type: 'save_canvas_frame' }>, 'type' | 'requestId'>
+
 export interface Manor {
   /**
    * The quiet view: it keeps its identity while a reply streams, so the app renders
@@ -411,6 +414,8 @@ export interface Manor {
   getCanvasFrame: (chatId: string, frameId: string) => boolean
   /** Undo or Redo of one frame in the Canvas panel; the moved list lands in `workspace.canvasFrames`. */
   stepCanvasFrame: (chatId: string, frameId: string, direction: 'undo' | 'redo') => boolean
+  /** Stores the editor's frame as the user's revision; the answer arrives on `requestEvents` as `canvas_frame_saved` or a notice with this id. */
+  saveCanvasFrame: (edit: CanvasHandEditRequest, requestId: string) => boolean
   /** Asks which icon a project's folders offer; the answer lands in `workspace.repoIcons`. */
   findRepoIcon: (projectId: string) => boolean
   /** Read means shown: marks runs whose result is on screen. The dot goes at once. */
@@ -883,6 +888,13 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         }
         // Sent to its creator just ahead of the ack, so the form that asked knows which
         // project it made by the time that ack closes it.
+        // The editor that saved learns its revision before the list that carries it arrives.
+        if (parsed.type === 'canvas_frame_saved') {
+          if (parsed.requestId === undefined) return
+          const response: RequestResponse = { ...parsed, requestId: parsed.requestId }
+          for (const listener of requestListeners.current) listener(response)
+          return
+        }
         if (parsed.type === 'project_created' && parsed.requestId !== undefined) {
           const response: RequestResponse = { ...parsed, requestId: parsed.requestId }
           for (const listener of requestListeners.current) listener(response)
@@ -1769,6 +1781,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const getCanvasFrames = useCallback((chatId: string) => commands.getCanvasFrames(chatId), [commands])
   const getCanvasFrame = useCallback((chatId: string, frameId: string) => commands.getCanvasFrame(chatId, frameId), [commands])
   const stepCanvasFrame = useCallback((chatId: string, frameId: string, direction: 'undo' | 'redo') => commands.stepCanvasFrame(chatId, frameId, direction), [commands])
+  const saveCanvasFrame = useCallback((edit: CanvasHandEditRequest, requestId: string) => commands.saveCanvasFrame(edit, requestId), [commands])
   const findRepoIcon = useCallback((projectId: string) => commands.findRepoIcon(projectId), [commands])
   const markRoutineRunsRead = useCallback(
     (routineId: string, runIds: readonly string[]) => commands.markRoutineRunsRead(routineId, runIds),
@@ -1912,6 +1925,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     getCanvasFrames,
     getCanvasFrame,
     stepCanvasFrame,
+    saveCanvasFrame,
     findRepoIcon,
     markRoutineRunsRead,
     markAllRoutineRunsRead,

@@ -18,8 +18,8 @@ const MAX_DROPPED = 100
  */
 const MAX_PARSED_ELEMENTS = CANVAS_LIMITS.layers * 10
 
-/** Ten characters that start with a letter. */
-function randomId() {
+/** A fresh layer id: ten characters that start with a letter. */
+export function newLayerId() {
   const bytes = crypto.getRandomValues(new Uint8Array(10))
   return Array.from(bytes, (byte, index) => ID_CHARACTERS[byte % (index === 0 ? 26 : ID_CHARACTERS.length)]).join('')
 }
@@ -53,7 +53,7 @@ const removedReason = (tag: string) => (tag === 'style' ? '<style>: styles must 
 export function importHtml(html: string, options: { newId?: () => string } = {}) {
   if (html.length > CANVAS_LIMITS.sourceBytes) throw new Error(`The HTML is longer than ${CANVAS_LIMITS.sourceBytes} characters.`)
 
-  const newId = options.newId ?? randomId
+  const newId = options.newId ?? newLayerId
   const layers: Record<string, CanvasLayer> = {}
   const dropped = new Set<string>()
   let layerCount = 0

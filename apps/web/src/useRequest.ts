@@ -9,6 +9,7 @@ export type RequestResponse =
   | (Extract<ServerMessage, { type: 'notice' }> & { requestId: string })
   | Extract<ServerMessage, { type: 'search_results' }>
   | (Extract<ServerMessage, { type: 'project_created' }> & { requestId: string })
+  | (Extract<ServerMessage, { type: 'canvas_frame_saved' }> & { requestId: string })
 
 export interface RequestEvents {
   /** A listener returns true for a notice it shows in place, so the workspace toast stays quiet. */

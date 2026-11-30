@@ -1358,6 +1358,9 @@ export function reduce(
       if (state.canvasFrames[msg.chatId]?.some((frame) => frame.id === msg.frameId) !== true) return state
       return { ...state, canvasBodies: { ...state.canvasBodies, [msg.frameId]: { chatId: msg.chatId, frame: msg.frame } } }
     }
+    // Only the editor that saved reads it; the list after it brings the new revision.
+    case 'canvas_frame_saved':
+      return state
     case 'repo_icon':
       return { ...state, repoIcons: { ...state.repoIcons, [msg.projectId]: msg.icon } }
     case 'checkout_status': {

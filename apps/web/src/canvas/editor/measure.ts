@@ -1,0 +1,104 @@
+import type { ParentLayout } from './editorModel'
+
+export type Box = { left: number; top: number; width: number; height: number }
+
+/** A drawn node's box on screen; a text node is measured through a range. */
+export function screenBox(node: Node | undefined): Box | null {
+  if (node instanceof Element) return node.getBoundingClientRect()
+  if (node instanceof Text) {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect()
+  }
+  return null
+}
+
+/** A box on screen in the viewport's own coordinates. */
+export const inViewport = (box: Box, viewport: Box): Box => ({ left: box.left - viewport.left, top: box.top - viewport.top, width: box.width, height: box.height })
+
+const px = (value: string) => Number.parseFloat(value) || 0
+
+/** What the inspector shows for one element, read from the style the browser computed. */
+export type LayerMetrics = {
+  /** Its border box in frame pixels. */
+  width: number
+  height: number
+  absolute: boolean
+  left: number
+  top: number
+  flex: boolean
+  direction: 'row' | 'column'
+  justify: string
+  align: string
+  gap: number
+  paddingX: number
+  paddingY: number
+  radius: number
+  background: string
+  backgroundImage: boolean
+  borderWidth: number
+  borderColor: string
+  opacity: number
+  fontSize: number
+  fontWeight: number
+  lineHeight: number | null
+  color: string
+  textAlign: string
+  parent: ParentLayout
+  /** Lays out as a block, so it fills a parent that is not flex. */
+  block: boolean
+  /** What `width` and `height` in CSS add to the content box, for a size given as the border box. */
+  extraX: number
+  extraY: number
+}
+
+const NO_PARENT: ParentLayout = { flex: false, direction: 'column', alignItems: 'normal' }
+
+export function parentLayout(element: Element | null): ParentLayout {
+  if (element === null) return NO_PARENT
+  const style = getComputedStyle(element)
+  const flex = style.display === 'flex' || style.display === 'inline-flex'
+  return { flex, direction: style.flexDirection.startsWith('row') ? 'row' : 'column', alignItems: style.alignItems }
+}
+
+export function isAbsolute(element: Element) {
+  const position = getComputedStyle(element).position
+  return position === 'absolute' || position === 'fixed'
+}
+
+/** `scale` is how many screen pixels one frame pixel takes. */
+export function readMetrics(element: Element, scale: number): LayerMetrics {
+  const style = getComputedStyle(element)
+  const box = element.getBoundingClientRect()
+  const contentBox = style.boxSizing !== 'border-box'
+  const lineHeight = style.lineHeight === 'normal' ? null : px(style.lineHeight)
+  return {
+    width: box.width / scale,
+    height: box.height / scale,
+    absolute: style.position === 'absolute' || style.position === 'fixed',
+    left: px(style.left),
+    top: px(style.top),
+    flex: style.display === 'flex' || style.display === 'inline-flex',
+    direction: style.flexDirection.startsWith('row') ? 'row' : 'column',
+    justify: style.justifyContent,
+    align: style.alignItems,
+    gap: px(style.rowGap === 'normal' ? style.columnGap : style.rowGap),
+    paddingX: px(style.paddingLeft),
+    paddingY: px(style.paddingTop),
+    radius: px(style.borderTopLeftRadius),
+    background: style.backgroundColor,
+    backgroundImage: style.backgroundImage !== 'none',
+    borderWidth: style.borderTopStyle === 'none' ? 0 : px(style.borderTopWidth),
+    borderColor: style.borderTopColor,
+    opacity: Number.parseFloat(style.opacity),
+    fontSize: px(style.fontSize),
+    fontWeight: Number.parseFloat(style.fontWeight) || 400,
+    lineHeight,
+    color: style.color,
+    textAlign: style.textAlign,
+    parent: parentLayout(element.parentElement),
+    block: !style.display.startsWith('inline'),
+    extraX: contentBox ? px(style.paddingLeft) + px(style.paddingRight) + px(style.borderLeftWidth) + px(style.borderRightWidth) : 0,
+    extraY: contentBox ? px(style.paddingTop) + px(style.paddingBottom) + px(style.borderTopWidth) + px(style.borderBottomWidth) : 0,
+  }
+}

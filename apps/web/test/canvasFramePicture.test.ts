@@ -20,7 +20,7 @@ describe('a frame picture', () => {
     expect(host?.namespaceURI).toBe('http://www.w3.org/1999/xhtml')
     expect(host?.getAttribute('style')).toBe('width: 400px; height: 300px;')
     const rules = host?.querySelector('style')?.textContent ?? ''
-    expect(rules).toContain('foreignObject > div { all: initial; display: block; contain: strict; overflow: clip; container-type: size; }')
+    expect(rules).toContain('foreignObject > div { all: initial; display: block; contain: strict; overflow: clip; container-type: size; color-scheme: light; }')
     expect(rules).toContain('foreignObject > div > div { width: 100%; height: 100%; box-sizing: border-box; overflow: hidden; }')
     expect(rules).toContain('button { font: inherit; }')
     expect(rules).not.toContain(':host')

@@ -45,3 +45,27 @@ export function nameLayer(tree: CanvasLayerTree, id: string) {
   if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1)
   return { label: found.label, text }
 }
+
+const TITLE_CHARS = 48
+
+/**
+ * The name a layer goes by in the editor's layer list: the name the design gave it, else the
+ * start of the words it holds itself, else what it is. A text layer is its own words.
+ */
+export function layerTitle(tree: CanvasLayerTree, id: string) {
+  const layer = Object.hasOwn(tree.layers, id) ? tree.layers[id] : undefined
+  if (layer === undefined) return ''
+  const short = (text: string) => {
+    const plain = text.replace(/\s+/g, ' ').trim()
+    return plain.length > TITLE_CHARS ? `${plain.slice(0, TITLE_CHARS - 1)}…` : plain
+  }
+  if (layer.kind === 'text') return short(layer.text) || 'Text'
+  const given = layer.attrs['data-name']?.trim()
+  if (given) return short(given)
+  const own = layer.children
+    .map((child) => (Object.hasOwn(tree.layers, child) ? tree.layers[child] : undefined))
+    .find((child) => child?.kind === 'text' && child.text.trim() !== '')
+  if (own?.kind === 'text') return short(own.text)
+  if (layer.tag === 'svg') return 'Drawing'
+  return LABELS[layer.tag] ?? (layer.tag === 'div' ? 'Box' : layer.tag)
+}

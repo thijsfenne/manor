@@ -63,7 +63,7 @@ import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
 import { RoutineModule } from './routineModule.js'
-import { canvasFrameFor, canvasFramesFor, stepCanvasFrame, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
+import { canvasFrameFor, canvasFramesFor, saveHandEdit, stepCanvasFrame, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
 import type {
   RoutineToolContext,
   RoutineToolName,
@@ -1263,6 +1263,18 @@ export class ManorService {
       case 'step_canvas_frame':
         await stepCanvasFrame(store, message.chatId, message.frameId, message.direction, this.canvasAnnounce(message.chatId))
         ack()
+        return
+      // The answer goes ahead of the list, so the editor knows the listed revision is its own.
+      case 'save_canvas_frame':
+        try {
+          const { chatId, frameId, editId, baseRevision, style, tree } = message
+          await saveHandEdit(store, { chatId, frameId, editId, baseRevision, style, tree }, {
+            announce: this.canvasAnnounce(chatId),
+            saved: (revision) => reply({ type: 'canvas_frame_saved', chatId, frameId, revision, ...(requestId === undefined ? {} : { requestId }) }),
+          })
+        } catch (error: unknown) {
+          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The edited frame was not saved.' })
+        }
         return
       case 'get_chat_summary':
       case 'get_agent_notes':
