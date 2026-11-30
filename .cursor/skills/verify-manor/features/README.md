@@ -52,6 +52,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Browser tabs](./browser-tabs.md) covers the Browser tab strip (pins, resize, drag reorder) through the desktop-browser stub.
 - [Browser saved passwords](./browser-passwords.md) covers the address-field key, the save offer and the saved-passwords list through the same stub.
 - [Browser saved-login fill](./browser-fill-login.md) covers an agent's `browser_fill_login` card, Fill, Don't fill and no saved login, in a DM and a group.
+- [Canvas](./canvas-tools.md) covers an agent's five canvas tools through `mock canvas <tool>`, the picture `view_frame` hands back and the Canvas panel that shows the frames.
 - [Secret requests](./secret-requests.md) covers an agent's `request_secret` card: command and browser targets, Use once, Decline, Stop and the posted shape Codex and Cursor use.
 - [Browser find and page zoom](./browser-find-zoom.md) covers the find bar and the address-field zoom magnifier through the same stub.
 - [Connectors marketplace](./connectors-marketplace.md) covers Plugins → Connectors: search, the Composio catalogue, connect with an alias, Failed, and disconnect with confirmation, against the mock Composio.

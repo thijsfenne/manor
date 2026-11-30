@@ -158,6 +158,13 @@ describe('the panel layout', () => {
     // Agent memory moved into Agent settings (2026-11-14), so its remembered panel goes too.
     expect(offeredLayout([['memory'], ['agent']], dmDoors)).toEqual([['agent']])
   })
+
+  it('keeps no hole for a held Canvas panel once its last frame is gone', () => {
+    expect(offeredLayout([['canvas'], ['agent']], ['browser', 'agent'])).toEqual([['agent']])
+    expect(offeredLayout([['canvas']], ['browser', 'agent'])).toEqual([])
+    expect(offeredLayout([['canvas']], ['agents', 'browser'])).toEqual([['agents']])
+    expect(offeredLayout([['canvas']], ['browser', 'canvas'])).toEqual([['canvas']])
+  })
 })
 
 describe('the stored layout', () => {
@@ -171,6 +178,7 @@ describe('the stored layout', () => {
     expect(storedPanels('files')).toEqual({ open: true, layout: [['files']] })
     expect(storedPanels('none:browser')).toEqual({ open: false, layout: [['browser']] })
     expect(storedPanels('none')).toEqual({ open: false, layout: [['agents']] })
+    expect(storedPanels('canvas')).toEqual({ open: true, layout: [['canvas']] })
   })
 
   it('drops the removed Subagents panel and its stand-in suffix from an older value, keeping the rest', () => {

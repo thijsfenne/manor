@@ -77,6 +77,9 @@ import { BROWSER_FILL_LOGIN_TOOL, browserEffect } from './effectPolicy.js'
 import { fillSavedLogin, secretPasswordPage } from './browserLoginFill.js'
 import { SecretRequestInputSchema, SecretRequests } from './secretRequests.js'
 import { InvalidRoutineCapabilityError, RoutineCapabilities } from './routineCapability.js'
+import { CanvasCapabilities, InvalidCanvasCapabilityError } from './canvasCapability.js'
+import { CanvasPictures } from './canvasPictures.js'
+import { CANVAS_TOOL_NAMES, type CanvasToolName } from './canvasTool.js'
 import { InvalidWorkCapabilityError, WorkCapabilities } from './workCapability.js'
 import {
   ROUTINE_TOOL_NAMES,
@@ -158,6 +161,8 @@ import { FileDeliveryError } from './fileDelivery.js'
 import { ReactionRefusal } from './reactions.js'
 import { ROUTINE_BROKER_CAPABILITY_ENV, routineMcpAttachment } from './mcp/routineAttachment.js'
 import { routineMcpServer } from './mcp/routineServer.js'
+import { CANVAS_BROKER_CAPABILITY_ENV, canvasMcpAttachment } from './mcp/canvasAttachment.js'
+import { canvasMcpServer } from './mcp/canvasServer.js'
 import { WORK_BROKER_CAPABILITY_ENV, workMcpAttachment } from './mcp/workAttachment.js'
 import { workMcpServer } from './mcp/workServer.js'
 import { SKILL_READER_CAPABILITY_ENV, skillMcpAttachment } from './mcp/skillAttachment.js'
@@ -169,7 +174,8 @@ import { reconcileRemindersServer } from './mcp/remindersRegistration.js'
 import { reconcileCodexComputerServer } from './mcp/codexComputerRegistration.js'
 import { CODEX_COMPUTER_MCP_NAME } from './computerPolicy.js'
 import { addEmbeddedComputer, embeddedComputerDraft, embeddedComputerLaunch } from './mcp/computerAttachment.js'
-import { PAPER_MCP_NAME } from './mcp/paperAttachment.js'
+import { PAPER_MCP_NAME, isPaperDesktop } from './mcp/paperAttachment.js'
+import { createPaperListing, createPaperWaker, paperEndpoint, paperListening, startPaper } from './mcp/paperOnDemand.js'
 import { probePaperRow, reconcilePaperServer } from './mcp/paperRegistration.js'
 import { memoryRoot, memoryDirPinned, memoryTargetNotice, resolveMemoryTarget } from './memoryTarget.js'
 import { ensureMemoryFolder } from './memoryScaffold.js'
@@ -630,6 +636,7 @@ async function main(): Promise<void> {
   const effectBrokerUrl = `http://127.0.0.1:${PORT}/internal/effect-approval`
   const computerStopUrl = `http://127.0.0.1:${PORT}/internal/computer-stop`
   const routineBrokerUrl = `http://127.0.0.1:${PORT}/internal/routine-tool`
+  const canvasBrokerUrl = `http://127.0.0.1:${PORT}/internal/canvas-tool`
   const workBrokerUrl = `http://127.0.0.1:${PORT}/internal/work-tool`
   const skillBrokerUrl = `http://127.0.0.1:${PORT}/internal/skill-file`
   // Manor's own MCP servers and its HTTP connectors answer here, so a turn spawns none of them.
@@ -641,6 +648,11 @@ async function main(): Promise<void> {
     : (attached, capabilityEnv, create, turnId) => mcpHost.serveBuiltIn(attached, capabilityEnv, create, turnId)
   // One process per stdio connector for every turn; mounts come and go with turns.
   const stdioPool = new StdioPool()
+  const paper = {
+    listening: paperListening,
+    wake: createPaperWaker({ listening: paperListening, start: startPaper }),
+    listing: createPaperListing(paths.paperListing),
+  }
   const artifactCapabilities = new ArtifactCapabilities()
   const artifactBroker = mymind === undefined ? undefined : new ArtifactBroker(mymind)
   const userInputCapabilities = new UserInputCapabilities()
@@ -654,6 +666,8 @@ async function main(): Promise<void> {
   })
   const effectCapabilities = new EffectCapabilities(desktopLease)
   const routineCapabilities = new RoutineCapabilities()
+  const canvasCapabilities = new CanvasCapabilities()
+  const canvasPictures = new CanvasPictures()
   const workCapabilities = new WorkCapabilities()
   const skillCapabilities = new SkillCapabilities(readableSkillBundleLoader(
     (skillId) => store.loadSkillBundle(skillId),
@@ -826,6 +840,7 @@ async function main(): Promise<void> {
       browserCapabilities.closeTurn(turnId)
       artifactCapabilities.closeTurn(turnId)
       routineCapabilities.closeTurn(turnId)
+      canvasCapabilities.closeTurn(turnId)
       workCapabilities.closeTurn(turnId)
       mcpHost.closeTurn(turnId)
     })) return
@@ -853,7 +868,7 @@ async function main(): Promise<void> {
     rekeyCapability: (from, to) => {
       const result = rekeyAcross([
         userInputCapabilities, browserCapabilities, artifactCapabilities, effectCapabilities,
-        routineCapabilities, workCapabilities, skillCapabilities,
+        routineCapabilities, canvasCapabilities, workCapabilities, skillCapabilities,
       ], from, to)
       // The endpoint follows its capability, so the live process's header reaches this turn.
       if (result === 'rekeyed') mcpHost.rekey(from, to)
@@ -978,7 +993,9 @@ async function main(): Promise<void> {
       if (!inProcess) return proxied
       const capabilityEnv = effectCapabilityEnvKey(item.server.id)
       const endpoint = forwardsOverHttp(item)
-        ? connectorEndpoint(new HttpConnector(effectProxyUpstream(item), effectBrokerUrl, () => undefined, secrets))
+        ? isPaperDesktop(item.server)
+          ? paperEndpoint(effectProxyUpstream(item), effectBrokerUrl, secrets, paper)
+          : connectorEndpoint(new HttpConnector(effectProxyUpstream(item), effectBrokerUrl, () => undefined, secrets))
         : stdioConnectorEndpoint(stdioPool.lease(item.server.id, effectProxyUpstream(item), secrets), effectBrokerUrl)
       return mcpHost.serve(proxied, capabilityEnv, endpoint, context.turnId)
     }),
@@ -1037,6 +1054,11 @@ async function main(): Promise<void> {
       routineBrokerUrl,
       routineCapabilities.issue({ chatId, agentId: agent.id, turnId }),
     ), ROUTINE_BROKER_CAPABILITY_ENV, routineMcpServer, turnId),
+    canvasMcp: (chatId, agent, turnId) => serveBuiltIn(canvasMcpAttachment(
+      canvasBrokerUrl,
+      canvasCapabilities.issue({ chatId, agentId: agent.id, turnId }),
+    ), CANVAS_BROKER_CAPABILITY_ENV, canvasMcpServer, turnId),
+    canvasPicture: (frame) => canvasPictures.picture(frame),
     workMcp: (chatId, agent, turnId, mayPropose = true) => serveBuiltIn(workMcpAttachment(
       workBrokerUrl,
       workCapabilities.issue({ chatId, agentId: agent.id, turnId, ...(mayPropose ? {} : { noProposal: true as const }) }),
@@ -1513,6 +1535,10 @@ async function main(): Promise<void> {
       void handleRoutineToolRequest(request, response, service, routineCapabilities)
       return
     }
+    if (request.url === '/internal/canvas-tool') {
+      void handleCanvasToolRequest(request, response, service, canvasCapabilities)
+      return
+    }
     if (request.url === '/internal/work-tool') {
       void handleWorkToolRequest(request, response, service, workCapabilities)
       return
@@ -1713,6 +1739,14 @@ async function main(): Promise<void> {
         }
         return
       }
+      if (message.data.type === 'canvas_host_ready') {
+        canvasPictures.register(browserHost)
+        return
+      }
+      if (message.data.type === 'canvas_picture') {
+        canvasPictures.settle(browserHost, message.data)
+        return
+      }
       if (message.data.type === 'desktop_presence') {
         presence.report(socket, message.data.active)
         return
@@ -1780,6 +1814,7 @@ async function main(): Promise<void> {
       phone.detach(socket)
       presence.drop(socket)
       browser.unregister(browserHost)
+      canvasPictures.unregister(browserHost)
       const orphaned = desktopLease.detachHost(browserHost)
       if (orphaned !== undefined) void service.handle({ type: 'stop', turnId: orphaned }, () => undefined)
       // The socket's mail draft was streaming to nobody now.
@@ -1862,13 +1897,13 @@ const isLoopback = (address: string | undefined): boolean =>
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+async function readJsonBody(request: IncomingMessage, limit = 64 * 1024): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const raw of request) {
     const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw)
     size += chunk.length
-    if (size > 64 * 1024) throw new Error('Broker request is too large.')
+    if (size > limit) throw new Error('Broker request is too large.')
     chunks.push(chunk)
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -2597,6 +2632,56 @@ async function handleRoutineToolRequest(
       return
     }
     json(response, 503, { error: error instanceof Error ? error.message : 'The routine action failed.' })
+  }
+}
+
+const canvasToolNames = new Set<string>(CANVAS_TOOL_NAMES)
+/** A frame's HTML is far larger than any other broker request: its character limit as bytes, with room for escapes. */
+const CANVAS_BODY_LIMIT = 2 * 1024 * 1024
+
+async function handleCanvasToolRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  service: ManorService,
+  capabilities: CanvasCapabilities,
+): Promise<void> {
+  if (request.method !== 'POST' || !isLoopback(request.socket.remoteAddress)) {
+    json(response, 404, { error: 'Not found.' })
+    return
+  }
+
+  try {
+    const provided = Array.isArray(request.headers['x-manor-canvas-capability'])
+      ? request.headers['x-manor-canvas-capability'][0]
+      : request.headers['x-manor-canvas-capability']
+    // Checked before the body, so only a live turn can make this route read a large one,
+    // and taken again after it, because the turn can end while the body arrives.
+    const asked = capabilities.take(provided)
+    const body = await readJsonBody(request, CANVAS_BODY_LIMIT)
+    const context = capabilities.take(provided)
+    if (context.turnId !== asked.turnId) throw new InvalidCanvasCapabilityError()
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new Error('Invalid canvas tool request.')
+    }
+    const raw = body as Record<string, unknown>
+    const tool = raw.tool
+    const arguments_ = raw.arguments
+    if (
+      typeof tool !== 'string' ||
+      !canvasToolNames.has(tool) ||
+      typeof arguments_ !== 'object' ||
+      arguments_ === null ||
+      Array.isArray(arguments_)
+    ) throw new Error('Invalid canvas tool request.')
+
+    const result = await service.useCanvasTool(context, tool as CanvasToolName, arguments_)
+    json(response, 200, { result })
+  } catch (error: unknown) {
+    if (error instanceof InvalidCanvasCapabilityError) {
+      json(response, 404, { error: 'Not found.' })
+      return
+    }
+    json(response, 503, { error: error instanceof Error ? error.message : 'The canvas action failed.' })
   }
 }
 

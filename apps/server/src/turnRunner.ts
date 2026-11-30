@@ -749,6 +749,15 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
   }
 }
 
+/**
+ * A saved connector named like a built-in attached at the start of the same turn would share
+ * its `mcp__<name>__` tool namespace; the built-in keeps the name and the connector sits out.
+ */
+function withoutShadowedConnectors(servers: readonly AttachedMcpServer[], builtIns: readonly AttachedMcpServer[]): AttachedMcpServer[] {
+  const taken = new Set(builtIns.map((attached) => attached.server.name))
+  return servers.filter((attached) => !taken.has(attached.server.name))
+}
+
 /** A chat pin moved onto the runtime a live session already runs; nothing else of it changes. */
 function liveRuntime(pin: ChatOverride | undefined, live: LiveSessionInfo): ChatOverride {
   const { model: _model, ...rest } = pin ?? {}
@@ -1359,6 +1368,12 @@ export class TurnRunner {
     const routineMcp = allowRoutineManagement
       ? this.options.routineMcp?.(chatId, acting, turnId)
       : undefined
+    // The canvas belongs to the conversation: every persona in a Session draws on the same
+    // frames, each turn with its own capability. A run, a relay, a side chat and the
+    // project thread draw where nobody shapes the layout with them, so they go without.
+    const canvasMcp = !unattended && !threadTurn && (room?.kind === 'dm' || room?.kind === 'project')
+      ? this.options.canvasMcp?.(chatId, acting, turnId)
+      : undefined
     // One read serves two readers: the Work handoff tool's target list, and the
     // memory selector's literal-mention rule (a project room may pull in another
     // project's index only when the question names that project outright).
@@ -1373,14 +1388,9 @@ export class TurnRunner {
       : undefined
     // Built-ins are not persona registry choices. Both drivers receive the same
     // resolved attachment and render it through their existing per-turn MCP config.
-    const baseMcpServers = [
-      ...registeredMcp,
-      ...(builtInMcp === undefined ? [] : [builtInMcp]),
-      ...(interactionMcp === undefined ? [] : [interactionMcp]),
-      ...(artifactMcp === undefined ? [] : [artifactMcp]),
-      ...(routineMcp === undefined ? [] : [routineMcp]),
-      ...(workMcp === undefined ? [] : [workMcp]),
-    ]
+    const builtInServers = [builtInMcp, interactionMcp, artifactMcp, routineMcp, canvasMcp, workMcp]
+      .filter((attached) => attached !== undefined)
+    const baseMcpServers = [...withoutShadowedConnectors(registeredMcp, builtInServers), ...builtInServers]
     if (chat.discarded) return undefined
     // Every persona's turn carries the household block in its prompt. Applied to the
     // text, so both drivers deliver it through their own persona mechanism unchanged.

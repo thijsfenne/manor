@@ -85,6 +85,7 @@
     "@lexical/rich-text": "^0.41.0",
     "@lezer/highlight": "^1.2.3",
     "@manor/blobatar": "workspace:*",
+    "@manor/canvas": "workspace:*",
     "@manor/client-runtime": "workspace:*",
     "@manor/contracts": "workspace:*",
     "@pierre/trees": "1.0.0-beta.6",

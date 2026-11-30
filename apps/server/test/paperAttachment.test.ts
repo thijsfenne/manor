@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PAPER_DESKTOP_URL, PAPER_MCP_NAME, paperMcpDraft } from '../src/mcp/paperAttachment.js'
+import { PAPER_DESKTOP_URL, PAPER_MCP_NAME, isPaperDesktop, paperMcpDraft } from '../src/mcp/paperAttachment.js'
 import {
   PAPER_UNAVAILABLE_MESSAGE,
   paperRowDraft,
@@ -17,6 +17,15 @@ describe('paperMcpDraft', () => {
     expect(draft.command).toBe('')
     expect(draft.envKeys).toEqual([])
     expect(draft.writes).toBe(true)
+  })
+})
+
+describe('isPaperDesktop', () => {
+  it('matches only the paper row on the desktop endpoint', () => {
+    expect(isPaperDesktop(paperMcpDraft())).toBe(true)
+    expect(isPaperDesktop({ name: PAPER_MCP_NAME, url: 'http://127.0.0.1:1/mcp' })).toBe(false)
+    expect(isPaperDesktop({ name: 'other', url: PAPER_DESKTOP_URL })).toBe(false)
+    expect(isPaperDesktop({ name: PAPER_MCP_NAME })).toBe(false)
   })
 })
 
@@ -54,6 +63,25 @@ describe('reconcilePaperServer', () => {
     const next = await reconcilePaperServer(store, [saved])
     expect(next).toEqual([saved])
     expect(paperRuntimeUnchanged(saved, derived)).toBe(true)
+  })
+
+  it('re-saves a row with an old description, keeping its tools and trust choice while Paper is closed', async () => {
+    const store = createMemoryStore()
+    const derived = paperMcpDraft()
+    const old = await store.saveMcpServer(
+      { ...derived, description: 'Requires Paper Desktop to have a file open.', effectPolicy: 'confirm_writes' },
+      { tools: ['get_basic_info'], readOnlyTools: [], schemaChars: 12 },
+    )
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    try {
+      const next = await reconcilePaperServer(store, [old], () => Promise.reject(new Error(PAPER_UNAVAILABLE_MESSAGE)))
+
+      expect(next).toEqual([{ ...old, description: derived.description }])
+      expect(await store.listMcpServers()).toEqual(next)
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it('removes stale credentials and restores the writable flag', () => {

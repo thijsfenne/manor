@@ -387,3 +387,58 @@ test('a reaction is exactly one emoji, joined, toned and flagged ones included',
   for (const emoji of ['👍', '❤️', '👍🏽', '👨‍👩‍👧', '🇳🇱', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧󠁿', '❤️‍🔥', '🧑🏽‍💻']) assert.equal(isReactionEmoji(emoji), true, emoji)
   for (const value of ['👍🎉', '1👍', 'yes', '1', '', '👍 ', '🇳', '#', '😀🏽', Array(12).fill('👍').join('\u200D')]) assert.equal(isReactionEmoji(value), false, value)
 })
+
+test('the canvas messages carry frame summaries and one body, and refuse a revision that is not a positive integer', async () => {
+  const { ClientMessageSchema, ServerMessageSchema } = await import('./index.js')
+  const summary = { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, undo: true, redo: false }
+  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_frames', chatId: 'chat', requestId: 'r1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_frame', chatId: 'chat', frameId: '' }).success, false)
+  const pushed = { type: 'canvas_frames', chatId: 'chat', frames: [summary], first: true }
+  assert.deepEqual(ServerMessageSchema.parse(pushed), pushed)
+  assert.equal(ServerMessageSchema.safeParse({ ...pushed, first: false }).success, false)
+  assert.equal(ServerMessageSchema.safeParse({ ...pushed, frames: [{ ...summary, revision: 0 }] }).success, false)
+  assert.equal(ServerMessageSchema.safeParse({ ...pushed, frames: [{ ...summary, redo: undefined }] }).success, false)
+  const body = { type: 'canvas_frame', chatId: 'chat', frameId: 'frame1', frame: { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, style: '', tree: { roots: [] } } }
+  assert.deepEqual(ServerMessageSchema.parse(body), body)
+  assert.equal(ServerMessageSchema.safeParse({ ...body, frame: null }).success, true)
+})
+
+test('a canvas step names one frame and undo or redo', async () => {
+  const { ClientMessageSchema } = await import('./index.js')
+  const step = { type: 'step_canvas_frame', chatId: 'chat', frameId: 'frame1', direction: 'undo', requestId: 'r1' }
+  assert.deepEqual(ClientMessageSchema.parse(step), step)
+  assert.equal(ClientMessageSchema.safeParse({ ...step, direction: 'redo' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ ...step, direction: 'back' }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ ...step, frameId: '' }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ ...step, chatId: 'c'.repeat(201) }).success, false)
+})
+
+test('a canvas picture is asked of one window with the frame and answered within its caps', async () => {
+  const { CANVAS_PICTURE_MAX_CHARS, ClientMessageSchema, ServerMessageSchema } = await import('./index.js')
+  const frame = { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, style: '', tree: { roots: [] } }
+  const request = { type: 'canvas_picture_request', requestId: 'p1', frame }
+  assert.deepEqual(ServerMessageSchema.parse(request), request)
+  assert.equal(ServerMessageSchema.safeParse({ ...request, frame: undefined }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'canvas_host_ready' }).success, true)
+  const answer = { type: 'canvas_picture', requestId: 'p1', ok: true, picture: 'data:image/png;base64,AAAA', scale: 0.5 }
+  assert.deepEqual(ClientMessageSchema.parse(answer), answer)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'canvas_picture', requestId: 'p1', ok: false, error: 'The image did not load' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ ...answer, picture: 'a'.repeat(CANVAS_PICTURE_MAX_CHARS + 1) }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'canvas_picture', requestId: 'p1', ok: false, error: 'x'.repeat(501) }).success, false)
+})
+
+test('a layer quote points at one layer of a frame, within its bounds, and reads as its words or its kind', async () => {
+  const { InlineQuoteSchema, quoteExcerpt, quoteText } = await import('./index.js')
+  const layer = { kind: 'layer', frameId: 'frame1', layerId: 'l7', frameTitle: 'Pricing card', label: 'Heading', text: 'Choose a plan that fits' }
+  assert.deepEqual(InlineQuoteSchema.parse(layer), layer)
+  assert.equal(InlineQuoteSchema.safeParse({ ...layer, frameTitle: '', text: '' }).success, true)
+  for (const wrong of [{ layerId: '' }, { frameId: 'x'.repeat(201) }, { frameTitle: 'x'.repeat(201) }, { label: '' }, { label: 'x'.repeat(61) }, { text: 'x'.repeat(1001) }]) {
+    assert.equal(InlineQuoteSchema.safeParse({ ...layer, ...wrong }).success, false, JSON.stringify(wrong))
+  }
+  const parsed = InlineQuoteSchema.parse(layer)
+  assert.equal(quoteText(parsed), 'Choose a plan that fits')
+  assert.equal(quoteExcerpt(parsed), 'Choose a plan that…')
+  const empty = InlineQuoteSchema.parse({ ...layer, label: 'Image', text: '' })
+  assert.equal(quoteText(empty), 'Image')
+  assert.equal(quoteExcerpt(empty), 'Image')
+})

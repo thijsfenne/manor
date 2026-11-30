@@ -62,6 +62,7 @@ import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
 import { RoutineModule } from './routineModule.js'
+import { canvasFrameFor, canvasFramesFor, stepCanvasFrame, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
 import type {
   RoutineToolContext,
   RoutineToolName,
@@ -179,6 +180,10 @@ export interface ManorServiceOptions {
   subagentMcp?: (chatId: string, agent: AgentConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
   /** Server-owned routine writer, scoped to an ordinary turn in that persona's DM. */
   routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  /** Server-owned canvas tools, scoped to an attended turn in a Session or a direct message. */
+  canvasMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  /** Draws a frame in an open web window for `view_frame`; without it the tool says no window is open. */
+  canvasPicture?: CanvasPictureOf
   /** Server-owned Chat → Work handoff, scoped to one directly addressed turn. */
   workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean) => AttachedMcpServer
   /** Server-owned read-only mymind tools, scoped to the active turn. */
@@ -415,6 +420,7 @@ export class ManorService {
       offModels: () => this.settings.disabledModels,
       ...(options.subagentMcp === undefined ? {} : { subagentMcp: options.subagentMcp }),
       ...(options.routineMcp === undefined ? {} : { routineMcp: options.routineMcp }),
+      ...(options.canvasMcp === undefined ? {} : { canvasMcp: options.canvasMcp }),
       ...(options.workMcp === undefined ? {} : { workMcp: options.workMcp }),
       ...(options.artifactMcp === undefined ? {} : { artifactMcp: options.artifactMcp }),
       skills: () => options.skills?.() ?? [],
@@ -1019,6 +1025,18 @@ export class ManorService {
     return this.withReplyLanguage(context, await this.routineModule.useTool(context, tool, input))
   }
 
+  /** The broker seam behind the canvas tools; chat, persona and turn come from the capability. */
+  async useCanvasTool(context: CanvasToolContext, tool: CanvasToolName, input: unknown): Promise<unknown> {
+    const announce = this.canvasAnnounce(context.chatId)
+    const picture = this.options.canvasPicture
+    return this.withReplyLanguage(context, await useCanvasTool(this.options.store, context, tool, input, { announce, ...(picture === undefined ? {} : { picture }) }))
+  }
+
+  /** Every client hears a chat's frames after a canvas tool call or a step in the panel. */
+  private canvasAnnounce(chatId: string): CanvasAnnounce {
+    return ({ frames, first }) => this.options.broadcast({ type: 'canvas_frames', chatId, frames, ...(first ? { first: true as const } : {}) })
+  }
+
   /** The only broker seam for a Chat persona's bounded Work write. */
   async useWorkTool(context: WorkToolContext, input: WorkToolInput): Promise<unknown> {
     return this.withReplyLanguage(context, await this.workModule.useTool(context, input))
@@ -1227,6 +1245,18 @@ export class ManorService {
         } catch (error: unknown) {
           reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'That answer could not be changed.' })
         }
+        return
+      // A chat Manor does not know has no frames; the panel shows that without a notice.
+      case 'get_canvas_frames':
+        reply({ type: 'canvas_frames', chatId: message.chatId, frames: await canvasFramesFor(store, message.chatId), ...(requestId === undefined ? {} : { requestId }) })
+        return
+      case 'get_canvas_frame':
+        reply({ type: 'canvas_frame', chatId: message.chatId, frameId: message.frameId, frame: await canvasFrameFor(store, message.chatId, message.frameId), ...(requestId === undefined ? {} : { requestId }) })
+        return
+      // A step that moved nothing is acknowledged and not announced: it changed nothing for the clients to learn.
+      case 'step_canvas_frame':
+        await stepCanvasFrame(store, message.chatId, message.frameId, message.direction, this.canvasAnnounce(message.chatId))
+        ack()
         return
       case 'get_chat_summary':
       case 'get_agent_notes':

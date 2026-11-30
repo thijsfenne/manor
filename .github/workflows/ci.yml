@@ -35,6 +35,6 @@ jobs:
       - run: scripts/check-public.sh
       # High and critical fail. Advisories with no patched release are ignored by GHSA in pnpm-workspace.yaml.
       - run: pnpm audit --audit-level=high
-      - run: pnpm --filter @manor/client-runtime --filter @manor/web --filter @manor/desktop --filter @manor/mobile typecheck
-      - run: pnpm --filter @manor/client-runtime --filter @manor/web --filter @manor/desktop --filter @manor/mobile --if-present test
+      - run: pnpm --filter @manor/canvas --filter @manor/client-runtime --filter @manor/web --filter @manor/desktop --filter @manor/mobile typecheck
+      - run: pnpm --filter @manor/canvas --filter @manor/client-runtime --filter @manor/web --filter @manor/desktop --filter @manor/mobile --if-present test
       - run: pnpm --filter @manor/web build

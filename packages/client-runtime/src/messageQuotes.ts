@@ -26,6 +26,13 @@ export function quoteFromNote(path: string, text: string): NoteQuote | undefined
   return parsed.success ? parsed.data : undefined
 }
 
+/** Whether two quotes name the same source: one browser selection or one canvas layer. */
+function sameSource(one: InlineQuote, other: InlineQuote) {
+  if (one.kind === 'page' && other.kind === 'page') return one.context.id === other.context.id
+  if (one.kind === 'layer' && other.kind === 'layer') return one.frameId === other.frameId && one.layerId === other.layerId
+  return false
+}
+
 /** A word that follows here reads on without a space before it. */
 const CLINGS_TO_PREVIOUS = /^[\s.,;:!?)]/
 
@@ -33,7 +40,7 @@ const CLINGS_TO_PREVIOUS = /^[\s.,;:!?)]/
  * A draft with `quote` placed at `caret`, set off from the words around it and with the
  * caret just past it. The quote joins the end of the draft's list, whose numbers hold
  * until the send (`compactQuoteRefs`). Null when the message has no room for another;
- * a browser selection already in the draft comes back as it was.
+ * a browser selection or a canvas layer already in the draft comes back as it was.
  */
 export function insertQuote(
   text: string,
@@ -42,8 +49,7 @@ export function insertQuote(
   caret: number,
 ): { text: string; quotes: InlineQuote[]; caret: number } | null {
   const live = new Set(quoteRefSpans(text, quotes.length).map((span) => span.number))
-  const placed = quote.kind !== 'page' ? -1 : quotes.findIndex((other, index) => other.kind === 'page' && other.context.id === quote.context.id && live.has(index + 1))
-  if (placed !== -1) return { text, quotes: [...quotes], caret }
+  if (quotes.some((other, index) => live.has(index + 1) && sameSource(quote, other))) return { text, quotes: [...quotes], caret }
   if (live.size >= MAX_MESSAGE_QUOTES || quotes.length >= MAX_QUOTE_REF) return null
   const at = Math.max(0, Math.min(caret, text.length))
   const before = text.slice(0, at)

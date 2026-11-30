@@ -56,6 +56,25 @@ describe('chatRailItems', () => {
       expect(has('project', { roomSession: true, hasSimulator: false })).toBe(false)
     })
   })
+  describe('the Canvas door', () => {
+    const doors = (kind: Chat['kind'], extra: Partial<Parameters<typeof chatRailItems>[1]> = {}, routineId: string | null = null) =>
+      chatRailItems({ kind, routineId } as Chat, { ...options, hasSimulator: true, hasCanvas: true, ...extra }).map((item) => item.id)
+    it('comes with the first frame in a direct message', () => {
+      expect(doors('dm')).toContain('canvas')
+      expect(doors('dm', { hasCanvas: false })).not.toContain('canvas')
+    })
+    it('sits between Browser and Simulator in a Session, also one its project thread started', () => {
+      expect(doors('project')).toEqual(['agents', 'side', 'files', 'knowledge', 'browser', 'canvas', 'simulator'])
+      expect(doors('project', { roomSession: true })).toEqual(['agents', 'canvas', 'simulator'])
+    })
+    it('is never in a project thread, a routine run, a group or on the phone', () => {
+      expect(doors('project', { projectThread: true })).not.toContain('canvas')
+      expect(doors('project', {}, 'routine')).not.toContain('canvas')
+      expect(doors('group')).not.toContain('canvas')
+      expect(doors('dm', { phone: true })).not.toContain('canvas')
+      expect(doors('project', { phone: true })).not.toContain('canvas')
+    })
+  })
   describe('offersSideChat', () => {
     const offers = (kind: Chat['kind'], extra: Partial<Parameters<typeof chatRailItems>[1]> = {}) =>
       offersSideChat(chatRailItems({ kind } as Chat, { ...options, ...extra }))

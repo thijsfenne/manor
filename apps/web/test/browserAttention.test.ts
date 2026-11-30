@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { addBrowserAttention, browserRevealAction, consumeBrowserAttention } from '../src/useWorkspace'
+import { addAttention, browserRevealAction, consumeAttention } from '../src/useWorkspace'
 
 describe('browser panel attention', () => {
   it('keeps first use pending for every background chat until that chat opens', () => {
     let pending: ReadonlySet<string> = new Set()
-    pending = addBrowserAttention(pending, 'chat_1')
-    pending = addBrowserAttention(pending, 'chat_2')
-    pending = consumeBrowserAttention(pending, 'chat_2')
+    pending = addAttention(pending, 'chat_1')
+    pending = addAttention(pending, 'chat_2')
+    pending = consumeAttention(pending, 'chat_2')
 
     expect([...pending]).toEqual(['chat_1'])
   })

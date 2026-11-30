@@ -74,6 +74,12 @@ describe('insertQuote', () => {
     expect(insertQuote('gone', [page('one')], page('one'), 4)?.text).toBe('gone [Quote #2] ')
   })
 
+  it('leaves a canvas layer already in the draft alone, and adds a different layer', () => {
+    const layer = (layerId: string): InlineQuote => ({ kind: 'layer', frameId: 'f1', layerId, frameTitle: 'Card', label: 'Text', text: 'Hi' })
+    expect(insertQuote('[Quote #1] ', [layer('a')], layer('a'), 11)).toEqual({ text: '[Quote #1] ', quotes: [layer('a')], caret: 11 })
+    expect(insertQuote('[Quote #1] ', [layer('a')], layer('b'), 11)).toEqual({ text: '[Quote #1] [Quote #2] ', quotes: [layer('a'), layer('b')], caret: 22 })
+  })
+
   it('refuses when the message is full', () => {
     const quotes = Array.from({ length: MAX_MESSAGE_QUOTES }, (_, index) => note(String(index)))
     expect(insertQuote(quotes.map((_, index) => formatQuoteRef(index + 1)).join(' '), quotes, note('more'), 0)).toBeNull()

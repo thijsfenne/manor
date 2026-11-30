@@ -2526,7 +2526,7 @@ describe('ManorService, the MCP registry', () => {
     expect(mcpServers()).toHaveLength(1)
   })
 
-  it.each(['browser', 'artifacts', 'routines', 'work'])('refuses the Manor built-in name %s', async (name) => {
+  it.each(['browser', 'artifacts', 'routines', 'work', 'canvas'])('refuses the Manor built-in name %s', async (name) => {
     const store = createMemoryStore({ agents: roster })
     const { manor, reply, replies, mcpServers } = service(store, undefined, undefined, probeOk)
     // The built-in browser is attached after the registry, so this would not read as

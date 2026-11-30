@@ -5,6 +5,7 @@ import { CONFIRM_REQUEST_PREFIX, HOME_PROJECT_ID, HOME_PROJECT_NAME, PERSONA_TOO
 import { completionFor, confirmTasks } from '@manor/client-runtime/confirm-tasks'
 import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
+import { SqliteCanvas } from './sqliteCanvas.js'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type AgentConfig, type AgentDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
 import { agents as seedAgents } from '../agents.js'
 import { keptRepoIcon } from '../repoIcons.js'
@@ -88,6 +89,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   */
   const unsettledAt = new SqliteRecords<number>(db, 'unsettledAt')
   const events = new SqliteTranscript(db)
+  const canvas = new SqliteCanvas(db)
   /** One Manor-owned rolling summary per chat. */
   const summaries = new SqliteRecords<ChatSummary>(db, 'summaries')
   /** `chatId::agentId::driver` → the CLI session and the canon through which it was seeded. */
@@ -240,6 +242,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     }
     chats.delete(chatId)
     events.delete(chatId)
+    canvas.delete(chatId)
     summaries.delete(chatId)
     unsettledAt.delete(chatId)
     sideSessions.delete(chatId)
@@ -1162,6 +1165,16 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     loadDocument: (chatId, documentId) => events.loadDocument(chatId, documentId),
     documentIds: (chatId) => events.documentIds(chatId),
+    listCanvasFrames: (chatId) => canvas.list(chatId),
+    loadCanvasFrame: (chatId, frameId) => canvas.load(chatId, frameId),
+    saveCanvasFrame(chatId, frame, by) {
+      // A turn can outlive its chat; a save that lands after the delete would leave rows nothing removes.
+      if (!chats.has(chatId)) throw new Error(`unknown chat ${chatId}`)
+      canvas.save(chatId, frame, by)
+      return undefined
+    },
+    removeCanvasFrame: (chatId, frameId) => canvas.remove(chatId, frameId),
+    stepCanvasFrame: (chatId, frameId, direction) => canvas.step(chatId, frameId, direction),
     listUnresolvedOutboundSubmissions() {
       return events.unresolved()
     },
@@ -1626,6 +1639,7 @@ const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
+  'listCanvasFrames', 'loadCanvasFrame',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',

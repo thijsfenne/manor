@@ -51,6 +51,7 @@ import {
 } from '@manor/client-runtime/commands'
 import { desktopBrowser, desktopComputer, desktopNotify, desktopPresence, reuseBrowserTab, type BrowserActivity } from './desktopBrowser'
 import { BrowserCursorLifecycle } from './browserCursorLifecycle'
+import { canvasPictureAnswer } from './canvas/framePicture'
 import { doneCount, eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/client-runtime/notices'
 import { noticeStore, toast } from './notices'
 import { animationFrames, createFrameQueue, type FrameQueue } from '@manor/client-runtime/frame-queue'
@@ -113,10 +114,11 @@ export interface WorkspaceAuth {
  */
 export type { NewChatTarget } from '@manor/client-runtime/commands'
 
-export const addBrowserAttention = (current: ReadonlySet<string>, chatId: string): ReadonlySet<string> =>
+/** The chats that still owe the user a panel reveal: the browser's first page, the canvas's first frame. */
+export const addAttention = (current: ReadonlySet<string>, chatId: string): ReadonlySet<string> =>
   current.has(chatId) ? current : new Set(current).add(chatId)
 
-export const consumeBrowserAttention = (current: ReadonlySet<string>, chatId: string): ReadonlySet<string> => {
+export const consumeAttention = (current: ReadonlySet<string>, chatId: string): ReadonlySet<string> => {
   if (!current.has(chatId)) return current
   const next = new Set(current)
   next.delete(chatId)
@@ -172,6 +174,9 @@ export interface Manor {
   /** Chats whose first browser call still needs to reveal the panel when opened. */
   browserAttention: ReadonlySet<string>
   consumeBrowserAttention: (chatId: string) => void
+  /** Chats whose first canvas frame still needs to reveal the Canvas panel. */
+  canvasAttention: ReadonlySet<string>
+  consumeCanvasAttention: (chatId: string) => void
   /** What this host can hand a link to, if anything. Null on a VPS or a phone. */
   externalBrowser: 'dia' | null
   /** Installed host apps that can receive a repository file. Empty off the local Mac host. */
@@ -400,6 +405,12 @@ export interface Manor {
   getRoutineRuns: (routineId: string) => boolean
   /** Asks for one DM's file library; the answer lands in `workspace.dmFiles`. */
   getDmFiles: (chatId: string) => boolean
+  /** Asks for a chat's canvas frames; the answer lands in `workspace.canvasFrames`. */
+  getCanvasFrames: (chatId: string) => boolean
+  /** Asks for one frame's body; the answer lands in `workspace.canvasBodies`. */
+  getCanvasFrame: (chatId: string, frameId: string) => boolean
+  /** Undo or Redo of one frame in the Canvas panel; the moved list lands in `workspace.canvasFrames`. */
+  stepCanvasFrame: (chatId: string, frameId: string, direction: 'undo' | 'redo') => boolean
   /** Asks which icon a project's folders offer; the answer lands in `workspace.repoIcons`. */
   findRepoIcon: (projectId: string) => boolean
   /** Read means shown: marks runs whose result is on screen. The dot goes at once. */
@@ -690,6 +701,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const [browserUse, setBrowserUse] = useState<Record<string, BrowserActivity>>({})
   /** First use stays pending per chat until that chat is actually on screen. */
   const [browserAttention, setBrowserAttention] = useState<ReadonlySet<string>>(() => new Set())
+  const [canvasAttention, setCanvasAttention] = useState<ReadonlySet<string>>(() => new Set())
   const [createdBrowserSession, setCreatedBrowserSession] = useState<string | null>(null)
   const browserChats = useRef(new Set<string>())
   const browserDestinations = useRef(new Set<string>())
@@ -827,6 +839,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         if (desktopBrowser() !== undefined) {
           send({ type: 'browser_host_ready', ...(desktopComputer() === undefined ? {} : { computerStop: true as const }) })
         }
+        // Any web window can draw a canvas frame for an agent's view_frame.
+        send({ type: 'canvas_host_ready' })
         // Whether the Mail door shows at all is the answer to this one.
         send({ type: 'mail_load' })
         // The server has no memory of what this client was reading. The focused
@@ -940,13 +954,17 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
               if (reveal === 'reveal') {
                 browserChats.current.add(chatId)
                 browserDestinations.current.delete(chatId)
-                setBrowserAttention((current) => addBrowserAttention(current, chatId))
+                setBrowserAttention((current) => addAttention(current, chatId))
               }
             } else if (reveal === 'prepare') browserDestinations.current.delete(chatId)
             browserCursors.finish(stillUsing)
             setBrowserActivity((current) => omit(current, chatId))
             send(reply)
           })()
+          return
+        }
+        if (parsed.type === 'canvas_picture_request') {
+          void canvasPictureAnswer(parsed).then(send)
           return
         }
         if (parsed.type === 'computer_stop_armed') {
@@ -968,7 +986,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           browserChats.current.delete(chatId)
           browserDestinations.current.delete(chatId)
           setBrowserActivity((current) => omit(current, chatId))
-          setBrowserAttention((current) => consumeBrowserAttention(current, chatId))
+          setBrowserAttention((current) => consumeAttention(current, chatId))
           void desktopBrowser()?.close(chatId)
           return
         }
@@ -979,6 +997,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           // Whether the Reminders door can work is workspace state; the reducer keeps it.
           framesRef.current?.push(parsed)
           return
+        }
+        // The write that drew a chat's first frame owes a reveal until the canvas is empty again; the list itself goes on to the reducer.
+        if (parsed.type === 'canvas_frames' && (parsed.first === true || parsed.frames.length === 0)) {
+          setCanvasAttention((current) => (parsed.first === true ? addAttention : consumeAttention)(current, parsed.chatId))
         }
         // A refused Archive, Undo or Send says why, wherever the user has gone since.
         if (parsed.type === 'mail_result' && !parsed.ok) toast.error(parsed.message ?? 'Mail action failed')
@@ -1744,6 +1766,9 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   // panel refreshed its history would throw away a refusal the form is still showing.
   const getRoutineRuns = useCallback((routineId: string) => commands.getRoutineRuns(routineId), [commands])
   const getDmFiles = useCallback((chatId: string) => commands.getDmFiles(chatId), [commands])
+  const getCanvasFrames = useCallback((chatId: string) => commands.getCanvasFrames(chatId), [commands])
+  const getCanvasFrame = useCallback((chatId: string, frameId: string) => commands.getCanvasFrame(chatId, frameId), [commands])
+  const stepCanvasFrame = useCallback((chatId: string, frameId: string, direction: 'undo' | 'redo') => commands.stepCanvasFrame(chatId, frameId, direction), [commands])
   const findRepoIcon = useCallback((projectId: string) => commands.findRepoIcon(projectId), [commands])
   const markRoutineRunsRead = useCallback(
     (routineId: string, runIds: readonly string[]) => commands.markRoutineRunsRead(routineId, runIds),
@@ -1783,7 +1808,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   )
 
   const clearBrowserAttention = useCallback((chatId: string) => {
-    setBrowserAttention((current) => consumeBrowserAttention(current, chatId))
+    setBrowserAttention((current) => consumeAttention(current, chatId))
+  }, [])
+  const clearCanvasAttention = useCallback((chatId: string) => {
+    setCanvasAttention((current) => consumeAttention(current, chatId))
   }, [])
 
   return {
@@ -1802,6 +1830,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     browserUse,
     browserAttention,
     consumeBrowserAttention: clearBrowserAttention,
+    canvasAttention,
+    consumeCanvasAttention: clearCanvasAttention,
     externalBrowser,
     openChat,
     clearChat,
@@ -1879,6 +1909,9 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     runRoutineNow,
     getRoutineRuns,
     getDmFiles,
+    getCanvasFrames,
+    getCanvasFrame,
+    stepCanvasFrame,
     findRepoIcon,
     markRoutineRunsRead,
     markAllRoutineRunsRead,

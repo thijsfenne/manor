@@ -3,8 +3,7 @@ import type { Store } from '../store.js'
 import { PAPER_DESKTOP_URL, paperMcpDraft } from './paperAttachment.js'
 import { probeMcpServer, type McpProbeResult } from './probe.js'
 
-export const PAPER_UNAVAILABLE_MESSAGE =
-  'Paper Desktop is not serving this connector. Open a file in Paper Desktop, then try again.'
+export const PAPER_UNAVAILABLE_MESSAGE = 'Paper Desktop is not running. Start it, then try again.'
 
 /** Paper being closed is an ordinary host state, not an opaque network failure. */
 export async function probePaperRow(
@@ -86,6 +85,8 @@ export function paperRowDraft(
 ): McpServerDraft & { id: string } {
   return {
     ...derived,
+    // Trust is the user's own choice in the connector dialog; a correction keeps it.
+    effectPolicy: existing.effectPolicy,
     id: existing.id,
   }
 }
@@ -94,6 +95,7 @@ export function paperRuntimeUnchanged(existing: McpServerConfig, derived: McpSer
   return (
     (existing.url ?? '') === (derived.url ?? '') &&
     existing.command === derived.command &&
+    existing.description === derived.description &&
     existing.envKeys.length === 0 &&
     existing.writes === true
   )

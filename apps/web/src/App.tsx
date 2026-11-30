@@ -37,12 +37,12 @@ import { useMailArchivedNotice } from './components/mail/mailArchivedNotice'
 import { useMailLabelledNotice } from './components/mail/mailLabelledNotice'
 import { SESSION_SCOPE } from './components/session/DiffPanel'
 import { FileMarkSprite } from './components/fileMark'
-import { chatKindOffersSideChat } from './components/RightRail'
+import { chatKindOffersSideChat, holdsCanvas } from './components/RightRail'
 import { BrowserWebviewHost } from './components/BrowserWebviewHost'
 import { lastCreatedProjectId } from './lastProject'
 import { navDestinationOf, sidebarPanelOf, type NavDestination } from './navDestination'
 import type { ScheduleKind } from './routines'
-import { chatOf, emptyThread, isHomeRoom, roomOf, rowsOf, threadOf } from './state'
+import { chatOf, emptyThread, isHomeRoom, isProjectThread, roomOf, rowsOf, threadOf } from './state'
 import { desktopBrowser, openWebsiteInBrowser } from './desktopBrowser'
 import { routeWebsiteLink } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
@@ -658,6 +658,36 @@ function Workspace({
     const stageShown = !stageUp ? [] : focusMode ? (focusedId === null ? [] : [focusedId]) : [...occupiedChatIds]
     setViewedChats([...occupiedChatIds, ...browserColumn], [...stageShown, ...browserColumn])
   }, [setViewedChats, occupiedChatIds, browserViewedId, stageUp, focusMode, focusedId])
+
+  /**
+   * The canvas of each chat on the stage that can hold one. Asked again when the connection
+   * comes back; in between, every canvas write pushes the list.
+   */
+  const canvasChatKey = [...occupiedChatIds].filter((chatId) => {
+    const chat = chatOf(workspace, chatId)
+    return chat !== null && holdsCanvas(chat, isProjectThread(workspace, chatId))
+  }).join(' ')
+  const getCanvasFrames = manor.getCanvasFrames
+  useEffect(() => {
+    if (status !== 'live' || canvasChatKey === '') return
+    for (const chatId of canvasChatKey.split(' ')) getCanvasFrames(chatId)
+  }, [canvasChatKey, status, getCanvasFrames])
+
+  /**
+   * A chat's first frame opens its Canvas panel once, beside the pane that shows the chat.
+   * Closed after that, it stays closed until another first frame. It waits for the list,
+   * which lands a moment after the notice and brings the door.
+   */
+  const consumeCanvasAttention = manor.consumeCanvasAttention
+  const canvasFrames = workspace.canvasFrames
+  useEffect(() => {
+    if (phone) return
+    for (const chatId of manor.canvasAttention) {
+      if (!occupiedChatIds.has(chatId) || (canvasFrames[chatId]?.length ?? 0) === 0) continue
+      showRightPanelFor(chatId, 'canvas')
+      consumeCanvasAttention(chatId)
+    }
+  }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasFrames, phone, showRightPanelFor])
 
   const onOpenFile = (path: string) => {
     if (open !== null) openFileFor(open, path)

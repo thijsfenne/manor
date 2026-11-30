@@ -681,6 +681,7 @@ function paneRailFor({ manor, phone, hasVault, browserBridge, stage, subagentPat
     projectThread: isProjectThread(workspace, chat.id),
     roomSession: stage.roomThreadOf(chat.id) !== undefined,
     hasSimulator: workspace.houseSettings?.simulator === true,
+    hasCanvas: (workspace.canvasFrames[chat.id]?.length ?? 0) > 0,
     ...chatHelperFlags(workspace, paneThread, chat, subagentPath(chat.id)),
   })
 }

@@ -2,6 +2,21 @@ import { createInterface } from 'node:readline'
 
 export type JsonRecord = Record<string, unknown>
 export const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null
+
+/**
+ * A tool result that carries a picture as a data URL in `field`: the rest as a text part,
+ * the picture as an image part the model can see.
+ */
+export function imageContent(raw: unknown, field: string): JsonRecord[] {
+  if (!isRecord(raw)) return [{ type: 'text', text: JSON.stringify(raw) }]
+  const picture = typeof raw[field] === 'string' ? raw[field] : ''
+  const textPayload = { ...raw }
+  delete textPayload[field]
+  const content: JsonRecord[] = [{ type: 'text', text: JSON.stringify(textPayload) }]
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(picture)
+  if (match !== null) content.push({ type: 'image', mimeType: match[1], data: match[2] })
+  return content
+}
 /** Refuses a call still queued when its turn ended. */
 export const TURN_ENDED = 'This turn has ended.'
 

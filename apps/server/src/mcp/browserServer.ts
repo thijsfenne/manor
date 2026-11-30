@@ -1,5 +1,5 @@
 import { BROWSER_TOOL_NAMES } from '@manor/contracts'
-import { isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { imageContent, isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
 
 const tools = [
   {
@@ -101,22 +101,6 @@ const tools = [
 
 const toolNames = new Set<string>(BROWSER_TOOL_NAMES)
 
-/**
- * Pixels are their own tool now, so only the screenshot result ever carries an
- * image. A snapshot that shipped one too was charging every read of a page for a
- * picture of it, which is the whole reason reading felt expensive.
- */
-function screenshotContent(raw: unknown): JsonRecord[] {
-  if (!isRecord(raw)) return [{ type: 'text', text: JSON.stringify(raw) }]
-  const screenshot = typeof raw.screenshot === 'string' ? raw.screenshot : ''
-  const textPayload = { ...raw }
-  delete textPayload.screenshot
-  const content: JsonRecord[] = [{ type: 'text', text: JSON.stringify(textPayload) }]
-  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(screenshot)
-  if (match !== null) content.push({ type: 'image', mimeType: match[1], data: match[2] })
-  return content
-}
-
 async function callBroker(
   brokerUrl: string,
   capability: string,
@@ -201,8 +185,11 @@ export function browserMcpServer(argv: readonly string[]): McpToolServer {
         throw new Error('browser_fill_login username must be a string.')
       }
       const result = await callBroker(brokerUrl, capability, name, arguments_)
+      // Pixels are their own tool now, so only the screenshot result ever carries an
+      // image. A snapshot that shipped one too was charging every read of a page for a
+      // picture of it, which is the whole reason reading felt expensive.
       return name === 'browser_screenshot'
-        ? screenshotContent(result)
+        ? imageContent(result, 'screenshot')
         : [{ type: 'text', text: JSON.stringify(result) }]
     },
   }

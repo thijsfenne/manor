@@ -229,6 +229,8 @@ export interface OrchestratorOptions {
   takeNotesWrites?: (turnId: string) => { added: readonly string[]; removed: readonly string[] }
   /** Create and update this persona's own schedules, offered only in a manual DM turn. */
   routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  /** Read and draw the chat's design frames, offered on an attended turn in a Session or a DM. */
+  canvasMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
   /**
    * Start one linked Work thread, offered to one directly addressed Chat persona and on
    * every project thread turn. A thread wake holds it with `mayPropose` false.

@@ -2,6 +2,7 @@ import type { McpServerConfig, McpServerDraft } from '@manor/contracts'
 import { parseHttpMcpUrl } from '@manor/contracts'
 import { BUILT_IN_ARTIFACT_MCP_NAME } from './artifactAttachment.js'
 import { BUILT_IN_BROWSER_MCP_NAME } from './browserAttachment.js'
+import { BUILT_IN_CANVAS_MCP_NAME } from './canvasAttachment.js'
 import { BUILT_IN_INTERACTION_MCP_NAME } from './interactionAttachment.js'
 import { BUILT_IN_ROUTINE_MCP_NAME } from './routineAttachment.js'
 import { BUILT_IN_SKILL_MCP_NAME } from './skillAttachment.js'
@@ -13,6 +14,7 @@ const MCP_NAME = /^[a-z0-9][a-z0-9_-]*$/
 const RESERVED_MCP_NAMES = new Set([
   BUILT_IN_ARTIFACT_MCP_NAME,
   BUILT_IN_BROWSER_MCP_NAME,
+  BUILT_IN_CANVAS_MCP_NAME,
   BUILT_IN_INTERACTION_MCP_NAME,
   BUILT_IN_ROUTINE_MCP_NAME,
   BUILT_IN_SKILL_MCP_NAME,

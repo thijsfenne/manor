@@ -1302,18 +1302,34 @@ export const NoteQuoteSchema = z.object({
 })
 export type NoteQuote = z.infer<typeof NoteQuoteSchema>
 
+/**
+ * A layer the user pressed in a frame on this chat's canvas. The ids are a pointer the
+ * canvas tools check again, so the agent can edit exactly that layer; `label` says what
+ * kind of layer it is in plain words and `text` holds the words it shows, maybe none.
+ */
+export const LayerQuoteSchema = z.object({
+  frameId: z.string().min(1).max(200),
+  layerId: z.string().min(1).max(200),
+  frameTitle: z.string().max(200),
+  label: z.string().min(1).max(60),
+  text: z.string().max(1_000),
+})
+export type LayerQuote = z.infer<typeof LayerQuoteSchema>
+
 /** More than a person places by hand, and a bound on what one message can carry. */
 export const MAX_MESSAGE_QUOTES = 20
 
 /**
  * One quote placed inside a message: selected words from a chat message, a Knowledge
- * note or a browser page. `[Quote #n]` in the text marks where it sits and names the
- * nth entry, so position needs no field of its own (see `quoteRefs`).
+ * note or a browser page, or a layer pressed on the canvas. `[Quote #n]` in the text
+ * marks where it sits and names the nth entry, so position needs no field of its own
+ * (see `quoteRefs`).
  */
 export const InlineQuoteSchema = z.discriminatedUnion('kind', [
   MessageQuoteSchema.extend({ kind: z.literal('message') }),
   NoteQuoteSchema.extend({ kind: z.literal('note') }),
   z.object({ kind: z.literal('page'), context: PageContextAttachmentSchema }),
+  LayerQuoteSchema.extend({ kind: z.literal('layer') }),
 ])
 export type InlineQuote = z.infer<typeof InlineQuoteSchema>
 export const InlineQuotesSchema = z.array(InlineQuoteSchema).max(MAX_MESSAGE_QUOTES)
@@ -1943,6 +1959,37 @@ export const DmFileSchema = z.object({
   page: z.literal(true).optional(),
 })
 export type DmFile = z.infer<typeof DmFileSchema>
+
+/** One design frame on a chat's canvas, as the Canvas panel lists it. */
+export const CanvasFrameSummarySchema = z.object({
+  id: z.string().min(1).max(200),
+  title: z.string(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  /**
+   * Changes whenever what the frame shows changes, so a client knows when the body it holds
+   * is not the listed one. It goes down after an undo.
+   */
+  revision: z.number().int().positive(),
+  /** Whether the frame's Undo and Redo have an older or newer version to go to. */
+  undo: z.boolean(),
+  redo: z.boolean(),
+})
+export type CanvasFrameSummary = z.infer<typeof CanvasFrameSummarySchema>
+
+/**
+ * One frame with its body. `tree` is checked by `parseLayerTree` of `@manor/canvas` where it
+ * is drawn, so there is one validator and not two that drift. Undo and Redo are read from the
+ * listed summary, never from a body a client keeps.
+ */
+export const CanvasFrameSchema = CanvasFrameSummarySchema.omit({ undo: true, redo: true }).extend({
+  style: z.string(),
+  tree: z.unknown(),
+})
+export type CanvasFrame = z.infer<typeof CanvasFrameSchema>
+
+/** The most characters a frame picture may hold as a PNG data URL, on the wire and where the server checks it. */
+export const CANVAS_PICTURE_MAX_CHARS = 4 * 1024 * 1024
 
 /** One `deliver_file` call that succeeded. Grouped under its turn, shown under the answer. */
 export const FileDeliveryEventSchema = z.object({
@@ -4619,6 +4666,12 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('get_agent_notes'), agentId: z.string(), ...optionalRequestId }),
   /** Every file of one DM, newest first, for the Files page of its Agent settings. */
   z.object({ type: z.literal('get_dm_files'), chatId: z.string(), ...optionalRequestId }),
+  /** The frames on a chat's canvas, answered as `canvas_frames`. */
+  z.object({ type: z.literal('get_canvas_frames'), chatId: z.string().max(200), ...optionalRequestId }),
+  /** One frame with its body, answered as `canvas_frame` to the socket that asked. */
+  z.object({ type: z.literal('get_canvas_frame'), chatId: z.string().max(200), frameId: z.string().min(1).max(200), ...optionalRequestId }),
+  /** Undo or Redo of one frame in the Canvas panel; the new list reaches every client as `canvas_frames`. */
+  z.object({ type: z.literal('step_canvas_frame'), chatId: z.string().max(200), frameId: z.string().min(1).max(200), direction: z.enum(['undo', 'redo']), ...optionalRequestId }),
   /** The icon the project's linked folders offer for the icon picker, answered as `repo_icon`. */
   z.object({ type: z.literal('find_repo_icon'), projectId: z.string(), ...optionalRequestId }),
   /** The user's one reaction on an agent message in a DM; `null` removes it. */
@@ -4924,6 +4977,17 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // The host's answer to `computer_stop_armed: true`: whether Escape is registered.
   // The first computer action of a turn waits for `ok: true`.
   z.object({ type: z.literal('computer_stop_ack'), armId: z.number().int(), ok: z.boolean() }),
+  // Every web window announces that it can draw a canvas frame. A picture answer counts
+  // only from the socket the server asked.
+  z.object({ type: z.literal('canvas_host_ready') }),
+  z.object({
+    type: z.literal('canvas_picture'),
+    requestId: z.string().max(200),
+    ok: z.boolean(),
+    picture: z.string().max(CANVAS_PICTURE_MAX_CHARS).optional(),
+    scale: z.number().optional(),
+    error: z.string().max(500).optional(),
+  }),
   // Pin a model and/or effort for one agent in one chat, for the rest of that
   // chat's life. Replace-not-merge: the override sent is the whole override, so
   // the client never has to know what the server currently holds.
@@ -5138,6 +5202,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     arguments: z.record(z.string(), z.unknown()),
   }),
   z.object({ type: z.literal('browser_session_close'), chatId: z.string() }),
+  // To one socket that sent `canvas_host_ready`, never a broadcast: draw this frame and
+  // answer with `canvas_picture`. It never enters workspace state.
+  z.object({ type: z.literal('canvas_picture_request'), requestId: z.string(), frame: CanvasFrameSchema }),
   // To the desktop host on (re)connect: Browser-session turns already running, hidden
   // ones included. `running` is announced once, so a reconnect would otherwise leave
   // their tabs unheld while the agents keep working.
@@ -5407,6 +5474,13 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   }),
   /** Reply to get_dm_files, to the socket that asked. Newest first. */
   z.object({ type: z.literal('dm_files'), ...optionalRequestId, chatId: z.string(), files: z.array(DmFileSchema) }),
+  /**
+   * Reply to get_canvas_frames, and sent to every client after a canvas write. `first` is
+   * only on the push for the write that drew the chat's first live frame.
+   */
+  z.object({ type: z.literal('canvas_frames'), ...optionalRequestId, chatId: z.string(), frames: z.array(CanvasFrameSummarySchema), first: z.literal(true).optional() }),
+  /** Reply to get_canvas_frame, to the socket that asked. `null` when the frame is gone or cannot be read. */
+  z.object({ type: z.literal('canvas_frame'), ...optionalRequestId, chatId: z.string(), frameId: z.string(), frame: CanvasFrameSchema.nullable() }),
   /** Reply to find_repo_icon, to the socket that asked. `icon` is null when no folder holds one. */
   z.object({
     type: z.literal('repo_icon'),

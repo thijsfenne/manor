@@ -18,7 +18,7 @@ import * as lineIcons from '@hugeicons/core-free-icons'
  * needs help. The output is committed, so nothing at build or run time depends on this.
  */
 const ICONS = [
-  'Archive02Icon', 'BookOpen01Icon', 'Brain02Icon', 'BubbleChatQuestionIcon', 'CellsIcon',
+  'Archive02Icon', 'ArtboardIcon', 'BookOpen01Icon', 'Brain02Icon', 'BubbleChatQuestionIcon', 'CellsIcon',
   'CheckListIcon', 'CheckmarkCircle02Icon', 'Clock01Icon', 'Files01Icon',
   'FlashIcon', 'Folder01Icon', 'GitCompareIcon', 'Globe02Icon', 'Mail01Icon', 'PuzzleIcon', 'Search01Icon', 'Settings01Icon', 'SmartPhone01Icon', 'StarIcon', 'UserIcon',
 ]

@@ -39,7 +39,7 @@ import type {
   WorkHandoff,
   ContextFiles,
 } from '@manor/contracts'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type DmFile, type SessionRepo } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type CanvasFrame, type CanvasFrameSummary, type DmFile, type SessionRepo } from '@manor/contracts'
 import { confirmTasks } from './confirmTasks'
 import { plainPreview } from './plainPreview'
 import { NO_REMINDERS_YET, reduceReminders, type RemindersState } from './reminders'
@@ -413,6 +413,13 @@ export interface WorkspaceState {
   repoFileWrites: Record<string, RepoFileWrite>
   /** A DM's file library as last listed, keyed by chat. Asked for by its Files page. */
   dmFiles: Record<string, readonly DmFile[]>
+  /** The frames on each chat's canvas, keyed by chat, as last listed or pushed after a canvas write. */
+  canvasFrames: Record<string, readonly CanvasFrameSummary[]>
+  /**
+   * The answers to the Canvas panel's body requests, keyed by frame id, which is unique
+   * across chats. `frame` is null for a frame the server could not read.
+   */
+  canvasBodies: Record<string, { chatId: string; frame: CanvasFrame | null }>
   /** The icon each project's folders offer, keyed by project; null when none. Asked for by the icon picker. */
   repoIcons: Record<string, Extract<ServerMessage, { type: 'repo_icon' }>['icon']>
   /** Last `checkout_status` reply per chat, asked with the composer. */
@@ -684,6 +691,8 @@ export const emptyWorkspace: WorkspaceState = {
   notice: null,
   dirs: NOT_BROWSING,
   dmFiles: {},
+  canvasFrames: {},
+  canvasBodies: {},
   repoIcons: {},
   repoFiles: {},
   repoFilePreviews: {},
@@ -988,6 +997,9 @@ export function reduce(
       const relit = state.relight !== null && msg.runningTurns !== undefined ? relightRunning(reconciled, msg.runningTurns, live, state.relight.ended) : reconciled
       const activity = msg.awaitingInput === undefined ? relit : awaitingFromDirectory(relit, msg.awaitingInput, live)
       let threads = keepLive(state.threads, live)
+      // Frame bodies can be megabytes, so a deleted chat's canvas goes with it.
+      const keptBodies = Object.entries(state.canvasBodies).filter(([, body]) => live.has(body.chatId))
+      const canvasBodies = keptBodies.length === Object.keys(state.canvasBodies).length ? state.canvasBodies : Object.fromEntries(keptBodies)
       if (msg.runningTurns !== undefined) {
         for (const [chatId, thread] of Object.entries(threads)) {
           const active = new Set(msg.runningTurns[chatId] ?? [])
@@ -1014,6 +1026,8 @@ export function reduce(
           state.pendingChatId !== null && live.has(state.pendingChatId) ? state.pendingChatId : null,
         threads,
         activity,
+        canvasFrames: keepLive(state.canvasFrames, live),
+        canvasBodies,
       }
     }
 
@@ -1122,6 +1136,7 @@ export function reduce(
     case 'browser_tool_request':
     case 'browser_session_close':
     case 'browser_session_turns':
+    case 'canvas_picture_request':
     case 'computer_stop_armed':
     // The connection rebuilds every patch into a whole `directory` before it gets here.
     case 'directory_patch':
@@ -1319,6 +1334,30 @@ export function reduce(
     }
     case 'dm_files':
       return { ...state, dmFiles: { ...state.dmFiles, [msg.chatId]: msg.files } }
+    // A body whose frame left the list goes with it; the body of another listed revision replaces it when asked for.
+    case 'canvas_frames': {
+      const current = state.canvasFrames[msg.chatId]
+      const same = current !== undefined && current.length === msg.frames.length && current.every((frame, index) => {
+        const next = msg.frames[index]
+        return next !== undefined && frame.id === next.id && frame.revision === next.revision && frame.title === next.title && frame.width === next.width && frame.height === next.height &&
+          frame.undo === next.undo && frame.redo === next.redo
+      })
+      const listed = new Set(msg.frames.map((frame) => frame.id))
+      const kept = Object.entries(state.canvasBodies).filter(([id, body]) => body.chatId !== msg.chatId || listed.has(id))
+      const bodiesSame = kept.length === Object.keys(state.canvasBodies).length
+      if (same && bodiesSame) return state
+      return {
+        ...state,
+        canvasFrames: same ? state.canvasFrames : { ...state.canvasFrames, [msg.chatId]: msg.frames },
+        canvasBodies: bodiesSame ? state.canvasBodies : Object.fromEntries(kept),
+      }
+    }
+    // Every answer is kept, a null one too, so the panel knows its request ended. An
+    // answer for a frame that left the list meanwhile has nothing to draw.
+    case 'canvas_frame': {
+      if (state.canvasFrames[msg.chatId]?.some((frame) => frame.id === msg.frameId) !== true) return state
+      return { ...state, canvasBodies: { ...state.canvasBodies, [msg.frameId]: { chatId: msg.chatId, frame: msg.frame } } }
+    }
     case 'repo_icon':
       return { ...state, repoIcons: { ...state.repoIcons, [msg.projectId]: msg.icon } }
     case 'checkout_status': {

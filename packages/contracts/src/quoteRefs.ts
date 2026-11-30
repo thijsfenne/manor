@@ -87,16 +87,23 @@ export function offsetQuoteRefs(text: string, count: number, offset: number): st
   return out + text.slice(at)
 }
 
-/** The words a quote holds, whichever surface they were selected on. */
-export const quoteText = (quote: InlineQuote): string =>
-  quote.kind === 'page' ? quote.context.text || quote.context.label : quote.text
+/** The words a quote holds, whichever surface they were selected on; a layer without words reads as its kind. */
+export function quoteText(quote: InlineQuote): string {
+  if (quote.kind === 'page') return quote.context.text || quote.context.label
+  if (quote.kind === 'layer') return quote.text || quote.label
+  return quote.text
+}
 
 const EXCERPT_CHARS = 18
 
-/** The opening words as a pill shows them, cut by characters rather than code units. */
+/**
+ * The opening words as a pill shows them, cut by characters rather than code units. A
+ * layer is pointed at rather than quoted, so its words open without a quotation mark.
+ */
 export function quoteExcerpt(quote: InlineQuote): string {
   const words = Array.from(quoteText(quote).replace(/\s+/g, ' ').trim())
-  return `“${words.length > EXCERPT_CHARS ? `${words.slice(0, EXCERPT_CHARS).join('').trimEnd()}…` : words.join('')}`
+  const mark = quote.kind === 'layer' ? '' : '“'
+  return `${mark}${words.length > EXCERPT_CHARS ? `${words.slice(0, EXCERPT_CHARS).join('').trimEnd()}…` : words.join('')}`
 }
 
 /** A message read as one line, for a surface that draws no pills: the sidebar and banners. */

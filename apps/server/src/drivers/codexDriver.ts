@@ -37,6 +37,7 @@ import { readCodexProviderUsage } from './codexUsage.js'
 import { mcpBearerEnvKey } from '../mcp/oauth.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
 import { BUILT_IN_SKILL_MCP_ID } from '../mcp/skillAttachment.js'
+import { CANVAS_TOOL_NAMES } from '../canvasTool.js'
 import { SUBAGENT_TOOLS } from '../mcp/interactionAttachment.js'
 import { MAIL_TRIAGE_MCP_ID, MAIL_TRIAGE_TOOL } from '../mcp/mailTriageServer.js'
 import { WORK_TOOL_NAME } from '../workTool.js'
@@ -292,6 +293,10 @@ export function buildCodexMcpArgs(attached: readonly AttachedMcpServer[]): strin
     if (server.id === 'builtin_work') {
       fields.push(`enabled_tools=${tomlArray([WORK_TOOL_NAME])}`)
       fields.push(`tools={${WORK_TOOL_NAME}={approval_mode="approve"}}`)
+    }
+    // The canvas tools write only Manor's own canvas of this chat and are bound to the turn.
+    if (server.id === 'builtin_canvas') {
+      fields.push(`tools={${CANVAS_TOOL_NAMES.map((tool) => `${tool}={approval_mode="approve"}`).join(',')}}`)
     }
     if (server.id === 'builtin_manor') {
       // A waiting delegate_task or task_result holds the call for up to four minutes

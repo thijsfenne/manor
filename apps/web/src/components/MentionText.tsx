@@ -1,4 +1,4 @@
-import { BoxIcon, BubbleChatIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
+import { ArtboardIcon, BoxIcon, BubbleChatIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
 import { numberedMarks, quoteExcerpt, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SkillConfig } from '@manor/contracts'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
 import { accentStyle } from '../accent'
@@ -119,6 +119,7 @@ export function ImageRefChip({ number, images }: { number: number; images?: read
 /** Where a quote came from, in the words of its hover card. Undefined when nothing is worth naming. */
 function quoteSource(quote: InlineQuote, agents: readonly AgentConfig[], showAuthor: boolean) {
   if (quote.kind === 'message') return quoteAuthorName(quote, agents, showAuthor)
+  if (quote.kind === 'layer') return quote.frameTitle === '' ? quote.label : `${quote.label} in ${quote.frameTitle}`
   return quote.kind === 'note' ? quote.path.split('/').pop() : quote.context.label
 }
 
@@ -135,7 +136,7 @@ export function QuoteRefChip({ number, quote, sent }: {
 }) {
   const content = (
     <>
-      <Icon icon={BubbleChatIcon} size={13} className="flex-none" />
+      <Icon icon={quote.kind === 'layer' ? ArtboardIcon : BubbleChatIcon} size={13} className="flex-none" />
       {quoteExcerpt(quote)}
     </>
   )

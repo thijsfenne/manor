@@ -46,6 +46,8 @@ export function dataPaths(
     grokHome: path.join(sharedRoot, 'grok-home'),
     // LiteLLM's public model price table, refreshed daily for the Usage view.
     usageRates: path.join(sharedRoot, 'usage-rates.json'),
+    // What Paper last listed, so its tools show while the app is closed. Safe to delete.
+    paperListing: path.join(sharedRoot, 'paper-tools.json'),
     // The key the desktop shell on this Mac presents instead of a password.
     localAccessToken: path.join(sharedRoot, LOCAL_ACCESS_FILE),
     // One JSON line per finished turn with its stage timings, for latency work.

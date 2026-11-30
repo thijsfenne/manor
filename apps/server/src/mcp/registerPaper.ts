@@ -6,7 +6,7 @@ import { probePaperRow } from './paperRegistration.js'
 
 /**
  * Adds Paper's desktop MCP to the registry after learning its live tool list.
- * Paper Desktop must have a file open while this command runs.
+ * Paper Desktop must be running while this command runs.
  *
  *   pnpm --filter @manor/server register:paper
  */

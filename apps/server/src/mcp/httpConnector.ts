@@ -116,8 +116,9 @@ function brokerArguments(connector: string, tool: string, value: unknown): unkno
 }
 
 export const toolCallName = (message: JsonRecord): string | undefined => {
-  if (message.method !== 'tools/call' || !isRecord(message.params)) return undefined
-  return typeof message.params.name === 'string' ? message.params.name : ''
+  if (message.method !== 'tools/call') return undefined
+  // A call without a name is still a call: it reads as '' and is refused, never forwarded.
+  return isRecord(message.params) && typeof message.params.name === 'string' ? message.params.name : ''
 }
 
 export const deniedResult = (id: unknown, message: string): JsonRecord => ({
@@ -166,6 +167,7 @@ export class HttpConnector {
     private readonly brokerUrl: string,
     private readonly emit: (message: unknown) => void,
     secretEnv?: NodeJS.ProcessEnv,
+    private readonly beforeCall?: () => Promise<void>,
   ) {
     if (upstream.url === undefined) throw new Error('HTTP effect proxy has no upstream URL.')
     if (upstream.allowTools !== undefined) throw new Error('A tool allowlist needs a stdio upstream.')
@@ -222,6 +224,8 @@ export class HttpConnector {
       }
     }
     try {
+      // An upstream may need starting, and only an approved call may do that.
+      if (tool !== undefined) await this.beforeCall?.()
       if (message.method !== 'initialize') await this.initializeUpstream()
       // The broker and the upstream session take time; a turn that ended meanwhile sends nothing.
       if (tool !== undefined && closed?.aborted === true) return [deniedResult(message.id, TURN_ENDED)]

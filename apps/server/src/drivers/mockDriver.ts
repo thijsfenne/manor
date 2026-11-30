@@ -114,6 +114,7 @@ const BROKER_PATHS: Readonly<Record<string, Readonly<Record<string, string>>>> =
   },
   builtin_work: { '--broker-url': '/internal/work-tool' },
   builtin_browser: { '--broker-url': '/internal/browser-tool' },
+  builtin_canvas: { '--broker-url': '/internal/canvas-tool' },
 }
 
 function brokerFlag(attachment: AttachedMcpServer | undefined, flag: string): string | undefined {
@@ -468,6 +469,34 @@ function loginFillFor(input: TurnInput, request: typeof fetch): MockWorkStep | u
       const payload = await response.json() as { result?: unknown; error?: string }
       if (!response.ok) throw new Error(payload.error ?? `HTTP ${response.status}`)
       return `browser_fill_login answered \`${JSON.stringify(payload.result)}\``
+    },
+  }
+}
+
+/**
+ * Spike-only. "mock canvas <tool> <arguments as JSON>" calls the real canvas broker with
+ * this turn's capability, the way the canvas MCP server does, and answers with what the
+ * agent would hear back. Without arguments the tool gets none, as in "mock canvas read_canvas".
+ */
+function canvasCallFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
+  const match = /\bmock canvas (\w+)\s*(\{.*\})?/i.exec(lastUserLine(input))
+  const attachment = input.mcpServers?.find(({ server }) => server.id === 'builtin_canvas')
+  const brokerUrl = brokerFlag(attachment, '--broker-url')
+  const capability = attachment?.runtimeEnv?.MANOR_CANVAS_BROKER_CAPABILITY
+  if (match === null || brokerUrl === undefined || capability === undefined) return undefined
+  const tool = match[1]!
+  return {
+    tool: `mcp__canvas__${tool}`,
+    run: async (signal) => {
+      const response = await request(brokerUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-manor-canvas-capability': capability },
+        body: JSON.stringify({ tool, arguments: JSON.parse(match[2] ?? '{}') }),
+        signal,
+      })
+      const payload = await response.json() as { result?: unknown; error?: string }
+      if (!response.ok) throw new Error(payload.error ?? `HTTP ${response.status}`)
+      return `${tool} answered \`${JSON.stringify(payload.result)}\``
     },
   }
 }
@@ -1219,7 +1248,8 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         connectScriptFor(input, options.request ?? fetch) ??
         draftScriptFor(input, options.request ?? fetch) ??
         secretScriptFor(input, options.request ?? fetch) ??
-        loginFillFor(input, options.request ?? fetch)
+        loginFillFor(input, options.request ?? fetch) ??
+        canvasCallFor(input, options.request ?? fetch)
 
       void (async () => {
         const messageId = 'message_1'

@@ -54,6 +54,7 @@ Personal additions. If `~/.claude/manor.md` exists on this machine, read it befo
 - `apps/mobile` is the Expo phone companion. Its interface is partly Dutch.
 - `packages/client-runtime` holds shared client connection and state behaviour.
 - `packages/blobatar` is Manor's own copy of the blobatar face library.
+- `packages/canvas` turns HTML from an agent into design layers. Its allowlists decide what a frame may draw. `apps/web/src/canvas` draws the layers and applies them again.
 
 ## Verifying
 

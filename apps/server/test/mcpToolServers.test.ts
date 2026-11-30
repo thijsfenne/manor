@@ -2,6 +2,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { artifactMcpServer } from '../src/mcp/artifactServer.js'
+import { canvasMcpServer } from '../src/mcp/canvasServer.js'
 import { routineMcpServer } from '../src/mcp/routineServer.js'
 import { skillMcpServer } from '../src/mcp/skillServer.js'
 import { toolServerRpc, type JsonRecord, type McpToolServer } from '../src/mcp/stdio.js'
@@ -10,6 +11,7 @@ import { workMcpServer } from '../src/mcp/workServer.js'
 const cases: { kind: string, server: string, create: (argv: readonly string[]) => McpToolServer, name: string, args: JsonRecord }[] = [
   { kind: 'artifact', server: 'artifacts', create: artifactMcpServer, name: 'artifact_view', args: { ids: ['one'] } },
   { kind: 'routine', server: 'routines', create: routineMcpServer, name: 'routine_save', args: { name: 'Review' } },
+  { kind: 'canvas', server: 'canvas', create: canvasMcpServer, name: 'write_frame', args: { title: 'Card', width: 400, height: 300, html: '<p>Hi</p>' } },
   { kind: 'work', server: 'work', create: workMcpServer, name: 'start_work', args: { assignmentKey: 'review', project: ' Manor ', title: 'Review', task: 'Review code' } },
   { kind: 'skill', server: 'skills', create: skillMcpServer, name: 'read_skill', args: { skillId: 'review', path: 'SKILL.md', offset: 0 } },
 ]

@@ -11,7 +11,7 @@ import { BROWSER_EXPANDED_KEY, FILES_MIN_WIDTH, FILES_TREE_WIDTH, FILES_PREVIEW_
 import { AGENTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, LIST_PANEL_WIDTH, NO_PANELS, RIGHT_PANEL_MOTION_MS, TILE_MIN_WIDTH, clampedSplit, columnSizingPanel, keepPanels, layoutCount, layoutFromKey, layoutHas, layoutKey, panelDockWidth, rightPanelOverlays, rightRegionWidth, sidebarFoldsForPanels, tileCardBox, tileRowSpan, tiledColumnWidths, useLingeringPanel, useRegionSettling, useTileSizes, type PanelDrop, type PanelLayout, type RightPanelId } from '../useRightPanel'
 import { turnChangedFiles } from '../changedFiles'
 import { turnDiffView } from '../diffView'
-import { insertIntoDraft } from '../composerDrafts'
+import { insertIntoDraft, insertQuoteIntoDraft } from '../composerDrafts'
 import { SessionSections } from './session/SessionSections'
 import { SessionAgents } from './session/SessionAgents'
 import { shownSubagents } from '../subagentLevels'
@@ -22,6 +22,7 @@ import type { WorkResultActions } from './WorkResultBody'
 import { BrowserPanel } from './BrowserPanel'
 import { SideChatPanel } from './SideChatPanel'
 import { SimulatorPanel } from './SimulatorPanel'
+import { CanvasPanel } from '../canvas/CanvasPanel'
 import { AgentSettingsPanel } from './agents/AgentSettingsPanel'
 import { DEFAULT_PROFILE_PHOTO } from './AccountPopover'
 import { ProjectMemoryPanel } from './ProjectMemoryPanel'
@@ -29,6 +30,9 @@ import { ChatAgentsPanel } from './agents/ChatAgentsPanel'
 import { DOCK_FLOAT, DOCK_FLOAT_TOP } from './ui/dockPanel'
 import { TileHandle } from './TileHandle'
 import { TileDropPreview, useTileDrag } from './TileDrag'
+
+/** A held Canvas panel for a chat whose frames are not listed yet; one array, so its effects do not run again. */
+const NO_FRAMES: readonly never[] = []
 
 const FILES_COMPACT_ACTIONS_WIDTH = 360
 const RepoFilesPanel = lazy(() => import('./RepoFilesPanel').then((module) => ({ default: module.RepoFilesPanel })))
@@ -563,6 +567,23 @@ export function ChatPanelRegion({
             close()
           },
         })}
+        onClose={close}
+      />
+    )
+    if (id === 'canvas') return (
+      <CanvasPanel
+        chatId={open.id}
+        frames={workspace.canvasFrames[open.id] ?? NO_FRAMES}
+        bodies={workspace.canvasBodies}
+        connected={status === 'live'}
+        onAsk={manor.getCanvasFrame}
+        onStep={manor.stepCanvasFrame}
+        onPoint={(quote) => insertQuoteIntoDraft(open.id, { kind: 'layer', ...quote })}
+        width={dock.width}
+        overlay={dock.overlay}
+        revealed={dock.revealed}
+        resizing={dock.resizing}
+        resizeProps={dock.resizeProps}
         onClose={close}
       />
     )

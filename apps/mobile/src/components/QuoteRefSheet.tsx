@@ -12,6 +12,7 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
 /** Where a quote came from, as the sheet's subtitle. Undefined when nothing is worth naming. */
 function quoteSource(quote: InlineQuote, agents: readonly AgentConfig[], showAuthor: boolean): string | undefined {
   if (quote.kind === 'message') return quoteAuthorName(quote, agents, showAuthor)
+  if (quote.kind === 'layer') return quote.frameTitle === '' ? quote.label : `${quote.label} in ${quote.frameTitle}`
   return quote.kind === 'note' ? quote.path.split('/').pop() ?? quote.path : quote.context.label
 }
 
