@@ -85,6 +85,21 @@ describe('connectorEffect', () => {
     expect(batch('GOOGLECALENDAR_EVENTS_LIST', 'GOOGLECALENDAR_DELETE_EVENT')).toBe('confirm_write')
   })
 
+  it('lets reviewed meeting note reads pass, never an unlisted action beside them', () => {
+    const composio = server({ name: 'composio', tools: ['COMPOSIO_MULTI_EXECUTE_TOOL'], readOnlyTools: [] })
+    const batch = (...slugs: string[]) =>
+      connectorEffect(composio, 'COMPOSIO_MULTI_EXECUTE_TOOL', { tools: slugs.map((tool_slug) => ({ tool_slug })) })
+    for (const slug of [
+      'GRANOLA_MCP_LIST_MEETINGS',
+      'GRANOLA_MCP_GET_MEETINGS',
+      'GRANOLA_MCP_GET_MEETING_TRANSCRIPT',
+    ]) {
+      expect(batch(slug)).toBe('read')
+    }
+    expect(batch('GRANOLA_MCP_CREATE_NOTE')).toBe('confirm_write')
+    expect(batch('GRANOLA_MCP_LIST_MEETINGS', 'GRANOLA_MCP_CREATE_NOTE')).toBe('confirm_write')
+  })
+
   it('keeps Gmail sends, mutations and merely read-sounding unknowns behind approval', () => {
     const composio = server({
       name: 'composio',

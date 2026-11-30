@@ -53,6 +53,10 @@ const READ_ONLY_COMPOSIO_ACTIONS = new Set([
   'GOOGLECALENDAR_FREE_BUSY_QUERY',
   'GOOGLECALENDAR_GET_CALENDAR',
   'GOOGLECALENDAR_LIST_CALENDARS',
+  // Slugs checked against Composio's schemas; reading meeting notes and transcripts.
+  'GRANOLA_MCP_GET_MEETING_TRANSCRIPT',
+  'GRANOLA_MCP_GET_MEETINGS',
+  'GRANOLA_MCP_LIST_MEETINGS',
 ])
 const TRUSTED_COMPOSIO_PREFIXES = ['LINEAR_']
 const REVIEWED_READ_TOOLS = new Map<string, ReadonlySet<string>>([
