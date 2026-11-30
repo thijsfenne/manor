@@ -445,6 +445,7 @@ function Workspace({
     rightPanel,
     roomThreadOf,
     subagentPath,
+    canSplit,
   })
   /** Everything the sidebar lists, which is everything the stage can be pointed at. */
   const listedChatIds = new Set(workspace.chats.map((chat) => chat.id))
@@ -604,7 +605,7 @@ function Workspace({
     closeSidebarOverlay,
   })
   const { onChatStage, paneSplit, openRight, openPinnedDm, dropLane, splitDrag, sidebarGrab, railGrab } = splitActions
-  const { ratio: splitRatio, resizing: splitResizing } = stage.ratio
+  const { resizing: splitResizing } = stage.ratio
   const draftSide =
     newChatDraft !== null && visibleSplit !== null ? (splitDraftSide ?? visibleSplit.focus) : null
   /**
@@ -653,11 +654,16 @@ function Workspace({
   // What the user actually sees: no stage behind a rail door, and Focus mode shows a
   // split's focused pane alone. Only those chats keep their news out of the stack.
   const focusedId = newChatDraft === null ? (open?.id ?? null) : null
+  const coveredThreadId = splitActions.sidebarFull ? splitActions.stageThreadId : null
   useEffect(() => {
     const browserColumn = browserViewedId === null ? [] : [browserViewedId]
-    const stageShown = !stageUp ? [] : focusMode ? (focusedId === null ? [] : [focusedId]) : [...occupiedChatIds]
+    // The project sidebar in full screen covers its thread, so the thread's news still reaches
+    // the stack; a Session open beside the list stays on screen, Focus mode or not.
+    const stageShown = !stageUp ? []
+      : coveredThreadId !== null ? [...occupiedChatIds].filter((id) => id !== coveredThreadId)
+      : focusMode ? (focusedId === null ? [] : [focusedId]) : [...occupiedChatIds]
     setViewedChats([...occupiedChatIds, ...browserColumn], [...stageShown, ...browserColumn])
-  }, [setViewedChats, occupiedChatIds, browserViewedId, stageUp, focusMode, focusedId])
+  }, [setViewedChats, occupiedChatIds, browserViewedId, stageUp, focusMode, focusedId, coveredThreadId])
 
   /**
    * The canvas of each chat on the stage that can hold one. Asked again when the connection
@@ -823,7 +829,7 @@ function Workspace({
           leadWidth={NAV_RAIL_WIDTH + (sidebarCollapsed || sidebarOverlay ? 0 : sidebarWidth)}
           railWidth={NAV_RAIL_WIDTH}
           animate={!sidebarResizing && motion !== 'instant'}
-          split={splitShown ? { ratio: splitRatio, animate: !splitResizing } : null}
+          split={splitShown && splitActions.barRatio !== null ? { ratio: splitActions.barRatio, animate: !splitResizing } : null}
           status={status}
           covered={focusMode}
           sidebar={{ collapsed: sidebarCollapsed, ...(sidebarHandle === undefined ? {} : { onToggle: sidebarHandle }) }}

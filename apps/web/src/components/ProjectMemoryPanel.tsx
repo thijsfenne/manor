@@ -56,15 +56,11 @@ const fallbackTitle = (path: string): string =>
 export const projectMemoryBody = (content: string): string =>
   content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim().split(/\r?\n/).map((line) => line.replace(NOTE_MARKER, '')).join('\n')
 
-interface Props {
+interface SharedProps {
   projectId: string
   status: ConnectionStatus
   requestEvents: RequestEvents
   onLoad: (projectId: string, requestId: string) => boolean
-  onClose: () => void
-  width: number
-  resizing: boolean
-  resizeProps: ComponentPropsWithoutRef<'div'>
   /** Structured files injected for the latest finished turn. */
   usedPaths?: ReadonlySet<string>
   /** The global standing files, read-only here: the User folder. */
@@ -87,29 +83,48 @@ interface Props {
   phone?: boolean
 }
 
-export function ProjectMemoryPanel({
-  projectId,
-  status,
-  requestEvents,
-  onLoad,
-  onClose,
-  width,
-  resizing,
-  resizeProps,
-  usedPaths = EMPTY_PATHS,
-  userFiles = [],
-  onLoadUserFiles,
-  memoryScope = 'project',
-  summaryChatId,
-  onLoadSummary,
-  onOpenSession,
-  refreshKey,
-  overlay = false,
-  revealed = true,
-  phone = false,
-}: Props) {
+/** A panel on the rail, with its own width, resize grip and close. */
+interface DockedProps extends SharedProps {
+  bare?: undefined
+  onClose: () => void
+  width: number
+  resizing: boolean
+  resizeProps: ComponentPropsWithoutRef<'div'>
+}
+
+/**
+ * Drawn as a project sidebar's Context tab: no panel shell, no close, and the tab's own
+ * Refresh in the sidebar header bumps `refresh`. The header row shows only inside a file.
+ */
+interface BareProps extends SharedProps {
+  bare: { refresh: number }
+}
+
+type Props = DockedProps | BareProps
+
+export function ProjectMemoryPanel(props: Props) {
+  const {
+    projectId,
+    status,
+    requestEvents,
+    onLoad,
+    usedPaths = EMPTY_PATHS,
+    userFiles = [],
+    onLoadUserFiles,
+    memoryScope = 'project',
+    summaryChatId,
+    onLoadSummary,
+    onOpenSession,
+    refreshKey,
+    overlay = false,
+    revealed = true,
+    phone = false,
+    bare,
+  } = props
+  const dock = props.bare === undefined ? props : null
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
-  const [revision, setRevision] = useState(0)
+  const [ownRevision, setRevision] = useState(0)
+  const revision = ownRevision + (bare?.refresh ?? 0)
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const withSummary = summaryChatId !== undefined && onLoadSummary !== undefined
   const summaryState = useChatSummary(
@@ -207,32 +222,34 @@ export function ProjectMemoryPanel({
   }), [selected, listedByPath])
 
   const movedWithin = useMovedWithin(detailKey)
+  const inFile = selected !== null || summaryOpen
   return (
     <aside
       aria-label={scopeLabel}
-      className={`${phone ? 'absolute inset-0 z-[8]' : `${overlay ? `dock-panel-reveal ${DOCK_FLOAT} max-w-[calc(100%-16px)]` : 'relative'} my-2 mr-2`} flex min-h-0 flex-col ${DOCK_PANEL_SHELL}`}
-      data-open={overlay && !phone ? revealed : undefined}
-      style={{
+      className={dock === null ? 'flex h-full min-h-0 flex-col' : `${phone ? 'absolute inset-0 z-[8]' : `${overlay ? `dock-panel-reveal ${DOCK_FLOAT} max-w-[calc(100%-16px)]` : 'relative'} my-2 mr-2`} flex min-h-0 flex-col ${DOCK_PANEL_SHELL}`}
+      data-open={overlay && !phone && dock !== null ? revealed : undefined}
+      style={dock === null ? undefined : {
         width: phone ? '100%' : `calc(var(--memory-width) - ${DOCK_PANEL_GAP}px)`,
-        '--memory-width': `${width}px`,
+        '--memory-width': `${dock.width}px`,
       } as CSSProperties}
     >
-      {phone ? null : (
+      {phone || dock === null ? null : (
         <div
-          {...resizeProps}
+          {...dock.resizeProps}
           className="group absolute inset-y-0 left-0 z-30 w-2 touch-none cursor-col-resize outline-none max-[760px]:hidden"
         >
           <span
             className={`absolute inset-y-0 left-1/2 w-px -translate-x-1/2 ${
-              resizing
+              dock.resizing
                 ? 'bg-primary'
                 : 'bg-transparent group-hover:bg-muted group-focus-visible:bg-primary group-active:bg-primary'
             }`}
           />
         </div>
       )}
+      {dock === null && !inFile ? null : (
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-line pr-2 pl-3.5">
-        {selected === null && !summaryOpen ? (
+        {!inFile ? (
           <h2 className="m-0 flex-1 truncate text-label font-medium text-muted">{scopeLabel}</h2>
         ) : (
           <button
@@ -246,11 +263,12 @@ export function ProjectMemoryPanel({
           </button>
         )}
         {!knowledge && selected !== null && usedPaths.has(selected.path) ? <SelectedBadge /> : null}
-        {selected === null && !summaryOpen && state.kind === 'ready' ? (
+        {!inFile && state.kind === 'ready' ? (
           <IconButton icon={RefreshIcon} label={`Refresh ${scopeLabel.toLowerCase()}`} onClick={() => setRevision((value) => value + 1)} />
         ) : null}
-        <IconButton icon={Cancel01Icon} label={`Close ${scopeLabel.toLowerCase()}`} onClick={onClose} />
+        {dock === null ? null : <IconButton icon={Cancel01Icon} label={`Close ${scopeLabel.toLowerCase()}`} onClick={dock.onClose} />}
       </div>
+      )}
 
       <div
         key={detailKey}

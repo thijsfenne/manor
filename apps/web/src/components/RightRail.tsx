@@ -76,6 +76,8 @@ export function chatRailItems(
     hasRepo?: boolean
     /** A project's curated thread: Single, keeps only Files, Browser and Context (no Session, Side chat or Knowledge door). */
     projectThread?: boolean
+    /** The project thread's sidebar fits beside it and holds Context as a tab, so the rail drops that door (2026-11-30). */
+    sidebar?: boolean
     /**
      * A session its project thread started (decided 2026-10-11): slim, so only the
      * Session door with its Changes stays, and only where the Session has a repo.
@@ -115,7 +117,7 @@ export function chatRailItems(
     chat.kind === 'dm'
       // One door: the agent's memory and scheduled tasks are pages of its settings.
       ? [{ id: 'agent', label: 'Agent settings', icon: AiBotHeadLookingIcon }]
-      : !options.hasProject || (options.singleChat && options.projectThread !== true)
+      : !options.hasProject || (options.singleChat && options.projectThread !== true) || (options.projectThread === true && options.sidebar === true)
         ? []
         : [{ id: 'memory', label: 'Context', icon: Files01Icon }]
   const projectThread = options.projectThread === true

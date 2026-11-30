@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { DmRuntimePicker, namesDmRuntime } from '../DmRuntimePicker'
 import { BotIcon, Cancel01Icon } from '@hugeicons/core-free-icons'
 import { isFolder, isOpenRoom, type Chat, type DesktopBrowserBridge, type MessageQuote, type MessageReply, type NoteQuote, type PageContextAttachment } from '@manor/contracts'
-import { ProjectSessionsOverview, SessionsOverviewDoor, SettleButton } from '../inbox/ProjectSessionsOverview'
+import { SessionsOverviewDoor, SettleButton } from '../inbox/ProjectSessionsOverview'
+import { ProjectSidebarToggle } from '../inbox/ProjectSidebar'
+import { ProjectSidebarPane } from './ProjectSidebarPane'
 import { ChatPane } from '../ChatPane'
 import { ChatPanelRegion, type SidebarRoom } from '../ChatPanelRegion'
 import { BrowserPreview } from '../BrowserPreview'
@@ -23,15 +25,14 @@ import { chatHasRepo } from '../../sessionRepo'
 import { splitPaneContentWidth } from '../../splitStage'
 import {
   chatOf,
-  ARCHIVE_KEEP_MS,
   isHomeRoom,
   roomOf,
   isProjectThread,
   participantIds,
   sitsSettled,
   threadOf,
+  waitingOnYou,
   withSessionTitle,
-  type SessionOverview,
   type TurnRow,
 } from '../../state'
 import type { useFloatingBrowser } from '../../useBrowserPlace'
@@ -53,8 +54,6 @@ import { hasOwnBrowserPanel } from '../../websiteLinkRoute'
 
 /** One empty list for every pane without page contexts, so the composer keeps its props. */
 const NO_PAGE_CONTEXTS: PageContextAttachment[] = []
-
-const NO_SESSIONS: SessionOverview = { waiting: [], working: [], background: [], settled: [], archived: [], archiveKeepMs: ARCHIVE_KEEP_MS }
 
 /**
  * What every chat pane on the stage draws from, built by `Workspace` on each render. The
@@ -137,7 +136,7 @@ export function ChatStage({
   const { manor, phone, open, stage, split, nav, dialogs, rightPanel, floatingBrowser, floatingSimulator, browserBridge, running, focusMode } = kit
   const { workspace, status } = manor
   const { visibleSplit, roomUp } = stage
-  const { splitStage, splitRightPane, overviewShown, paneSplit } = split
+  const { splitStage, splitRightPane, overviewShown, paneSplit, sidebarFull, sidebarDetail, setSidebarFull, showOverview } = split
   const { ratio: splitRatio, resizing: splitResizing, resizeProps: splitResizeProps } = stage.ratio
   const { newChatDraft } = dialogs
   const { sidebarCollapsed, onToggleSidebar: toggleSidebar, activeLayout, stageWidth } = kit
@@ -174,6 +173,21 @@ export function ChatStage({
 
   const paneSlot = (side: 'left' | 'right'): TopBarSlot | null =>
     phone ? null : { element: barSlots[side], focused: visibleSplit === null || roomUp || visibleSplit.focus === side }
+
+  // Escape steps out of the full-screen sidebar one level at a time: the Session open
+  // beside the list first, then full screen. A popover or field that took the key prevents
+  // the default before it reaches the window, and an open dialog keeps it.
+  useEffect(() => {
+    if (!sidebarFull) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"]') !== null) return
+      event.preventDefault()
+      if (sidebarDetail) showOverview()
+      else setSidebarFull(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [sidebarFull, sidebarDetail, showOverview, setSidebarFull])
 
   const renderEmptyPane = (side?: 'left' | 'right') => {
     const paneFocused = visibleSplit === null || visibleSplit.focus === side
@@ -244,62 +258,61 @@ export function ChatStage({
     )
   }
 
-  const renderOverviewPane = (thread: Chat) => (
-    <div className={`relative grid h-full min-h-0 min-w-0 ${phone ? HEADED_ROWS : BARE_ROWS} bg-bg`}>
-      <WorkspaceHeader
-        title="Sessions"
-        status={status}
-        sidebarCollapsed={false}
-        trailing={<IconButton icon={Cancel01Icon} label="Close sessions" onClick={() => split.closeSessionsSide(thread.id)} />}
-      />
-      <main aria-label="Sessions overview" className="min-h-0 min-w-0 bg-bg pt-2">
-        <ProjectSessionsOverview
-          threadId={thread.id}
-          overview={split.sessionOverview ?? NO_SESSIONS}
-          agents={workspace.agents}
-          onOpen={nav.openChat}
-          onRevealProposal={(rowKey) => kit.reveals.reveal(thread.id, { rowKey })}
-          onSetSettled={nav.setChatSettled}
-          onSetArchived={manor.setChatArchived}
-          onDeleteChat={manor.deleteChat}
-          project={workspace.projects.find((entry) => entry.threadChatId === thread.id)}
-          openLabel={(title) => `Open ${title} on the right`}
-        />
-      </main>
-    </div>
-  )
-
   /**
    * Two panes side by side at the shared ratio. Focus mode shows the focused one alone;
    * the other stays mounted but out of layout, so it comes back with its own state.
+   *
+   * A project room passes `room`: its sidebar in full screen hides the thread the same
+   * way (mounted, out of layout, its header kept out of the bar) and takes the stage,
+   * or stands as the narrow list left of a Session opened from it. Its panes keep their
+   * keys across those arrangements, so the thread never remounts, and they change instantly.
    */
-  const renderSplitFrame = (left: ReactNode, right: ReactNode, focus: 'left' | 'right') => (
-    <div className="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)]">
-      <div className="flex min-h-0 min-w-0">
-        <div
-          className={`min-h-0 min-w-0 ${splitResizing || focusMode ? '' : 'duration-[280ms] ease-[var(--ease-arrive)] motion-safe:transition-[flex-basis]'} ${focusMode && focus !== 'left' ? 'hidden' : ''}`}
-          style={{ flex: focusMode ? '1 1 100%' : `0 1 ${splitRatio * 100}%` }}
-        >
-          <TopBarSlotContext.Provider value={paneSlot('left')}>{left}</TopBarSlotContext.Provider>
-        </div>
-        <div
-          {...splitResizeProps}
-          className={`relative z-10 w-0 flex-none cursor-col-resize touch-none outline-none ${focusMode ? 'hidden' : ''}`}
-        >
-          <div className="absolute inset-y-0 -left-1 w-2" />
-        </div>
-        <div
-          ref={splitRightPane}
-          className={`relative min-h-0 min-w-0 ${focusMode ? '' : 'border-l border-line'} ${splitResizing || focusMode ? '' : 'duration-[280ms] ease-[var(--ease-arrive)] motion-safe:transition-[flex-basis]'} ${focusMode && focus !== 'right' ? 'hidden' : ''}`}
-          style={{ flex: focusMode ? '1 1 100%' : `0 1 ${(1 - splitRatio) * 100}%` }}
-        >
-          <TopBarSlotContext.Provider value={paneSlot('right')}>{right}</TopBarSlotContext.Provider>
+  const renderSplitFrame = (left: ReactNode, right: ReactNode, focus: 'left' | 'right', room?: { list: ReactNode | null }) => {
+    const full = room !== undefined && sidebarFull
+    // Full screen shows the right pane (the sidebar, or the Session beside its list), so Focus mode keeps that one.
+    const kept = full ? 'right' : focus
+    const list = full ? room.list : null
+    const instant = splitResizing || focusMode || room !== undefined
+    const motionClass = instant ? '' : 'duration-[280ms] ease-[var(--ease-arrive)] motion-safe:transition-[flex-basis]'
+    const leftShare = list === null ? splitRatio : split.paneRatio
+    return (
+      <div className="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-h-0 min-w-0">
+          <div
+            key="left"
+            className={`min-h-0 min-w-0 ${motionClass} ${(focusMode && kept !== 'left') || full ? 'hidden' : ''}`}
+            style={{ flex: focusMode ? '1 1 100%' : `0 1 ${splitRatio * 100}%` }}
+          >
+            <TopBarSlotContext.Provider value={full ? { element: null, focused: false } : paneSlot('left')}>{left}</TopBarSlotContext.Provider>
+          </div>
+          {list === null ? null : (
+            <div key="list" className={`min-h-0 min-w-0 ${focusMode ? 'hidden' : ''}`} style={{ flex: `0 1 ${leftShare * 100}%` }}>
+              <TopBarSlotContext.Provider value={paneSlot('left')}>{list}</TopBarSlotContext.Provider>
+            </div>
+          )}
+          <div
+            key="resize"
+            {...splitResizeProps}
+            className={`relative z-10 w-0 flex-none cursor-col-resize touch-none outline-none ${focusMode || full ? 'hidden' : ''}`}
+          >
+            <div className="absolute inset-y-0 -left-1 w-2" />
+          </div>
+          <div
+            key="right"
+            ref={splitRightPane}
+            className={`relative min-h-0 min-w-0 ${focusMode || (full && list === null) ? '' : 'border-l border-line'} ${motionClass} ${focusMode && kept !== 'right' ? 'hidden' : ''}`}
+            style={{ flex: focusMode || (full && list === null) ? '1 1 100%' : `0 1 ${(1 - leftShare) * 100}%` }}
+          >
+            <TopBarSlotContext.Provider value={full && list === null ? paneSlot('left') : paneSlot('right')}>{right}</TopBarSlotContext.Provider>
+          </div>
         </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   const chatPane = (chat: Chat, side: 'left' | 'right') => <StageChatPane kit={kit} chat={chat} side={side} />
+  // Keyed by thread, so a close still animating never carries over to the next project.
+  const sidebarPane = (thread: Chat) => <ProjectSidebarPane key={thread.id} kit={kit} thread={thread} />
 
   return (
     // The rail sits outside the positioned box below it, so an expanded files
@@ -316,7 +329,8 @@ export function ChatStage({
         draftSide === 'left' ? renderDraftPane('left') : leftSplitChat === null ? renderEmptyPane('left') : chatPane(leftSplitChat, 'left'),
         draftSide === 'right' ? renderDraftPane('right') : rightSplitChat === null ? renderEmptyPane('right') : chatPane(rightSplitChat, 'right'),
         visibleSplit.focus,
-      ) : overviewShown && open !== null ? renderSplitFrame(chatPane(open, 'left'), renderOverviewPane(open), 'left')
+        roomUp && leftSplitChat !== null ? { list: sidebarPane(leftSplitChat) } : undefined,
+      ) : overviewShown && open !== null ? renderSplitFrame(chatPane(open, 'left'), sidebarPane(open), 'left', { list: null })
       : nav.activeView === 'empty-chat' && newChatDraft === null ? renderEmptyPane() : open !== null && newChatDraft === null ? (
         <div className="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)]">
           {floatingBrowser.floatingChatId === open.id && !focusMode ? (
@@ -421,7 +435,7 @@ export function StageChatPane({
   const { manor, phone, open, stage, split, nav, dialogs, rightPanel, replies, reveals, focusMode } = kit
   const { workspace, status } = manor
   const { visibleSplit, roomUp, canSplit, roomThreadOf } = stage
-  const { overviewShown, stageThreadId, sessionOverview, paneSplit, closeSessionsSide, showOverview, forgetRoom } = split
+  const { overviewShown, stageThreadId, sessionOverview, paneSplit, closeSessionsSide, showOverview, forgetRoom, sidebarDetail } = split
   const { pageContextsByChat, removePageContext } = kit.pageContexts
   const { revealEvent, clearRevealEvent, reveal } = reveals
   // Methods by name: the compiler keys a call like `replies.set(…)` on `replies`, and every
@@ -435,12 +449,14 @@ export function StageChatPane({
   const { openProjectDialog, bornChat, newChatDraft } = dialogs
   // Both halves of a project room stay live: no scrim, no muted title (2026-10-11).
   const paneFocused = visibleSplit === null || roomUp || visibleSplit.focus === side
-  // The thread's toggle for its sessions side, on the thread alone or as the left of its room.
+  // The thread's door to its sidebar while the sidebar is closed. Where no split fits, the
+  // Sessions overview opens as a popover instead, as before the sidebar (2026-10-12).
   const sessionsShown = overviewShown || roomUp
-  const overviewDoor = pane === undefined && side === 'left' && stageThreadId === chat.id && sessionOverview !== null ? (
+  const overviewDoor = pane !== undefined || side !== 'left' || stageThreadId !== chat.id || sessionOverview === null ? null
+    : canSplit ? (sessionsShown ? null : <ProjectSidebarToggle open={false} waiting={waitingOnYou(sessionOverview)} onToggle={showOverview} />)
+    : (
       <SessionsOverviewDoor
         threadId={chat.id}
-        shown={sessionsShown}
         overview={sessionOverview}
         agents={workspace.agents}
         onOpen={openChat}
@@ -450,11 +466,11 @@ export function StageChatPane({
         onDeleteChat={manor.deleteChat}
         project={workspace.projects.find((entry) => entry.threadChatId === chat.id)}
         {...(phone ? { size: 44 } : {})}
-        {...(canSplit ? { onToggle: () => (sessionsShown ? closeSessionsSide(chat.id) : showOverview()) } : {})}
       />
-    ) : null
+    )
   // A session its thread started is slim: no badge, its settle beside the Session door,
-  // and a `Sessions` crumb back to the overview, or to the thread where it stands alone.
+  // and a `Sessions` crumb back to the overview, or to the thread where it stands alone. In full
+  // screen the list beside it already shows the way back, so the crumb goes.
   const roomThreadId = pane === undefined ? roomThreadOf(chat.id) : undefined
   const settled = sitsSettled(workspace, chat)
   // A subagent lying over the chat is not the Session: it has no Settle, no panel doors
@@ -463,16 +479,17 @@ export function StageChatPane({
   const settleControl = roomThreadId === undefined || !chrome.settle ? null : (
     <SettleButton settled={settled} {...(phone ? { size: 44 } : {})} onToggle={() => setChatSettled(chat.id, !settled)} />
   )
-  const backToSessions = roomThreadId === undefined ? undefined
+  const backToSessions = roomThreadId === undefined || (sidebarDetail && side === 'right') ? undefined
     : roomUp && side === 'right' ? showOverview
     : () => {
       forgetRoom(roomThreadId)
       openChat(roomThreadId)
     }
-  const closePane = visibleSplit === null ? undefined
-    : !roomUp ? () => closeSplitSide(side)
-    : side === 'right' && visibleSplit.leftChatId !== null ? () => closeSessionsSide(visibleSplit.leftChatId!)
-    : undefined
+  const closePane = visibleSplit === null || roomUp ? undefined : () => closeSplitSide(side)
+  // A Session beside its thread stands where the sidebar was, so the sidebar's door stands at its far right.
+  const roomDoor = roomUp && side === 'right' && pane === undefined && visibleSplit?.leftChatId != null ? (
+    <ProjectSidebarToggle open waiting={0} onToggle={() => closeSessionsSide(visibleSplit.leftChatId!)} />
+  ) : null
   const items = visibleSplit === null ? kit.railItems : paneRailFor(kit, chat)
   const paneLayout = visibleSplit === null
     ? kit.activeLayout
@@ -506,7 +523,7 @@ export function StageChatPane({
     focused={paneFocused}
     split={paneSplit || pane !== undefined}
     panel={!paneSplit ? null : (
-      <StagePanel kit={kit} chat={chat} layout={paneLayout} availableWidth={splitPaneContentWidth(kit.stageWidth, stage.ratio.ratio, side)} hidden={chrome.panelHidden} />
+      <StagePanel kit={kit} chat={chat} layout={paneLayout} availableWidth={splitPaneContentWidth(kit.stageWidth, split.paneRatio, side)} hidden={chrome.panelHidden} />
     )}
     focusMode={focusMode}
     side={side}
@@ -582,7 +599,7 @@ export function StageChatPane({
     {...(pane !== undefined ? { trailing: pane.trailing }
       : settleControl !== null ? { trailing: phoneAgents !== undefined && agentsDoor !== undefined && visibleSplit === null ? <>{phoneAgents}{settleControl}</> : settleControl }
       : overviewDoor === null && visibleSplit === null && phoneAgents !== undefined ? { trailing: phoneAgents } : {})}
-    {...(overviewDoor === null ? {} : { endControl: overviewDoor })}
+    {...(overviewDoor !== null ? { endControl: overviewDoor } : roomDoor !== null ? { endControl: roomDoor } : {})}
     {...(backToSessions === undefined ? {} : { parent: { label: 'Sessions', onClick: backToSessions, back: true }, inRoom: true })}
     {...(bornChat !== null && bornChat.chatId === chat.id
       ? { birthPending: bornChat.sent }
@@ -679,6 +696,7 @@ function paneRailFor({ manor, phone, hasVault, browserBridge, stage, subagentPat
     hasRoster: chatRoster(workspace.agents, chat, ids).length > 0,
     hasRepo: chatHasRepo(workspace, chat),
     projectThread: isProjectThread(workspace, chat.id),
+    sidebar: stage.canSplit,
     roomSession: stage.roomThreadOf(chat.id) !== undefined,
     hasSimulator: workspace.houseSettings?.simulator === true,
     hasCanvas: (workspace.canvasFrames[chat.id]?.length ?? 0) > 0,

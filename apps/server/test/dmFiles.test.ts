@@ -83,9 +83,13 @@ describe('a DM\'s file library', () => {
     expect(['clip.mp4', 'report.html', 'chart.png', 'receipt.png', 'notes.md', 'contract.pdf'].map(linked)).toEqual([true, true, true, true, true, true])
   })
 
-  it('answers only for a DM', async () => {
-    const { session, list } = await library()
+  it('answers for a DM and a project thread, never for a Session', async () => {
+    const { store, session, list } = await library()
     for (const id of ['missing', session.chatId]) expect(await list(id)).toMatchObject({ type: 'notice', kind: 'error' })
+    // The same chat becomes its project's thread, and its sidebar lists the picture in it.
+    await store.appendEvent(session.chatId, { type: 'user_message', text: 'Look', mentions: [], images: [{ name: 'mock.png', dataUrl: picture }] })
+    await store.setProjectThread(session.projectId, session.chatId)
+    expect(await list(session.chatId)).toMatchObject({ type: 'dm_files', chatId: session.chatId, files: [{ name: 'mock.png', kind: 'image' }] })
   })
 
   it('hands out links that pass the wire schema and serve each file', async () => {

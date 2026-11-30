@@ -193,8 +193,11 @@ export class ChatModule {
       case 'get_dm_files': {
         const { store } = this.options
         const chat = await store.getChat(message.chatId)
-        if (chat?.kind !== 'dm') {
-          reply({ type: 'notice', kind: 'error', text: chat === undefined ? 'Chat not found' : 'Only a DM has a file library.' })
+        // A project thread's sidebar lists its own files the same way (2026-11-30), not its Sessions'.
+        const projectThread = chat?.kind === 'project' && chat.projectId !== null &&
+          (await store.getProject(chat.projectId))?.threadChatId === chat.id
+        if (chat?.kind !== 'dm' && !projectThread) {
+          reply({ type: 'notice', kind: 'error', text: chat === undefined ? 'Chat not found' : 'Only a DM or a project thread has a file library.' })
           return
         }
         const [events, documents] = await Promise.all([store.loadEvents(chat.id), store.documentIds(chat.id)])

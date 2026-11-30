@@ -119,7 +119,8 @@ function ProposalRow({ row, agents, onAccept, onReject, onReveal }: {
   )
 }
 
-function ResultRow({ row, result, actions, readiness, onReveal }: {
+/** A result's row: its card's two actions, Confirm or Close among them. The project sidebar's full screen reuses it. */
+export function ResultRow({ row, result, actions, readiness, onReveal }: {
   row: WorkHandoffRow
   result: WorkResult
   actions: WorkResultActions

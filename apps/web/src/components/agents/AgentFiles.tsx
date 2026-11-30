@@ -52,13 +52,19 @@ export interface AgentFilesProps {
   onLoad: (chatId: string) => boolean
   /** Scrolls the DM to the message that holds a file. */
   onShowInChat: (messageId: string) => void
+  /** A project sidebar's search: only files whose name holds it. */
+  query?: string
+  /** A project sidebar in full screen lays each group out as thumbnails. */
+  grid?: boolean
+  /** The empty page's line where the chat is not a DM with `name`. */
+  emptyLine?: string
 }
 
 /**
  * The Files page of a DM's agent settings: everything attached to and made in that DM,
  * newest first. A row opens the viewer over the files of the filter it is listed under.
  */
-export function AgentFiles({ chatId, name, files, revision, status, agents, user, onLoad, onShowInChat }: AgentFilesProps) {
+export function AgentFiles({ chatId, name, files, revision, status, agents, user, onLoad, onShowInChat, query = '', grid = false, emptyLine }: AgentFilesProps) {
   const [filter, setFilter] = useState<DmFileFilter>('all')
   // How many rows each group shows, once Show more has been pressed in it.
   const [shown, setShown] = useState<Record<string, number>>({})
@@ -75,7 +81,11 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
     return () => clearTimeout(timer)
   }, [chatId, onLoad, revision, status])
 
-  const listed = useMemo(() => filterDmFiles(files ?? [], filter), [files, filter])
+  const needle = query.trim().toLowerCase()
+  const listed = useMemo(
+    () => filterDmFiles(files ?? [], filter).filter((file) => needle === '' || file.name.toLowerCase().includes(needle)),
+    [files, filter, needle],
+  )
   const viewIndex = viewing === null ? -1 : listed.findIndex((file) => file.id === viewing)
 
   const authorOf = (file: DmFile): { name: string; face: ReactNode } => {
@@ -98,7 +108,7 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-8 pb-10 text-center">
         <Icon icon={Files01Icon} size={20} className="mb-1.5 text-dim" />
         <p className="m-0 text-[14px] text-text">{DM_FILES_EMPTY_TITLE}</p>
-        <p className="m-0 text-label text-dim">{dmFilesEmptyLine(name)}</p>
+        <p className="m-0 text-label text-dim">{emptyLine ?? dmFilesEmptyLine(name)}</p>
       </div>
     )
   }
@@ -114,14 +124,18 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
         aria-labelledby={`agent-files-tab-${filter}`}
         className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pt-3.5 pb-5 [&>*]:shrink-0"
       >
-        {filter !== 'all' && listed.length === 0 ? <p className="m-0 text-[14px] text-dim">{DM_FILTER_EMPTY[filter]}</p> : null}
+        {listed.length > 0 ? null
+          : needle !== '' ? <p className="m-0 text-[14px] text-dim">No files match.</p>
+          : filter !== 'all' ? <p className="m-0 text-[14px] text-dim">{DM_FILTER_EMPTY[filter]}</p> : null}
         {groupDmFiles(listed, now).map((group) => {
           const limit = shown[group.label] ?? DM_FILES_SHOWN
           return (
             <section key={group.label} className="flex flex-col gap-1.5" aria-label={group.label}>
               <span className="pl-0.5 text-meta font-medium text-dim">{group.label}</span>
-              <div className="rounded-lg border border-line bg-surface-2 p-1">
-                {group.files.slice(0, limit).map((file) => (
+              <div className={grid ? 'grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3' : 'rounded-lg border border-line bg-surface-2 p-1'}>
+                {group.files.slice(0, limit).map((file) => grid ? (
+                  <FileTile key={file.id} file={file} onOpen={() => setViewing(file.id)} />
+                ) : (
                   <FileRow
                     key={file.id}
                     file={file}
@@ -135,7 +149,7 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
                 {group.files.length <= limit ? null : (
                   <button
                     type="button"
-                    className="flex min-h-[34px] w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-label text-muted outline-none hover:bg-user-bg hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                    className="col-span-full flex min-h-[34px] w-full cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-label text-muted outline-none hover:bg-user-bg hover:text-text focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
                     onClick={() => setShown((current) => ({ ...current, [group.label]: limit + DM_FILES_MORE }))}
                   >
                     Show more
@@ -153,6 +167,21 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
         </Suspense>
       )}
     </>
+  )
+}
+
+/** One file in the full-screen grid: the picture or the type glyph above its name; a click opens the viewer. */
+function FileTile({ file, onOpen }: { file: DmFile; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="group flex min-w-0 cursor-pointer flex-col gap-1.5 border-0 bg-transparent p-0 text-left [font:inherit] outline-none"
+      title={file.name}
+      onClick={onOpen}
+    >
+      <FileThumb file={file} glyph={28} className="aspect-[4/3] w-full rounded-lg border border-line object-top group-hover:border-muted group-focus-visible:outline-2 group-focus-visible:outline-primary" />
+      <MiddleCut text={file.name} className={`text-meta ${file.src === undefined ? 'text-dim' : 'text-muted group-hover:text-text'}`} />
+    </button>
   )
 }
 

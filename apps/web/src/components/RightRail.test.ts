@@ -11,6 +11,9 @@ describe('chatRailItems', () => {
   it('keeps only Files, Browser and Context in a project thread', () => {
     expect(ids(true)).toEqual(['files', 'browser', 'memory'])
   })
+  it('leaves Context to the project sidebar where it fits', () => {
+    expect(chatRailItems(chat, { ...options, projectThread: true, sidebar: true }).map((item) => item.id)).toEqual(['files', 'browser'])
+  })
   it('keeps every door in a plain Single chat', () => {
     expect(ids(false)).toEqual(['agents', 'side', 'files', 'knowledge', 'browser'])
   })

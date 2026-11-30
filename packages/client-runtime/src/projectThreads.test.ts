@@ -4,7 +4,7 @@ import { NO_OPEN_THREAD_BUNDLES, feedIndexOf, openThreadBundleAt, threadBundleOp
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
-import { changeableAnswers, inbox, openThreadQuestion, projectSessionOverview, projectThreads, sessionsDot, projectsByRecentActivity, sessionLiveOf, sessionThreadOf, sitsSettled, withSessionTitle } from './workspaceSelectors'
+import { changeableAnswers, inbox, openThreadQuestion, projectSessionOverview, projectThreads, sessionsDot, projectsByRecentActivity, sessionLiveOf, sessionThreadOf, sitsSettled, waitingOnYou, withSessionTitle } from './workspaceSelectors'
 
 const project: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project', threadChatId: 'thread' }
 const chat = (id: string, extra: Partial<Chat> = {}): Chat => ({
@@ -186,6 +186,20 @@ describe('project thread selectors', () => {
     const asking = workspace(handoffs, { chats: [chat('thread', { mode: 'single' }), chat('a'), chat('b')], awaitingInput: { b: ['request_1'] } })
     expect(dot(reduce(asking, { type: 'turn_state', chatId: 'a', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 2 }))).toBe('waiting')
     expect(dot(workspace([handoff('p', { acceptedAt: null })]))).toBe('waiting')
+  })
+
+  it('counts the Sessions that wait on the user for the sidebar badge, never the working ones', () => {
+    const count = (handoffs: WorkHandoff[], extra: Parameters<typeof workspace>[1] = {}) =>
+      waitingOnYou(projectSessionOverview(workspace(handoffs, { chats: [chat('thread', { mode: 'single' }), chat('a'), chat('b')], ...extra }), 'thread'))
+    const result = { goalReachedAt: 3, goalReport: { result: 'Done.' } }
+    const working = reduce(workspace([handoff('a', { workChatId: 'a' })], { chats: [chat('thread', { mode: 'single' }), chat('a')] }),
+      { type: 'turn_state', chatId: 'a', turnId: 'turn_1', agentId: 'wren', state: 'running', startedAt: 2 })
+    expect(waitingOnYou(projectSessionOverview(working, 'thread'))).toBe(0)
+    // A result arrives, then a proposal and a question join it.
+    expect(count([handoff('a', { workChatId: 'a', ...result })])).toBe(1)
+    expect(count([handoff('a', { workChatId: 'a', ...result }), handoff('p', { acceptedAt: null }), handoff('b', { workChatId: 'b' })], { awaitingInput: { b: ['request_1'] } })).toBe(3)
+    // Confirming the result takes it off the badge.
+    expect(count([handoff('a', { workChatId: 'a', ...result, goalConfirmedAt: 4, goalCompletion: { status: 'complete', operation: 'none', repos: [] } })])).toBe(0)
   })
 
   it('lists the thread’s archived sessions newest archived first, and restoring returns them to their group', () => {

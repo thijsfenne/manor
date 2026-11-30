@@ -43,6 +43,10 @@ interface ProjectSessionsOverviewProps {
    * above the popover, so the popover closes and its door asks instead.
    */
   onAskDelete?: (chat: { id: string; title: string }) => void
+  /** The project sidebar's search: only rows whose title holds it, every fold that has one opened. */
+  query?: string
+  /** The Session open beside the list in full screen, which keeps its row lit. */
+  selectedId?: string
 }
 
 // Each fold leads with its state's mark: only the two live states carry colour, and a fold
@@ -70,7 +74,7 @@ const lit = (id: SessionOverviewSection, rows: readonly SessionOverviewRow[]) =>
  * folded at the foot, only while it has rows: the sidebar's list leaves a thread's
  * sessions out, so this is where one archived by mistake comes back.
  */
-export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, onRevealProposal, openLabel, onSetSettled, onSetArchived, onDeleteChat, project, compact = false, onAskDelete }: ProjectSessionsOverviewProps) {
+export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, onRevealProposal, openLabel, onSetSettled, onSetArchived, onDeleteChat, project, compact = false, onAskDelete, query = '', selectedId }: ProjectSessionsOverviewProps) {
   const read = () => readSessionOverviewUI(threadId)
   const { open, visibleSettled, visibleArchived } = useSyncExternalStore(subscribeSessionOverviewUI, read, read)
   const now = useMinuteClock()
@@ -81,55 +85,44 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
   // Past its restore window a row is as good as gone, and the hourly sweep deletes it.
   const archived = overview.archived.filter((row) => row.chat?.archivedAt != null && !isArchiveExpired(row.chat.archivedAt, now, overview.archiveKeepMs))
   const empty = overview.waiting.length + overview.working.length + overview.background.length + overview.settled.length + archived.length === 0
+  const needle = query.trim().toLowerCase()
+  const matches = (rows: readonly SessionOverviewRow[]) => needle === '' ? rows : rows.filter((row) => row.title.toLowerCase().includes(needle))
+  const noMatch = needle !== '' && !empty && [overview.waiting, overview.working, overview.background, overview.settled, archived].every((rows) => matches(rows).length === 0)
 
   return (
     <div className={`flex min-h-0 min-w-0 flex-col overflow-y-auto ${gutter} ${compact ? 'max-h-[min(520px,70vh)] py-1.5' : 'h-full pt-2 pb-4'}`}>
       {empty ? <p className="m-0 px-3 py-1.5 text-[13px] text-dim">No Sessions yet. A proposal you accept in the thread starts one.</p> : null}
-      {empty ? null : GROUPS.map(({ id, label, hint, icon, tone }) => {
-        const rows = id === 'archived' ? archived : overview[id]
-        if ((id === 'archived' || id === 'background') && rows.length === 0) return null
-        const shown = id === 'settled' ? rows.slice(0, visibleSettled) : id === 'archived' ? rows.slice(0, visibleArchived) : rows
+      {noMatch ? <p className="m-0 px-3 py-1.5 text-[13px] text-dim">No Sessions match.</p> : null}
+      {empty || noMatch ? null : GROUPS.map(({ id, label, hint, icon, tone }) => {
+        const rows = matches(id === 'archived' ? archived : overview[id])
+        if ((id === 'archived' || id === 'background' || needle !== '') && rows.length === 0) return null
+        const folded = needle === '' && !open[id]
+        const shown = needle !== '' ? rows : id === 'settled' ? rows.slice(0, visibleSettled) : id === 'archived' ? rows.slice(0, visibleArchived) : rows
         return (
           <section key={id} aria-label={label} className="flex flex-none flex-col pb-2">
             <button
               type="button"
-              className="flex h-8 w-full flex-none cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-surface-2/50 px-2 text-left text-dim [font:inherit] hover:bg-surface-2 hover:text-text"
-              aria-expanded={open[id]}
+              className="flex h-8 w-full flex-none cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-surface-2/50 px-2 text-left text-dim [font:inherit] hover:bg-surface-2 hover:text-text disabled:cursor-default"
+              aria-expanded={!folded}
+              // A search opens every fold for the moment; the saved folds wait until it is cleared.
+              disabled={needle !== ''}
               onClick={() => updateSessionOverviewUI(threadId, (current) => toggleSessionOverviewSection(current, id))}
             >
               <Icon icon={icon} size={14} className={`flex-none ${lit(id, rows) ? tone : 'text-dim'}`} />
               {/* Sized on the spans: `[font:inherit]` on the button outranks a text-size utility there. */}
               <span className="min-w-0 truncate text-[12px] font-medium">{label}</span>
               <span className="flex-1 text-[12px] text-dim tabular-nums">{rows.length}</span>
-              <FoldChevron open={open[id]} />
+              <FoldChevron open={!folded} />
             </button>
-            <Fold open={open[id]}>
+            <Fold open={!folded}>
               {rows.length === 0 ? (
                 hint === undefined ? null : <p className="m-0 px-3 pt-1.5 pb-1 text-[13px] text-dim">{hint}</p>
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pt-1.5">
-                  {shown.map((row) => {
-                    if (row.chat === null) return <ProposalRow key={row.key} row={row} now={now} onReveal={onRevealProposal} />
-                    // The sidebar's own rows: live ones with Archive and Settle, settled ones
-                    // as a quiet line whose card opens to the left, away from the right pane's edge.
-                    // The fold's header already says running or waiting, so the row keeps only unread and age,
-                    // and a Working row's age ("now", always) gives way to its tasks progress, with no unread dot: the fold already says it works.
-                    // A Waiting row's detail is what it waits on (`SessionOverviewRow.line`).
-                    const entry = {
-                      chat: row.chat, selected: false, unread: row.unread, running: false, waiting: false,
-                      projectName: project?.name ?? '', projectIcon: project?.icon ?? DEFAULT_PROJECT_ICON,
-                      ...(project?.repoIconSrc === undefined ? {} : { projectIconSrc: project.repoIconSrc }), ...projectLettersField(project), projectColor: project?.color ?? DEFAULT_PROJECT_COLOR,
-                    }
-                    const chat = row.chat
-                    const shared = {
-                      entry, agents, selected: false, now, onArm: () => askDelete({ id: chat.id, title: chat.title }), onOpen,
-                      onSetSettled, onSetArchived, openLabel: openLabel(row.title),
-                    }
-                    return id === 'archived' || id === 'settled'
-                      ? <QuietRow key={row.key} {...shared} cardSide="left" mode={id} onHoldPeek={noHold} />
-                      : <LiveRow key={row.key} {...shared} motionClass="" detail={row.line} {...(row.status === 'done' ? { done: true } : id === 'working' ? { plan: row.chat.planProgress ?? null } : {})} />
-                  })}
-                  {id !== 'settled' && id !== 'archived' ? null : (
+                  {shown.map((row) => row.chat === null
+                    ? <ProposalRow key={row.key} row={row} now={now} onReveal={onRevealProposal} />
+                    : <SessionRow key={row.key} row={{ ...row, chat: row.chat }} group={id} selected={row.chat.id === selectedId} {...{ agents, now, project, onOpen, onSetSettled, onSetArchived }} openLabel={openLabel(row.title)} onAskDelete={askDelete} />)}
+                  {needle !== '' || (id !== 'settled' && id !== 'archived') ? null : (
                     <ShowMoreRow
                       mode={id}
                       remaining={rows.length - shown.length}
@@ -160,8 +153,44 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
 
 const noHold = () => undefined
 
+/**
+ * One Session row: the sidebar's own rows, live ones with Archive and Settle, settled and
+ * archived ones as a quiet line whose card opens to the left, away from the right pane's edge.
+ * The group's header already says running or waiting, so the row keeps only unread and age,
+ * and a Working row's age ("now", always) gives way to its tasks progress, with no unread dot.
+ * A Waiting row's detail is what it waits on (`SessionOverviewRow.line`). The full-screen
+ * sidebar's timeline draws the same rows.
+ */
+export function SessionRow({ row, group, selected = false, agents, now, project, onOpen, onSetSettled, onSetArchived, openLabel, onAskDelete }: {
+  row: SessionOverviewRow & { chat: NonNullable<SessionOverviewRow['chat']> }
+  group: SessionOverviewSection
+  selected?: boolean
+  agents: AgentConfig[]
+  now: number
+  project: ProjectSessionsOverviewProps['project']
+  onOpen: (chatId: string) => void
+  onSetSettled: (chatId: string, settled: boolean) => boolean
+  onSetArchived: (chatId: string, archived: boolean) => boolean
+  openLabel: string
+  onAskDelete: (chat: { id: string; title: string }) => void
+}) {
+  const { chat } = row
+  const entry = {
+    chat, selected, unread: row.unread, running: false, waiting: false,
+    projectName: project?.name ?? '', projectIcon: project?.icon ?? DEFAULT_PROJECT_ICON,
+    ...(project?.repoIconSrc === undefined ? {} : { projectIconSrc: project.repoIconSrc }), ...projectLettersField(project), projectColor: project?.color ?? DEFAULT_PROJECT_COLOR,
+  }
+  const shared = {
+    entry, agents, selected, now, onArm: () => onAskDelete({ id: chat.id, title: chat.title }), onOpen,
+    onSetSettled, onSetArchived, openLabel,
+  }
+  return group === 'archived' || group === 'settled'
+    ? <QuietRow {...shared} cardSide="left" mode={group} onHoldPeek={noHold} />
+    : <LiveRow {...shared} motionClass="" detail={row.line} {...(row.status === 'done' ? { done: true } : group === 'working' ? { plan: chat.planProgress ?? null } : {})} />
+}
+
 /** A proposal has no session yet: its row leads to the card in the thread, where Accept is. */
-function ProposalRow({ row, now, onReveal }: { row: SessionOverviewRow; now: number; onReveal: (rowKey: string) => void }) {
+export function ProposalRow({ row, now, onReveal }: { row: SessionOverviewRow; now: number; onReveal: (rowKey: string) => void }) {
   return (
     <li className="relative m-0 min-w-0 rounded-lg text-muted hover:bg-surface-2 hover:text-text focus-within:bg-surface-2">
       <button
@@ -211,17 +240,14 @@ const PEEK_CLOSE_MS = 160
 const ROW_OVERLAY = '[data-hover-card], [role="menu"]'
 
 /**
- * The project thread's header toggle for its sessions side. Beside a split it shows or
- * hides the right pane (`onToggle`); where no split fits it opens the overview as a
- * popover instead, and a pick there opens the session on the stage. While the side is
- * closed, resting the pointer on the door peeks the same popover (2026-10-12);
- * a click on it pins it open, and the pointer leaving the door, the popover and a row's
- * hover card closes an unpinned one.
+ * The project thread's Sessions door where no project sidebar fits (a narrow window, the
+ * phone): it opens the overview as a popover, and a pick there opens the session on the
+ * stage. Resting the pointer on the door peeks the popover (2026-10-12); a click pins
+ * it open, and the pointer leaving the door, the popover and a row's hover card closes
+ * an unpinned one.
  */
 export function SessionsOverviewDoor({
   threadId,
-  shown,
-  onToggle,
   overview,
   agents,
   onOpen,
@@ -233,10 +259,6 @@ export function SessionsOverviewDoor({
   size,
 }: {
   threadId: string
-  /** The sessions side is on screen beside the thread. */
-  shown: boolean
-  /** Present while a split fits: the toggle drives the pane. */
-  onToggle?: () => void
   overview: SessionOverview
   agents: AgentConfig[]
   onOpen: (chatId: string) => void
@@ -261,7 +283,6 @@ export function SessionsOverviewDoor({
     setPinned(false)
     if (refocus) trigger.current?.focus()
   }, [])
-  const popover = onToggle === undefined
   const placement = usePopupPlacement({ open, triggerRef: trigger, maxHeight: 520, minHeight: 160, minWidth: 340, align: 'end' })
   // A row's hover card and right-click menu portal to the body, outside `popup`, but a press on
   // their actions is still a press inside the overview. One of them is up at a time.
@@ -269,13 +290,7 @@ export function SessionsOverviewDoor({
   // Escape returns focus to the door only when it was inside the overview; a peek must not steal the composer's.
   const escape = () => close(popup.current?.contains(document.activeElement) === true || document.activeElement === trigger.current)
   useDismiss(open, () => close(false), { within: [trigger, popup, rowOverlay], onEscape: escape, layoutMoved: true })
-  const lit = popover ? open : shown
-  // Beside the split the pane is the overview; peeking is for when it is closed.
-  const canPeek = popover ? !open : !shown
-
-  useEffect(() => {
-    if (shown && !popover) close(false)
-  }, [shown, popover, close])
+  const lit = open
 
   // An unpinned peek leaves once the pointer is off the door, the popover and the card.
   useEffect(() => {
@@ -312,17 +327,14 @@ export function SessionsOverviewDoor({
         aria-haspopup="dialog"
         onPointerEnter={(event) => {
           // Touch has no hover, so only a mouse peeks.
-          if (event.pointerType !== 'mouse' || !canPeek) return
+          if (event.pointerType !== 'mouse' || open) return
           clearTimeout(peekTimer.current)
           peekTimer.current = setTimeout(() => setOpen(true), PEEK_OPEN_MS)
         }}
         onPointerLeave={() => clearTimeout(peekTimer.current)}
         onClick={() => {
           clearTimeout(peekTimer.current)
-          if (!popover) {
-            close(false)
-            onToggle()
-          } else if (open && pinned) close(false)
+          if (open && pinned) close(false)
           else {
             setOpen(true)
             setPinned(true)

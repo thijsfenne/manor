@@ -80,3 +80,51 @@ export function useCollapsed(chatId: string | null | undefined, surface: Collaps
   }, [chatId, surface])
   return [chatId == null ? local : stored, set] as const
 }
+
+/** The tabs of a project thread's sidebar, which replaced its Sessions overview (2026-11-30). */
+export type ProjectSidebarTab = 'sessions' | 'files' | 'context'
+
+export const SIDEBAR_TAB_KEY = 'manor:project-sidebar-tab'
+
+const TABS: readonly ProjectSidebarTab[] = ['sessions', 'files', 'context']
+const isTab = (value: unknown): value is ProjectSidebarTab => TABS.includes(value as ProjectSidebarTab)
+
+function readTabs(): Readonly<Record<string, ProjectSidebarTab>> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(SIDEBAR_TAB_KEY) ?? '{}')
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, ProjectSidebarTab] => isTab(entry[1])))
+  } catch {
+    return {}
+  }
+}
+
+let tabs = readTabs()
+
+/** Reads storage again, as `reloadCollapsed` does for the folds. */
+export function reloadSidebarTabs() {
+  tabs = readTabs()
+  listeners.forEach((listener) => listener())
+}
+
+/** The tab a project thread's sidebar last showed; Sessions until the user picks another. */
+export const sidebarTabOf = (chatId: string): ProjectSidebarTab => tabs[chatId] ?? 'sessions'
+
+/** Kept beside the folds and for the same reason: chrome, so localStorage and never the server. */
+export function setSidebarTab(chatId: string, tab: ProjectSidebarTab) {
+  if (sidebarTabOf(chatId) === tab) return
+  const { [chatId]: _previous, ...others } = tabs
+  tabs = tab === 'sessions' ? others : { ...others, [chatId]: tab }
+  try {
+    window.localStorage.setItem(SIDEBAR_TAB_KEY, JSON.stringify(tabs))
+  } catch {
+    // The tab still holds for this session, it just does not survive a reload.
+  }
+  listeners.forEach((listener) => listener())
+}
+
+export function useSidebarTab(chatId: string) {
+  const tab = useSyncExternalStore(subscribe, () => sidebarTabOf(chatId), () => 'sessions' as const)
+  const set = useCallback((next: ProjectSidebarTab) => setSidebarTab(chatId, next), [chatId])
+  return [tab, set] as const
+}

@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { COLLAPSED_KEY, reloadCollapsed, useCollapsed, type CollapsibleSurface } from '../src/chatCollapsed'
+import { COLLAPSED_KEY, SIDEBAR_TAB_KEY, reloadCollapsed, reloadSidebarTabs, useCollapsed, useSidebarTab, type CollapsibleSurface } from '../src/chatCollapsed'
 
 describe('folded side surfaces, per chat', () => {
   let view: ReactTestRenderer
@@ -68,5 +68,55 @@ describe('folded side surfaces, per chat', () => {
     act(() => hook[1](true))
     expect(hook[0]).toBe(true)
     expect(storage.size).toBe(0)
+  })
+})
+
+describe('a project thread\'s sidebar, per thread', () => {
+  let view: ReactTestRenderer
+  let shown: ReturnType<typeof useCollapsed>
+  let tab: ReturnType<typeof useSidebarTab>
+  let storage: Map<string, string>
+  function Probe({ chatId }: { chatId: string }) {
+    shown = useCollapsed(chatId, 'sessions-overview')
+    tab = useSidebarTab(chatId)
+    return null
+  }
+  beforeEach(() => {
+    storage = new Map()
+    vi.stubGlobal('window', {
+      localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
+    })
+    reloadCollapsed()
+    reloadSidebarTabs()
+  })
+  afterEach(() => {
+    act(() => view?.unmount())
+    vi.unstubAllGlobals()
+  })
+
+  it('opens on Sessions, and keeps a closed sidebar and its last tab across a reload while another project stays open', () => {
+    act(() => { view = create(createElement(Probe, { chatId: 'manor' })) })
+    expect(shown[0]).toBe(false)
+    expect(tab[0]).toBe('sessions')
+    act(() => tab[1]('files'))
+    act(() => shown[1](true))
+    act(() => view.unmount())
+    reloadCollapsed()
+    reloadSidebarTabs()
+    act(() => { view = create(createElement(Probe, { chatId: 'manor' })) })
+    expect([shown[0], tab[0]]).toEqual([true, 'files'])
+    act(() => view.update(createElement(Probe, { chatId: 'journal' })))
+    expect([shown[0], tab[0]]).toEqual([false, 'sessions'])
+  })
+
+  it('stores only a tab other than the default, and reads a damaged one as Sessions', () => {
+    act(() => { view = create(createElement(Probe, { chatId: 'manor' })) })
+    act(() => tab[1]('context'))
+    expect(JSON.parse(storage.get(SIDEBAR_TAB_KEY)!)).toEqual({ manor: 'context' })
+    act(() => tab[1]('sessions'))
+    expect(storage.get(SIDEBAR_TAB_KEY)).toBe('{}')
+    storage.set(SIDEBAR_TAB_KEY, '{"manor":"nonsense"}')
+    reloadSidebarTabs()
+    expect(tab[0]).toBe('sessions')
   })
 })

@@ -27,6 +27,7 @@ export function useOpenChatRail({
   rightPanel,
   roomThreadOf,
   subagentPath,
+  canSplit,
 }: {
   manor: Manor
   open: Chat | null
@@ -42,6 +43,8 @@ export function useOpenChatRail({
   roomThreadOf: (chatId: string) => string | undefined
   /** The subagent view open over a chat: the door lists the level on stage. */
   subagentPath: (chatId: string) => readonly string[]
+  /** The stage is wide enough for a project thread's sidebar, which then holds Context. */
+  canSplit: boolean
 }) {
   const { workspace, status } = manor
   const openProject = roomOf(workspace, open?.projectId)
@@ -133,13 +136,14 @@ export function useOpenChatRail({
           hasRoster,
           hasRepo,
           projectThread,
+          sidebar: canSplit,
           roomSession,
           hasHelpers,
           helpersRunning,
           hasSimulator,
           hasCanvas,
         }),
-    [open, phone, hasProject, canBrowseFiles, hasVault, hasBrowser, hasRoster, hasRepo, projectThread, roomSession, hasHelpers, helpersRunning, hasSimulator, hasCanvas],
+    [open, phone, hasProject, canBrowseFiles, hasVault, hasBrowser, hasRoster, hasRepo, projectThread, canSplit, roomSession, hasHelpers, helpersRunning, hasSimulator, hasCanvas],
   )
   /** What this chat shows of what it remembers, see `offeredLayout`. */
   const activeLayout = offeredLayout(rightPanel.layout, offeredPanels(railItems, phone))

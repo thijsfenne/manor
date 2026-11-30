@@ -651,6 +651,13 @@ export function sessionsDot(overview: SessionOverview): SessionsDot | null {
   return overview.working.some((row) => row.status === 'working') ? 'working' : null
 }
 
+/**
+ * The number on a closed project sidebar's toggle (2026-11-30): every Session that is the
+ * user's move, a proposal to accept, a question, a result to confirm or a blocked commit.
+ * A Session that is still working is not counted, so zero means nothing waits unseen.
+ */
+export const waitingOnYou = (overview: SessionOverview): number => overview.waiting.length
+
 /** A proposal's overview row, which leads to its card in the thread where Accept is. */
 const proposalRow = (handoff: WorkHandoff, title: string): SessionOverviewRow => ({
   key: `work:${handoff.id}`, title, chat: null, status: 'proposed',

@@ -297,9 +297,12 @@ export function useSplitStage(manor: Manor, phone: boolean, stageWidth: number, 
   return {
     split, setSplit, splitDraftSide, setSplitDraftSide, canSplit, visibleSplit, freeSplit, roomUp, ratio,
     roomThreadOf, isRoomSplit, laneOf, chatStageShown, openChatOnServer, inboxReturnId, settle,
-    roomSessions, forgetRoom,
+    roomSessions, forgetRoom, stageWidth,
   }
 }
+
+/** How wide the full-screen project sidebar's list stands beside an open Session. */
+const SIDEBAR_LIST_WIDTH = 360
 
 /**
  * Everything that moves the split once the navigation exists: keeping it in step with
@@ -369,6 +372,20 @@ export function useSplitActions(
   )
   /** The stage holds two panes: two chats, or the thread beside its overview. */
   const paneSplit = visibleSplit !== null || overviewShown
+
+  /**
+   * The project sidebar laid over its thread (2026-11-30). Not remembered: the thread it
+   * belongs to is the only one it applies to, and leaving the room or closing the sidebar
+   * ends it. A Session opened from it stands on the right with the list narrowed beside it.
+   */
+  const [fullThreadId, setFullThreadId] = useState<string | null>(null)
+  const sidebarFull = stageThreadId !== null && fullThreadId === stageThreadId && (overviewShown || roomUp)
+  const sidebarDetail = sidebarFull && roomUp
+  const setSidebarFull = useCallback((full: boolean) => setFullThreadId(full ? stageThreadId : null), [stageThreadId])
+  /** The left pane's share of the stage: the list beside a Session in full screen, else the split's own. */
+  const paneRatio = sidebarDetail ? Math.min(0.5, SIDEBAR_LIST_WIDTH / Math.max(stage.stageWidth, 1)) : stage.ratio.ratio
+  /** The top bar's split, which follows the panes: one group while the sidebar covers the thread alone. */
+  const barRatio = !paneSplit || (sidebarFull && !sidebarDetail) ? null : paneRatio
 
   useEffect(() => {
     if (split === null) return
@@ -607,8 +624,9 @@ export function useSplitActions(
     }
     if (roomUp) closeSplitSide('right')
   }
-  // The sessions side's x: the overview, or a session on it, leaves and the thread stands alone.
+  // The sidebar's toggle: the sidebar, or a session beside the thread, leaves and the thread stands alone.
   const closeSessionsSide = (threadChatId: string) => {
+    setFullThreadId(null)
     setCollapsed(threadChatId, 'sessions-overview', true)
     forgetRoom(threadChatId)
     if (roomUp) closeSplitSide('right')
@@ -616,6 +634,7 @@ export function useSplitActions(
 
   return {
     onChatStage, stageThreadId, overviewShown, sessionOverview, paneSplit, forgetRoom,
+    sidebarFull, sidebarDetail, setSidebarFull, paneRatio, barRatio,
     focusSplitSide, openRight, openPinnedDm, closeSplitSide, showOverview, closeSessionsSide,
     dropLane, splitDrag, splitStage, splitRightPane, sidebarGrab, railGrab,
   }
