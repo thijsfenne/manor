@@ -823,17 +823,17 @@ describe('send', () => {
     const { socket, send, source, module } = await setup()
     const asker = socket('a')
     const newest = (await source.readThread({ threadId: FIXTURE_THREAD.interview, uidValidity: '1', uids: [] })).at(-1)!
-    expect(newest.attachments.map((entry) => entry.name)).toEqual(['interview-schedule.pdf', 'office-map.png'])
+    expect(newest.attachments.map((entry) => entry.name)).toEqual(['interview-schedule.pdf', 'office-map.png', 'visitor-page.html', 'route-photos.zip'])
     const forwardOf = (files: number[], messageId = newest.id) =>
       ({ type: 'mail_send', threadId: FIXTURE_THREAD.interview, to: 'ingrid@family.example', body: 'See below.', forward: { messageId, files } }) as const
     // Only the second file was kept; naming it twice attaches it once.
     await asker.send({ ...forwardOf([1, 1]), requestId: 'f1' })
     const { sent } = send as RecordingOutboundSend
-    expect(sent[0]?.attachments).toEqual([{ name: 'office-map.png', type: 'application/octet-stream', content: Buffer.from('Fixture bytes of office-map.png\n') }])
+    expect(sent[0]?.attachments).toEqual([{ name: 'office-map.png', type: 'image/png', content: expect.any(Buffer) }])
     expect(asker.replies.at(-1)).toEqual({ type: 'mail_result', requestId: 'f1', ok: true })
 
     // A place the message does not have, or a message that left the thread: refused before the port, with no claim to answer for.
-    await asker.send({ ...forwardOf([5]), requestId: 'f2' })
+    await asker.send({ ...forwardOf([7]), requestId: 'f2' })
     expect(asker.replies.at(-1)).toEqual({ type: 'mail_result', requestId: 'f2', ok: false, message: 'Not sent: the attachments could not be read. The forwarded message no longer has that attachment.' })
     await asker.send({ ...forwardOf([0], '<gone@fixture.example>'), requestId: 'f3' })
     expect(asker.replies.at(-1)).toMatchObject({ requestId: 'f3', ok: false, message: expect.stringContaining('no longer in this thread') })

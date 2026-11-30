@@ -1,4 +1,7 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
+  MAIL_ATTACHMENT_PATH,
   MAIL_FORWARD_ATTACHMENTS_MAX_KB,
   MAIL_INBOX_WINDOW,
   MAIL_RECIPIENTS_MAX,
@@ -14,9 +17,10 @@ import {
 import { MailCache } from './mailCache.js'
 import { MailDrafts, type MailAgentRuntime } from './mailDraft.js'
 import { MailSender } from './mailSend.js'
-import { normalAddress, type MailSource } from './mailSource.js'
+import { rasterMime } from './chatMedia.js'
+import { MailAttachmentsTooLarge, normalAddress, type MailSource } from './mailSource.js'
 import { MailTriage, type MailToolHost } from './mailTriage.js'
-import type { OutboundSendPort } from './outboundSend.js'
+import type { OutboundAttachment, OutboundSendPort } from './outboundSend.js'
 
 type MailClientMessage = Extract<ClientMessage, { type: `mail_${string}` }>
 type MailStateMessage = Extract<ServerMessage, { type: 'mail_state' }>
@@ -36,6 +40,8 @@ interface MailModuleOptions {
   send?: OutboundSendPort
   /** Serves the triage run's one tool, the server's MCP HTTP host. */
   toolHost?: MailToolHost
+  /** Signs attachment links; a fresh key per process, so a restart hands out new links. */
+  linkKey?: Buffer
 }
 
 const SNIPPET_CHARS = 220
@@ -44,6 +50,32 @@ const SNIPPET_CHARS = 220
 const isCorrupt = (error: unknown) => {
   const code = (error as { errcode?: unknown } | undefined)?.errcode
   return code === 11 || code === 26 || (error instanceof Error && /malformed|not a database/i.test(error.message))
+}
+
+/** The most one opened attachment may weigh decoded: the same cap a forward has. */
+const ATTACHMENT_MAX_BYTES = MAIL_FORWARD_ATTACHMENTS_MAX_KB * 1024
+/** Nothing a mail carries runs as a page on Manor's origin, whatever it is. */
+const ATTACHMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+const TEXT_TYPES = new Set(['text/plain', 'text/csv', 'text/markdown'])
+const TEXT_EXTENSION = /\.(txt|csv|md|markdown|log)$/i
+
+/**
+ * What an attachment is served as. Only a PDF, a raster picture and plain text are shown
+ * by the browser, each judged by its bytes or (for text) a text type or name; anything else,
+ * HTML and SVG included, is `application/octet-stream` and only ever downloads.
+ */
+export function servedAttachment(file: OutboundAttachment): { type: string; inline: boolean } {
+  const picture = rasterMime(file.content) ?? (file.content.subarray(0, 4).toString('latin1') === 'GIF8' ? 'image/gif' : undefined)
+  if (picture !== undefined) return { type: picture, inline: true }
+  if (file.content.subarray(0, 5).toString('latin1') === '%PDF-') return { type: 'application/pdf', inline: true }
+  const [base = '', ...params] = file.type.toLowerCase().split(';').map((part) => part.trim())
+  // A page declared as one stays a download, whatever its name says.
+  if (base === 'text/html' || base === 'image/svg+xml') return { type: 'application/octet-stream', inline: false }
+  if (TEXT_TYPES.has(base) || TEXT_EXTENSION.test(file.name)) {
+    const charset = params.find((param) => param.startsWith('charset='))?.slice(8)
+    return { type: `text/plain; charset=${charset !== undefined && /^[\w.:-]+$/.test(charset) ? charset : 'utf-8'}`, inline: true }
+  }
+  return { type: 'application/octet-stream', inline: false }
 }
 
 const reason = (error: unknown, fallback: string) => (error instanceof Error && error.message !== '' ? error.message : fallback)
@@ -112,9 +144,13 @@ export class MailModule {
   private readonly drafts: MailDrafts
   private readonly triage: MailTriage
   private readonly sender: MailSender | undefined
+  private readonly linkKey: Buffer
+  /** Attachment reads run one at a time: each opens its own mailbox connection, and a viewer asks for several at once. */
+  private attachmentTail: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly options: MailModuleOptions) {
     const { source } = options
+    this.linkKey = options.linkKey ?? randomBytes(32)
     this.cacheHandle = source === undefined ? undefined : MailCache.open(options.cacheFile, source.account())
     // A send still `started` was cut off when the server stopped; whether it left is unknown.
     this.cacheHandle?.markStartedSendClaimsUncertain()
@@ -352,7 +388,7 @@ export class MailModule {
         return
       case 'mail_open': {
         try {
-          const thread = await this.openThread(message.threadId)
+          const thread = this.withAttachmentLinks(await this.openThread(message.threadId))
           reply({ type: 'mail_thread', requestId: message.requestId, threadId: message.threadId, result: { status: 'ready', thread } })
           await this.broadcastState()
         } catch (error: unknown) {
@@ -406,6 +442,96 @@ export class MailModule {
         this.drafts.stop(socket, message.draftId)
         return
     }
+  }
+
+  private signLink(path: string): string {
+    return createHmac('sha256', this.linkKey).update(path).digest('base64url').slice(0, 32)
+  }
+
+  /** The thread as a client gets it: each attachment with its signed link. The cache keeps it without. */
+  private withAttachmentLinks(thread: MailThread): MailThread {
+    const threadPart = encodeURIComponent(thread.threadId)
+    return {
+      ...thread,
+      messages: thread.messages.map((message) => ({
+        ...message,
+        attachments: message.attachments.map((attachment, place) => {
+          const path = `${threadPart}/${encodeURIComponent(message.id)}/${place}`
+          return { ...attachment, src: `${MAIL_ATTACHMENT_PATH}${path}/${this.signLink(path)}` }
+        }),
+      })),
+    }
+  }
+
+  /** Serves an attachment link from `mail_thread`; false when the request is not one. */
+  handleHttp(request: IncomingMessage, response: ServerResponse): boolean {
+    if (request.url?.startsWith(MAIL_ATTACHMENT_PATH) !== true) return false
+    void this.serveAttachment(request, response).catch(() => {
+      if (!response.headersSent) response.writeHead(500, { 'cache-control': 'no-store' })
+      response.end()
+    })
+    return true
+  }
+
+  /**
+   * One attachment's bytes, read from the mailbox on each request and kept nowhere. The
+   * link names the thread, the message and the file's place; the thread has to be in the
+   * Inbox still. A browser tab may open the link, so a refusal says why in plain text.
+   */
+  private async serveAttachment(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const refuse = (status: number, text: string) => {
+      response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      response.end(`${text}\n`)
+    }
+    const url = new URL(request.url ?? '/', 'http://manor')
+    const parts = url.pathname.slice(MAIL_ATTACHMENT_PATH.length).split('/')
+    if (request.method !== 'GET' || parts.length !== 4) return refuse(404, 'Not found.')
+    const [threadPart, messagePart, placePart, signature] = parts as [string, string, string, string]
+    const expected = Buffer.from(this.signLink(`${threadPart}/${messagePart}/${placePart}`))
+    const provided = Buffer.from(signature)
+    if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return refuse(404, 'Not found.')
+    const { source } = this.options
+    const { cache } = this
+    if (source === undefined || cache === undefined) return refuse(404, 'This Manor host has no mailbox.')
+    const threadId = decodeURIComponent(threadPart)
+    const messageId = decodeURIComponent(messagePart)
+    const place = Number(placePart)
+    let listed: MailThread
+    try {
+      listed = (await this.readThread(threadId)).thread
+    } catch {
+      return refuse(404, 'This mail is no longer in the Inbox.')
+    }
+    const inbox = cache.inboxThread(threadId)
+    const attachment = listed.messages.find((message) => message.id === messageId)?.attachments[place]
+    if (inbox === undefined || attachment === undefined) return refuse(404, 'This attachment is no longer in the mail.')
+    let file: OutboundAttachment | undefined
+    try {
+      // A request the client gave up on while it waited takes no turn at the mailbox.
+      const read = this.attachmentTail.then(() => (response.destroyed ? [] : source.readAttachments(inbox, messageId, [place], ATTACHMENT_MAX_BYTES)))
+      this.attachmentTail = read.catch(() => undefined)
+      file = (await read)[0]
+    } catch (error: unknown) {
+      if (error instanceof MailAttachmentsTooLarge) return refuse(413, `This attachment is over ${MAIL_FORWARD_ATTACHMENTS_MAX_KB / 1024} MB, more than Manor opens.`)
+      return refuse(502, 'Manor could not read this attachment from the mailbox.')
+    }
+    if (file === undefined) return refuse(404, 'This attachment is no longer in the mail.')
+    const served = servedAttachment(file)
+    const inline = served.inline && url.searchParams.get('download') !== '1'
+    // The name is the sender's word: no line breaks or quotes reach the header.
+    const name = encodeURIComponent(file.name.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() || 'attachment')
+      .replace(/['()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)
+    response.writeHead(200, {
+      'content-type': served.type,
+      'content-length': String(file.content.byteLength),
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${name}`,
+      // Read again from the mailbox each time, so no copy lands in a browser cache on disk.
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'content-security-policy': ATTACHMENT_CSP,
+    })
+    response.end(file.content)
   }
 
   /**

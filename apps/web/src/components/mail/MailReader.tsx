@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { MAIL_LABEL_NAME, type MailCard, type MailMessage, type MailThread, type MailTriageState, type Project } from '@manor/contracts'
-import { mailAttachmentSize, mailSearching, mailSenderName, mailTimeLabel, type MailTab } from '../../mail'
+import { mailSearching, mailSenderName, mailTimeLabel, type MailTab } from '../../mail'
 import { useMinuteClock } from '../../useMinuteClock'
 import { Button } from '../ui/Button'
 import { Menu, MenuItem, useMenu } from '../ui/Menu'
+import { MailAttachments } from './MailAttachments'
 import { MailEmptyState } from './MailEmptyState'
 import { MailHtmlFrame } from './MailHtmlFrame'
 import { MailProjectSquare } from './MailProjectSquare'
@@ -85,16 +86,7 @@ function MailMessageView({ message, first, newest, paper, now }: { message: Mail
           ) : <MailHtmlFrame html={html} later={!first} paper={paper} onFail={() => setPlain(true)} />}
           {/* HTML travels whole or not at all, so only the plain text can be cut. */}
           {html !== undefined || !message.truncated ? null : <p className="m-0 mt-2 text-[12px] text-dim">The rest of this message is not shown.</p>}
-          {message.attachments.length === 0 ? null : (
-            <ul aria-label="Attachments" className="m-0 mt-3 flex list-none flex-col gap-1 p-0 text-[12px] text-muted">
-              {message.attachments.map((attachment, index) => (
-                <li key={`${index}:${attachment.name}`} className="flex min-w-0 gap-2">
-                  <span className="min-w-0 truncate" title={attachment.name}>{attachment.name}</span>
-                  <span className="flex-none text-dim">{mailAttachmentSize(attachment.kb)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {message.attachments.length === 0 ? null : <MailAttachments message={message} />}
         </div>
       )}
     </article>

@@ -2,6 +2,7 @@ import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { MAIL_MESSAGE_HTML_MAX, MAIL_THREAD_HTML_MAX } from '@manor/contracts'
 import { MailImapSource, mailImapSourceFromEnv, type MailImapClient } from '../src/mailImapSource.js'
+import { MailAttachmentsTooLarge } from '../src/mailSource.js'
 
 interface FakeMessage {
   emailId: string
@@ -305,7 +306,7 @@ describe('MailImapSource edge cases', () => {
     // A text file says which charset its bytes arrived in.
     expect((await source.readAttachments(thread, 'e7', [1], 1_000))[0]?.type).toBe('text/csv; charset=utf-8')
 
-    await expect(source.readAttachments(thread, 'e7', [0, 1], 20)).rejects.toThrow('too large to forward together')
+    await expect(source.readAttachments(thread, 'e7', [0, 1], 20)).rejects.toThrow(MailAttachmentsTooLarge)
     await expect(source.readAttachments(thread, 'e7', [3], 1_000)).rejects.toThrow('no longer has that attachment')
     await expect(source.readAttachments(thread, 'e-other', [0], 1_000)).rejects.toThrow('no longer in this thread')
   })

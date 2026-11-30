@@ -1,11 +1,12 @@
-import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Download04Icon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Download04Icon, SquareArrowUpRightIcon } from '@hugeicons/core-free-icons'
 import { describeBytes } from '@manor/client-runtime/attachments'
 import { dmFileReadsAs, dmFileTypeLabel } from '@manor/client-runtime/dm-files'
 import type { DmFile } from '@manor/contracts'
 import { motion, useReducedMotion } from 'motion/react'
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TouchEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { saveDmFile } from '../../dmFileActions'
+import { openDmFileInApp, opensInApp, saveDmFile } from '../../dmFileActions'
+import { desktopFiles } from '../../desktopBrowser'
 import { EASE_OUT, INSTANT } from '../../motion'
 import { useStageTheme, wrappedPage } from '../DeliveredFiles'
 import { FileMark } from '../fileMark'
@@ -20,6 +21,8 @@ export interface FileViewerProps {
   index: number
   onIndex: (index: number) => void
   onClose: () => void
+  /** Type glyphs in the strip instead of the pictures, for files read from the mailbox on every load. */
+  markThumbs?: boolean
 }
 
 type OnFail = (failed: boolean) => void
@@ -48,7 +51,7 @@ const roundButton = 'grid h-9 w-9 flex-none cursor-pointer place-items-center ro
  * colour of its own. The parent mounts it on open, unmounts it on close and owns
  * `index`; arrows, a swipe and the strip all ask for a new one through `onIndex`.
  */
-export function FileViewer({ files, index, onIndex, onClose }: FileViewerProps) {
+export function FileViewer({ files, index, onIndex, onClose, markThumbs = false }: FileViewerProps) {
   const reduce = useReducedMotion() ?? false
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -89,6 +92,12 @@ export function FileViewer({ files, index, onIndex, onClose }: FileViewerProps) 
   const download = async (target: DmFile) => {
     setSaveError(null)
     const message = await saveDmFile(target)
+    if (message !== null) setSaveError({ id: target.id, message })
+  }
+  // Only the Mac's shell can hand a file to another app, and only a passive document; else Download alone.
+  const openInApp = desktopFiles() === undefined ? undefined : async (target: DmFile) => {
+    setSaveError(null)
+    const message = await openDmFileInApp(target)
     if (message !== null) setSaveError({ id: target.id, message })
   }
 
@@ -170,7 +179,7 @@ export function FileViewer({ files, index, onIndex, onClose }: FileViewerProps) 
       </header>
 
       <div className="relative min-h-0 flex-1" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
-        {file === undefined ? null : <FileBody key={file.id} file={file} onDownload={() => void download(file)} onPageKey={(key) => (key === 'Escape' ? onClose() : step(key === 'ArrowLeft' ? -1 : 1))} />}
+        {file === undefined ? null : <FileBody key={file.id} file={file} onDownload={() => void download(file)} onOpenInApp={openInApp === undefined || !opensInApp(file) ? undefined : () => void openInApp(file)} onPageKey={(key) => (key === 'Escape' ? onClose() : step(key === 'ArrowLeft' ? -1 : 1))} />}
         {count > 1 ? (
           <>
             <button type="button" data-step aria-label="Previous file" title="Previous" disabled={at === 0} className={`${roundButton} absolute top-1/2 left-5 -translate-y-1/2`} onClick={() => step(-1)}>
@@ -205,7 +214,7 @@ export function FileViewer({ files, index, onIndex, onClose }: FileViewerProps) 
               }`}
               onClick={() => onIndex(position)}
             >
-              <FileThumb file={item} glyph={18} className="h-12 w-12 rounded-lg" />
+              <FileThumb file={item} glyph={18} mark={markThumbs} className="h-12 w-12 rounded-lg" />
             </button>
           ))}
         </div>
@@ -219,11 +228,11 @@ export function FileViewer({ files, index, onIndex, onClose }: FileViewerProps) 
  * The open file, drawn by what it is. Keyed by file, so a step starts its loading
  * afresh; anything that fails to load or draw falls back to the file's card.
  */
-function FileBody({ file, onDownload, onPageKey }: { file: DmFile; onDownload: () => void; onPageKey: (key: PageKey) => void }) {
+function FileBody({ file, onDownload, onOpenInApp, onPageKey }: { file: DmFile; onDownload: () => void; onOpenInApp: (() => void) | undefined; onPageKey: (key: PageKey) => void }) {
   const [failed, setFailed] = useState(false)
   const [shown, setShown] = useState(false)
   const src = file.src
-  if (src === undefined || failed) return <FileCard file={file} onDownload={onDownload} />
+  if (src === undefined || failed) return <FileCard file={file} onDownload={onDownload} onOpenInApp={onOpenInApp} />
   if (file.page === true) return <PageFrame src={src} name={file.name} onKey={onPageKey} />
   if (file.kind === 'image') {
     return (
@@ -267,7 +276,7 @@ function FileBody({ file, onDownload, onPageKey }: { file: DmFile; onDownload: (
   }
   const readsAs = dmFileReadsAs(file)
   if (readsAs !== null) return <TextBody src={src} readsAs={readsAs} onFail={setFailed} />
-  return <FileCard file={file} onDownload={onDownload} />
+  return <FileCard file={file} onDownload={onDownload} onOpenInApp={onOpenInApp} />
 }
 
 function Centered({ children }: { children: ReactNode }) {
@@ -296,9 +305,16 @@ function TextBody({ src, readsAs, onFail }: { src: string; readsAs: 'markdown' |
   useEffect(() => {
     const controller = new AbortController()
     fetch(src, { signal: controller.signal })
-      .then((response) => {
+      .then(async (response) => {
         if (!response.ok) throw new Error(`The file answered ${response.status}.`)
-        return response.text()
+        // A mail's text file keeps the charset it was written in; an unknown label reads as UTF-8.
+        const charset = /charset=([\w.:-]+)/i.exec(response.headers.get('content-type') ?? '')?.[1] ?? 'utf-8'
+        const bytes = await response.arrayBuffer()
+        try {
+          return new TextDecoder(charset).decode(bytes)
+        } catch {
+          return new TextDecoder().decode(bytes)
+        }
       })
       .then(setText, () => {
         if (!controller.signal.aborted) onFail(true)
@@ -366,8 +382,10 @@ function typeLabel(file: DmFile) {
   return file.kind === 'file' && extension !== undefined ? extension.toUpperCase() : dmFileTypeLabel(file.kind)
 }
 
-/** What a file is when it cannot be shown: its mark, name, type and size, and a way to keep it. */
-function FileCard({ file, onDownload }: { file: DmFile; onDownload: () => void }) {
+const cardButton = 'inline-flex cursor-pointer items-center gap-1.5 rounded-button border-0 bg-on-media/10 px-3.5 py-1.5 text-[13px] text-on-media [font:inherit] hover:bg-on-media/15'
+
+/** What a file is when it cannot be shown: its mark, name, type and size, and a way to keep or open it. */
+function FileCard({ file, onDownload, onOpenInApp }: { file: DmFile; onDownload: () => void; onOpenInApp: (() => void) | undefined }) {
   return (
     <Centered>
       <div className="flex w-full max-w-80 flex-col items-center gap-3 rounded-2xl bg-on-media/10 px-6 py-8 text-center">
@@ -383,14 +401,18 @@ function FileCard({ file, onDownload }: { file: DmFile; onDownload: () => void }
         {file.src === undefined ? (
           <p className="m-0 text-[13px] text-on-media/70">This file is no longer available.</p>
         ) : (
-          <button
-            type="button"
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-button border-0 bg-on-media/10 px-3.5 py-1.5 text-[13px] text-on-media [font:inherit] hover:bg-on-media/15"
-            onClick={onDownload}
-          >
-            <Icon icon={Download04Icon} size={14} />
-            Download
-          </button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button type="button" className={cardButton} onClick={onDownload}>
+              <Icon icon={Download04Icon} size={14} />
+              Download
+            </button>
+            {onOpenInApp === undefined ? null : (
+              <button type="button" className={cardButton} onClick={onOpenInApp}>
+                <Icon icon={SquareArrowUpRightIcon} size={14} />
+                Open in default app
+              </button>
+            )}
+          </div>
         )}
       </div>
     </Centered>

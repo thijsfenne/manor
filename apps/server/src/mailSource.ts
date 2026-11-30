@@ -7,7 +7,8 @@ import type { OutboundAttachment } from './outboundSend.js'
  * else in the server reads or writes mail for the door.
  *
  * The only write is `archive` and its Undo `restore`. Reading never marks mail read.
- * Attachment bytes are read only by `readAttachments`, for a forward the user sends.
+ * Attachment bytes are read only by `readAttachments`, for a forward the user sends or
+ * a file the user opens from the reader.
  */
 export interface MailSource {
   /** The mailbox's own address, lowercased. A message from it is `mine`. */
@@ -21,15 +22,23 @@ export interface MailSource {
   readThread(thread: MailThreadRef): Promise<MailMessage[]>
   /**
    * The bytes of some attachments of one message of the thread, for a forward the user
-   * sends. `files` are their places in that message's `attachments` list as `readThread`
-   * gave it, and the answer keeps their order. Rejects when the message or a place is no
-   * longer there, or when the files weigh more than `maxBytes` together.
+   * sends or a file the user opens. `files` are their places in that message's
+   * `attachments` list as `readThread` gave it, and the answer keeps their order. Rejects
+   * when the message or a place is no longer there, and with `MailAttachmentsTooLarge`
+   * when the decoded files weigh more than `maxBytes` together.
    */
   readAttachments(thread: MailThreadRef, messageId: string, files: readonly number[], maxBytes: number): Promise<OutboundAttachment[]>
   /** Takes the thread's Inbox messages out of the Inbox. The receipt is what `restore` needs. */
   archive(thread: MailThreadRef): Promise<MailArchiveReceipt>
   /** Puts what `archive` took back in the Inbox. */
   restore(receipt: MailArchiveReceipt): Promise<void>
+}
+
+/** The decoded files are over the caller's limit; the message is the forward's wording. */
+export class MailAttachmentsTooLarge extends Error {
+  constructor() {
+    super('These attachments are too large to forward together.')
+  }
 }
 
 /** Opaque to everyone but the source that wrote it; the cache stores it as is for Undo. */

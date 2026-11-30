@@ -1,5 +1,5 @@
 import type { MailAddress, MailMessage } from '@manor/contracts'
-import type { MailArchiveReceipt, MailEnvelope, MailInbox, MailSource, MailThreadRef } from './mailSource.js'
+import { MailAttachmentsTooLarge, type MailArchiveReceipt, type MailEnvelope, type MailInbox, type MailSource, type MailThreadRef } from './mailSource.js'
 import type { OutboundAttachment } from './outboundSend.js'
 
 interface FixtureMessage {
@@ -19,8 +19,40 @@ interface FixtureMessage {
   text: string
   /** The sender's own HTML part, for the client's mail view. */
   html?: string
-  attachments: { name: string; kb: number }[]
+  attachments: FixtureAttachment[]
 }
+
+/** `file` gives real bytes and their declared type; without it the fixture makes up a line of text. */
+interface FixtureAttachment {
+  name: string
+  kb: number
+  file?: () => { type: string; content: Buffer }
+}
+
+/** A one-page PDF titled Interview schedule with three lines of times, so any reader opens it. */
+const SCHEDULE_PDF = 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA1OTUgODQyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCAyMjIgPj4Kc3RyZWFtCkJUIC9GMSAyMiBUZiA3MiA3NjAgVGQgKEludGVydmlldyBzY2hlZHVsZSkgVGogRVQKQlQgL0YxIDEyIFRmIDcyIDcyMCBUZCAoVGh1cnNkYXkgMTA6MDAsIHRlYW0gbGVhZCkgVGogRVQKQlQgL0YxIDEyIFRmIDcyIDcwMCBUZCAoVGh1cnNkYXkgMTA6NDUsIG9mZmljZSB0b3VyKSBUaiBFVApCVCAvRjEgMTIgVGYgNzIgNjgwIFRkIChUaHVyc2RheSAxMTowMCwgcXVlc3Rpb25zKSBUaiBFVAplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDUxNCAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjU4NAolJUVPRgo='
+
+/** A 320 by 200 PNG of a street grid with one block marked. */
+const OFFICE_MAP_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAAEI0lEQVR4nO3ZsU0DQRRFURfmIlwxMR2QuA0SRzQwEQjb9+lILz+7X7rRXB6PbzOL7vLyLzCzX0/AZuEJ2Cw8AZuFJ2Cz8A4Bf359PGFcLvfvEzCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdg8Bm1llAjYLT8Bm4QnYLDwBm4UnYLPwPCNxuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YPQRsZpUJ2Cw8AZuFJ2Cz8ARsFp6AzcLzjPQy9367PmHv87/c/5iABTx+521XwAIev/O2K2ABj9952xWwgMfvvO0KWMDjd952BSzg8TtvuwIW8Pidt10BC3j8ztuugAU8fudtV8ACHr/ztitgAY/fedsVsIDH77ztCljA43fedgUs4PE7b7sCFvD4nbddAQt4/M7broAFPH7nbVfAAh6/87YrYAGP33nbFbCAx++87QpYwON33nYFLODxO2+7Ahbw+J23XQELePzO266ABTx+521XwAIev/O2K2ABj9952xWwgMfvvO0KWMDjd952BSzg8TtvuwIW8Pidt10BC3j8ztuugAU8fudt9xCwmVUmYLPwBGwWnoDNwhOwWXgCNgvPMxKXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YbdQ8BmVpmAzcITsFl4AjYLT8Bm4QnYLDzPSFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3YFzOWGXQFzuWFXwFxu2BUwlxt2Bczlhl0Bc7lhV8BcbtgVMJcbdgXM5YZdAXO5YVfAXG7YFTCXG3Z/APKElL16K0LNAAAAAElFTkSuQmCC'
+
+/** The interview mail's files: one of each kind the reader handles differently. */
+const INTERVIEW_FILES: FixtureAttachment[] = [
+  {
+    name: 'interview-schedule.pdf',
+    kb: 2,
+    file: () => ({ type: 'application/pdf', content: Buffer.from(SCHEDULE_PDF, 'base64') }),
+  },
+  { name: 'office-map.png', kb: 4, file: () => ({ type: 'image/png', content: Buffer.from(OFFICE_MAP_PNG, 'base64') }) },
+  {
+    name: 'visitor-page.html',
+    kb: 1,
+    // A script that would show if it ever ran on Manor's page.
+    file: () => ({ type: 'text/html', content: Buffer.from('<!doctype html><title>Visitor page</title><h1>Visitor page</h1><script>document.body.dataset.ran = "yes"; alert("ran")</script>\n') }),
+  },
+  // The smallest valid zip: an empty archive, which no viewer draws.
+  { name: 'route-photos.zip', kb: 1, file: () => ({ type: 'application/zip', content: Buffer.from([0x50, 0x4b, 0x05, 0x06, ...new Array<number>(18).fill(0)]) }) },
+]
 
 const HOUR = 60 * 60 * 1000
 /** The address the mock Composio Gmail account reports, so a spike's Send passes the port's sender check. */
@@ -267,7 +299,7 @@ function seed(now: number): FixtureMessage[] {
       inbox: true,
       text: 'Hi,\n\nThursday at 10:00 works for the team lead. Would that suit you? The interview takes about an hour, at our office.\n\nThe route and parking are on our visitor page: https://talent.example/visit\n\nKind regards,\nNora Example',
       html: INTERVIEW_HTML,
-      attachments: [{ name: 'interview-schedule.pdf', kb: 96 }, { name: 'office-map.png', kb: 340 }],
+      attachments: INTERVIEW_FILES,
     }),
   ]
 }
@@ -307,21 +339,21 @@ export class MailFixtureSource implements MailSource {
         text: message.text,
         ...(message.html === undefined ? {} : { html: message.html }),
         truncated: false,
-        attachments: message.attachments,
+        attachments: message.attachments.map(({ name, kb }) => ({ name, kb })),
         mine: message.from.address === ACCOUNT.address,
       }))
   }
 
-  /** Made-up bytes under the listed names: the fixture has no files. */
+  /** The file's own bytes where the fixture has them, else a made-up line under the listed name. */
   async readAttachments(thread: MailThreadRef, messageId: string, files: readonly number[], maxBytes: number): Promise<OutboundAttachment[]> {
     const message = this.messages.find((entry) => entry.threadId === thread.threadId && entry.messageId === messageId)
     if (message === undefined) throw new Error('The forwarded message is no longer in this thread.')
     const read = files.map((place) => {
       const attachment = message.attachments[place]
       if (attachment === undefined) throw new Error('The forwarded message no longer has that attachment.')
-      return { name: attachment.name, type: 'application/octet-stream', content: Buffer.from(`Fixture bytes of ${attachment.name}\n`) }
+      return { name: attachment.name, ...(attachment.file?.() ?? { type: 'application/octet-stream', content: Buffer.from(`Fixture bytes of ${attachment.name}\n`) }) }
     })
-    if (read.reduce((sum, file) => sum + file.content.length, 0) > maxBytes) throw new Error('These attachments are too large to forward together.')
+    if (read.reduce((sum, file) => sum + file.content.length, 0) > maxBytes) throw new MailAttachmentsTooLarge()
     return read
   }
 

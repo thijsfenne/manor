@@ -415,6 +415,18 @@ describe('withMediaOrigin', () => {
     if (patch.type !== 'directory_patch') throw new Error('not a directory patch')
     expect(patch.workHandoffs.changed[0]?.goalReport?.evidence?.[0]?.src).toBe('http://127.0.0.1:43180/media/w/evidence_1/e/sig')
   })
+
+  it('points an opened mail\'s attachment links at the same server', () => {
+    const mail = { id: 'm', from: { name: '', address: 'a@b.example' }, to: [], cc: [], at: 1, text: '', truncated: false, mine: false, attachments: [{ name: 'a.pdf', kb: 3, src: '/mail/attachment/t/m/0/sig' }] }
+    const answer = withMediaOrigin({
+      type: 'mail_thread',
+      requestId: 'r',
+      threadId: 't',
+      result: { status: 'ready', thread: { threadId: 't', subject: 's', messages: [mail], reply: { to: '', cc: '', subject: '' } } },
+    }, 'ws://127.0.0.1:43180/ws')
+    expect(answer.type === 'mail_thread' && answer.result.status === 'ready' && answer.result.thread.messages[0]?.attachments[0]?.src)
+      .toBe('http://127.0.0.1:43180/mail/attachment/t/m/0/sig')
+  })
 })
 
 describe('parseServerMessage', () => {

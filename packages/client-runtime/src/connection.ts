@@ -153,11 +153,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function withMediaOrigin(message: ServerMessage, socketUrl: string): ServerMessage {
   const handoffs = message.type === 'directory' ? message.workHandoffs : message.type === 'directory_patch' ? message.workHandoffs.changed : []
   const linked = handoffs.some((handoff) => handoff.goalReport?.evidence !== undefined)
-  if (message.type !== 'snapshot' && message.type !== 'event' && !linked) return message
+  const mailThread = message.type === 'mail_thread' && message.result.status === 'ready'
+  if (message.type !== 'snapshot' && message.type !== 'event' && !linked && !mailThread) return message
   const origin = new URL(socketUrl)
   origin.protocol = origin.protocol === 'wss:' ? 'https:' : origin.protocol === 'ws:' ? 'http:' : origin.protocol
   const absolute = <T extends { src?: string }>(media: T): T =>
     media.src?.startsWith('/') === true ? { ...media, src: new URL(media.src, origin).toString() } : media
+  // A mail's attachments are linked when its thread is opened.
+  if (message.type === 'mail_thread' && message.result.status === 'ready') {
+    const { thread } = message.result
+    const messages = thread.messages.map((mail) => ({ ...mail, attachments: mail.attachments.map(absolute) }))
+    return { ...message, result: { ...message.result, thread: { ...thread, messages } } }
+  }
   // A result's screenshots ride on its handoff in the directory, not on an event.
   const linkHandoff = (handoff: WorkHandoff): WorkHandoff => handoff.goalReport?.evidence === undefined ? handoff : {
     ...handoff, goalReport: { ...handoff.goalReport, evidence: handoff.goalReport.evidence.map(absolute) },

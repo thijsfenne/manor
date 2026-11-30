@@ -1555,6 +1555,7 @@ async function main(): Promise<void> {
     if (vaultMedia?.handle(request, response) === true) return
     if (repoIconMedia.handle(request, response)) return
     if (chatMedia.handle(request, response)) return
+    if (service.handleMailHttp(request, response)) return
     if (request.url?.startsWith(MYMIND_THUMBNAIL_PREFIX) === true) {
       void handleMyMindThumbnailRequest(request, response, mymind)
       return

@@ -3,6 +3,7 @@ import { MAIL_DRAFT_BODY_MAX, type MailCard, type MailMessage } from '@manor/con
 import {
   listedMailCards,
   MAIL_TABS,
+  mailAttachmentFiles,
   mailAttachmentSize,
   mailCardsInTab,
   mailForwardBody,
@@ -143,6 +144,26 @@ describe('mail helpers', () => {
     expect(mailForwardBody({ ...thread, messages: [message('m5', 'Short.', { to: crowd })] }).length).toBeLessThanOrEqual(MAIL_DRAFT_BODY_MAX - 2_000)
     // Text the host already cut says so too.
     expect(mailForwardBody({ ...thread, messages: [message('m4', 'Short.', { truncated: true })] }).endsWith('Short.\n[cut]')).toBe(true)
+  })
+
+  it('hands attachments to the viewer by name: PDF, pictures and text drawn, the rest a card', () => {
+    const files = mailAttachmentFiles({
+      id: 'm1', from: { name: '', address: 'a@b.example' }, to: [], cc: [], at: 5, text: '', truncated: false, mine: false,
+      attachments: [
+        { name: 'Plan.PDF', kb: 30, src: 'http://h/mail/attachment/t/m1/0/s' },
+        { name: 'map.jpeg', kb: 4 },
+        { name: 'notes.md', kb: 1 },
+        { name: 'page.html', kb: 2 },
+        { name: 'logo.svg', kb: 2 },
+        { name: 'photos.zip', kb: 2048 },
+      ],
+    })
+    expect(files.map((file) => [file.kind, file.mime])).toEqual([
+      ['pdf', 'application/pdf'], ['image', 'image/jpeg'], ['file', 'text/markdown'],
+      ['file', 'application/octet-stream'], ['file', 'application/octet-stream'], ['file', 'application/octet-stream'],
+    ])
+    expect(files[0]).toEqual({ id: 'm1:0', name: 'Plan.PDF', mime: 'application/pdf', kind: 'pdf', size: 30 * 1024, ts: 5, src: 'http://h/mail/attachment/t/m1/0/s' })
+    expect(files[1]?.src).toBeUndefined()
   })
 
   it('names an attachment size', () => {

@@ -5,9 +5,10 @@ import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEven
 import type { DesktopFileResult } from '@manor/contracts'
 
 /**
- * Only a signed link to a file a chat holds on a Manor server,
- * `/media/<chat>/<event>/<slot>/<signature>`: a delivered file (`f0`), a picture (its
- * index), a document (`d` and its index) or a text file (`t` and its index).
+ * Only a signed link to a file on a Manor server: one a chat holds,
+ * `/media/<chat>/<event>/<slot>/<signature>`, being a delivered file (`f0`), a picture (its
+ * index), a document (`d` and its index) or a text file (`t` and its index); or a mail's
+ * attachment, `/mail/attachment/<thread>/<message>/<place>/<signature>` (`MAIL_ATTACHMENT_PATH`).
  */
 const FILE_SLOT = /^(?:f0|[dt]?\d+)$/
 
@@ -15,16 +16,25 @@ export function checkedFileUrl(value: unknown): URL {
   if (typeof value !== 'string') throw new Error('A delivered file needs its link.')
   const url = new URL(value)
   const parts = url.pathname.split('/')
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || parts[1] !== 'media' || parts.length !== 6 || !FILE_SLOT.test(parts[4] ?? '')) {
+  const chatFile = parts[1] === 'media' && parts.length === 6 && FILE_SLOT.test(parts[4] ?? '')
+  const mailFile = parts[1] === 'mail' && parts[2] === 'attachment' && parts.length === 7 && /^\d+$/.test(parts[5] ?? '')
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || (!chatFile && !mailFile)) {
     throw new Error('That is not a Manor file link.')
   }
   return url
 }
 
-/** A name that is safe as the last path segment on disk. */
+/**
+ * A name that is safe as the last path segment on disk. A long one is cut in its stem, so
+ * the extension the opener was judged by stays the one macOS picks an app for.
+ */
 export function safeFileName(value: unknown): string {
   const name = typeof value === 'string' ? path.basename(value).replace(/[/\\:\u0000-\u001f]/g, '-').trim() : ''
-  return name === '' || name === '.' || name === '..' ? 'file' : name.slice(0, 160)
+  if (name === '' || name === '.' || name === '..') return 'file'
+  if (name.length <= 160) return name
+  const extension = path.extname(name)
+  const kept = extension.slice(0, 16)
+  return `${name.slice(0, name.length - extension.length).slice(0, 160 - kept.length)}${kept}`
 }
 
 /** The sentence the user reads when the server cannot hand the file over. */

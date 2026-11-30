@@ -1,4 +1,4 @@
-import { MAIL_DRAFT_BODY_MAX, MAIL_LABEL_NAME, MAIL_LABELS, MAIL_TAB_LABELS, mailAddressLine, type MailAddress, type MailCard, type MailLabel, type MailThread } from '@manor/contracts'
+import { MAIL_DRAFT_BODY_MAX, MAIL_LABEL_NAME, MAIL_LABELS, MAIL_TAB_LABELS, mailAddressLine, type DmFile, type DmFileKind, type MailAddress, type MailCard, type MailLabel, type MailMessage, type MailThread } from '@manor/contracts'
 
 /** What the Mail view shows and what its keys do, kept apart from the components so it can be tested. */
 
@@ -134,6 +134,40 @@ export function mailTimeLabel(at: number, now: number): string {
 
 export const mailAttachmentSize = (kb: number): string =>
   kb < 1024 ? `${Math.max(1, kb)} KB` : `${(kb / 1024).toFixed(1)} MB`
+
+/** What the file viewer draws an attachment as, by its name; anything else is a card with Download. */
+const ATTACHMENT_TYPES: Record<string, { mime: string; kind: DmFileKind }> = {
+  pdf: { mime: 'application/pdf', kind: 'pdf' },
+  png: { mime: 'image/png', kind: 'image' },
+  jpg: { mime: 'image/jpeg', kind: 'image' },
+  jpeg: { mime: 'image/jpeg', kind: 'image' },
+  gif: { mime: 'image/gif', kind: 'image' },
+  webp: { mime: 'image/webp', kind: 'image' },
+  txt: { mime: 'text/plain', kind: 'file' },
+  log: { mime: 'text/plain', kind: 'file' },
+  csv: { mime: 'text/csv', kind: 'file' },
+  md: { mime: 'text/markdown', kind: 'file' },
+  markdown: { mime: 'text/markdown', kind: 'file' },
+}
+
+/**
+ * A message's attachments as the file viewer takes them. The host serves only these types
+ * for a browser to show, judged again by their bytes, so a misnamed file falls back to its
+ * card. HTML and SVG are never drawn. The size is the mailbox's transfer-encoded one.
+ */
+export const mailAttachmentFiles = (message: MailMessage): DmFile[] =>
+  message.attachments.map((attachment, place) => {
+    const type = ATTACHMENT_TYPES[/\.([a-z0-9]+)$/i.exec(attachment.name)?.[1]?.toLowerCase() ?? '']
+    return {
+      id: `${message.id}:${place}`,
+      name: attachment.name.trim() === '' ? 'attachment' : attachment.name,
+      mime: type?.mime ?? 'application/octet-stream',
+      kind: type?.kind ?? 'file',
+      size: attachment.kb * 1024,
+      ts: message.at,
+      ...(attachment.src === undefined ? {} : { src: attachment.src }),
+    }
+  })
 
 const FULL_DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 

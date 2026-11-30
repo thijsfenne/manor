@@ -24,6 +24,7 @@ import {
   textNode,
 } from './mcp/mailMcp.js'
 import {
+  MailAttachmentsTooLarge,
   normalAddress,
   singleMessageThreadId,
   type MailArchiveReceipt,
@@ -116,7 +117,8 @@ const uidList = (found: number[] | false) => (Array.isArray(found) ? [...found].
 
 /**
  * The real mailbox, over IMAP with the connector's app password. Reads headers, the
- * text part and the HTML part, and attachment bytes only for a forward the user sends.
+ * text part and the HTML part, and attachment bytes only for a forward the user sends
+ * or a file the user opens.
  * It never sets a flag. Archive is a move out of the Inbox and its Undo the way back.
  */
 export class MailImapSource implements MailSource {
@@ -225,7 +227,7 @@ export class MailImapSource implements MailSource {
         const download = await client.download(String(found.uid), file.part, { uid: true })
         // One byte over the room left is enough to know the files are too large together.
         const content = await readStream(download.content, left + 1)
-        if (content.length > left) throw new Error('These attachments are too large to forward together.')
+        if (content.length > left) throw new MailAttachmentsTooLarge()
         left -= content.length
         // The download hands a text file over in another charset than the original named.
         const type = file.type.startsWith('text/') ? `${file.type}; charset=${downloadCharset(download)}` : file.type

@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { stat } from 'node:fs/promises'
 import {
   type DeliveredViewport,
@@ -973,6 +974,11 @@ export class ManorService {
   /** The Mail door's cached state, sent on connect; `status: 'off'` tells the client to hide the door. */
   mailState(): Promise<ServerMessage> {
     return this.mailModule.state()
+  }
+
+  /** Serves an attachment link the Mail reader got with its thread; false when the request is not one. */
+  handleMailHttp(request: IncomingMessage, response: ServerResponse): boolean {
+    return this.mailModule.handleHttp(request, response)
   }
 
   /** The Mail door's daily triage, on the server that runs routines; runs only when today's is owed. */

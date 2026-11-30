@@ -1,20 +1,28 @@
+import { createHmac } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ServerMessage } from '@manor/contracts'
+import { MAIL_ATTACHMENT_PATH, type MailThread, type ServerMessage } from '@manor/contracts'
 import { FIXTURE_THREAD, MailFixtureSource } from '../src/mailFixtureSource.js'
-import { mailReplyFor, MailModule, replySubject } from '../src/mailModule.js'
+import { mailReplyFor, MailModule, replySubject, servedAttachment } from '../src/mailModule.js'
+import { MailAttachmentsTooLarge, type MailThreadRef } from '../src/mailSource.js'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
 type MailState = Extract<ServerMessage, { type: 'mail_state' }>
 
 const dirs: string[] = []
+const servers: Server[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const server of servers.splice(0)) server.close()
 })
+
+const LINK_KEY = Buffer.alloc(32, 7)
 
 function setup(options: { source?: MailFixtureSource | null; cacheFile?: string; projects?: Set<string> } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'manor-mail-'))
@@ -28,6 +36,7 @@ function setup(options: { source?: MailFixtureSource | null; cacheFile?: string;
     cacheFile,
     projectIds: async () => projects,
     broadcast: (message) => broadcasts.push(message),
+    linkKey: LINK_KEY,
   })
   const replies: ServerMessage[] = []
   const send = (message: Parameters<MailModule['handle']>[0]) => module.handle(message, (reply) => replies.push(reply))
@@ -409,6 +418,149 @@ describe('the cache file is disposable', () => {
     db.exec('CREATE TABLE stray (x); PRAGMA user_version = 99')
     db.close()
     await reopenAndSync(cacheFile)
+  })
+})
+
+describe('attachment links', () => {
+  /** The module behind a real HTTP server, and the interview thread opened through it. */
+  async function opened(source?: MailFixtureSource) {
+    const mail = setup(source === undefined ? {} : { source })
+    await mail.module.refresh()
+    await mail.send({ type: 'mail_open', requestId: 'r1', threadId: FIXTURE_THREAD.interview })
+    const answer = mail.replies.at(-1)
+    const thread = answer?.type === 'mail_thread' && answer.result.status === 'ready' ? answer.result.thread : undefined
+    let received = 0
+    let closed = 0
+    const server = createServer((request, response) => {
+      received += 1
+      response.on('close', () => { closed += 1 })
+      if (!mail.module.handleHttp(request, response)) response.writeHead(418).end()
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const get = (src: string, signal?: AbortSignal) => fetch(`${origin}${src}`, signal === undefined ? {} : { signal })
+    /** A link signed with the module's key for any message and place, as only the host could make one. */
+    const signed = (messageId: string, place: number) => {
+      const path = `${encodeURIComponent(FIXTURE_THREAD.interview)}/${encodeURIComponent(messageId)}/${place}`
+      return `${MAIL_ATTACHMENT_PATH}${path}/${createHmac('sha256', LINK_KEY).update(path).digest('base64url').slice(0, 32)}`
+    }
+    return { ...mail, thread: thread!, get, signed, received: () => received, closed: () => closed }
+  }
+  const newestFiles = (thread: MailThread) => thread.messages.at(-1)!.attachments
+
+  it('the thread a client gets carries a signed link per attachment, and the cache keeps none', async () => {
+    const { thread, module } = await opened()
+    const files = newestFiles(thread)
+    expect(files.map((file) => file.name)).toEqual(['interview-schedule.pdf', 'office-map.png', 'visitor-page.html', 'route-photos.zip'])
+    for (const file of files) expect(file.src).toMatch(new RegExp(`^${MAIL_ATTACHMENT_PATH}[^/]+/[^/]+/\\d+/[\\w-]{32}$`))
+    expect(module.cachedThread(FIXTURE_THREAD.interview)?.messages.at(-1)?.attachments.every((file) => file.src === undefined)).toBe(true)
+  })
+
+  it('serves a PDF and a picture inline by their bytes, HTML and a zip only as downloads, never cached or sniffed', async () => {
+    const { thread, get } = await opened()
+    const [pdf, png, html, zip] = newestFiles(thread)
+    const answers = await Promise.all([pdf, png, html, zip].map((file) => get(file!.src!)))
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+    expect(answers.map((answer) => answer.headers.get('content-type'))).toEqual(['application/pdf', 'image/png', 'application/octet-stream', 'application/octet-stream'])
+    expect(answers.map((answer) => answer.headers.get('content-disposition')?.split(';')[0])).toEqual(['inline', 'inline', 'attachment', 'attachment'])
+    for (const answer of answers) {
+      expect(answer.headers.get('x-content-type-options')).toBe('nosniff')
+      expect(answer.headers.get('cache-control')).toBe('no-store')
+      expect(answer.headers.get('content-security-policy')).toContain('sandbox')
+    }
+    expect(Buffer.from(await answers[0]!.arrayBuffer()).subarray(0, 5).toString('latin1')).toBe('%PDF-')
+    expect((await get(`${pdf!.src!}?download=1`)).headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''interview-schedule.pdf")
+  })
+
+  it('refuses a forged link, an unknown message, a place the message does not have and a thread that left the Inbox', async () => {
+    const { thread, get, signed, send } = await opened()
+    const newest = thread.messages.at(-1)!
+    const real = newestFiles(thread)[0]!.src!
+    expect((await get(`${real.slice(0, -4)}AAAA`)).status).toBe(404)
+    expect((await get(signed('<unknown@fixture.example>', 0))).status).toBe(404)
+    const wrongPlace = await get(signed(newest.id, 4))
+    expect(wrongPlace.status).toBe(404)
+    expect(await wrongPlace.text()).toBe('This attachment is no longer in the mail.\n')
+    expect((await get(signed(newest.id, 1))).status).toBe(200)
+    await send({ type: 'mail_archive', requestId: 'a1', threadId: FIXTURE_THREAD.interview })
+    expect((await get(real)).status).toBe(404)
+  })
+
+  it('reads one attachment at a time from the mailbox, however many the viewer asks for at once', async () => {
+    const source = new MailFixtureSource({ now: Date.UTC(2026, 10, 26, 12) })
+    const read = source.readAttachments.bind(source)
+    let running = 0
+    let most = 0
+    source.readAttachments = async (...args: Parameters<MailFixtureSource['readAttachments']>) => {
+      most = Math.max(most, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      running -= 1
+      return read(...args)
+    }
+    const { thread, get } = await opened(source)
+    const answers = await Promise.all(newestFiles(thread).map((file) => get(file.src!)))
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200])
+    expect(most).toBe(1)
+  })
+
+  it('skips a queued read whose request was given up before its turn', async () => {
+    const source = new MailFixtureSource({ now: Date.UTC(2026, 10, 26, 12) })
+    const read = source.readAttachments.bind(source)
+    let release = () => {}
+    const asked: number[] = []
+    source.readAttachments = async (...args: Parameters<MailFixtureSource['readAttachments']>) => {
+      asked.push(args[2][0]!)
+      if (asked.length === 1) await new Promise<void>((resolve) => { release = resolve })
+      return read(...args)
+    }
+    const { thread, get, received, closed } = await opened(source)
+    const [first, second, third] = newestFiles(thread)
+    const slow = get(first!.src!)
+    await vi.waitFor(() => expect(asked).toEqual([0]))
+    const abort = new AbortController()
+    const given = get(second!.src!, abort.signal).catch(() => 'aborted')
+    await vi.waitFor(() => expect(received()).toBe(2))
+    abort.abort()
+    expect(await given).toBe('aborted')
+    await vi.waitFor(() => expect(closed()).toBe(1))
+    const last = get(third!.src!)
+    release()
+    expect((await slow).status).toBe(200)
+    expect((await last).status).toBe(200)
+    expect(asked).toEqual([0, 2])
+  })
+
+  it('asks the mailbox for at most 20 MB decoded and answers 413 for a file over it', async () => {
+    const source = new MailFixtureSource({ now: Date.UTC(2026, 10, 26, 12) })
+    const limits: number[] = []
+    source.readAttachments = async (_thread: MailThreadRef, _messageId: string, _files: readonly number[], maxBytes: number) => {
+      limits.push(maxBytes)
+      throw new MailAttachmentsTooLarge()
+    }
+    const { thread, get } = await opened(source)
+    const answer = await get(newestFiles(thread)[0]!.src!)
+    expect(answer.status).toBe(413)
+    expect(await answer.text()).toContain('20 MB')
+    expect(limits).toEqual([20 * 1024 * 1024])
+  })
+})
+
+describe('servedAttachment', () => {
+  const file = (name: string, type: string, content: string | Buffer) => ({ name, type, content: Buffer.from(content) })
+
+  it('trusts the bytes for pictures and PDFs, not the declared type', () => {
+    expect(servedAttachment(file('scan', 'application/octet-stream', '%PDF-1.7\n'))).toEqual({ type: 'application/pdf', inline: true })
+    expect(servedAttachment(file('photo.png', 'image/png', '<svg onload="alert(1)"/>'))).toEqual({ type: 'application/octet-stream', inline: false })
+    expect(servedAttachment(file('logo.svg', 'image/svg+xml', '<svg/>'))).toEqual({ type: 'application/octet-stream', inline: false })
+    expect(servedAttachment(file('page.html', 'text/html', '<script></script>'))).toEqual({ type: 'application/octet-stream', inline: false })
+    expect(servedAttachment(file('page.txt', 'text/html; charset=utf-8', '<script></script>'))).toEqual({ type: 'application/octet-stream', inline: false })
+  })
+
+  it('serves text as plain text with a clean charset', () => {
+    expect(servedAttachment(file('notes.md', 'application/octet-stream', '# Hi'))).toEqual({ type: 'text/plain; charset=utf-8', inline: true })
+    expect(servedAttachment(file('list.csv', 'text/csv; charset=iso-8859-1', 'a,b'))).toEqual({ type: 'text/plain; charset=iso-8859-1', inline: true })
+    expect(servedAttachment(file('x.txt', 'text/plain; charset="a\r\nb"', 'x'))).toEqual({ type: 'text/plain; charset=utf-8', inline: true })
   })
 })
 

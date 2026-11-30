@@ -8,9 +8,15 @@ import { Icon } from '../Icon'
  * the file-type glyph for everything else or once the bytes are gone. The caller sets
  * the box with `className`; `glyph` is the mark's size inside it.
  */
-export function FileThumb({ file, glyph = 16, className = '' }: { file: DmFile; glyph?: number; className?: string }) {
+export function FileThumb({ file, glyph = 16, className = '', mark = false }: {
+  file: DmFile
+  glyph?: number
+  className?: string
+  /** The type glyph even for a picture, where reading the picture itself costs too much. */
+  mark?: boolean
+}) {
   const box = `flex flex-none items-center justify-center overflow-hidden bg-surface-2 text-muted ${className}`
-  if (file.kind === 'image' && file.src !== undefined) {
+  if (file.kind === 'image' && file.src !== undefined && !mark) {
     return <img src={file.src} alt="" loading="lazy" draggable={false} className={`${box} object-cover`} />
   }
   return (

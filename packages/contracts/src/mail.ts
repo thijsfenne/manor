@@ -45,6 +45,8 @@ export const MAIL_RECIPIENTS_MAX = 400
 export const MAIL_ATTACHMENTS_MAX = 50
 /** What the attachments of one forward may weigh together, under what a mail server takes in one mail. */
 export const MAIL_FORWARD_ATTACHMENTS_MAX_KB = 20 * 1024
+/** Where the host serves one attachment of an open thread: `<thread>/<message>/<place>/<signature>`. */
+export const MAIL_ATTACHMENT_PATH = '/mail/attachment/'
 /** What Add to chat carries along; the preview shows exactly this text. */
 export const MAIL_CONTEXT_TEXT_MAX = 6_000
 
@@ -89,7 +91,16 @@ export const MailMessageSchema = z.object({
    */
   html: z.string().max(MAIL_MESSAGE_HTML_MAX).optional(),
   truncated: z.boolean(),
-  attachments: z.array(z.object({ name: z.string().max(400), kb: z.number().int().min(0) })).max(MAIL_ATTACHMENTS_MAX),
+  attachments: z.array(z.object({
+    name: z.string().max(400),
+    /** As the mailbox lists it, transfer encoded: about a third over the file's own size for base64. */
+    kb: z.number().int().min(0),
+    /**
+     * A signed link to the file's bytes under `MAIL_ATTACHMENT_PATH`, added on the way to a
+     * client and never stored. It answers while the thread is in the Inbox; `?download=1` saves.
+     */
+    src: z.string().min(1).max(2_000).optional(),
+  })).max(MAIL_ATTACHMENTS_MAX),
   /** Sent by the mailbox's own account. */
   mine: z.boolean(),
 })
