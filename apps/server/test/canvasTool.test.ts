@@ -2,13 +2,14 @@ import { mkdtempSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { CANVAS_DESIGN_LIMITS, CANVAS_LIMITS } from '@manor/canvas'
-import type { CanvasFrame, ServerMessage } from '@manor/contracts'
+import type { CanvasFrame, Driver, RuntimeEvent, ServerMessage } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { stepCanvasDesign, useCanvasTool, type CanvasAnnounce, type CanvasToolName } from '../src/canvasTool.js'
+import { AsyncQueue } from '../src/asyncQueue.js'
+import { changedDesignId, stepCanvasDesign, useCanvasTool, type CanvasAnnounce, type CanvasToolName } from '../src/canvasTool.js'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
 import { ManorService } from '../src/service.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
-import { roster, scratchFor, seededChat } from './helpers.js'
+import { roster, scratchFor, seededChat, until } from './helpers.js'
 
 async function harness() {
   const store = createMemoryStore()
@@ -331,13 +332,13 @@ describe('view_frame', () => {
 })
 
 describe('the canvas through the service', () => {
-  async function serviceHarness() {
+  async function serviceHarness(driver: Driver = createMockDriver({ deltaDelayMs: 0 })) {
     const store = createMemoryStore({ agents: roster })
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
     const broadcast: ServerMessage[] = []
     const manor = new ManorService({
       store, agents: () => roster, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
-      resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
+      resolveDriver: () => driver, ensureScratchDir: scratchFor,
       structuredMemoryRoot: mkdtempSync(path.join(os.tmpdir(), 'manor-canvas-memory-')),
       broadcast: (message) => broadcast.push(message),
     })
@@ -348,6 +349,51 @@ describe('the canvas through the service', () => {
     }
     return { store, manor, chatId: dm.id, broadcast, ask }
   }
+
+  it('notes each design a running turn wrote or changed once in its transcript', async () => {
+    const queues: AsyncQueue<RuntimeEvent>[] = []
+    const { store, manor, chatId, broadcast, ask } = await serviceHarness({
+      startTurn() {
+        const queue = new AsyncQueue<RuntimeEvent>()
+        queues.push(queue)
+        return { events: queue, stop: () => queue.close() }
+      },
+    })
+    const sent = ask({ type: 'send_message', chatId, text: 'draw it' })
+    const running = () => broadcast.find((message) => message.type === 'turn_state' && message.state === 'running')
+    await until(() => queues.length === 1 && running() !== undefined, 'the turn to start')
+    const turn = running()
+    const context = { chatId, agentId: 'sage', turnId: turn?.type === 'turn_state' ? turn.turnId : '' }
+    const use = (tool: CanvasToolName, input: unknown, by = context) => manor.useCanvasTool(by, tool, input)
+    const noted = async () => (await store.loadEvents(chatId)).flatMap((event) =>
+      event.type === 'canvas_design_change' ? [{ turnId: event.turnId, agentId: event.agentId, designId: event.designId }] : [])
+
+    // A turn that is not running is not noted, and its call still succeeds.
+    const old = await use('write_frame', card, { ...context, turnId: 'turn_over' }) as Written
+    await use('read_canvas', { designId: old.designId })
+    await use('remove_frame', { designId: old.designId })
+    expect(await noted()).toEqual([])
+
+    const { designId, frameId } = await use('write_frame', card) as Written
+    await use('write_frame', { ...card, title: 'Second', designId })
+    await use('remove_frame', { designId, frameId })
+    expect(await noted()).toEqual([{ turnId: context.turnId, agentId: 'sage', designId }])
+
+    queues[0]!.push({ type: 'message', messageId: 'answer', text: 'Done.' })
+    queues[0]!.push({ type: 'result', text: 'Done.', sessionId: 'session-1' })
+    queues[0]!.close()
+    await sent
+    await until(() => broadcast.some((message) => message.type === 'turn_state' && message.state !== 'running'), 'the turn to end')
+  })
+
+  it('names the design only for a call that wrote or changed one', () => {
+    const result = { designId: 'a' }
+    expect((['write_frame', 'edit_layers', 'remove_frame'] as const).map((tool) => changedDesignId(tool, result))).toEqual(['a', 'a', 'a'])
+    expect(changedDesignId('remove_frame', { ...result, removed: 'frame' })).toBe('a')
+    expect(changedDesignId('remove_frame', { ...result, removed: 'design' })).toBeNull()
+    expect(changedDesignId('read_canvas', result)).toBeNull()
+    expect(changedDesignId('view_frame', result)).toBeNull()
+  })
 
   it('broadcasts the designs after a tool call and answers the list and a body', async () => {
     const { manor, chatId, broadcast, ask } = await serviceHarness()

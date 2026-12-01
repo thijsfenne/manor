@@ -1,7 +1,7 @@
 import { importHtml, insertLayer, parentOf, readStyle } from '@manor/canvas'
 import { describe, expect, it } from 'vitest'
 import {
-  alignmentCell, alignmentPatch, commit, drawParent, drawnBox, drawnLayer, dropTarget, frameSide, frameTitle, outermost, pinnedSize, pointInParent,
+  alignmentCell, alignmentPatch, arrangement, commit, drawParent, drawnBox, drawnLayer, dropTarget, frameSide, frameTitle, outermost, pinnedSize, pointInParent,
   newFrame, rangeSelection, readColor, readSizeMode, redo, sizePatch, startHistory, toggleSelection, typedHex, undo, withFrame, type ParentCandidate, type ParentLayout,
 } from './editorModel'
 
@@ -243,5 +243,27 @@ describe('pinnedSize', () => {
   })
   it('leaves a declared size alone', () => {
     expect(pinnedSize(new Map([['right', '0'], ['width', '50%']]), metrics)).toEqual({ right: null, bottom: null, inset: null })
+  })
+})
+
+describe('auto layout from what the layers show', () => {
+  const box = (left: number, top: number, width = 40, height = 20) => ({ left, top, width, height })
+  it('lays out a row in the order from the left, with the mean space between them as the gap', () => {
+    expect(arrangement([{ id: 'c', box: box(200, 0) }, { id: 'a', box: box(0, 4) }, { id: 'b', box: box(60, 2) }], 1))
+      .toEqual({ direction: 'row', order: ['a', 'b', 'c'], gap: 60 })
+  })
+  it('lays out a column when the layers stand above each other, the gap in design pixels at any zoom', () => {
+    expect(arrangement([{ id: 'b', box: box(0, 100) }, { id: 'a', box: box(4, 0) }], 2))
+      .toEqual({ direction: 'column', order: ['a', 'b'], gap: 40 })
+  })
+  it('reads the same arrangement wherever the canvas is panned', () => {
+    const column = [{ id: 'a', box: box(0, 0) }, { id: 'b', box: box(4, 100) }]
+    const panned = column.map(({ id, box: { left, top, width, height } }) => ({ id, box: { left: left - 900, top: top - 50, width, height } }))
+    expect(arrangement(panned, 1)).toEqual(arrangement(column, 1))
+    expect(arrangement(panned, 1).direction).toBe('column')
+  })
+  it('takes no gap below zero for layers that overlap, and a column for one layer', () => {
+    expect(arrangement([{ id: 'a', box: box(0, 0, 100) }, { id: 'b', box: box(50, 0, 100) }], 1).gap).toBe(0)
+    expect(arrangement([{ id: 'a', box: box(0, 0) }], 1)).toEqual({ direction: 'column', order: ['a'], gap: 0 })
   })
 })

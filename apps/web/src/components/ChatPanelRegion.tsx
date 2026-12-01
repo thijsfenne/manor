@@ -574,6 +574,8 @@ export function ChatPanelRegion({
       <CanvasPanel
         chatId={open.id}
         designs={workspace.canvasDesigns[open.id] ?? NO_DESIGNS}
+        overview={workspace.canvasOverview}
+        projects={workspace.projects}
         bodies={workspace.canvasBodies}
         connected={status === 'live'}
         canvas={manor.canvas}

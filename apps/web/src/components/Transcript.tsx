@@ -62,6 +62,7 @@ import { OutboundDraftGroup } from './OutboundDraftGroup'
 import { ChangedFiles } from './ChangedFiles'
 import { DeliveredBlock, DeliveredFiles } from './DeliveredFiles'
 import { ConnectCards } from './ConnectCards'
+import { DesignChangeCards } from '../canvas/DesignChangeCards'
 import { BOUNDS_ATTRIBUTE, BubbleActions, MessageFooter } from './MessageFooter'
 import { ReactionBadge } from './Reactions'
 import { TodoList } from './TodoList'
@@ -1434,7 +1435,7 @@ const TurnRow = memo(function TurnRow({
   const closing = standing.at(-1)
   const endsOnBadge = bubbleReplies && closing?.kind === 'reply' && closing.reaction !== undefined
     && (delivered?.pictures.length ?? 0) === 0 && (delivered?.rows.length ?? 0) === 0
-    && turn.connects === undefined && turn.sessionLinks === undefined && turn.fileWrites === undefined
+    && turn.connects === undefined && turn.designs === undefined && turn.sessionLinks === undefined && turn.fileWrites === undefined
     && turn.notesUpdate === undefined && turn.instructionsOffer === undefined && (note === undefined || isCompactNote(note))
   const changed = running ? NO_CHANGED_FILES : turnChangedFiles(turn, repoFiles)
   const answerText = answerTextOf(turn.answer)
@@ -1459,7 +1460,7 @@ const TurnRow = memo(function TurnRow({
   // In a DM nothing would carry the stop or the break; in a Session the header still says Stopped.
   // Nor a turn still at work that has not finished a message or a card yet: the indicator
   // at the foot speaks for it, and an empty row would only open a gap above it.
-  const dmBare = bubbleReplies && standing.length === 0 && (turn.files?.length ?? 0) === 0 && (turn.connects?.length ?? 0) === 0
+  const dmBare = bubbleReplies && standing.length === 0 && (turn.files?.length ?? 0) === 0 && (turn.connects?.length ?? 0) === 0 && turn.designs === undefined
     && turn.sessionLinks === undefined && turn.fileWrites === undefined
   if (dmBare && !running && (turn.note?.kind === 'error' || turn.note?.kind === 'aborted')) return null
   if (dmBare && running && !turn.segments.some(dmLiveCard)) return null
@@ -1497,7 +1498,7 @@ const TurnRow = memo(function TurnRow({
   const memoryChanges = bubbleReplies ? dmMemory : turn.memoryChanges
   // A finished DM turn that left nothing (a relay marker is its own row) keeps no
   // Worked for line either: it would hover over an empty gap between rows.
-  const signsBubble = standing.length > 0 || (turn.files?.length ?? 0) > 0 || (turn.connects?.length ?? 0) > 0
+  const signsBubble = standing.length > 0 || (turn.files?.length ?? 0) > 0 || (turn.connects?.length ?? 0) > 0 || turn.designs !== undefined
   return (
     <div className={`group/turn flex flex-col gap-1.5${threadProject === undefined && !bubbleReplies ? '' : ' relative'}`}>
       {bubbleReplies ? null : header}
@@ -1568,6 +1569,7 @@ const TurnRow = memo(function TurnRow({
       )}
       {delivered === undefined ? null : <DeliveredFiles files={delivered.rows} bubble={bubbleReplies} />}
       {turn.connects === undefined ? null : <ConnectCards cards={turn.connects} bubble={bubbleReplies} />}
+      {turn.designs === undefined ? null : <DesignChangeCards designIds={turn.designs} bubble={bubbleReplies} />}
       {turn.sessionLinks === undefined ? null : (
         <div className="flex flex-wrap gap-1.5">
           {turn.sessionLinks.map((link) => (

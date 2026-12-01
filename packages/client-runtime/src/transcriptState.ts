@@ -437,6 +437,11 @@ export interface TurnRow {
   files?: DeliveredFile[]
   /** Accounts this turn needed connected, as cards under the answer. */
   connects?: ConnectRecord[]
+  /**
+   * Designs the turn wrote or changed, by id, in first-change order, each once. The web
+   * draws a card for each under the answer.
+   */
+  designs?: string[]
   /** Provider activity in order, kept separately for summaries and tool state. */
   activities: TurnActivity[]
   /** Provider-neutral messages, work, plans and questions in the order they arrived. */
@@ -533,7 +538,8 @@ export const finishedSilent = (turn: TurnRow): boolean =>
   (turn.asks ?? []).length === 0 &&
   (turn.drafts ?? []).length === 0 &&
   !deliveredFiles(turn) &&
-  (turn.connects ?? []).length === 0
+  (turn.connects ?? []).length === 0 &&
+  (turn.designs ?? []).length === 0
 
 /**
  * A finished turn that rightly said nothing: its only result is a reaction badge on the
@@ -545,7 +551,8 @@ export const endedQuietly = (turn: TurnRow): boolean =>
   turn.note === undefined &&
   turn.tail.length === 0 &&
   !deliveredFiles(turn) &&
-  (turn.connects ?? []).length === 0
+  (turn.connects ?? []).length === 0 &&
+  (turn.designs ?? []).length === 0
 
 /** The agent's `react` call: its badge on the user's message is the whole trace it leaves. */
 export const isReactTool = (tool: string): boolean => /^(?:mcp__manor__|manor\.)react$/i.test(tool)
@@ -568,6 +575,7 @@ export const onlyConsulted = (turn: TurnRow): boolean =>
   turn.tail.length === 0 &&
   !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0 &&
+  (turn.designs ?? []).length === 0 &&
   (turn.memoryChanges ?? []).length === 0 &&
   turn.segments.every((segment) => segment.kind === 'work' || segment.kind === 'edits')
 
@@ -1112,6 +1120,7 @@ const quietWakeTurn = perRow((turn: TurnRow): boolean =>
   turn.drafts.length === 0 &&
   !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0 &&
+  (turn.designs ?? []).length === 0 &&
   (turn.note === undefined || turn.note.kind === 'info'))
 
 /** A Session card the user acts on: a proposal to accept, a result to confirm, a commit that did not land. */
@@ -3085,6 +3094,12 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         turn.timeline.push({ kind: 'files', key: event.id, files: [event.file] })
         break
       }
+      case 'canvas_design_change': {
+        const turn = turnFor(event.turnId, event.agentId, event.ts)
+        // A new array, never a push: a live projection shares it with the cached durable turn.
+        if (!turn.designs?.includes(event.designId)) turn.designs = [...turn.designs ?? [], event.designId]
+        break
+      }
       case 'connect_request': {
         if (connectTurns.has(event.connectId)) break
         const turn = turnFor(event.turnId, event.agentId, event.ts)
@@ -3291,7 +3306,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   // A turn that ended without showing anything after its last steer had said it all
   // before: it folds back into the part above, rather than leaving an empty turn below.
   for (const [turn, shown] of shownBefore) {
-    if (open.get(turnIdentity(turn.turnId, turn.agentId)) === turn || deliveredFiles(turn) || turn.connects !== undefined ||
+    if (open.get(turnIdentity(turn.turnId, turn.agentId)) === turn || deliveredFiles(turn) || turn.connects !== undefined || turn.designs !== undefined ||
       turn.timeline.some((item) => shownInDm(item) || item.kind === 'draft' || item.kind === 'ask')) continue
     const { key, startedAt, timeline, activities } = shown
     Object.assign(shown, turn, { key, startedAt, timeline: [...timeline, ...turn.timeline], activities: [...activities, ...turn.activities] })

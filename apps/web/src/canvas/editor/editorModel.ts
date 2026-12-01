@@ -266,6 +266,27 @@ export function outermost(selection: readonly string[], parentOf: (id: string) =
   })
 }
 
+/**
+ * How auto layout lays out layers as they stand on screen: a row when they spread wider
+ * than tall, else a column; in the order they read along it; with the mean space between
+ * neighbours as the gap, in frame pixels and never below 0. `boxes` are screen boxes,
+ * `zoom` how many screen pixels a frame pixel takes.
+ */
+export function arrangement(items: readonly { id: string; box: Rect }[], zoom: number) {
+  const centres = items.map(({ box }) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 }))
+  const spread = (axis: 'x' | 'y') => {
+    const values = centres.map((centre) => centre[axis])
+    return values.length === 0 ? 0 : Math.max(...values) - Math.min(...values)
+  }
+  const direction: 'row' | 'column' = items.length > 1 && spread('x') > spread('y') ? 'row' : 'column'
+  const start = (box: Rect) => (direction === 'row' ? box.left : box.top)
+  const end = (box: Rect) => (direction === 'row' ? box.left + box.width : box.top + box.height)
+  const sorted = [...items].sort((a, b) => start(a.box) - start(b.box))
+  const spaces = sorted.slice(1).map((item, index) => start(item.box) - end(sorted[index]!.box))
+  const mean = spaces.length === 0 ? 0 : spaces.reduce((sum, space) => sum + space, 0) / spaces.length
+  return { direction, order: sorted.map((item) => item.id), gap: Math.max(0, Math.round(mean / zoom)) }
+}
+
 export type Tool = 'select' | 'hand' | 'frame' | 'rectangle' | 'ellipse' | 'text'
 export type DrawTool = Exclude<Tool, 'select' | 'hand'>
 

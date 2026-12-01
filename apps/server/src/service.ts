@@ -63,7 +63,7 @@ import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
 import { RoutineModule } from './routineModule.js'
-import { announceCanvasFolders, canvasDesignFor, canvasDesignsFor, canvasOverviewFor, changeCanvasPlaces, createHandDesign, removeHandDesign, saveHandEdit, stepCanvasDesign, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
+import { announceCanvasFolders, canvasDesignFor, canvasDesignsFor, canvasOverviewFor, changeCanvasPlaces, changedDesignId, createHandDesign, removeHandDesign, saveHandEdit, stepCanvasDesign, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
 import type {
   RoutineToolContext,
   RoutineToolName,
@@ -1034,7 +1034,11 @@ export class ManorService {
   /** The broker seam behind the canvas tools; chat, persona and turn come from the capability. */
   async useCanvasTool(context: CanvasToolContext, tool: CanvasToolName, input: unknown): Promise<unknown> {
     const picture = this.options.canvasPicture
-    return this.withReplyLanguage(context, await useCanvasTool(this.options.store, context, tool, input, { announce: this.canvasAnnounce, ...(picture === undefined ? {} : { picture }) }))
+    const result = await useCanvasTool(this.options.store, context, tool, input, { announce: this.canvasAnnounce, ...(picture === undefined ? {} : { picture }) })
+    const designId = changedDesignId(tool, result)
+    // The design is saved by now, so a card that cannot be noted never fails the call.
+    if (designId !== null) await this.orchestrator.recordDesignChange(context, designId).catch(() => undefined)
+    return this.withReplyLanguage(context, result)
   }
 
   /**

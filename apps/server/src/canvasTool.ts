@@ -402,6 +402,13 @@ export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announc
   })
 }
 
+/** The design a successful tool call wrote or changed; null for a read, a picture or a removed design. */
+export function changedDesignId(tool: CanvasToolName, result: unknown): string | null {
+  if (tool !== 'write_frame' && tool !== 'edit_layers' && tool !== 'remove_frame') return null
+  if (typeof result !== 'object' || result === null || !('designId' in result) || typeof result.designId !== 'string') return null
+  return 'removed' in result && result.removed === 'design' ? null : result.designId
+}
+
 /**
  * The one seam behind the canvas tools. A call reaches the designs of its own chat and every
  * design in a folder, and the calls run one after another: a model sends edits side by side,

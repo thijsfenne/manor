@@ -47,26 +47,32 @@ function loadImage(source: string) {
   })
 }
 
-/**
- * A frame as a PNG data URL for `view_frame`, on the backdrop the panel shows behind a
- * frame. An SVG loaded as an image runs no script and loads nothing. It comes from a data
- * URL, because a blob URL taints the canvas in Chromium.
- */
-export async function framePicture(frame: PictureFrame) {
+/** A frame drawn onto a canvas `scale` times its size, over `backdrop` when one is given. */
+async function drawFrame(frame: PictureFrame, scale: number, backdrop: string) {
   const markup = framePictureMarkup(frame)
-  const scale = Math.min(1, PICTURE_MAX_SIDE / Math.max(frame.width, frame.height))
   const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(frame.width * scale))
   canvas.height = Math.max(1, Math.round(frame.height * scale))
   const context = canvas.getContext('2d')
   if (context === null) throw new Error('the canvas could not be drawn on')
-  const backdrop = getComputedStyle(document.documentElement).getPropertyValue('--color-surface-2').trim()
   if (backdrop !== '') {
     context.fillStyle = backdrop
     context.fillRect(0, 0, canvas.width, canvas.height)
   }
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+/**
+ * A frame as a PNG data URL for `view_frame`, on the backdrop the panel shows behind a
+ * frame. An SVG loaded as an image runs no script and loads nothing. It comes from a data
+ * URL, because a blob URL taints the canvas in Chromium.
+ */
+export async function framePicture(frame: PictureFrame) {
+  const scale = Math.min(1, PICTURE_MAX_SIDE / Math.max(frame.width, frame.height))
+  const backdrop = getComputedStyle(document.documentElement).getPropertyValue('--color-surface-2').trim()
+  const canvas = await drawFrame(frame, scale, backdrop)
   let picture: string
   try {
     picture = canvas.toDataURL('image/png')
@@ -76,6 +82,20 @@ export async function framePicture(frame: PictureFrame) {
   // Said here, because the server drops a message over its cap without an answer.
   if (picture.length > CANVAS_PICTURE_MAX_CHARS) throw new Error('the picture is too large to send')
   return { picture, scale }
+}
+
+/** Saves a frame as a PNG at 1, 2 or 3 times its size, through the browser's download, named after the frame. */
+export async function exportFramePng(frame: PictureFrame & { title: string }, scale: number) {
+  const canvas = await drawFrame(frame, scale, '')
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  if (blob === null) throw new Error('the frame could not be drawn')
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${frame.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Frame'}${scale === 1 ? '' : `@${scale}x`}.png`
+  link.click()
+  // The download has taken the picture by the next task.
+  setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
 /** The answer to the server's `canvas_picture_request`; a failure carries its reason. */

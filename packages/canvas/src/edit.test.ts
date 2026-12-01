@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { removeLayer, setLayerStyle, setLayerText } from './edit'
+import { groupLayers, removeLayer, setLayerStyle, setLayerText, ungroupLayer } from './edit'
 import { importHtml } from './importHtml'
 import { CANVAS_LIMITS, type CanvasLayerTree } from './model'
 
@@ -118,5 +118,86 @@ describe('removeLayer', () => {
 
   it('throws for a missing layer', () => {
     expect(() => removeLayer(nested(), 'zz')).toThrow('Layer zz does not exist.')
+  })
+})
+
+describe('grouping and ungrouping', () => {
+  /** `a` is a root `div` holding the boxes `b`, `c` and `d`; `e` is a second root with the text `f`. */
+  function boxes() {
+    let next = 0
+    const at = (left: number, top: number) => `<div style="position: absolute; left: ${left}px; top: ${top}px"></div>`
+    return importHtml(`<div>${at(10, 20)}${at(100, 5)}${at(50, 80)}</div><p>text</p>`, { newId: () => 'abcdef'.charAt(next++) }).tree
+  }
+
+  const measured = { b: { left: 10, top: 20, width: 30, height: 30 }, d: { left: 50, top: 80, width: 40, height: 10 } }
+
+  function styleOf(tree: CanvasLayerTree, id: string) {
+    const layer = tree.layers[id]
+    return layer?.kind === 'element' ? layer.attrs.style : undefined
+  }
+
+  it('puts absolute siblings in a box around them, in their order and at the first one\'s place', () => {
+    const tree = boxes()
+    const before = structuredClone(tree)
+    const result = groupLayers(tree, ['d', 'b'], { boxes: measured, newId: () => 'g' })
+    expect(result.tree.layers.a).toMatchObject({ children: ['g', 'c'] })
+    expect(result.tree.layers.g).toEqual({
+      id: 'g', kind: 'element', tag: 'div', children: ['b', 'd'],
+      attrs: { 'data-name': 'Group', style: 'position: absolute; left: 10px; top: 20px; width: 80px; height: 70px' },
+    })
+    expect(styleOf(result.tree, 'b')).toBe('position: absolute; left: 0px; top: 0px')
+    expect(styleOf(result.tree, 'd')).toBe('position: absolute; left: 40px; top: 60px')
+    expect(result).toMatchObject({ id: 'g', dropped: [] })
+    expect(tree).toEqual(before)
+  })
+
+  it('gives the group no position without a box for every layer, and groups roots', () => {
+    const tree = boxes()
+    const result = groupLayers(tree, ['b', 'c'], { boxes: measured, name: 'Row', style: { display: 'flex' }, newId: () => 'g' })
+    expect(result.tree.layers.g).toMatchObject({ attrs: { 'data-name': 'Row', style: 'display: flex' } })
+    expect(styleOf(result.tree, 'b')).toBe(styleOf(tree, 'b'))
+    expect(groupLayers(tree, ['e', 'a'], { newId: () => 'g' }).tree.roots).toEqual(['g'])
+  })
+
+  it('reports a style it does not keep', () => {
+    const result = groupLayers(boxes(), ['b'], { style: { cursor: 'pointer', gap: '4px' }, newId: () => 'g' })
+    expect(styleOf(result.tree, 'g')).toBe('gap: 4px')
+    expect(result.dropped).toEqual(['style cursor: not available in a frame'])
+  })
+
+  it('refuses no layers, a missing layer and layers that are not side by side', () => {
+    expect(() => groupLayers(boxes(), [])).toThrow('no layers')
+    expect(() => groupLayers(boxes(), ['b', 'zz'])).toThrow('zz does not exist')
+    expect(() => groupLayers(boxes(), ['b', 'e'])).toThrow('Only layers side by side can be grouped.')
+  })
+
+  it('keeps a frame within its depth and number of layers', () => {
+    const deep = importHtml(`${'<div>'.repeat(CANVAS_LIMITS.depth)}${'</div>'.repeat(CANVAS_LIMITS.depth)}`).tree
+    expect(() => groupLayers(deep, [deep.roots[0]!])).toThrow('levels deep')
+    const full = importHtml('<br>'.repeat(CANVAS_LIMITS.layers)).tree
+    expect(() => groupLayers(full, [full.roots[0]!])).toThrow('at most')
+  })
+
+  it('puts the layers back where the group stood, moved by its place', () => {
+    const grouped = groupLayers(boxes(), ['b', 'c'], { boxes: { ...measured, c: { left: 100, top: 5, width: 10, height: 10 } }, newId: () => 'g' })
+    const result = ungroupLayer(grouped.tree, 'g', { left: 10, top: 5 })
+    expect(result.children).toEqual(['b', 'c'])
+    expect(result.tree).toEqual(boxes())
+    expect(result.tree.layers.a).toMatchObject({ children: ['b', 'c', 'd'] })
+    expect(Object.hasOwn(result.tree.layers, 'g')).toBe(false)
+  })
+
+  it('counts a missing inset as 0, keeps one written another way and leaves layers in flow alone', () => {
+    let next = 0
+    const tree = importHtml('<div><i style="position: absolute; top: 50%"></i><b style="left: 3px"></b></div>', { newId: () => 'abc'.charAt(next++) }).tree
+    const result = ungroupLayer(tree, 'a', { left: 7, top: -2 })
+    expect(result.tree.roots).toEqual(['b', 'c'])
+    expect(styleOf(result.tree, 'b')).toBe('position: absolute; left: 7px; top: calc(50% + -2px)')
+    expect(styleOf(result.tree, 'c')).toBe('left: 3px')
+  })
+
+  it('refuses a missing layer, a text, and an element that holds words or nothing', () => {
+    expect(() => ungroupLayer(boxes(), 'zz')).toThrow('zz does not exist')
+    for (const id of ['f', 'e', 'b']) expect(() => ungroupLayer(boxes(), id)).toThrow('Only a layer that holds other layers can be ungrouped.')
   })
 })

@@ -1668,6 +1668,32 @@ export class Orchestrator {
     return true
   }
 
+  /**
+   * Notes in its own running turn that the turn wrote or changed a design, one event per
+   * design. True once that event is recorded or on its way; false when the turn is over.
+   */
+  async recordDesignChange(context: UserInputContext, designId: string): Promise<boolean> {
+    const chat = this.chats.get(context.chatId)
+    const active = chat?.active
+    if (chat === undefined || active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) return false
+    const recorded = active.changedDesigns ??= new Set<string>()
+    if (recorded.has(designId)) return true
+    // Claimed before the append, so a call made meanwhile does not write a second event.
+    recorded.add(designId)
+    let event: ThreadEvent | undefined
+    try {
+      event = await this.appendEvent(chat, context.chatId, {
+        type: 'canvas_design_change',
+        agentId: context.agentId,
+        turnId: context.turnId,
+        designId,
+      })
+    } finally {
+      if (event === undefined) recorded.delete(designId)
+    }
+    return event !== undefined
+  }
+
   /** Persists the user's answer before the blocked provider process is released. */
   async recordUserInputResponse(
     chatId: string,

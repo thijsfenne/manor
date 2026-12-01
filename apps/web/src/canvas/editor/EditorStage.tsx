@@ -1,5 +1,5 @@
 import { CANVAS_DESIGN_LIMITS, designBounds, insertLayer, layerTagKind, moveLayers, parentOf, readStyle, setLayerStyle, siblingsOf, type CanvasLayerTree } from '@manor/canvas'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import { FrameHost } from '../frameBodies'
 import { createFrameRenderer } from '../frameRenderer'
 import {
@@ -7,6 +7,8 @@ import {
   type Draft, type DrawTool, type DrawnBox, type EditorFrame, type ParentCandidate, type SizeMode,
 } from './editorModel'
 import { inViewport, isAbsolute, parentLayout, readMetrics, screenBox, type Box, type LayerMetrics } from './measure'
+import { gapsAround, snapMove, snapResize, type Gap, type Guide, type Rect } from './snap'
+import type { FitRequest } from './useEditorSession'
 
 /** Where the world sits in the viewport: a frame pixel at (x, y) is drawn at (x * zoom + camera.x, y * zoom + camera.y). */
 export type Camera = { x: number; y: number; zoom: number }
@@ -38,6 +40,12 @@ export function zoomAt(camera: Camera, factor: number, point: { x: number; y: nu
 /** What the stage measured for the inspector and the nudge: the frame itself and each element asked for. */
 export type Measured = { frame: LayerMetrics | null; layers: ReadonlyMap<string, LayerMetrics> }
 
+/** Reads layers from the page on demand: each one's metrics and its box in the viewport. A layer that is not drawn is left out. */
+export type Measurer = (ids: readonly string[]) => ReadonlyMap<string, { metrics: LayerMetrics; box: Box }>
+
+/** What a move or a resize snaps to, read once when it starts: in the viewport's pixels. */
+type SnapTargets = { rects: readonly Rect[]; neighbours: readonly Rect[]; container: Rect | null }
+
 /** A box drawn on the frame: the tool, the parent it goes into (null for the frame), and whether that parent needs `position: relative` to hold it. */
 export type DrawRequest = { tool: DrawTool; parent: string | null; box: DrawnBox; relative: boolean }
 
@@ -48,7 +56,7 @@ type Gesture =
   | { kind: 'pan'; x: number; y: number; camera: Camera }
   /** `collapse` for a press on a layer of a selection of several: let go without a drag, it is selected alone. */
   | { kind: 'press'; id: string; x: number; y: number; collapse: boolean }
-  | { kind: 'move'; x: number; y: number; layers: readonly { id: string; left: number; top: number; keep: Record<string, string | null> }[] }
+  | { kind: 'move'; x: number; y: number; layers: readonly { id: string; left: number; top: number; keep: Record<string, string | null> }[]; box: Rect | null; snap: SnapTargets }
   | { kind: 'draw'; tool: DrawTool; x: number; y: number; target: DrawTarget }
   /** The Frame tool pressed beside every frame: a new frame of the design. */
   | { kind: 'frame'; x: number; y: number }
@@ -57,6 +65,7 @@ type Gesture =
   | {
     kind: 'resize'; id: string; handle: Handle; x: number; y: number
     width: number; height: number; left: number; top: number; metrics: LayerMetrics
+    box: Rect; snap: SnapTargets
   }
 
 interface EditorStageProps {
@@ -91,8 +100,12 @@ interface EditorStageProps {
   onEditText: (id: string) => void
   /** The typed words of the edited element, or null when the edit was called off. */
   onTextDone: (id: string, text: string | null) => void
-  /** Changes when the parent asks for zoom to fit. */
-  fitRequest: number
+  /** A new id when the parent asks for zoom to fit, on every frame or on the selection. */
+  fitRequest: FitRequest
+  /** Filled in by the stage: its viewport size. */
+  viewport: MutableRefObject<{ width: number; height: number }>
+  /** Filled in by the stage: reads layers from the page for commands such as group and auto layout. */
+  measurer: MutableRefObject<Measurer | null>
 }
 
 /**
@@ -103,7 +116,7 @@ interface EditorStageProps {
  * words types into them. With a drawing tool a press on the frame draws a box instead.
  */
 export function EditorStage(props: EditorStageProps) {
-  const { present, preview, others, onActivate, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest } = props
+  const { present, preview, others, onActivate, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest, viewport, measurer } = props
   const shown = preview ?? present
   const { width, height } = shown
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -120,6 +133,8 @@ export function EditorStage(props: EditorStageProps) {
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   /** Bumped to draw the stored layers again over what a called off text edit left in the page. */
   const [redraw, setRedraw] = useState(0)
+  /** What a move or a resize snapped to, and the distances around the moved box. */
+  const [guides, setGuides] = useState<{ lines: readonly Guide[]; gaps: readonly Gap[] } | null>(null)
 
   const nodeOf = useCallback((id: string) => rendererRef.current?.nodeOf(id), [])
 
@@ -131,25 +146,66 @@ export function EditorStage(props: EditorStageProps) {
   }, [shown, redraw])
 
   useLayoutEffect(() => {
-    const viewport = viewportRef.current
-    if (viewport === null) return
+    const element = viewportRef.current
+    if (element === null) return
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setViewportSize({ width: entry.contentRect.width, height: entry.contentRect.height })
+      if (!entry) return
+      const size = { width: entry.contentRect.width, height: entry.contentRect.height }
+      viewport.current = size
+      setViewportSize(size)
     })
-    observer.observe(viewport)
+    observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [viewport])
 
-  // Zoom to fit every frame on the first measured size and whenever the parent asks again.
+  const primary = selection.at(-1) ?? null
+
+  // Zoom to fit every frame on the first measured size and whenever the parent asks again;
+  // to the selection's boxes when it asks for those.
   const bounds = designBounds([shown.width === present.width && shown.height === present.height ? present : { ...present, width, height }, ...others])
   const fitted = useRef(-1)
   useLayoutEffect(() => {
-    if (viewportSize.width === 0 || fitted.current === fitRequest || bounds === null) return
-    fitted.current = fitRequest
-    onCamera(() => fitCamera(bounds, viewportSize))
-  }, [fitRequest, viewportSize, bounds, onCamera])
+    if (viewportSize.width === 0 || fitted.current === fitRequest.id || bounds === null) return
+    fitted.current = fitRequest.id
+    const origin = viewportRef.current?.getBoundingClientRect()
+    const boxes = fitRequest.to === 'selection' && origin !== undefined
+      ? selection.flatMap((id) => {
+        const box = screenBox(nodeOf(id))
+        return box === null ? [] : [inViewport(box, origin)]
+      })
+      : []
+    if (boxes.length === 0) {
+      onCamera(() => fitCamera(bounds, viewportSize))
+      return
+    }
+    const left = Math.min(...boxes.map((box) => box.left))
+    const top = Math.min(...boxes.map((box) => box.top))
+    const right = Math.max(...boxes.map((box) => box.left + box.width))
+    const bottom = Math.max(...boxes.map((box) => box.top + box.height))
+    onCamera((current) => fitCamera({
+      x: (left - current.x) / current.zoom,
+      y: (top - current.y) / current.zoom,
+      width: Math.max(1, (right - left) / current.zoom),
+      height: Math.max(1, (bottom - top) / current.zoom),
+    }, viewportSize))
+  }, [fitRequest, viewportSize, bounds, onCamera, selection, nodeOf])
 
-  const primary = selection.at(-1) ?? null
+  // Commands that need boxes from the page read them through this, at the zoom drawn now.
+  useEffect(() => {
+    measurer.current = (ids) => {
+      const origin = viewportRef.current?.getBoundingClientRect()
+      const read = new Map<string, { metrics: LayerMetrics; box: Box }>()
+      if (origin === undefined) return read
+      for (const id of ids) {
+        const node = nodeOf(id)
+        if (node instanceof Element) read.set(id, { metrics: readMetrics(node, camera.zoom), box: inViewport(node.getBoundingClientRect(), origin) })
+      }
+      return read
+    }
+    return () => {
+      measurer.current = null
+    }
+  }, [measurer, nodeOf, camera.zoom])
 
   // Measured after the frame is drawn, which the layout effect above did first.
   useLayoutEffect(() => {
@@ -270,8 +326,39 @@ export function EditorStage(props: EditorStageProps) {
     gesturePointer.current = event.pointerId
     viewportRef.current?.setPointerCapture(event.pointerId)
     const metrics = readMetrics(node, camera.zoom)
-    gesture.current = { kind: 'resize', id: primary, handle, x: event.clientX, y: event.clientY, width: metrics.width, height: metrics.height, left: metrics.left, top: metrics.top, metrics }
+    const origin = viewportRef.current?.getBoundingClientRect()
+    const box = origin === undefined ? node.getBoundingClientRect() : inViewport(node.getBoundingClientRect(), origin)
+    gesture.current = {
+      kind: 'resize', id: primary, handle, x: event.clientX, y: event.clientY, width: metrics.width, height: metrics.height, left: metrics.left, top: metrics.top, metrics,
+      box, snap: snapTargets([primary]),
+    }
   }
+
+  /**
+   * What layers that move or resize snap to: the layers beside them, the layer that holds
+   * them, the active frame and the design's other frames, all as they stand when the
+   * gesture starts. The neighbours and the holder also give the distances shown.
+   */
+  function snapTargets(ids: readonly string[]): SnapTargets {
+    const origin = viewportRef.current?.getBoundingClientRect()
+    const host = hostRef.current
+    const [first] = ids
+    if (origin === undefined || host === null || first === undefined) return { rects: [], neighbours: [], container: null }
+    const moving = new Set(ids)
+    const view = (node: Node | undefined | null) => {
+      const box = node instanceof Element ? node.getBoundingClientRect() : null
+      return box === null ? null : inViewport(box, origin)
+    }
+    const neighbours = siblingsOf(present.tree, first).filter((id) => !moving.has(id)).flatMap((id) => view(nodeOf(id)) ?? [])
+    const parent = parentOf(present.tree, first)
+    const frame = view(host)
+    const container = parent === null ? frame : view(nodeOf(parent))
+    const frames = viewportRef.current === null ? [] : Array.from(viewportRef.current.querySelectorAll('[data-editor-frame]')).flatMap((node) => (node === host ? [] : view(node) ?? []))
+    return { rects: [...neighbours, ...(container === null ? [] : [container]), ...(frame === null || frame === container ? [] : [frame]), ...frames], neighbours, container }
+  }
+
+  /** Snapping is on unless Cmd (Ctrl elsewhere) is held during the gesture. */
+  const snapping = (event: { metaKey: boolean; ctrlKey: boolean }) => !event.metaKey && !event.ctrlKey
 
   function pointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const editing = editingText === null ? undefined : nodeOf(editingText)
@@ -280,6 +367,8 @@ export function EditorStage(props: EditorStageProps) {
     // A field still being typed in takes its value on blur, before the press does anything.
     if (document.activeElement instanceof HTMLElement && document.activeElement !== editing) document.activeElement.blur()
     event.preventDefault()
+    // The keys follow the press: the stage takes focus, so the editor's keys reach it beside the chat too.
+    viewportRef.current?.focus({ preventScroll: true })
     if (gesturePointer.current !== null) return
     gesturePointer.current = event.pointerId
     viewportRef.current?.setPointerCapture(event.pointerId)
@@ -414,7 +503,13 @@ export function EditorStage(props: EditorStageProps) {
           const layer = present.tree.layers[id]
           return [{ id, left: metrics.left, top: metrics.top, keep: pinnedSize(readStyle(layer?.kind === 'element' ? layer.attrs.style ?? '' : ''), metrics) }]
         })
-        gesture.current = { kind: 'move', x: current.x, y: current.y, layers }
+        const origin = viewportRef.current?.getBoundingClientRect()
+        const boxes = origin === undefined ? [] : layers.flatMap(({ id }) => {
+          const box = screenBox(nodeOf(id))
+          return box === null ? [] : [inViewport(box, origin)]
+        })
+        const box = boxes.length === 0 ? null : unionOf(boxes)
+        gesture.current = { kind: 'move', x: current.x, y: current.y, layers, box, snap: snapTargets(layers.map((layer) => layer.id)) }
       } else {
         // A layer its parent's layout places takes a new place among its siblings. Of several, the
         // selected ones beside it that the layout places too go along, words included; the rest
@@ -434,9 +529,18 @@ export function EditorStage(props: EditorStageProps) {
     }
     if (current.kind === 'move') {
       if (current.layers.length === 0) return
+      let [moveX, moveY] = [dx, dy]
+      if (current.box !== null) {
+        const raw = { ...current.box, left: current.box.left + dx, top: current.box.top + dy }
+        const snapped = snapping(event) ? snapMove(raw, current.snap.rects) : { dx: 0, dy: 0, guides: [] }
+        moveX += snapped.dx
+        moveY += snapped.dy
+        const moved = { ...current.box, left: current.box.left + moveX, top: current.box.top + moveY }
+        setGuides({ lines: snapped.guides, gaps: gapsAround(moved, current.snap.neighbours, current.snap.container, camera.zoom) })
+      }
       const shift = (from: number, by: number) => `${Math.round(from + by / camera.zoom)}px`
       const tree = current.layers.reduce<CanvasLayerTree>(
-        (next, layer) => setLayerStyle(next, layer.id, { left: shift(layer.left, dx), top: shift(layer.top, dy), ...layer.keep }).tree,
+        (next, layer) => setLayerStyle(next, layer.id, { left: shift(layer.left, moveX), top: shift(layer.top, moveY), ...layer.keep }).tree,
         present.tree,
       )
       onPreview({ ...present, tree })
@@ -465,15 +569,23 @@ export function EditorStage(props: EditorStageProps) {
       setDrop({ line: target.line, ghosts })
       return
     }
-    // Resize: the border box follows the pointer; what CSS stores is that less padding and border on a content box.
-    const { metrics, handle } = current
-    const zoomed = { x: dx / camera.zoom, y: dy / camera.zoom }
+    // Resize: the border box follows the pointer, snapped by its dragged edges; what CSS
+    // stores is that less padding and border on a content box.
+    const { metrics, handle, box } = current
     const east = handle.includes('e')
     const west = handle.includes('w')
     const south = handle.includes('s')
     const north = handle.includes('n')
-    const width = Math.max(1, current.width + (east ? zoomed.x : west ? -zoomed.x : 0))
-    const height = Math.max(1, current.height + (south ? zoomed.y : north ? -zoomed.y : 0))
+    const right = box.left + box.width + (east ? dx : 0)
+    const bottom = box.top + box.height + (south ? dy : 0)
+    const raw = { left: box.left + (west ? dx : 0), top: box.top + (north ? dy : 0), width: 0, height: 0 }
+    const dragged = { ...raw, width: Math.max(1, right - raw.left), height: Math.max(1, bottom - raw.top) }
+    // A layer the layout places keeps its left and top edge, so only a placed layer snaps those.
+    const edges = { x: east ? 'right' as const : west && metrics.absolute ? 'left' as const : null, y: south ? 'bottom' as const : north && metrics.absolute ? 'top' as const : null }
+    const snapped = snapping(event) ? snapResize(dragged, edges, current.snap.rects) : { rect: dragged, guides: [] }
+    setGuides({ lines: snapped.guides, gaps: gapsAround(snapped.rect, current.snap.neighbours, current.snap.container, camera.zoom) })
+    const width = Math.max(1, (east || west ? snapped.rect.width : box.width) / camera.zoom)
+    const height = Math.max(1, (north || south ? snapped.rect.height : box.height) / camera.zoom)
     const patch: Record<string, string | null> = {}
     if (east || west) Object.assign(patch, sizePatch('fixed', 'width', metrics.parent, width - metrics.extraX))
     if (north || south) Object.assign(patch, sizePatch('fixed', 'height', metrics.parent, height - metrics.extraY))
@@ -489,6 +601,7 @@ export function EditorStage(props: EditorStageProps) {
     const current = gesture.current
     gesture.current = null
     setPanning(false)
+    setGuides(null)
     if (current === null) return
     if (!commit) {
       setDrop(null)
@@ -558,6 +671,7 @@ export function EditorStage(props: EditorStageProps) {
       onPointerLeave={() => onHover(null)}
       onDoubleClick={doubleClick}
       data-canvas-editor-stage=""
+      tabIndex={-1}
     >
       <div className="absolute top-0 left-0 origin-top-left" style={{ transform }}>
         {/* The agent's colours stay as drawn; the hairline keeps a frame the colour of the stage visible. */}
@@ -604,6 +718,23 @@ export function EditorStage(props: EditorStageProps) {
             )}
           </>
         )}
+        {guides === null ? null : (
+          <>
+            {guides.lines.map((line) => (
+              <div
+                key={`${line.axis}:${line.at}`}
+                data-editor-guide={line.axis}
+                className="absolute bg-danger"
+                style={line.axis === 'x'
+                  ? { left: line.at - 0.5, top: line.from, width: 1, height: line.to - line.from }
+                  : { left: line.from, top: line.at - 0.5, width: line.to - line.from, height: 1 }}
+              />
+            ))}
+            {guides.gaps.map((gap) => (
+              <GapMark key={`${gap.axis}:${gap.from}:${gap.at}`} gap={gap} />
+            ))}
+          </>
+        )}
         {single === undefined || drop !== null ? null : (
           <>
             {HANDLES.map((handle) => (
@@ -629,6 +760,30 @@ export function EditorStage(props: EditorStageProps) {
       </div>
     </div>
   )
+}
+
+/** A distance between a moved box and what is beside it: a thin line with its length in frame pixels. */
+function GapMark({ gap }: { gap: Gap }) {
+  const length = gap.to - gap.from
+  const across = gap.axis === 'x'
+  return (
+    <div data-editor-gap="" className="absolute" style={across ? { left: gap.from, top: gap.at, width: length, height: 0 } : { left: gap.at, top: gap.from, width: 0, height: length }}>
+      <div className="absolute bg-danger" style={across ? { left: 0, right: 0, top: -0.5, height: 1 } : { top: 0, bottom: 0, left: -0.5, width: 1 }} />
+      <span
+        className="absolute rounded-[4px] bg-danger px-1 py-px text-meta font-medium whitespace-nowrap text-on-primary tabular-nums"
+        style={{ left: across ? '50%' : 6, top: across ? 6 : '50%', transform: across ? 'translateX(-50%)' : 'translateY(-50%)' }}
+      >
+        {gap.value}
+      </span>
+    </div>
+  )
+}
+
+/** The box around several boxes. */
+function unionOf(boxes: readonly Rect[]): Rect {
+  const left = Math.min(...boxes.map((box) => box.left))
+  const top = Math.min(...boxes.map((box) => box.top))
+  return { left, top, width: Math.max(...boxes.map((box) => box.left + box.width)) - left, height: Math.max(...boxes.map((box) => box.top + box.height)) - top }
 }
 
 /** Tags a drawn box never goes into: a picture, a line, a break and the parts of a table that hold only rows and cells. */

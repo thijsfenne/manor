@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { onDesignOpenRequest } from './canvas/designPanelStore'
 import { AnimatePresence } from 'motion/react'
 import {
   NEW_SINGLE_CHAT_DEFAULT,
@@ -703,6 +704,8 @@ function Workspace({
       consumeCanvasAttention(chatId)
     }
   }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasDesigns, phone, showRightPanelFor])
+  // Open on a design card in the transcript brings up the chat's Design panel, which then opens the design.
+  useEffect(() => onDesignOpenRequest((chatId) => showRightPanelFor(chatId, 'canvas')), [showRightPanelFor])
 
   const onOpenFile = (path: string) => {
     if (open !== null) openFileFor(open, path)

@@ -321,6 +321,8 @@ export interface ActiveTurn {
   ranWritingShell?: true
   /** Set by `deliver_file`: a handed-over file is a visible result, so the turn is not silent. */
   deliveredFile?: boolean
+  /** The designs `recordDesignChange` has already noted for this turn. */
+  changedDesigns?: Set<string>
   /** See `TurnRequest.reactTarget`. */
   reactTarget?: string
   /** Set by `react`: the badge on the user's message is a visible answer, alone or beside text. */

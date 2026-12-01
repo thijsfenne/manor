@@ -1,4 +1,4 @@
-import { MAX_SESSION_DIFF_FILES, type AgentConfig, type Chat, type Routine, type ThreadEvent } from '@manor/contracts'
+import { MAX_SESSION_DIFF_FILES, ThreadEventSchema, type AgentConfig, type Chat, type Routine, type ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import {
   activityOf,
@@ -10,6 +10,7 @@ import {
   createListedState,
   emptyThread,
   emptyWorkspace,
+  endedQuietly,
   failedFilesStill,
   finishedSilent,
   reduce,
@@ -1012,6 +1013,37 @@ describe('delivered files', () => {
     ])
     expect(turns[0]?.answer.map((reply) => reply.text)).toEqual(['Here it is.'])
     expect(finishedSilent(turns[1]!)).toBe(false)
+  })
+
+  it('lists each design a turn changed once, in first-change order, also after a reload', () => {
+    const change = (id: string, ts: number, designId: string): ThreadEvent =>
+      ({ id, ts, type: 'canvas_design_change', turnId: 't1', agentId: 'smith', designId })
+    const events: ThreadEvent[] = [
+      { id: 'u', ts: 1, type: 'user_message', text: 'draw it', mentions: [] },
+      change('d1', 2, 'A'),
+      change('d2', 3, 'B'),
+      change('d3', 4, 'A'),
+      { id: 'r', ts: 5, type: 'turn_result', turnId: 't1', agentId: 'smith' },
+    ]
+    const turnsOf = (list: ThreadEvent[], kind?: Chat['kind']) =>
+      rowsOf({ ...emptyThread, events: list }, kind).filter((row) => row.kind === 'turn')
+
+    // Event by event, as the events land live: an earlier projection keeps what it said.
+    const first = events.slice(0, 2)
+    const before = turnsOf(first)[0]!
+    expect(turnsOf(events).map((turn) => turn.designs)).toEqual([['A', 'B']])
+    expect(before.designs).toEqual(['A'])
+    // As a reload does: the stored list, read anew.
+    const stored = ThreadEventSchema.array().parse(JSON.parse(JSON.stringify(events)))
+    expect(turnsOf(stored).map((turn) => turn.designs)).toEqual([['A', 'B']])
+
+    // The design is the turn's only output, so the turn still stands.
+    for (const kind of [undefined, 'dm'] as const) {
+      const [turn] = turnsOf(stored, kind)
+      expect(turn?.answer).toEqual([])
+      expect(finishedSilent(turn!)).toBe(false)
+      expect(endedQuietly({ ...turn!, quiet: true })).toBe(false)
+    }
   })
 
   // A goal Session's turn delivered, asked, and went on for an hour after the answer: its

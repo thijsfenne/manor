@@ -11,6 +11,7 @@ import { BrowserPreview } from '../BrowserPreview'
 import { SimulatorFloat } from '../SimulatorPanel'
 import { ExternalLinkProvider } from '../ExternalLink'
 import { ConnectCardProvider } from '../ConnectCards'
+import { DesignCardProvider } from '../../canvas/DesignChangeCards'
 import { chatHelperFlags } from '../../chatHelpers'
 import { chatRailItems, offersSideChat, type RailItem } from '../RightRail'
 import { WorkspaceHeader } from '../WorkspaceHeader'
@@ -532,6 +533,16 @@ export function StageChatPane({
   return (
   <ExternalLinkProvider open={openWebsiteUrl} chatId={chat.id} picksPageContext={hasOwnBrowserPanel(chat, kit.stage.roomThreadOf(chat.id) !== undefined)}>
   <ConnectCardProvider chatId={chat.id} open={manor.openConnectCard} connected={status === 'live'}>
+  <DesignCardProvider
+    chatId={chat.id}
+    designs={workspace.canvasDesigns[chat.id]}
+    overview={workspace.canvasOverview}
+    projects={workspace.projects}
+    bodies={workspace.canvasBodies}
+    connected={status === 'live'}
+    getDesign={manor.canvas.getDesign}
+    getOverview={manor.canvas.getOverview}
+  >
   <DiffReviewContext.Provider value={phone ? undefined : reviewerFor(chat.id)}>
   <AnnotateImageContext.Provider value={chat.kind === 'pair' ? undefined : annotateImageFor(chat.id)}>
   <ChatPane
@@ -628,6 +639,7 @@ export function StageChatPane({
   />
   </AnnotateImageContext.Provider>
   </DiffReviewContext.Provider>
+  </DesignCardProvider>
   </ConnectCardProvider>
   </ExternalLinkProvider>
   )

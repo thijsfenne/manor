@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ArrowDown02Icon, ArrowHorizontalIcon, ArrowRight02Icon, ArrowVerticalIcon, TextAlignCenterIcon, TextAlignLeftIcon, TextAlignRightIcon } from '@hugeicons/core-free-icons'
+import { toast } from '../../notices'
+import { ArrowDown02Icon, ArrowHorizontalIcon, ArrowRight02Icon, ArrowVerticalIcon, MinusSignIcon, PlusSignIcon, TextAlignCenterIcon, TextAlignLeftIcon, TextAlignRightIcon } from '@hugeicons/core-free-icons'
 import type { CanvasLayerTree } from '@manor/canvas'
 import { CANVAS_NEW_FRAME } from '@manor/contracts'
 import { Icon } from '../../components/Icon'
+import { Button } from '../../components/ui/Button'
+import { IconButton } from '../../components/ui/IconButton'
 import { Select } from '../../components/ui/Select'
 import { alignmentCell, alignmentPatch, frameSide, frameTitle, readColor, readSizeMode, sizePatch, type Axis, type SizeMode } from './editorModel'
 import { ChoiceRow, ColorField, MIXED, NumberField, Section, TextField } from './fields'
@@ -65,16 +68,22 @@ interface InspectorProps {
   /** A new name or size for the frame, already checked. */
   onFrame: (change: { title: string } | { width: number } | { height: number }) => void
   onText: (id: string, text: string) => void
+  /** Auto layout for the targets and its removal, as Shift+A and Alt+Shift+A give them. */
+  onAutoLayout: () => void
+  onRemoveAutoLayout: () => void
+  /** Saves the active frame as a PNG at a scale of 1, 2 or 3. */
+  onExport: (scale: number) => Promise<void>
 }
 
 /**
  * The selected layers' properties as the browser computed them, written back as inline
  * style the same allowlists check as an agent's HTML. Only what a static frame may hold is
- * offered: size and place, flex, corners, fill, border, opacity and type. With several
+ * offered: place, size and auto layout (flex), opacity and corners, fill, stroke, type and
+ * export. With several
  * layers selected a field shows what they share, Mixed where they differ, and a typed value
  * goes to all of them; what reads one layer alone, such as its words, stands down.
  */
-export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFrameStyle, onPreviewStyle, onPreviewFrameStyle, onFrame, onText }: InspectorProps) {
+export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFrameStyle, onPreviewStyle, onPreviewFrameStyle, onFrame, onText, onAutoLayout, onRemoveAutoLayout, onExport }: InspectorProps) {
   if (targets.length === 0) {
     const [own] = metrics ?? []
     return (
@@ -90,6 +99,7 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
           </div>
         </Section>
         {own === undefined ? null : <FillSection metrics={[own]} onStyle={onFrameStyle} onPreview={onPreviewFrameStyle} />}
+        <ExportSection onExport={onExport} />
       </>
     )
   }
@@ -142,13 +152,16 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
 
   return (
     <>
-      <Section title="Layout">
-        {allAbsolute ? (
+      {allAbsolute ? (
+        <Section title="Position">
           <div className="grid grid-cols-2 gap-2">
             <NumberField label="X" prefix="X" {...number((each) => each.left)} onCommit={(value) => onStyle({ left: px(value), right: null, inset: null })} />
             <NumberField label="Y" prefix="Y" {...number((each) => each.top)} onCommit={(value) => onStyle({ top: px(value), bottom: null, inset: null })} />
           </div>
-        ) : null}
+        </Section>
+      ) : null}
+
+      <Section title="Layout">
         {(['width', 'height'] as const).map((axis) => {
           const mode = same(metrics.map((_, index) => modeOf(axis, index)))
           const measured = (each: LayerMetrics) => (axis === 'width' ? each.width : each.height)
@@ -174,19 +187,16 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
             </div>
           )
         })}
-        <div className="grid grid-cols-2 gap-2">
-          <NumberField label="Horizontal padding" prefix={<Icon icon={ArrowHorizontalIcon} size={12} />} {...number((each) => each.paddingX)} min={0} onCommit={(value) => onStyle({ 'padding-left': px(value), 'padding-right': px(value) })} />
-          <NumberField label="Vertical padding" prefix={<Icon icon={ArrowVerticalIcon} size={12} />} {...number((each) => each.paddingY)} min={0} onCommit={(value) => onStyle({ 'padding-top': px(value), 'padding-bottom': px(value) })} />
+        <div className="flex h-6 items-center justify-between">
+          <h4 className={`m-0 text-label ${allFlex ? 'text-text' : 'text-dim'}`}>Auto layout</h4>
+          <IconButton
+            icon={allFlex ? MinusSignIcon : PlusSignIcon}
+            iconSize={13}
+            size={24}
+            label={allFlex ? 'Remove auto layout (⌥⇧A)' : 'Add auto layout (⇧A)'}
+            onClick={allFlex ? onRemoveAutoLayout : onAutoLayout}
+          />
         </div>
-      </Section>
-
-      <Section
-        title="Flex"
-        action={allFlex
-          ? { kind: 'remove', label: 'Remove flex', onClick: () => onStyle({ display: null, 'flex-direction': null, gap: null, 'justify-content': null, 'align-items': null }) }
-          // A target that is flex already keeps its own display, inline or not.
-          : { kind: 'add', label: 'Add flex', onClick: () => onStyle((index): Patch => (metricsAt(index).flex ? {} : { display: 'flex' })) }}
-      >
         {allFlex ? (
           <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
             <div role="group" aria-label="Alignment" className="grid grid-cols-3 grid-rows-3 place-items-center rounded-md bg-field p-1" style={{ height: 64 }}>
@@ -218,41 +228,44 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
               <NumberField label="Gap" prefix="Gap" {...number((each) => each.gap)} min={0} onCommit={(value) => onStyle({ gap: px(value) })} />
             </div>
           </div>
-        ) : undefined}
+        ) : null}
+        <div className="grid grid-cols-2 gap-2">
+          <NumberField label="Horizontal padding" prefix={<Icon icon={ArrowHorizontalIcon} size={12} />} {...number((each) => each.paddingX)} min={0} onCommit={(value) => onStyle({ 'padding-left': px(value), 'padding-right': px(value) })} />
+          <NumberField label="Vertical padding" prefix={<Icon icon={ArrowVerticalIcon} size={12} />} {...number((each) => each.paddingY)} min={0} onCommit={(value) => onStyle({ 'padding-top': px(value), 'padding-bottom': px(value) })} />
+        </div>
       </Section>
 
-      <Section title="Radius">
-        <NumberField label="Corner radius" prefix="R" {...number((each) => each.radius)} min={0} onCommit={(value) => onStyle({ 'border-radius': value === 0 ? null : px(value) })} />
+      <Section title="Appearance">
+        <div className="grid grid-cols-2 gap-2">
+          <NumberField label="Opacity" {...number((each) => each.opacity * 100)} min={0} max={100} suffix="%" onCommit={(value) => onStyle({ opacity: value >= 100 ? null : String(Math.round(value) / 100) })} />
+          <NumberField label="Corner radius" prefix="R" {...number((each) => each.radius)} min={0} onCommit={(value) => onStyle({ 'border-radius': value === 0 ? null : px(value) })} />
+        </div>
       </Section>
 
       <FillSection metrics={metrics} onStyle={onStyle} onPreview={onPreviewStyle} />
 
       <Section
-        title="Border"
+        title="Stroke"
         action={bordered
-          ? { kind: 'remove', label: 'Remove border', onClick: () => onStyle({ border: null, 'border-width': null, 'border-style': null, 'border-color': null }) }
-          : { kind: 'add', label: 'Add border', onClick: () => onStyle({ border: `1px solid ${NEW_COLOUR}` }) }}
+          ? { kind: 'remove', label: 'Remove stroke', onClick: () => onStyle({ border: null, 'border-width': null, 'border-style': null, 'border-color': null }) }
+          : { kind: 'add', label: 'Add stroke', onClick: () => onStyle({ border: `1px solid ${NEW_COLOUR}` }) }}
       >
         {bordered ? (
           // Width and colour are set on their own, so a dashed line stays dashed and each layer keeps what was not typed.
           // Of several, a layer without a border gets a solid one with the width, or the field would stay on Mixed.
           <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
-            <NumberField label="Border width" {...number((each) => each.borderWidth)} min={0} suffix="px" onCommit={(value) => onStyle((index) => ({
+            <NumberField label="Stroke width" {...number((each) => each.borderWidth)} min={0} suffix="px" onCommit={(value) => onStyle((index) => ({
               'border-width': px(value),
               ...(metricsAt(index).borderWidth === 0 ? { 'border-style': 'solid' } : {}),
             }))} />
             <ColorField
-              label="Border"
+              label="Stroke"
               value={same(metrics.map(borderHex))}
               onCommit={(hex) => onStyle({ 'border-color': hex })}
               onPreview={(hex) => onPreviewStyle({ 'border-color': hex })}
             />
           </div>
         ) : undefined}
-      </Section>
-
-      <Section title="Opacity">
-        <NumberField label="Opacity" {...number((each) => each.opacity * 100)} min={0} max={100} suffix="%" onCommit={(value) => onStyle({ opacity: value >= 100 ? null : String(Math.round(value) / 100) })} />
       </Section>
 
       {holdsWords ? (
@@ -287,6 +300,8 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
           />
         </Section>
       ) : null}
+
+      <ExportSection onExport={onExport} />
     </>
   )
 }
@@ -310,6 +325,37 @@ function FillSection({ metrics, onStyle, onPreview }: { metrics: readonly LayerM
           <ColorField label="Fill" value={same(metrics.map((each) => (hasFill(each) ? readColor(each.background)?.hex ?? null : null)))} onCommit={(hex) => onStyle({ 'background-color': hex })} onPreview={(hex) => onPreview({ 'background-color': hex })} />
         </>
       ) : undefined}
+    </Section>
+  )
+}
+
+const SCALES = [
+  { value: '1', label: '1x' },
+  { value: '2', label: '2x' },
+  { value: '3', label: '3x' },
+] as const
+
+/** The active frame as a PNG, at the scale picked. */
+function ExportSection({ onExport }: { onExport: (scale: number) => Promise<void> }) {
+  const [scale, setScale] = useState<(typeof SCALES)[number]['value']>('2')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Section title="Export">
+      <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
+        <Select label="Export scale" value={scale} options={SCALES} onChange={setScale} className="h-7" />
+        <Button
+          size="compact"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true)
+            onExport(Number(scale))
+              .catch((error: unknown) => toast.error(`The frame was not exported: ${error instanceof Error ? error.message : 'it could not be drawn'}.`))
+              .finally(() => setBusy(false))
+          }}
+        >
+          Export frame
+        </Button>
+      </div>
     </Section>
   )
 }

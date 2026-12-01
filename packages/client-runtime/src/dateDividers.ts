@@ -53,7 +53,7 @@ function messageTime(row: Row, mode: DateDividerMode, now: number): number | und
     const shows = mode === 'days'
       || row.tail.some(standsInDm)
       || (row.live?.state === 'running' && row.segments.some(dmLiveCard))
-      || (row.files?.length ?? 0) > 0 || (row.connects?.length ?? 0) > 0 || row.fileWrites !== undefined || row.sessionLinks !== undefined
+      || (row.files?.length ?? 0) > 0 || (row.connects?.length ?? 0) > 0 || row.designs !== undefined || row.fileWrites !== undefined || row.sessionLinks !== undefined
     return shows ? row.startedAt : undefined
   }
   if (row.kind !== 'event' || row.event.type !== 'user_message') return undefined

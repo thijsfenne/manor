@@ -210,6 +210,134 @@ export function insertLayer(tree: CanvasLayerTree, parent: string | null, drawn:
   return { tree: { roots: holder === null ? [...tree.roots, id] : tree.roots, layers }, id, text, dropped: [...style.dropped, ...dropped] }
 }
 
+/** A layer's box among its siblings, in the parent's pixels. */
+export type LayerBox = { left: number; top: number; width: number; height: number }
+
+const PIXELS = /^(-?(?:\d+(?:\.\d+)?|\.\d+))px$|^0$/
+
+/** A declared inset in pixels, or null when it is written another way. */
+function pixelsOf(value: string) {
+  const match = PIXELS.exec(value)
+  return match === null ? null : Number(match[1] ?? 0)
+}
+
+const asPixels = (value: number) => `${Math.round(value * 100) / 100}px`
+
+/** The style of layer `id` when it is an element positioned absolutely, else null. */
+function absoluteStyle(tree: CanvasLayerTree, id: string) {
+  const layer = findLayer(tree, id)
+  if (layer.kind !== 'element') return null
+  const declarations = readStyle(layer.attrs.style ?? '')
+  return declarations.get('position') === 'absolute' ? declarations : null
+}
+
+/** Levels from layer `id` down to the deepest layer it holds, itself included. */
+function heightOf(tree: CanvasLayerTree, id: string): number {
+  const layer = findLayer(tree, id)
+  return layer.kind === 'text' ? 1 : layer.children.reduce((height, child) => Math.max(height, heightOf(tree, child) + 1), 1)
+}
+
+/**
+ * A new tree in which a new `div` holds the layers `ids`, which must stand side by side. It
+ * takes the place of the first of them and keeps their order. With a box for each of them,
+ * the group is positioned absolutely around the boxes, and each of them that is absolute
+ * keeps its place on screen; without, the group has no position. `style` comes on top and
+ * passes the same allowlists as an agent's HTML. `id` is the group; `dropped` says what was
+ * left out.
+ */
+export function groupLayers(
+  tree: CanvasLayerTree,
+  ids: readonly string[],
+  options: { boxes?: Readonly<Record<string, LayerBox>>; style?: Readonly<Record<string, string>>; name?: string; newId?: () => string } = {},
+) {
+  const [first] = ids
+  if (first === undefined) throw new Error('There are no layers to group.')
+  for (const picked of ids) findLayer(tree, picked)
+  const parent = parentOf(tree, first)
+  if (ids.some((picked) => parentOf(tree, picked) !== parent)) throw new Error('Only layers side by side can be grouped.')
+  const siblings = siblingsOf(tree, first)
+  const picked = new Set(ids)
+  const children = siblings.filter((sibling) => picked.has(sibling))
+  let depth = 1 + Math.max(...children.map((child) => heightOf(tree, child)))
+  for (let above = parent; above !== null; above = parentOf(tree, above)) depth += 1
+  if (depth > CANVAS_LIMITS.depth) throw new Error(`A frame is nested at most ${CANVAS_LIMITS.depth} levels deep.`)
+  if (Object.keys(tree.layers).length + 1 > CANVAS_LIMITS.layers) throw new Error(`A frame holds at most ${CANVAS_LIMITS.layers} layers.`)
+
+  const boxes = new Map(Object.entries(options.boxes ?? {}))
+  const measured = children.flatMap((child) => {
+    const box = boxes.get(child)
+    return box === undefined ? [] : [{ child, box }]
+  })
+  let origin: { left: number; top: number } | null = null
+  let placed: Record<string, string> = {}
+  if (measured.length === children.length) {
+    const left = Math.min(...measured.map(({ box }) => box.left))
+    const top = Math.min(...measured.map(({ box }) => box.top))
+    const width = Math.max(...measured.map(({ box }) => box.left + box.width)) - left
+    const height = Math.max(...measured.map(({ box }) => box.top + box.height)) - top
+    origin = { left, top }
+    placed = { position: 'absolute', left: asPixels(left), top: asPixels(top), width: asPixels(width), height: asPixels(height) }
+  }
+
+  const base = patchStyle('', placed)
+  const style = patchStyle(base.style, options.style ?? {})
+  const { attrs, dropped } = sanitizeAttributes('div', { 'data-name': options.name ?? 'Group', ...(style.style === '' ? {} : { style: style.style }) })
+  const id = claimId(new Set(Object.keys(tree.layers)), options.newId ?? newLayerId)
+  const order = siblings.filter((sibling) => !picked.has(sibling))
+  order.splice(siblings.findIndex((sibling) => picked.has(sibling)), 0, id)
+  // The order is set while the layers still have their parent, which `withSiblings` finds through `first`.
+  const reordered = withSiblings(tree, first, order)
+  let grouped: CanvasLayerTree = {
+    roots: reordered.roots,
+    layers: { ...reordered.layers, [id]: { id, kind: 'element', tag: 'div', attrs, children } },
+  }
+
+  if (origin !== null) {
+    for (const { child, box } of measured) {
+      const declared = absoluteStyle(tree, child)
+      if (declared === null) continue
+      // The declared value keeps a margin out of the sum; the box stands in when there is none in pixels.
+      const moved = (side: 'left' | 'top', by: number) => {
+        const held = pixelsOf(declared.get(side) ?? '')
+        return asPixels((held ?? box[side]) - by)
+      }
+      grouped = setLayerStyle(grouped, child, { left: moved('left', origin.left), top: moved('top', origin.top) }).tree
+    }
+  }
+  return { tree: grouped, id, dropped: [...base.dropped, ...style.dropped, ...dropped] }
+}
+
+/** A declared inset moved by `offset` pixels; a missing one counts as 0. */
+function shiftedInset(value: string | undefined, offset: number) {
+  if (value === undefined || value === 'auto') return asPixels(offset)
+  const pixels = pixelsOf(value)
+  return pixels === null ? `calc(${value} + ${asPixels(offset)})` : asPixels(pixels + offset)
+}
+
+/**
+ * A new tree in which the layers that element `id` holds stand in its place, and the element
+ * is gone. `offset` is where the element stood in its parent: each of them that is positioned
+ * absolutely moves by it. `children` are their ids.
+ */
+export function ungroupLayer(tree: CanvasLayerTree, id: string, offset?: { left: number; top: number }) {
+  const layer = findLayer(tree, id)
+  if (layer.kind !== 'element' || layer.children.length === 0 || layer.children.some((child) => findLayer(tree, child).kind === 'text')) {
+    throw new Error('Only a layer that holds other layers can be ungrouped.')
+  }
+  const { children } = layer
+  const reordered = withSiblings(tree, id, siblingsOf(tree, id).flatMap((sibling) => (sibling === id ? children : [sibling])))
+  const { [id]: _, ...layers } = reordered.layers
+  let ungrouped: CanvasLayerTree = { roots: reordered.roots, layers }
+  if (offset !== undefined) {
+    for (const child of children) {
+      const declared = absoluteStyle(ungrouped, child)
+      if (declared === null) continue
+      ungrouped = setLayerStyle(ungrouped, child, { left: shiftedInset(declared.get('left'), offset.left), top: shiftedInset(declared.get('top'), offset.top) }).tree
+    }
+  }
+  return { tree: ungrouped, children: [...children] }
+}
+
 /**
  * A tree from outside the importer, such as a frame the user edited by hand, with every
  * attribute and style passed through the same allowlists as an agent's HTML. Run it on a

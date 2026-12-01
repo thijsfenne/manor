@@ -2063,6 +2063,15 @@ export const FileDeliveryEventSchema = z.object({
   file: DeliveredFileSchema,
 })
 
+/** A design a turn wrote or changed, once per design per turn. Shown as a card under the turn's answer. */
+export const CanvasDesignChangeEventSchema = z.object({
+  ...eventBase,
+  type: z.literal('canvas_design_change'),
+  agentId: z.string(),
+  turnId: z.string(),
+  designId: z.string().min(1).max(200),
+})
+
 /** Terminal state for Discard, plus submitted events written before durable claims existed. */
 export const OutboundDraftClosedEventSchema = z.object({
   ...eventBase,
@@ -2853,6 +2862,7 @@ const ThreadEventWireSchema = z.discriminatedUnion('type', [
   OutboundDraftSubmissionEventSchema,
   OutboundDraftReopenedEventSchema,
   FileDeliveryEventSchema,
+  CanvasDesignChangeEventSchema,
   ConnectRequestEventSchema,
   ConnectStatusEventSchema,
   ToolResultEventSchema,
