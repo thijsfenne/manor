@@ -43,7 +43,7 @@ export function ProjectSidebarToggle({ open, waiting, onToggle }: { open: boolea
       {count === null ? null : (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute -top-1 -right-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-warn-fill px-1 text-meta leading-none font-medium text-bg tabular-nums"
+          className="pointer-events-none absolute top-0 right-0 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-warn-fill px-[3px] text-meta leading-none font-medium text-bg tabular-nums"
         >
           {count}
         </span>
