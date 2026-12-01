@@ -165,6 +165,8 @@ The spike's server finds `stubs/bin/tailscale` first on its PATH, a stand-in CLI
 
 `clock` works through `stubs/server-clock.mjs`, which `launch` loads into the spike's server only. The page keeps the real time, so a message sent under `clock --days-ago 12` reads as twelve days old.
 
+A message (or Manor's instruction plus message) that is a key of `mock-replies.json` in the spike HOME (`<dataDir>/home`, `dataDir` from `doctor`) gets that value as the mock's whole reply, read on every turn under `MANOR_DRIVER=mock`. `bash .cursor/skills/verify-manor/stubs/readme-screenshots.sh` remakes the README screenshots in `docs/screenshots/`: it relaunches this Session's spike fresh with the desktop-browser stub in dark mode, copies `stubs/readme-replies.json` there, seeds eight flat agents with `stubs/readme-roster.mjs` (Marlow and Juno pinned), then stages the Marlow DM, a `Website relaunch` project thread with two Sessions and a standalone Session at 1440×900.
+
 `node .cursor/skills/verify-manor/stubs/dm-files-fixture.mjs /tmp/<folder>` writes sample pictures, PDFs, markdown, a data file, an HTML page and (with ffmpeg) a short video to attach or deliver; see `features/dm-files.md`.
 
 `session-daemon.mjs` is started by `launch` and holds one Playwright page. Do not start it by hand.

@@ -1,5 +1,6 @@
 import { REASONING_LIMIT, apiPricedInputEquivalent, modelTextOf, type AgentConfig, type AttachedMcpServer, type Driver, type LiveSessionEvent, type LiveSessionInfo, type MailLabel, type ProviderUsage, type RuntimeEvent, type Usage, type TurnHandle, type TurnInput } from '@manor/contracts'
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -289,10 +290,14 @@ function mockMailTriage(input: TurnInput, queue: AsyncQueue<RuntimeEvent>, reque
  * A reply that skips the scripted run. "mock question: <text>" makes the agent ask exactly
  * that. The user's reaction notice gets a yes to a question answered on a 👍, and the quiet line
  * for any other reaction on an idle turn. Undefined for any other turn.
+ * A message (or Manor's instruction plus message) that is a key of `mock-replies.json` in the
+ * server's HOME gets that value as its whole reply, so README screenshots show a natural exchange on both sides.
  */
 function shortReplyFor(input: TurnInput): string | undefined {
   const last = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
   if (last?.type !== 'user_message') return undefined
+  const scripted = scriptedReply(last.text.trim()) ?? scriptedReply(modelTextOf(last).trim())
+  if (scripted !== undefined) return scripted
   const question = /^mock question:\s*(.+)$/is.exec(last.text.trim())
   if (question !== null) return question[1]!
   if (last.reactionTo === undefined) return undefined
@@ -300,6 +305,20 @@ function shortReplyFor(input: TurnInput): string | undefined {
   if (asked && last.reactionTo.emoji === '👍') return 'On it, doing that now.'
   // Like a real model, a turn the reaction started ends with the quiet line; a steered one carries on.
   return last.instruction?.includes(REACTION_QUIET_MARKER) === true ? REACTION_QUIET_MARKER : undefined
+}
+
+/** Only under `MANOR_DRIVER=mock`, so a single mock persona on a real install never reads the file. */
+function scriptedReply(message: string): string | undefined {
+  if (process.env.MANOR_DRIVER !== 'mock') return undefined
+  let replies: unknown
+  try {
+    replies = JSON.parse(readFileSync(path.join(homedir(), 'mock-replies.json'), 'utf8'))
+  } catch {
+    return undefined
+  }
+  if (typeof replies !== 'object' || replies === null || !Object.hasOwn(replies, message)) return undefined
+  const reply: unknown = (replies as Record<string, unknown>)[message]
+  return typeof reply === 'string' ? reply : undefined
 }
 
 /** Last thing the human said in the catch-up, so the scripted reply looks responsive. */

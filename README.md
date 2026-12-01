@@ -4,6 +4,19 @@ Manor is a desktop workspace where several AI agents, each with its own name, ch
 
 It is a Mac app for Apple Silicon. Everything stays on your Mac: the chats, the settings and the memory.
 
+![A project thread on the left reports where the work stands, while the Sessions it started run on the right](docs/screenshots/project-thread.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/agent-dm.png" alt="A direct message with Marlow, the chief of staff, who plans the week"></td>
+    <td width="50%"><img src="docs/screenshots/standalone-session.png" alt="A standalone Session that compares three venues in a table"></td>
+  </tr>
+  <tr>
+    <td>A direct message with one agent</td>
+    <td>A standalone Session, outside any project</td>
+  </tr>
+</table>
+
 ## What you get
 
 - Agents you define yourself, with a name, a role, instructions, a provider and a model.
