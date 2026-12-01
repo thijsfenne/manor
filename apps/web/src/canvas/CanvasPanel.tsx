@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react'
-import { ArrowLeft01Icon, Cancel01Icon, Delete02Icon, PencilEdit02Icon, PlusSignIcon, RedoIcon, UndoIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, Cancel01Icon, Delete02Icon, PaintBoardIcon, PencilEdit02Icon, PlusSignIcon, RedoIcon, UndoIcon } from '@hugeicons/core-free-icons'
 import { nameLayer } from '@manor/canvas'
 import type { CanvasFrame, CanvasFrameSummary, LayerQuote } from '@manor/contracts'
 import { ConfirmModal } from '../components/Confirm'
-import { Button } from '../components/ui/Button'
+import { EmptyState } from '../components/ui/EmptyState'
 import { IconButton } from '../components/ui/IconButton'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from '../components/ui/dockPanel'
 import { toast } from '../notices'
@@ -207,10 +207,12 @@ export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, 
             connected={connected}
           />
         ) : frames.length === 0 ? (
-          <div className="flex flex-col items-start gap-3">
-            <p className="m-0 text-dim">No frames yet.</p>
-            <Button size="small" disabled={!canCreate} onClick={create}>New frame</Button>
-          </div>
+          <EmptyState
+            icon={PaintBoardIcon}
+            title="No designs yet"
+            description="Design with your agents beside the chat. Ask one for a layout, or start one yourself."
+            action={{ label: 'New design', onClick: create, disabled: !canCreate }}
+          />
         ) : (
           <ul ref={list} className="m-0 flex list-none flex-col gap-1 p-0">
             {newestFirst.map((frame) => (

@@ -10,9 +10,10 @@ import {
   resetsIn,
   type LimitPace,
 } from '@manor/client-runtime/usage'
-import { ChartDecreaseIcon, ChartIncreaseIcon, DashboardSpeed01Icon } from '@hugeicons/core-free-icons'
+import { ChartDecreaseIcon, ChartIncreaseIcon, DashboardSpeed01Icon, DashboardSpeed02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '../Icon'
 import { ProviderMark } from '../ProviderMark'
+import { EmptyState } from '../ui/EmptyState'
 import { PaceMark } from './PaceMark'
 import { UsageHint } from './UsageHint'
 import { PROVIDER_PRESENTATION } from './usageProviders'
@@ -33,7 +34,14 @@ const resetMoment = (at: number) =>
 
 export function UsageLimits({ providerUsage, now }: { providerUsage: readonly ProviderUsage[]; now: number }) {
   if (providerUsage.length === 0) {
-    return <p className="m-0 text-[14px] text-muted">No provider reports subscription limits yet.</p>
+    return (
+      <EmptyState
+        icon={DashboardSpeed02Icon}
+        title="No limits yet"
+        description="No provider reports subscription limits yet."
+        className="flex-1"
+      />
+    )
   }
   return (
     <div className="flex flex-col gap-8">

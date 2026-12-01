@@ -1,5 +1,6 @@
-import { Clock01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { Clock01Icon, Globe02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import type { Chat } from '@manor/contracts'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 import { Menu, MenuItem, useMenu } from './ui/Menu'
 
@@ -45,12 +46,12 @@ export function BrowserSessionMenu({ sessions, currentId, disabled, onNew, onOpe
 
 /** The pane before any session exists: the one thing to do, and nothing else. */
 export function BrowserSessionEmpty({ disabled, onNew }: { disabled: boolean; onNew(): void }) {
-  return <div className="grid min-h-0 place-items-center px-8 text-center">
-    <div>
-      <button type="button" disabled={disabled} onClick={onNew}
-        className="cursor-pointer rounded-button-sm border border-line bg-surface-2 px-3 py-1.5 text-label text-text hover:bg-user-bg disabled:cursor-default disabled:opacity-40">
-        New session
-      </button>
-    </div>
+  return <div className="grid min-h-0">
+    <EmptyState
+      icon={Globe02Icon}
+      title="No browser session yet"
+      description="Start a session to browse with an agent beside you."
+      action={{ label: 'New session', disabled, onClick: onNew }}
+    />
   </div>
 }

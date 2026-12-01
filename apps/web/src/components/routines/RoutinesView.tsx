@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { PlusSignIcon } from '@hugeicons/core-free-icons'
+import { Clock01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import type { AgentConfig, Chat, Project, Routine, RoutineDraft, RoutineRun } from '@manor/contracts'
 import { HOME_PROJECT_ID, SINGLE_CHAT_VOICE, driverForModel } from '@manor/contracts'
 import { defaultSingleRuntime, readOffModels, runtimeOn } from '../../runtimeChoices'
@@ -26,6 +26,7 @@ import { Avatar } from '../Avatar'
 import { ProviderMark } from '../ProviderMark'
 import { Icon } from '../Icon'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
 import { RoutineDetail } from './RoutineDetailView'
 import { RoutineDialog } from './RoutineDialog'
@@ -219,18 +220,15 @@ export function RoutinesView({
       {!loaded ? (
         <p className="mx-auto mt-8 mb-0 w-full max-w-page px-8 text-[13px] text-dim">Loading scheduled work…</p>
       ) : selected === undefined ? (
-        <div id={`scheduled-page-${kind}`} role="tabpanel" aria-labelledby={`scheduled-page-tab-${kind}`} className="mx-auto w-full max-w-page px-8 pt-6 max-[720px]:px-5">
-          <div className="rounded-xl border border-dashed border-line px-6 py-12 text-center">
-            <h2 className="m-0 text-[16px] font-semibold">{kind === 'once' ? 'Nothing coming up' : 'Nothing recurring yet'}</h2>
-            <p className="mt-1.5 mb-5 text-[13px] text-muted">
-              {kind === 'once'
-                ? 'Ask an agent in a direct message to remind you or check something later.'
-                : 'Set up a prompt an agent answers on a repeating schedule.'}
-            </p>
-            <Button variant="primary" onClick={openNew}>
-              New task
-            </Button>
-          </div>
+        <div id={`scheduled-page-${kind}`} role="tabpanel" aria-labelledby={`scheduled-page-tab-${kind}`} className="mx-auto flex min-h-0 w-full max-w-page flex-1 flex-col px-8 max-[720px]:px-5">
+          <EmptyState
+            icon={Clock01Icon}
+            title={kind === 'once' ? 'Nothing coming up' : 'Nothing recurring yet'}
+            description={kind === 'once'
+              ? 'Ask an agent in a direct message to remind you or check something later.'
+              : 'Set up a prompt an agent answers on a repeating schedule.'}
+            action={{ label: 'New task', onClick: openNew }}
+          />
         </div>
       ) : (
         <div

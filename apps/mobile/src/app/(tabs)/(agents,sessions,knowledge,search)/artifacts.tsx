@@ -1,3 +1,5 @@
+import Archive02Icon from '@hugeicons/core-free-icons/Archive02Icon'
+import SearchRemoveIcon from '@hugeicons/core-free-icons/SearchRemoveIcon'
 import Search01Icon from '@hugeicons/core-free-icons/Search01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import type { MyMindArtifact } from '@manor/contracts'
@@ -5,6 +7,7 @@ import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { EmptyState } from '@/components/EmptyState'
 import { TextInput } from '@/components/TextInput'
 
 import { ConnectGate } from '@/components/ConnectGate'
@@ -61,10 +64,7 @@ function Library() {
 
   if (artifacts.status === 'none') {
     return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyTitle}>mymind is not connected</Text>
-        <Text style={styles.emptyCopy}>{artifacts.connection?.problem ?? 'Connect mymind on your Mac and your library will show up here.'}</Text>
-      </View>
+      <EmptyState icon={Archive02Icon} title="mymind is not connected" body={artifacts.connection?.problem ?? 'Connect mymind on your Mac and your library will show up here.'} />
     )
   }
 
@@ -75,7 +75,7 @@ function Library() {
 
   return (
     <ScrimFlatList
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[styles.list, (!listing || artifacts.objects.length === 0) && styles.fill]}
       data={listing ? artifacts.objects : []}
       ItemSeparatorComponent={() => <View style={styles.gap} />}
       keyboardDismissMode="on-drag"
@@ -105,7 +105,9 @@ function Library() {
       ) : !listing ? (
         <View style={styles.loading}><ActivityIndicator color={colors.muted} /></View>
       ) : (
-        <Text style={styles.note}>{artifacts.query.trim() === '' ? 'No artifacts in this view.' : `Nothing found for “${artifacts.query.trim()}”.`}</Text>
+        artifacts.query.trim() === ''
+          ? <EmptyState icon={Archive02Icon} title="No artifacts in this view" />
+          : <EmptyState icon={SearchRemoveIcon} title={`Nothing found for “${artifacts.query.trim()}”`} />
       )}
       ListFooterComponent={artifacts.loadingMore ? <View style={styles.loading}><ActivityIndicator color={colors.muted} /></View> : null}
       onEndReached={() => {
@@ -163,6 +165,7 @@ const styles = StyleSheet.create({
   search: { height: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.sm, borderRadius: radius.md, ...squircle, backgroundColor: colors.surface2, paddingHorizontal: spacing.md },
   searchInput: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 16, letterSpacing: tracking.body, paddingVertical: 0 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: 48 },
+  fill: { flexGrow: 1 },
   gap: { height: spacing.sm },
   row: { overflow: 'hidden', borderRadius: radius.md, ...squircle, backgroundColor: colors.surface },
   rowBody: { gap: 4, padding: spacing.md },
@@ -177,7 +180,4 @@ const styles = StyleSheet.create({
   note: { color: colors.muted, fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, textAlign: 'center', padding: spacing.xl },
   error: { color: colors.danger },
   loading: { padding: spacing.xl, alignItems: 'center' },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.xxl },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
-  emptyCopy: { maxWidth: 300, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, textAlign: 'center' },
 })

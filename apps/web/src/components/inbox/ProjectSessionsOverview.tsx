@@ -3,12 +3,13 @@ import { projectLettersField } from '../../projectAppearance'
 import { QUIET_PAGE_SIZE, readSessionOverviewUI, subscribeSessionOverviewUI, toggleSessionOverviewSection, updateSessionOverviewUI, type SessionOverviewSection } from '@manor/client-runtime/session-overview-ui'
 import { createPortal } from 'react-dom'
 import type { IconSvgElement } from '@hugeicons/react'
-import { AlertCircleIcon, Archive02Icon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, Undo02Icon } from '@hugeicons/core-free-icons'
+import { AlertCircleIcon, Archive02Icon, CellsIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type AgentConfig, type Project } from '@manor/contracts'
 import { isArchiveExpired, type SessionOverview, type SessionOverviewRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
 import { Icon } from '../Icon'
+import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
@@ -92,8 +93,8 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
 
   return (
     <div className={`flex min-h-0 min-w-0 flex-col overflow-y-auto ${gutter} ${compact ? 'max-h-[min(520px,70vh)] py-1.5' : 'h-full pt-2 pb-4'}`}>
-      {empty ? <p className="m-0 px-3 py-1.5 text-[13px] text-dim">No Sessions yet. A proposal you accept in the thread starts one.</p> : null}
-      {noMatch ? <p className="m-0 px-3 py-1.5 text-[13px] text-dim">No Sessions match.</p> : null}
+      {empty ? <EmptyState icon={CellsIcon} title="No Sessions yet" description="A proposal you accept in the thread starts one." /> : null}
+      {noMatch ? <EmptyState icon={SearchRemoveIcon} title="No Sessions match" /> : null}
       {empty || noMatch ? null : GROUPS.map(({ id, label, hint, icon, tone }) => {
         const rows = matches(id === 'archived' ? archived : overview[id])
         if ((id === 'archived' || id === 'background' || needle !== '') && rows.length === 0) return null

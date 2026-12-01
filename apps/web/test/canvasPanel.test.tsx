@@ -73,8 +73,9 @@ it('lists the frames newest first, each with a small preview and its size', () =
 
 it('offers a new frame where there are none yet', () => {
   render(props({ frames: [] }))
-  expect(text()).toContain('No frames yet.')
-  expect(text()).toContain('New frame')
+  expect(text()).toContain('No designs yet')
+  const offer = shown().root.find((node) => node.type === 'button' && node.children.includes('New design'))
+  expect(offer.props.disabled).toBe(false)
 })
 
 it('opens a frame on its own, fitted to the column, and goes back to the list', () => {

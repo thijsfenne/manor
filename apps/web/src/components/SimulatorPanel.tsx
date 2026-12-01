@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
-import { ArrowLeft01Icon, Cancel01Icon, Home01Icon, LoaderCircleIcon, PictureInPictureOnIcon, PowerIcon, RotateClockwiseIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, Cancel01Icon, Home01Icon, LoaderCircleIcon, PictureInPictureOnIcon, PowerIcon, RotateClockwiseIcon, SmartPhone01Icon } from '@hugeicons/core-free-icons'
 import type { SimulatorAction, SimulatorDevice, SimulatorState } from '@manor/contracts'
 import { decodeScreenConfig, encodeInput, fittedScreen, hidUsage, INPUT_TAG, nextOrientation, screenPoint, screenTurn } from '../simulatorInput'
 import { panelGroups, type SimulatorSelection } from '../simulatorDevices'
 import { Icon } from './Icon'
 import { Button } from './ui/Button'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from './ui/dockPanel'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 
 type Stream = NonNullable<SimulatorState['stream']>
@@ -245,9 +246,14 @@ function DeviceList({ state, view, selection, connected, compact }: {
   // An error about no device, or about one without a row here, shows above the list.
   const rowError = groups.some((group) => group.devices.some((device) => device.udid === state.errorUdid))
   const failure = state.error !== undefined && !rowError ? <p className="m-0 px-0.5 text-label text-danger" role="status">{state.error}</p> : null
-  const note = (text: string) => <div className="flex flex-col gap-3 px-3.5 py-6">{failure}<p className="m-0 text-dim">{text}</p></div>
-  if (view.devices.length === 0) return note('No iOS simulators found. Add one in Xcode, under Window, Devices and Simulators.')
-  if (groups.length === 0) return note('No simulators are picked for this list. Pick them in Settings, Browser & Simulator.')
+  const empty = (title: string, description: string) => (
+    <div className="flex min-h-0 flex-col overflow-y-auto">
+      {failure === null ? null : <div className="px-3.5 pt-6">{failure}</div>}
+      <div className="flex-1"><EmptyState icon={SmartPhone01Icon} title={title} description={description} /></div>
+    </div>
+  )
+  if (view.devices.length === 0) return empty('No iOS simulators found', 'Add one in Xcode, under Window, Devices and Simulators.')
+  if (groups.length === 0) return empty('No simulators picked for this list', 'Pick them in Settings, Browser & Simulator.')
   const pending = state.pending
   return (
     <div className={`flex min-h-0 flex-col gap-4 overflow-y-auto p-3 ${compact ? 'max-h-[440px]' : ''}`}>

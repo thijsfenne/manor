@@ -1,16 +1,15 @@
+import BookOpen01Icon from '@hugeicons/core-free-icons/BookOpen01Icon'
 import { buildNoteIndex, resolveNote } from '@manor/client-runtime/vault-notes'
 import { useFocusEffect } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
 
 import { ConnectGate } from '@/components/ConnectGate'
+import { EmptyState } from '@/components/EmptyState'
 import { FileBrowser, ROOT_PLACE, placeBehind, placeTitles, type BrowserPlace } from '@/components/FileBrowser'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { UsageButton } from '@/components/UsageButton'
 import { useTabReset } from '@/lib/tabNavigation'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
-import { Text } from '@/components/Text'
-import { colors, fonts, spacing } from '@/theme'
 
 export default function KnowledgeScreen() {
   return <ConnectGate><Vault /></ConnectGate>
@@ -50,10 +49,7 @@ function Vault() {
   )
 
   const content = vault.status === 'none' ? (
-      <View style={styles.empty}>
-        <Text style={styles.emptyTitle}>No Knowledge folder on this Mac</Text>
-        <Text style={styles.emptyCopy}>Check Settings → Memory & knowledge on your Mac.</Text>
-      </View>
+      <EmptyState icon={BookOpen01Icon} title="No Knowledge folder on this Mac" body="Check Settings → Memory & knowledge on your Mac." />
   ) : (
     <FileBrowser
       agents={workspace.agents}
@@ -81,9 +77,3 @@ function Vault() {
     </SectionScaffold>
   )
 }
-
-const styles = StyleSheet.create({
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.xxl },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
-  emptyCopy: { maxWidth: 300, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, textAlign: 'center' },
-})

@@ -154,7 +154,9 @@ describe('UsageView cost', () => {
 
   it('says it is reading before the first report lands, and does not claim to when offline', () => {
     expect(render({ tab: 'cost' })).toContain('Reading usage…')
-    expect(render({ tab: 'cost', status: 'offline' })).toContain('Not connected, so there is nothing to read yet.')
+    const offline = render({ tab: 'cost', status: 'offline' })
+    expect(offline).toContain('Not connected')
+    expect(offline).toContain('There is nothing to read yet.')
   })
 })
 

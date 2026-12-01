@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Alert02Icon,
+  Clock01Icon,
   Delete02Icon,
   Edit02Icon,
   PlayIcon,
@@ -31,6 +32,7 @@ import { useRequest, type RequestEvents } from '../../useRequest'
 import { ConfirmModal } from '../Confirm'
 import { Icon } from '../Icon'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
 import { SegmentedControl, type SegmentOption } from '../ui/SegmentedControl'
 import { useMovedWithin } from '../ui/dockPanel'
@@ -220,13 +222,7 @@ function RoutineList({ kind, routines, loaded, onOpen, onNew }: RoutineListProps
     </ol>
   )
   const empty = (title: string, body: string) => (
-    <div className="m-2.5 rounded-xl border border-dashed border-line px-4 py-8 text-center">
-      <p className="m-0 text-[14px] font-medium text-text">{title}</p>
-      <p className="mt-1 mb-4 text-[13px] text-muted">{body}</p>
-      <Button variant="primary" size="small" onClick={onNew}>
-        New task
-      </Button>
-    </div>
+    <EmptyState icon={Clock01Icon} title={title} description={body} action={{ label: 'New task', onClick: onNew }} />
   )
 
   if (kind === 'recurring') {

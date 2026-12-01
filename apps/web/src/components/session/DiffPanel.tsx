@@ -13,6 +13,7 @@ import { workResultActionLabels, type WorkResult } from '../../state'
 import { Button } from '../ui/Button'
 import { DOCK_PANEL_GAP, DOCK_PANEL_SHELL, dockPanelLayoutClass } from '../ui/dockPanel'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
+import { EmptyState } from '../ui/EmptyState'
 import { Icon } from '../Icon'
 import { WorkChangesField } from '../WorkChangesField'
 import { useConfirmWait, type WorkResultActions } from '../WorkResultBody'
@@ -246,7 +247,7 @@ export function DiffPanel({
           // the gap above it. The list carries the space instead.
           className="h-full min-h-0 overflow-y-auto px-3 pb-6 pr-4 outline-none"
         >
-          <div className="pt-3">
+          <div className="flex min-h-full flex-col pt-3">
             {partial ? (
               <p className="m-0 mb-3 rounded-lg bg-[color-mix(in_srgb,var(--color-warn)_10%,transparent)] px-3 py-2 text-label text-warn">
                 Some changes are not shown.
@@ -265,9 +266,15 @@ export function DiffPanel({
             ) : loading || (!answered && files.length === 0 && sessionScope && hasSession) ? (
               <p className="m-0 py-6 text-label text-dim">Reading the diff…</p>
             ) : files.length === 0 ? (
-              <p className="m-0 py-6 text-label text-dim">
-                {sessionScope ? (hasSession ? 'No changes yet.' : 'No linked git folder to diff.') : 'This turn changed no lines.'}
-              </p>
+              <EmptyState
+                icon={PlusMinusSquare01Icon}
+                {...(!sessionScope
+                  ? { title: 'Nothing changed', description: 'This turn changed no lines.' }
+                  : hasSession
+                    ? { title: 'No changes yet' }
+                    : { title: 'No linked git folder', description: 'There is nothing to diff.' })}
+                className="flex-1"
+              />
             ) : (
               <div className="flex flex-col gap-3">
                 {files.map((file, index) => (

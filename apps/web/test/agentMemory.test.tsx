@@ -84,7 +84,7 @@ describe('agent memory page', () => {
     const response = reply(load.mock.calls[0]![1])
     if (response.type !== 'chat_summary') throw new Error('Expected a summary response')
     emit({ ...response, summary: null })
-    expect(content()).toContain('No agent memory saved for this conversation yet')
+    expect(content()).toContain('Nothing is saved for this conversation yet')
   })
 
   it('shows a correlated error and retries with a fresh request', () => {
@@ -116,7 +116,7 @@ describe('agent memory page', () => {
     emit(reply(load.mock.calls[0]![1]))
     expect(content()).toContain('The saved conversation summary')
     act(() => tab('Notes').props.onClick())
-    expect(content()).toContain('Memory is off, so ')
+    expect(content()).toContain('Memory is off')
     expect(content()).not.toContain('Log first, then answer once')
   })
 

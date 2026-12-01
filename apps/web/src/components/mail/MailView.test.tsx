@@ -167,11 +167,11 @@ describe('MailView', () => {
     expect(tabNames()).toEqual(['Needs attention, 3 mails', 'Waiting, 0 mails', 'FYI, 0 mails'])
     expect(shown()).toEqual(['a', 'b', 'c'])
     expect(toolbar()).toEqual([])
-    expect(says('Select a mail to read.')).toBe(true)
+    expect(says('Select a mail to read')).toBe(true)
     press('j')
     for (const name of ['Reply', 'Forward', 'Add to chat', 'Archive']) expect(button(name)).toBeDefined()
     expect(button('Reply').props.title).toBe('Draft a reply (R)')
-    expect(says('Select a mail to read.')).toBe(false)
+    expect(says('Select a mail to read')).toBe(false)
   })
 
   it('keeps Other and unlabelled mail out of every tab and finds it in a search, with its label', () => {
@@ -200,20 +200,20 @@ describe('MailView', () => {
 
   it('says why each view is empty, and offers a run for the unlabelled cards', () => {
     mount([card('d', 5, 'other'), card('e', 4)])
-    expect(says('Nothing needs your attention.')).toBe(true)
+    expect(says('Nothing needs your attention')).toBe(true)
     expect(says('Not labelled yet')).toBe(true)
     expect(button('1 new')).toBeDefined()
     act(() => button('Label 1 new').props.onClick())
     expect(ofType('mail_triage_run')).toHaveLength(1)
     act(() => tab('Waiting').props.onClick())
-    expect(says('Nothing is waiting on someone.')).toBe(true)
+    expect(says('Nothing is waiting on someone')).toBe(true)
     act(() => tab('FYI').props.onClick())
-    expect(says('Nothing to read.')).toBe(true)
+    expect(says('Nothing to read')).toBe(true)
     search('nothing like it')
-    expect(says('No mail matches this search.')).toBe(true)
+    expect(says('No mail matches this search')).toBe(true)
     expect(says('Not labelled yet')).toBe(false)
     search('subject')
-    expect(says('Select a mail to read.')).toBe(true)
+    expect(says('Select a mail to read')).toBe(true)
   })
 
   it('says a run is going instead of offering one', () => {
@@ -359,7 +359,7 @@ describe('MailView', () => {
     expect(shown()).toEqual(['a'])
     press('3')
     expect(shown()).toEqual([])
-    expect(says('Nothing is waiting on someone.')).toBe(true)
+    expect(says('Nothing is waiting on someone')).toBe(true)
     expect(button('Archive')).toBeUndefined()
   })
 

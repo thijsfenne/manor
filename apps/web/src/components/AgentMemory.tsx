@@ -1,10 +1,11 @@
-import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { Brain02Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import type { ServerMessage } from '@manor/contracts'
 import { useEffect, useState } from 'react'
 import type { RequestEvents } from '../useRequest'
 import type { ConnectionStatus } from '../useWorkspace'
 import { Markdown } from './Markdown'
 import { Button } from './ui/Button'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 import { SegmentedControl, type SegmentOption } from './ui/SegmentedControl'
 
@@ -164,7 +165,7 @@ export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requ
               </div>
             ) : null}
             {state.kind !== 'ready' ? null : state.summary === null
-              ? <p className="m-0 px-5 py-4 text-dim">No agent memory saved for this conversation yet.</p>
+              ? <EmptyState icon={Brain02Icon} title="No agent memory yet" description="Nothing is saved for this conversation yet." />
               : <ChatSummaryView summary={state.summary} />}
           </>
         )}
@@ -176,12 +177,12 @@ export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requ
 /** The notes file as the agent's next turn gets it, or the honest reason there is none. */
 function StandingNotes({ name, memory, notes }: { name: string; memory: boolean; notes: AgentNotesLoad }) {
   if (!memory) {
-    return <p className="m-0 px-5 py-4 text-dim">Memory is off, so {name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.</p>
+    return <EmptyState icon={Brain02Icon} title="Memory is off" description={`${name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.`} />
   }
   if (notes.kind === 'loading') return <p role="status" className="m-0 px-5 py-4 text-dim">Loading notes…</p>
   if (notes.kind === 'error') return <p role="alert" className="m-0 px-5 py-4 text-danger">{notes.message}</p>
   if (notes.notes === undefined || notes.notes.content.trim() === '') {
-    return <p className="m-0 px-5 py-4 text-dim">{name} has no notes yet. When you tell it how you want it to work, it writes that here.</p>
+    return <EmptyState icon={Brain02Icon} title="No notes yet" description={`When you tell ${name} how you want it to work, it writes that here.`} />
   }
   return (
     <section aria-label="Standing notes">

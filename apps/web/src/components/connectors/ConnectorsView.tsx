@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useState } from 'react'
-import { Cancel01Icon, PlugSocketIcon, PlusSignIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, PlugSocketIcon, PlusSignIcon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
 import type {
   AgentConfig,
   ComposioAlias,
@@ -16,6 +16,7 @@ import { McpServerDialog } from '../agents/McpServerDialog'
 import { useMcpDialog } from '../agents/useMcpDialog'
 import { Modal, ModalFooter } from '../Modal'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { SegmentedControl, type SegmentOption } from '../ui/SegmentedControl'
 import { ComposioAppCard, ComposioConnectedRow, DisconnectDialog } from './ComposioApps'
 import { ComposioKeyNote, ComposioKeySetup, RemoveComposioKeyDialog } from './ComposioKey'
@@ -314,7 +315,7 @@ export function ConnectorsView({
           <p className="m-0 px-2 text-label text-muted" role="status">{composio.catalog.unavailable}</p>
         ) : (
           <div id={panelId} role="tabpanel" aria-labelledby={tabId(activeCategory)} className="flex flex-col gap-8">
-            {shown.length > 0 ? null : <p className="m-0 px-2 text-label text-muted">No app matches that search.</p>}
+            {shown.length > 0 ? null : <EmptyState icon={SearchRemoveIcon} title="No app matches that search" />}
             {shown.map(({ category: group, apps: cards, total }) => (
               <section key={group.id} aria-label={group.label} className="flex flex-col gap-3">
                 <div className="flex min-h-7 items-center gap-2 px-2">

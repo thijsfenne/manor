@@ -1,3 +1,4 @@
+import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
 import { useEffect, useState } from 'react'
 import { DEFAULT_KIND, scheduledSections, type ScheduleKind } from '@manor/client-runtime/scheduled'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
@@ -6,7 +7,7 @@ import { Pressable, SectionList, StyleSheet, View } from 'react-native'
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
 
 import { ConnectGate } from '@/components/ConnectGate'
-import { EmptyCard } from '@/components/EmptyCard'
+import { EmptyState } from '@/components/EmptyState'
 import { RoutineRow, routineOn } from '@/components/RoutineRow'
 import { DisclosureChevron } from '@/components/DisclosureChevron'
 import { useScrimScroll } from '@/components/EdgeScrim'
@@ -120,8 +121,8 @@ function RoutinesList() {
       ) : null}
       ListEmptyComponent={
         !workspace.hasRoutines ? <Text style={styles.loading}>Loading scheduled work…</Text>
-          : kind === 'once' ? <EmptyCard title="Nothing coming up" body="Ask an agent in a direct message to remind you or check something later." />
-          : <EmptyCard title="Nothing recurring yet" body="Set up a prompt an agent answers on a repeating schedule." />
+          : kind === 'once' ? <EmptyState icon={Clock01Icon} title="Nothing coming up" body="Ask an agent in a direct message to remind you or check something later." />
+          : <EmptyState icon={Clock01Icon} title="Nothing recurring yet" body="Set up a prompt an agent answers on a repeating schedule." />
       }
       ListHeaderComponent={
         <View style={styles.header}>
@@ -163,7 +164,7 @@ function RoutinesList() {
 }
 
 const styles = StyleSheet.create({
-  list: { padding: spacing.lg, paddingBottom: 48 },
+  list: { flexGrow: 1, padding: spacing.lg, paddingBottom: 48 },
   header: { gap: spacing.md, paddingBottom: spacing.lg },
   intro: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21 },
   action: { minWidth: 96, minHeight: 34, alignItems: 'center', justifyContent: 'center', borderRadius: radius.round, backgroundColor: colors.surface2, paddingHorizontal: spacing.md },

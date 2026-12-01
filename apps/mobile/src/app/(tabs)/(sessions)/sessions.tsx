@@ -6,12 +6,14 @@
  * FORM: Operate, a messaging inbox.
  * FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
  */
+import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import FolderOffIcon from '@hugeicons/core-free-icons/FolderOffIcon'
 import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import type { AgentConfig } from '@manor/contracts'
+import { EmptyState } from '@/components/EmptyState'
 import { ProjectMark } from '@/components/ProjectMark'
 import { markLetters } from '@manor/client-runtime/project-icons'
 import {
@@ -119,7 +121,7 @@ function ProjectInbox() {
   }
 
   const empty = workspace.hasDirectory
-    ? { title: 'No sessions yet' }
+    ? { title: 'No Sessions yet', copy: 'Start one with New session below.' }
     : status === 'offline'
       ? { title: 'No connection to your Mac', copy: 'Open Manor on your Mac.' }
       : status === 'connecting'
@@ -156,10 +158,7 @@ function ProjectInbox() {
         onEndReached={loadMoreSettled}
         onEndReachedThreshold={0.4}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>{empty.title}</Text>
-            {empty.copy === undefined ? null : <Text style={styles.emptyCopy}>{empty.copy}</Text>}
-          </View>
+          <EmptyState icon={CellsIcon} title={empty.title} body={empty.copy} />
         }
         renderItem={({ item }) => {
           if (item.kind === 'section-header') {
@@ -428,9 +427,6 @@ const styles = StyleSheet.create({
     ...squircle,
   },
   quietTitle: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 17, lineHeight: 22 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.xxl },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
-  emptyCopy: { maxWidth: 280, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, textAlign: 'center' },
   toolbarArea: {
     position: 'absolute',
     right: 0,

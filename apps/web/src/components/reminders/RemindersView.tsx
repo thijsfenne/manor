@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { Calendar03Icon, Cancel01Icon, PlusSignIcon, Search01Icon } from '@hugeicons/core-free-icons'
+import { Calendar03Icon, Cancel01Icon, CheckListIcon, PlusSignIcon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
 import type { Reminder, ReminderChanges, ReminderWrite } from '@manor/contracts'
 import {
   amsterdamNow,
@@ -18,6 +18,7 @@ import { Icon } from '../Icon'
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { useHeaderRows } from '../TopBar'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { SegmentedControl, type SegmentOption } from '../ui/SegmentedControl'
 import { Select } from '../ui/Select'
 import { ReminderBoard } from './ReminderBoard'
@@ -441,10 +442,10 @@ export function RemindersView({
   )
 
   const undatedState = (
-    <EmptyCard
+    <EmptyState
       icon={Calendar03Icon}
       title="No dated reminders"
-      body={shownScope.kind === 'list'
+      description={shownScope.kind === 'list'
         ? `Nothing in ${title} has a date yet. Give one a date in its details, or start one for today.`
         : 'Give a reminder a date in its details, or start one for today.'}
       action={canWrite && target !== null ? { label: 'New reminder today', onClick: () => startComposer(true) } : undefined}
@@ -452,9 +453,10 @@ export function RemindersView({
   )
 
   const emptyList = (
-    <EmptyCard
+    <EmptyState
+      icon={query.trim() !== '' ? SearchRemoveIcon : CheckListIcon}
       title={query.trim() !== '' ? `Nothing matches “${query.trim()}”` : emptyTitle(shownScope, title)}
-      body={query.trim() !== '' ? 'Search looks at titles, notes and tags in this list.' : undefined}
+      description={query.trim() !== '' ? 'Search looks at titles, notes and tags in this list.' : undefined}
       action={query.trim() === '' && canWrite && target !== null && !completedScope && composer === null
         ? { label: 'New reminder', onClick: () => startComposer() } : undefined}
     />
@@ -483,13 +485,12 @@ export function RemindersView({
     body = <StageMessage>{status === 'live' ? 'Reading Reminders…' : 'Waiting for the Mac…'}</StageMessage>
   } else if (snapshot.status === 'unavailable') {
     body = (
-      <div className="grid place-items-center px-6">
-        <EmptyCard
-          title="Reminders could not be read"
-          body={snapshot.notice ?? 'Neither RemCTL nor remindctl answered on this Mac.'}
-          action={status === 'live' ? { label: 'Try again', onClick: () => onLoad() } : undefined}
-        />
-      </div>
+      <EmptyState
+        icon={CheckListIcon}
+        title="Reminders could not be read"
+        description={snapshot.notice ?? 'Neither RemCTL nor remindctl answered on this Mac.'}
+        action={status === 'live' ? { label: 'Try again', onClick: () => onLoad() } : undefined}
+      />
     )
   } else if (completedScope && completed === null) {
     body = <StageMessage>Reading completed reminders…</StageMessage>
@@ -724,29 +725,6 @@ function emptyTitle(scope: ReminderScope, title: string): string {
 
 function StageMessage({ children }: { children: ReactNode }) {
   return <p className="m-0 grid place-items-center px-6 text-center text-label text-dim" role="status">{children}</p>
-}
-
-function EmptyCard({
-  icon,
-  title,
-  body,
-  action,
-}: {
-  icon?: Parameters<typeof Icon>[0]['icon']
-  title: string
-  body?: string | undefined
-  action?: { label: string; onClick: () => void } | undefined
-}) {
-  return (
-    <div className="mx-auto flex max-w-[380px] flex-col items-center gap-1.5 px-6 text-center">
-      {icon === undefined ? null : <Icon icon={icon} size={20} className="mb-1 text-dim" />}
-      <p className="m-0 text-[15px] font-medium text-text">{title}</p>
-      {body === undefined ? null : <p className="m-0 text-label leading-relaxed text-muted">{body}</p>}
-      {action === undefined ? null : (
-        <Button variant="secondary" size="compact" className="mt-2" onClick={action.onClick}>{action.label}</Button>
-      )}
-    </div>
-  )
 }
 
 /**

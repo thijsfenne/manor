@@ -67,6 +67,7 @@ import { ConfirmModal } from './Confirm'
 import { Icon } from './Icon'
 import { DOCK_PANEL_SHELL, STAGE_PANEL_SHELL, dockPanelLayoutClass } from './ui/dockPanel'
 import { Button } from './ui/Button'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 import { ScrollFade } from './ui/ScrollFade'
 import { StripTab, type StripTabReorder } from './ui/StripTab'
@@ -848,10 +849,15 @@ export function BrowserPanel({
           className={`relative min-h-0 overflow-hidden bg-bg ${stage ? '' : 'mx-2 mb-2 rounded-lg'} ${deviceMode ? 'mt-2' : ''}`}>
           {localPage && bridge.localServers !== undefined ? (
             <BrowserLocalServers key={`${chatId}:${active?.id ?? ''}`} load={bridge.localServers} disabled={locked} onOpen={navigate} />
-          ) : blank && pageVisible ? null : <p className="m-0 grid h-full place-items-center px-8 text-center text-meta leading-relaxed text-dim">
-            {!pageVisible ? 'Focus this thread to show its browser.' : settling ? '' : tabs.length === 0
-              ? 'No tabs open. Enter an address, or press the plus above.'
-              : active?.loading ? 'Loading…' : ''}
+          ) : blank && pageVisible ? null : pageVisible && !settling && tabs.length === 0 ? (
+            <EmptyState
+              icon={Globe02Icon}
+              title="No tabs open"
+              description="Enter an address above, or open a new tab."
+              action={{ label: 'New tab', disabled: locked, onClick: () => openNewTab(bridge) }}
+            />
+          ) : <p className="m-0 grid h-full place-items-center px-8 text-center text-meta leading-relaxed text-dim">
+            {!pageVisible ? 'Focus this thread to show its browser.' : settling ? '' : active?.loading ? 'Loading…' : ''}
           </p>}
         </div>
       )}

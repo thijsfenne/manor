@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { DmRuntimePicker, namesDmRuntime } from '../DmRuntimePicker'
-import { ArrowExpand01Icon, ArrowShrink01Icon, BotIcon, Cancel01Icon } from '@hugeicons/core-free-icons'
+import { ArrowExpand01Icon, ArrowShrink01Icon, BotIcon, BubbleChatIcon, Cancel01Icon, CellsIcon } from '@hugeicons/core-free-icons'
 import { isFolder, isOpenRoom, type Chat, type DesktopBrowserBridge, type MessageQuote, type MessageReply, type NoteQuote, type PageContextAttachment } from '@manor/contracts'
 import { SessionsOverviewDoor, SettleButton } from '../inbox/ProjectSessionsOverview'
 import { markSidebarOpening, ProjectSidebarToggle } from '../inbox/ProjectSidebar'
@@ -16,7 +16,7 @@ import { chatRailItems, offersSideChat, type RailItem } from '../RightRail'
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { BARE_ROWS, HEADED_ROWS, TopBarSlotContext, type TopBarSlot } from '../TopBar'
 import { IconButton } from '../ui/IconButton'
-import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { DiffReviewContext } from '../session/diffReview'
 import { SESSION_SCOPE } from '../session/DiffPanel'
 import { DraftStage } from './DraftStage'
@@ -211,12 +211,20 @@ export function ChatStage({
           )}
         />
         {paneFocused ? null : <div aria-hidden="true" className="split-focus-overlay" />}
-        <main className="flex min-h-0 flex-col items-center justify-center gap-3 bg-bg px-5 text-center">
-          <p className="m-0 text-dim">Open another session or start a new one.</p>
-          <Button disabled={!canStartChat} onClick={() => {
-            if (side !== undefined) stage.setSplitDraftSide(side)
-            nav.startChat()
-          }}>New session</Button>
+        <main className="flex min-h-0 flex-col bg-bg">
+          <EmptyState
+            icon={CellsIcon}
+            title="No session open"
+            description="Open another session or start a new one."
+            action={{
+              label: 'New session',
+              disabled: !canStartChat,
+              onClick: () => {
+                if (side !== undefined) stage.setSplitDraftSide(side)
+                nav.startChat()
+              },
+            }}
+          />
         </main>
       </div>
     )
@@ -400,9 +408,13 @@ export function ChatStage({
         <DraftStage draft={newChatDraft} inPane={false} phone={phone} theme={theme} manor={manor} dialogs={dialogs} pageContexts={kit.pageContexts} onNewSessionAgent={kit.newSessionAgent} />
       ) : (
         <main className="flex min-h-0 min-w-0 justify-center bg-bg">
-          <p className="mx-5 mt-14 mb-0 self-start text-dim">
-            {emptyStage(workspace.hasDirectory, workspace.chats.length)}
-          </p>
+          {workspace.hasDirectory && workspace.chats.length === 0 ? (
+            <EmptyState icon={BubbleChatIcon} title="No chats yet" description="Create a project or a chat in the sidebar." />
+          ) : (
+            <p className="mx-5 mt-14 mb-0 self-start text-dim">
+              {workspace.hasDirectory ? 'Opening a chat…' : 'Connecting to the workspace…'}
+            </p>
+          )}
         </main>
       )}
       </>
@@ -736,10 +748,4 @@ function PhoneAgentsButton({ className, running, selected, onClick }: {
       )}
     </span>
   )
-}
-
-function emptyStage(hasDirectory: boolean, chatCount: number) {
-  if (!hasDirectory) return 'Connecting to the workspace…'
-  if (chatCount === 0) return 'No chats yet. Create a project or a chat in the sidebar.'
-  return 'Opening a chat…'
 }

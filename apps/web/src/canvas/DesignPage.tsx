@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Delete02Icon } from '@hugeicons/core-free-icons'
+import { Delete02Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
 import type { CanvasFrame, CanvasOverviewFrame } from '@manor/contracts'
 import { ConfirmModal } from '../components/Confirm'
 import { BARE_ROWS, HEADED_ROWS } from '../components/TopBar'
 import { WorkspaceHeader } from '../components/WorkspaceHeader'
 import { Button } from '../components/ui/Button'
+import { EmptyState } from '../components/ui/EmptyState'
 import { IconButton } from '../components/ui/IconButton'
 import { toast } from '../notices'
 import { withSessionTitle } from '../state'
@@ -135,10 +136,12 @@ export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
       />
       <div className="min-h-0 overflow-y-auto p-6">
         {overview === null ? null : overview.length === 0 ? (
-          <div className="flex flex-col items-start gap-3">
-            <p className="m-0 text-dim">No frames yet.</p>
-            {newFrame}
-          </div>
+          <EmptyState
+            icon={PaintBoardIcon}
+            title="No designs yet"
+            description="Design with your agents beside a chat. Every design shows up here, and you can start one yourself."
+            action={{ label: 'New design', onClick: create, disabled: !connected || creating }}
+          />
         ) : (
           <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-x-4 gap-y-6">
             {overview.map((frame) => (

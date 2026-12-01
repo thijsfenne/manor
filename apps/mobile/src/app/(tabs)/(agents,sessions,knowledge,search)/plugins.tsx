@@ -1,3 +1,6 @@
+import BoxIcon from '@hugeicons/core-free-icons/BoxIcon'
+import PuzzleIcon from '@hugeicons/core-free-icons/PuzzleIcon'
+import PlugSocketIcon from '@hugeicons/core-free-icons/PlugSocketIcon'
 import { useEffect, useMemo, useState } from 'react'
 import { composioLogoUrl, type WorkflowSuggestion } from '@manor/contracts'
 import {
@@ -20,7 +23,7 @@ import { StyleSheet, View } from 'react-native'
 import { ConnectGate } from '@/components/ConnectGate'
 import { appLabel } from '@/components/ConnectCards'
 import { ScrimScrollView } from '@/components/EdgeScrim'
-import { EmptyCard } from '@/components/EmptyCard'
+import { EmptyState } from '@/components/EmptyState'
 import { byName, ConnectorRow, PluginRow, SkillRow } from '@/components/PluginRows'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { SegmentedControl } from '@/components/SegmentedControl'
@@ -73,7 +76,7 @@ function Connectors() {
   const servers = useMemo(() => [...workspace.mcpServers].sort(byName), [workspace.mcpServers])
   const apps = workspace.mcpServers.find((server) => server.name === 'composio')?.connectedApps ?? []
   if (servers.length === 0) {
-    return <EmptyCard title="No connectors yet" body="Add a server in Plugins on your Mac." />
+    return <EmptyState icon={PlugSocketIcon} title="No connectors yet" body="Add a server in Plugins on your Mac." />
   }
   return (
     <View style={styles.rows}>
@@ -94,7 +97,7 @@ function Skills() {
   const { workspace } = useWorkspace()
   const skills = useMemo(() => [...workspace.skills].sort(byName), [workspace.skills])
   if (skills.length === 0) {
-    return <EmptyCard title="No skills yet" body="Import skills in Plugins on your Mac." />
+    return <EmptyState icon={BoxIcon} title="No skills yet" body="Import skills in Plugins on your Mac." />
   }
   return <View style={styles.rows}>{skills.map((skill) => <SkillRow key={skill.id} skill={skill} />)}</View>
 }
@@ -131,13 +134,13 @@ function Suggestions() {
   )
 
   if (ledger === null) {
-    return <EmptyCard title={status === 'live' ? 'Loading suggestions…' : 'No suggestions yet'} body={status === 'live' ? 'Reading the candidate ledger on your Mac.' : 'They show up once the connection to your Mac is back.'} />
+    return <EmptyState icon={PuzzleIcon} title={status === 'live' ? 'Loading suggestions…' : 'No suggestions yet'} body={status === 'live' ? 'Reading the candidate ledger on your Mac.' : 'They show up once the connection to your Mac is back.'} />
   }
   if (!ledger.available) {
-    return <EmptyCard title="No memory folder on this host" body="Suggestions are read from the memory folder on the Mac." />
+    return <EmptyState icon={PuzzleIcon} title="No memory folder on this host" body="Suggestions are read from the memory folder on the Mac." />
   }
   if (groups.length === 0) {
-    return <EmptyCard title="No suggestions yet" body="No recurring workflow is on record." />
+    return <EmptyState icon={PuzzleIcon} title="No suggestions yet" body="No recurring workflow is on record. A candidate appears once a session tags one." />
   }
   return (
     <View style={styles.groups}>
@@ -202,7 +205,7 @@ function Outcome({ suggestion }: { suggestion: WorkflowSuggestion }) {
 }
 
 const styles = StyleSheet.create({
-  page: { padding: spacing.lg, paddingBottom: 48 },
+  page: { flexGrow: 1, padding: spacing.lg, paddingBottom: 48 },
   head: { gap: spacing.md, paddingBottom: spacing.lg },
   intro: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21 },
   rows: { gap: spacing.xs, marginHorizontal: -spacing.sm },

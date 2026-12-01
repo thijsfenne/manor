@@ -1,3 +1,5 @@
+import BotIcon from '@hugeicons/core-free-icons/BotIcon'
+import { EmptyState } from '@/components/EmptyState'
 import type { AgentConfig } from '@manor/contracts'
 import { chatList, chatListPins, type ChatListRow } from '@manor/client-runtime/state'
 import { router, useFocusEffect, useIsFocused } from 'expo-router'
@@ -109,11 +111,11 @@ function DirectList() {
 
   return (
     <ScrimFlatList
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[styles.list, conversationRows.length === 0 && styles.fill]}
       data={conversationRows}
       extraData={focused}
       keyExtractor={(row) => row.key}
-      ListEmptyComponent={heads.length === 0 ? <Text style={styles.empty}>No one to talk to yet. Agents show up once your Mac sends them over.</Text> : null}
+      ListEmptyComponent={heads.length === 0 ? <EmptyState icon={BotIcon} title="No one to talk to yet" body="Agents show up once your Mac sends them over." /> : null}
       ListHeaderComponent={(
         <View>
           {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -273,6 +275,7 @@ function RowMeta({ row }: { row: ChatListRow }) {
 
 const styles = StyleSheet.create({
   list: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: spacing.md, paddingBottom: 48 },
+  fill: { flexGrow: 1 },
   chief: {
     alignSelf: 'center',
     alignItems: 'center',
@@ -309,5 +312,4 @@ const styles = StyleSheet.create({
   running: { color: colors.busy, fontFamily: fonts.sans, fontSize: 12, fontWeight: '500' },
   unreadDot: { width: 7, height: 7, borderRadius: radius.round, backgroundColor: colors.busy },
   error: { color: colors.danger, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, paddingHorizontal: spacing.md, paddingTop: spacing.md },
-  empty: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, textAlign: 'center', padding: spacing.xl },
 })

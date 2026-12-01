@@ -2,13 +2,16 @@
  * THESIS: One thing a DM's agent holds, listed read-only; changing it stays on the Mac.
  * FIRST VIEWPORT: Back to her overview, the list's title, then its rows or what is missing.
  */
+import BoxIcon from '@hugeicons/core-free-icons/BoxIcon'
+import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
+import ConnectIcon from '@hugeicons/core-free-icons/ConnectIcon'
 import { router, useLocalSearchParams } from 'expo-router'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ConnectGate } from '@/components/ConnectGate'
 import { ScrimScrollView } from '@/components/EdgeScrim'
-import { EmptyCard } from '@/components/EmptyCard'
+import { EmptyState } from '@/components/EmptyState'
 import { byName, ConnectorRow, SkillRow } from '@/components/PluginRows'
 import { RoutineRow } from '@/components/RoutineRow'
 import { SectionScaffold } from '@/components/SectionScaffold'
@@ -46,9 +49,9 @@ function AgentListBody({ chatId, kind }: { chatId: string; kind: AgentList }) {
       ? [...holdings.skills].sort(byName).map((skill) => <SkillRow key={skill.id} skill={skill} />)
       : [...holdings.connectors].sort(byName).map((server) => <ConnectorRow key={server.id} server={server} />)
   const empty = {
-    tasks: <EmptyCard title="No scheduled tasks" body={`Ask ${agent.name} in this chat to remind you or check something later.`} />,
-    skills: <EmptyCard title="No skills on" body={`Turn skills on for ${agent.name} in Agent settings on your Mac.`} />,
-    connectors: <EmptyCard title="No connectors on" body={`Attach connectors to ${agent.name} in Agent settings on your Mac.`} />,
+    tasks: <EmptyState icon={Clock01Icon} title="No scheduled tasks" body={`Ask ${agent.name} in this chat to remind you or check something later.`} />,
+    skills: <EmptyState icon={BoxIcon} title="No skills on" body={`Turn skills on for ${agent.name} in Agent settings on your Mac.`} />,
+    connectors: <EmptyState icon={ConnectIcon} title="No connectors on" body={`Attach connectors to ${agent.name} in Agent settings on your Mac.`} />,
   }[kind]
 
   return (
@@ -60,7 +63,7 @@ function AgentListBody({ chatId, kind }: { chatId: string; kind: AgentList }) {
 }
 
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 760, alignSelf: 'center', gap: spacing.lg, padding: spacing.lg, paddingBottom: 48 },
+  page: { flexGrow: 1, width: '100%', maxWidth: 760, alignSelf: 'center', gap: spacing.lg, padding: spacing.lg, paddingBottom: 48 },
   note: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21 },
   rows: { gap: spacing.xs },
   // A plugin row pads its own tile, so the list hangs it on the page edge as Plugins does.

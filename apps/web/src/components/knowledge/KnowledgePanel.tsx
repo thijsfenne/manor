@@ -6,6 +6,7 @@ import { driverForModel, modelLabel, type NoteQuote } from '@manor/contracts'
 import {
   ArrowExpand01Icon,
   ArrowShrink01Icon,
+  BookOpen01Icon,
   BubbleChatAddIcon,
   Cancel01Icon,
   QuoteDownIcon,
@@ -30,7 +31,7 @@ import { ExternalLink } from '../ExternalLink'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from '../ui/dockPanel'
 import { DockPanelAside } from '../ui/DockPanelAside'
 import { IconButton } from '../ui/IconButton'
-import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { useCollapsed } from '../../chatCollapsed'
 import { useStableCallback } from '../../useStableCallback'
 import { activeTab, closeTab, moveTab, openInActive, openInNew, pruneTabs, renamePaths, selectTab, useCloseTabKey, useStoredTabs } from '../../contentTabs'
@@ -1096,15 +1097,18 @@ export function KnowledgePanel({
 /** `yieldsNarrow`: the page's own tree takes the whole width below 760px, so this steps aside. */
 function EmptyStage({ listed, docked, yieldsNarrow, canCreate, onCreate }: { listed: boolean; docked: boolean; yieldsNarrow: boolean; canCreate: boolean; onCreate: () => void }) {
   return (
-    <div role={docked ? 'region' : 'main'} aria-label="Knowledge" className={`grid min-h-0 place-items-center px-6 ${yieldsNarrow ? 'max-[760px]:hidden' : ''}`}>
-      <div className={`text-center ${docked ? '' : 'max-w-[46ch]'}`}>
-        <h1 className="m-0 font-display text-xl font-medium text-text">{listed ? 'No note open' : 'Reading the vault…'}</h1>
-        <p className="mt-2 mb-5 text-[13px] leading-relaxed text-muted">Open a note from the sidebar, or capture something new in Inbox.</p>
-        {listed ? <Button variant="primary" size="compact" disabled={!canCreate} onClick={onCreate}>New note</Button> : null}
-        <p className="mt-5 mb-0 text-[12px] leading-[2] text-muted">
-          <Key>/</Key> to filter notes, <Key>⌘S</Key> to save now
-        </p>
-      </div>
+    <div role={docked ? 'region' : 'main'} aria-label="Knowledge" className={`grid min-h-0 ${yieldsNarrow ? 'max-[760px]:hidden' : ''}`}>
+      <EmptyState
+        icon={BookOpen01Icon}
+        title={listed ? 'No note open' : 'Reading the vault…'}
+        description={(
+          <>
+            <p className="m-0">Open a note from the sidebar, or capture something new in Inbox.</p>
+            <p className="m-0 mt-3 text-[12px] leading-[2]"><Key>/</Key> to filter notes, <Key>⌘S</Key> to save now</p>
+          </>
+        )}
+        action={listed ? { label: 'New note', onClick: onCreate, disabled: !canCreate } : undefined}
+      />
     </div>
   )
 }

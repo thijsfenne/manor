@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BoxIcon, Download04Icon, Search01Icon } from '@hugeicons/core-free-icons'
+import { BoxIcon, Download04Icon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
 import type { AgentConfig, SkillCandidate, SkillConfig } from '@manor/contracts'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
@@ -8,6 +8,7 @@ import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
 import { Modal, ModalFooter } from '../Modal'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { formInputClass } from '../ui/FormField'
 import { Select } from '../ui/Select'
 
@@ -113,7 +114,7 @@ export function SkillsView({
 
   return (
     <main className="h-full min-h-0 overflow-y-auto">
-      <section className="mx-auto w-full max-w-page px-8 pt-10 pb-10 max-[720px]:px-5 max-[720px]:pt-7 max-[720px]:pb-7">
+      <section className="mx-auto flex min-h-full w-full max-w-page flex-col px-8 pt-10 pb-10 max-[720px]:px-5 max-[720px]:pt-7 max-[720px]:pb-7">
         <div className="flex items-end justify-between gap-6 max-[640px]:flex-col max-[640px]:items-stretch max-[640px]:gap-4">
           <h1 className="m-0 font-display text-[24px] leading-tight font-semibold tracking-[-0.02em]">Skills</h1>
           <Button variant="primary" className="inline-flex flex-none items-center gap-2 max-[640px]:self-start" onClick={openImport}>
@@ -123,13 +124,13 @@ export function SkillsView({
         </div>
 
         {skills.length === 0 ? (
-          <div className="mt-8 rounded-xl border border-dashed border-line px-6 py-12 text-center">
-            <h2 className="m-0 text-[16px] font-semibold">No skills yet</h2>
-            <p className="mt-1.5 mb-5 text-[13px] text-muted">
-              Import a SKILL.md from ~/.claude/skills or ~/.codex/skills.
-            </p>
-            <Button variant="primary" onClick={openImport}>Import skill</Button>
-          </div>
+          <EmptyState
+            icon={BoxIcon}
+            title="No skills yet"
+            description="Import a SKILL.md from ~/.claude/skills or ~/.codex/skills."
+            action={{ label: 'Import skill', onClick: openImport }}
+            className="flex-1"
+          />
         ) : (
           <>
             <div className="mt-8 flex items-center gap-3 max-[640px]:flex-col max-[640px]:items-stretch">
@@ -158,10 +159,12 @@ export function SkillsView({
                 : `${visibleSkills.length} of ${skills.length} skills`}
             </p>
             {visibleSkills.length === 0 ? (
-              <div className="mt-3 rounded-xl border border-dashed border-line px-6 py-10 text-center">
-                <h2 className="m-0 text-[16px] font-semibold">No matching skills</h2>
-                <p className="mt-1.5 mb-0 text-[13px] text-muted">Try a name, description, or attached agent.</p>
-              </div>
+              <EmptyState
+                icon={SearchRemoveIcon}
+                title="No matching skills"
+                description="Try a name, description, or attached agent."
+                className="flex-1"
+              />
             ) : (
               <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-2 max-[760px]:grid-cols-1">
                 {visibleSkills.map((skill) => {

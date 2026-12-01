@@ -1,3 +1,4 @@
+import SearchRemoveIcon from '@hugeicons/core-free-icons/SearchRemoveIcon'
 import BubbleChatIcon from '@hugeicons/core-free-icons/BubbleChatIcon'
 import Note01Icon from '@hugeicons/core-free-icons/Note01Icon'
 import QuoteDownIcon from '@hugeicons/core-free-icons/QuoteDownIcon'
@@ -10,6 +11,7 @@ import { SEARCH_QUERY_MAX, searchMatchKind, searchWords, type SearchMessageHit, 
 import { router, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
+import { EmptyState } from '@/components/EmptyState'
 import { TextInput } from '@/components/TextInput'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -201,13 +203,7 @@ export default function SearchScreen() {
         keyboardShouldPersistTaps="handled"
         keyExtractor={(result) => result.key}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <View style={styles.emptyMark}>
-              <HugeiconsIcon color={colors.muted} icon={Search01Icon} size={22} strokeWidth={1.6} />
-            </View>
-            <Text style={styles.emptyTitle}>{empty.title}</Text>
-            {empty.copy === undefined ? null : <Text style={styles.emptyCopy}>{empty.copy}</Text>}
-          </View>
+          <EmptyState icon={needle !== '' && live && !failed && !waiting ? SearchRemoveIcon : Search01Icon} title={empty.title} body={empty.copy} />
         }
         ListFooterComponent={results.length > 0 && (waiting || failed) ? (
           <Text style={styles.footnote}>{failed ? SEARCH_FAILED : 'Searching messages and notes…'}</Text>
@@ -269,19 +265,6 @@ const styles = StyleSheet.create({
   rowKind: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13 },
   rowSubtitle: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 20 },
   footnote: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, textAlign: 'center', paddingVertical: spacing.lg },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.xxl },
-  emptyMark: {
-    width: 48,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.lg,
-    ...squircle,
-    backgroundColor: colors.surface,
-    marginBottom: spacing.sm,
-  },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
-  emptyCopy: { maxWidth: 280, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, textAlign: 'center' },
   toolbarArea: { position: 'absolute', right: 0, bottom: 0, left: 0, paddingTop: spacing.md },
   floatingFallback: {
     shadowColor: colors.shadow,

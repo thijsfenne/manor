@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react'
-import { Cancel01Icon, Search01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
+import { Archive02Icon, Cancel01Icon, Search01Icon, SearchRemoveIcon, Tick02Icon } from '@hugeicons/core-free-icons'
 import {
   MAX_PAGE_CONTEXT_ATTACHMENTS,
   type MyMindArtifact,
@@ -11,6 +11,7 @@ import type { ConnectionStatus } from '../../useWorkspace'
 import { Icon } from '../Icon'
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { useHeaderRows } from '../TopBar'
+import { EmptyState } from '../ui/EmptyState'
 import { SegmentedControl, type SegmentOption } from '../ui/SegmentedControl'
 import { AddToChatButton, type ChatDestination } from './AddToChatButton'
 import { ArtifactDetailDialog } from './ArtifactDetailDialog'
@@ -286,7 +287,7 @@ export function ArtifactsView({
           </div>
         ) : null}
 
-        <div ref={resultsViewport} className="min-h-0 overflow-y-auto px-6 pt-8 pb-5 lg:px-8">
+        <div ref={resultsViewport} className="row-start-2 min-h-0 overflow-y-auto px-6 pt-8 pb-5 lg:px-8">
           {error !== null && objects.length === 0 ? (
             <div className="mx-auto mt-16 max-w-lg rounded-xl border border-line bg-raised p-5 text-center">
               <p className="m-0 text-label font-medium text-text">Artifacts could not be opened</p>
@@ -304,13 +305,13 @@ export function ArtifactsView({
           ) : (
             <>
               {visible.length === 0 ? (
-                <div className="grid min-h-48 place-items-center text-label text-dim">
-                  {hasMore
-                    ? 'Looking for matching artifacts…'
-                    : query.length > 0
-                      ? `Nothing found for “${query}”.`
-                      : 'No artifacts in this view.'}
-                </div>
+                hasMore ? (
+                  <div className="grid min-h-48 place-items-center text-label text-dim">Looking for matching artifacts…</div>
+                ) : query.length > 0 ? (
+                  <EmptyState icon={SearchRemoveIcon} title={`Nothing found for “${query}”`} />
+                ) : (
+                  <EmptyState icon={Archive02Icon} title="No artifacts in this view" />
+                )
               ) : (
                 // Hand-filled columns, not CSS `columns`: see `masonry.ts` for why the
                 // browser's own balancing cannot live next to an infinite scroll.

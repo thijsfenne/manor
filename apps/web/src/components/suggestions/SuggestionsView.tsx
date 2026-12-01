@@ -4,6 +4,7 @@ import {
   CancelCircleIcon,
   Clock01Icon,
   Flag02Icon,
+  PuzzleIcon,
   Tick02Icon,
   ViewIcon,
 } from '@hugeicons/core-free-icons'
@@ -13,6 +14,7 @@ import { EASE_TRAVEL, INSTANT, SEGMENTED_SLIDE } from '../../motion'
 import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 export { suggestionPrompt } from '../../suggestionPrompt'
 export { OCCURRENCE_BAR, occurrenceCount } from '@manor/client-runtime/suggestions'
 
@@ -193,17 +195,6 @@ function CandidateDetail({
   )
 }
 
-function EmptyStage({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="mx-auto grid w-full min-h-0 max-w-page flex-1 place-items-center px-8 py-12">
-      <div className="max-w-[380px] text-center">
-        <h2 className="m-0 text-[16px] font-semibold">{title}</h2>
-        <p className="mt-1.5 mb-0 text-label text-muted">{body}</p>
-      </div>
-    </div>
-  )
-}
-
 /** The proposal ledger in the memory folder, kept read-only so Manor never mutates existing memory files. */
 export function SuggestionsView({ ledger, canDiscuss, onRefresh, onDiscuss }: SuggestionsViewProps) {
   const reduceMotion = useReducedMotion() ?? false
@@ -280,17 +271,21 @@ export function SuggestionsView({ ledger, canDiscuss, onRefresh, onDiscuss }: Su
       </div>
 
       {ledger === null ? (
-        <EmptyStage title="Loading suggestions…" body="Reading the candidate ledger on this Mac." />
-      ) : !ledger.available ? (
-        <EmptyStage
-          title="No memory folder on this host"
-          body="Suggestions are read from the memory folder on the Mac."
-        />
-      ) : suggestions.length === 0 ? (
-        <EmptyStage
-          title="No suggestions yet"
-          body="No recurring workflow is on record. A candidate appears once a session tags one."
-        />
+        <div className="grid min-h-0 flex-1 place-content-center gap-1 px-8 py-12 text-center text-label text-muted" role="status">
+          <p className="m-0">Loading suggestions…</p>
+          <p className="m-0">Reading the candidate ledger on this Mac.</p>
+        </div>
+      ) : !ledger.available || suggestions.length === 0 ? (
+        // The wrapper takes the room under the heading, so the state centres in that and not in the whole page.
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <EmptyState
+            icon={PuzzleIcon}
+            title={ledger.available ? 'No suggestions yet' : 'No memory folder on this host'}
+            description={ledger.available
+              ? 'No recurring workflow is on record. A candidate appears once a session tags one.'
+              : 'Suggestions are read from the memory folder on the Mac.'}
+          />
+        </div>
       ) : (
         <div className="mx-auto grid w-full min-h-0 max-w-page flex-1 grid-cols-[minmax(0,236px)_minmax(0,1fr)] gap-5 px-8 pt-6 pb-8 max-[720px]:px-5 max-[720px]:pb-6 max-[640px]:grid-cols-1 max-[640px]:grid-rows-[minmax(0,34vh)_minmax(0,1fr)] max-[640px]:gap-4">
           <div

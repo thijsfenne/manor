@@ -158,7 +158,8 @@ describe('the sessions overview rows', () => {
 
   it('shows a project with no Session one line instead of folds, and every fold once it holds one', () => {
     const empty = html({ waiting: [], working: [], settled: [], ...noWaitOrArchive })
-    expect(empty).toContain('No Sessions yet. A proposal you accept in the thread starts one.')
+    expect(empty).toContain('No Sessions yet')
+    expect(empty).toContain('A proposal you accept in the thread starts one.')
     expect(empty).not.toContain('>Needs you<')
     expect(empty).not.toContain('>Working<')
     expect(empty).not.toContain('>Settled<')

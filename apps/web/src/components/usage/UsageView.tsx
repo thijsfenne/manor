@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
-import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { DashboardSpeed02Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { USAGE_WINDOW_DAYS, type ProviderUsage, type UsageReport, type UsageWindowDays } from '@manor/contracts'
+import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import type { ConnectionStatus } from '../../useWorkspace'
@@ -110,6 +111,9 @@ export function UsageView({
   // The previous window's numbers stay up, dimmed, until the asked-for one lands.
   const pending = tab === 'cost' && (report === null || report.windowDays !== windowDays || refreshing === 'cost')
   const offline = status !== 'live'
+  const offlineState = (
+    <EmptyState icon={DashboardSpeed02Icon} title="Not connected" description="There is nothing to read yet." className="flex-1" />
+  )
 
   const subtitle =
     tab === 'limits'
@@ -120,7 +124,7 @@ export function UsageView({
 
   return (
     <div className="h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto w-full max-w-page px-8 pt-10 pb-16 max-[720px]:px-5 max-[720px]:pt-7">
+      <div className="mx-auto flex min-h-full w-full max-w-page flex-col px-8 pt-10 pb-16 max-[720px]:px-5 max-[720px]:pt-7">
         <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
             <h1 className="m-0 font-display text-[24px] leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
@@ -148,17 +152,13 @@ export function UsageView({
           </div>
         </header>
 
-        <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`}>
+        <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`} className="flex flex-1 flex-col">
           {tab === 'limits' ? (
-            offline && providerUsage.length === 0 ? (
-              <p className="m-0 text-[14px] text-muted">Not connected, so there is nothing to read yet.</p>
-            ) : (
+            offline && providerUsage.length === 0 ? offlineState : (
               <UsageLimits providerUsage={providerUsage} now={at} />
             )
           ) : summary === null || report === null ? (
-            <p className="m-0 text-[14px] text-muted">
-              {offline ? 'Not connected, so there is nothing to read yet.' : 'Reading usage…'}
-            </p>
+            offline ? offlineState : <p className="m-0 text-[14px] text-muted">Reading usage…</p>
           ) : (
             <div aria-busy={pending} className={`transition-opacity duration-200 ${pending ? 'opacity-60' : ''}`}>
               <UsageCost summary={summary} prices={report.prices} />

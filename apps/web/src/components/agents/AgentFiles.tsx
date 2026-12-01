@@ -20,6 +20,7 @@ import { useMinuteClock } from '../../useMinuteClock'
 import type { ConnectionStatus } from '../../useWorkspace'
 import { Avatar } from '../Avatar'
 import { Icon } from '../Icon'
+import { EmptyState } from '../ui/EmptyState'
 import { HoverCard } from '../ui/HoverCard'
 import { IconButton } from '../ui/IconButton'
 import { Menu, MenuItem, useMenu } from '../ui/Menu'
@@ -111,11 +112,7 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
   }
   if (files.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-8 pb-10 text-center">
-        <Icon icon={Files01Icon} size={20} className="mb-1.5 text-dim" />
-        <p className="m-0 text-[14px] text-text">{DM_FILES_EMPTY_TITLE}</p>
-        <p className="m-0 text-label text-dim">{emptyLine ?? dmFilesEmptyLine(name)}</p>
-      </div>
+      <EmptyState icon={Files01Icon} title={DM_FILES_EMPTY_TITLE} description={emptyLine ?? dmFilesEmptyLine(name)} className="min-h-0 flex-1" />
     )
   }
 

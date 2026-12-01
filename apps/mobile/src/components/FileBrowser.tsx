@@ -1,3 +1,4 @@
+import SearchRemoveIcon from '@hugeicons/core-free-icons/SearchRemoveIcon'
 import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon'
 import FileEmpty02Icon from '@hugeicons/core-free-icons/FileEmpty02Icon'
 import Folder01Icon from '@hugeicons/core-free-icons/Folder01Icon'
@@ -8,6 +9,7 @@ import { basename, dirname, entriesUnder, resolveRelativeFileLink, type TreeEntr
 import { languageOf } from '@manor/client-runtime/highlight'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
+import { EmptyState } from '@/components/EmptyState'
 import { TextInput } from '@/components/TextInput'
 import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useReducedMotion } from 'react-native-reanimated'
 
@@ -157,16 +159,18 @@ export function FileBrowser({ place, onPlace, files, truncated, preview, live, a
       ) : files === null ? (
         <Loading text="Loading files…" />
       ) : files.length === 0 ? (
-        <Empty text={emptyText} />
+        <EmptyState icon={Folder01Icon} title="No files yet" body={emptyText} />
       ) : (
         <ScrimFlatList
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, entries.length === 0 && styles.grow]}
           data={entries}
           keyboardShouldPersistTaps="handled"
           keyExtractor={(entry) => `${entry.kind}:${entry.path}`}
           // In the list rather than pinned above it, so the rows slide under the header from the top.
           ListHeaderComponent={files.length >= SEARCH_FROM ? search : null}
-          ListEmptyComponent={<Empty text={searching ? `No files match “${query.trim()}”.` : 'This folder is empty.'} />}
+          ListEmptyComponent={searching
+            ? <EmptyState icon={SearchRemoveIcon} title={`No files match “${query.trim()}”`} />
+            : <EmptyState icon={Folder01Icon} title="This folder is empty" />}
           ListFooterComponent={truncated ? <Text style={styles.truncated}>Not everything is shown.</Text> : null}
           renderItem={({ item }) => (
             <Pressable accessibilityLabel={item.path} accessibilityRole="button" onPress={() => openEntry(item)} style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
@@ -247,6 +251,7 @@ const kb = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} kB`
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  grow: { flexGrow: 1 },
   search: { height: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm, borderRadius: radius.md, ...squircle, backgroundColor: colors.surface2, paddingHorizontal: spacing.md },
   searchInput: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 16, letterSpacing: tracking.body, paddingVertical: 0 },
   list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl },

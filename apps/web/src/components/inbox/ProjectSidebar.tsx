@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
-import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, RefreshIcon, Search01Icon, SidebarRightIcon } from '@hugeicons/core-free-icons'
+import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, CellsIcon, RefreshIcon, Search01Icon, SearchRemoveIcon, SidebarRightIcon } from '@hugeicons/core-free-icons'
 import { useSidebarTab, type ProjectSidebarTab } from '../../chatCollapsed'
 import type { SessionOverview, SessionOverviewRow, WorkHandoffRow } from '../../state'
 import { DISCLOSURE } from '../../motion'
@@ -11,6 +11,7 @@ import { useTopBarSlot } from '../TopBar'
 import { ResultRow, type SessionReadiness } from '../WorkDecisionDock'
 import type { WorkResultActions } from '../WorkResultBody'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { ProjectSessionsOverview, ProposalRow, SessionRow } from './ProjectSessionsOverview'
@@ -256,10 +257,13 @@ function SessionsTimeline({ overview, query, props, readyRowOf, resultActions, r
 
   return (
     <div className="h-full min-h-0 overflow-y-auto px-4 pt-3 pb-8">
+      {!empty ? null : needle === '' ? (
+        <EmptyState icon={CellsIcon} title="No Sessions yet" description="A proposal you accept in the thread starts one." />
+      ) : (
+        <EmptyState icon={SearchRemoveIcon} title="No Sessions match" />
+      )}
       <div className="mx-auto flex w-full max-w-[720px] flex-col gap-5">
-        {empty ? (
-          <p className="m-0 px-1 text-[13px] text-dim">{needle === '' ? 'No Sessions yet. A proposal you accept in the thread starts one.' : 'No Sessions match.'}</p>
-        ) : null}
+
         {waiting.length === 0 ? null : (
           <TimelineGroup label="Waiting on you" count={waiting.length}>
             <div className="flex flex-col gap-2">

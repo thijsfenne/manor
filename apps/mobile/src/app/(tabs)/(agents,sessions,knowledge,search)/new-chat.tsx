@@ -50,6 +50,7 @@ import { useOffModels } from '@/useOffModels'
 import { Composer } from '@/components/Composer'
 import { AiBotHeadLookingIcon } from '@/components/customIcons'
 import { ScrimScrollView } from '@/components/EdgeScrim'
+import { EmptyState } from '@/components/EmptyState'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { ProviderMark } from '@/components/ProviderMark'
 import { RuntimeSheet, SingleRuntimeSheet } from '@/components/RuntimeSheet'
@@ -483,21 +484,12 @@ function ProjectPicker({
       keyboardShouldPersistTaps="handled"
     >
       {projects.length === 0 && general === undefined ? (
-        <View style={styles.empty}>
-          <View style={styles.emptyIcon}>
-            <HugeiconsIcon color={colors.muted} icon={Folder01Icon} size={24} strokeWidth={1.6} />
-          </View>
-          <Text style={styles.emptyTitle}>No folders yet</Text>
-          <Text style={styles.emptyCopy}>Choose a folder on your Mac to work in. Manor takes you straight to your first Session.</Text>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onAdd}
-            style={({ pressed }) => [styles.primaryButton, styles.emptyAction, pressed && styles.pressed]}
-          >
-            <HugeiconsIcon color={colors.onPrimary} icon={Add01Icon} size={18} strokeWidth={1.8} />
-            <Text style={styles.primaryText}>Add folder</Text>
-          </Pressable>
-        </View>
+        <EmptyState
+          icon={Folder01Icon}
+          title="No folders yet"
+          body="Choose a folder on your Mac to work in. Manor takes you straight to your first Session."
+          action={{ label: 'Add folder', onPress: onAdd }}
+        />
       ) : (
         <>
           {general === undefined ? null : (
@@ -926,20 +918,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.line,
   },
   rowPressed: { backgroundColor: colors.surface2 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, paddingBottom: 72 },
-  emptyIcon: {
-    width: 56,
-    height: 56,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.lg,
-    ...squircle,
-    backgroundColor: colors.surface,
-    marginBottom: spacing.sm,
-  },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
-  emptyCopy: { maxWidth: 310, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, textAlign: 'center' },
-  emptyAction: { marginTop: spacing.lg, paddingHorizontal: spacing.xl },
   fieldGroup: { gap: spacing.sm },
   fieldLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500' },
   pathField: {

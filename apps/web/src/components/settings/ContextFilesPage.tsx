@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { FileEditIcon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { CONTEXT_FILE_NAMES, type ContextFile, type ContextFileName, type ContextFiles } from '@manor/contracts'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { Icon } from '../Icon'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { RequestNotice } from '../ui/RequestNotice'
 import { TextEditor, sourceTextExtensions } from '../ui/TextEditor'
 import { SaveBar, SettingsPage, useUnsavedGuard } from './SettingsLayout'
@@ -161,9 +162,14 @@ export function ContextFilesPage({ files, notice, requestEvents, onRequest, onSa
       {files === null ? (
         <p className="m-0 text-label text-dim">Reading the files…</p>
       ) : files.root === null ? (
-        <p className="m-0 text-[14px] text-muted">
-          This server has no memory folder, so there are no files here to edit.
-        </p>
+        // The settings column is as tall as its content, so the state gets its own room to centre in.
+        <div className="grid min-h-[50vh]">
+          <EmptyState
+            icon={FileEditIcon}
+            title="No memory folder"
+            description="This server has no memory folder, so there are no files here to edit."
+          />
+        </div>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Context file">

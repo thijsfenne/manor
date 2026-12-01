@@ -29,6 +29,7 @@ import { Icon } from '../Icon'
 import type { ChatRoutinesProps } from '../routines/ChatRoutines'
 import { formHintClass, formInputClass, formLabelClass } from '../ui/FormField'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { Pill } from '../ui/Pill'
 import { Switch } from '../ui/Switch'
@@ -489,9 +490,11 @@ function notesValue(memory: boolean, load: AgentNotesLoad): string {
 function RoutinesPage({ name, routines }: { name: string; routines: Routine[] }) {
   if (routines.length === 0) {
     return (
-      <p className="m-0 text-[14px] text-dim">
-        No scheduled tasks yet. Ask {name} in the chat to do something on a schedule, for example "every Friday at 16:00, draft the weekly status".
-      </p>
+      <EmptyState
+        icon={Clock01Icon}
+        title="No scheduled tasks yet"
+        description={`Ask ${name} in the chat to do something on a schedule, for example “every Friday at 16:00, draft the weekly status”.`}
+      />
     )
   }
   return (
