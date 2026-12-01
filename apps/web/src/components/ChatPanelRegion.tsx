@@ -32,7 +32,7 @@ import { TileHandle } from './TileHandle'
 import { TileDropPreview, useTileDrag } from './TileDrag'
 
 /** A held Canvas panel for a chat whose frames are not listed yet; one array, so its effects do not run again. */
-const NO_FRAMES: readonly never[] = []
+const NO_DESIGNS: readonly never[] = []
 
 const FILES_COMPACT_ACTIONS_WIDTH = 360
 const RepoFilesPanel = lazy(() => import('./RepoFilesPanel').then((module) => ({ default: module.RepoFilesPanel })))
@@ -573,14 +573,10 @@ export function ChatPanelRegion({
     if (id === 'canvas') return (
       <CanvasPanel
         chatId={open.id}
-        frames={workspace.canvasFrames[open.id] ?? NO_FRAMES}
+        designs={workspace.canvasDesigns[open.id] ?? NO_DESIGNS}
         bodies={workspace.canvasBodies}
         connected={status === 'live'}
-        onAsk={manor.getCanvasFrame}
-        onStep={manor.stepCanvasFrame}
-        onCreate={manor.createCanvasFrame}
-        onRemove={manor.removeCanvasFrame}
-        onSave={manor.saveCanvasFrame}
+        canvas={manor.canvas}
         requestEvents={manor.requestEvents}
         onPoint={(quote) => insertQuoteIntoDraft(open.id, { kind: 'layer', ...quote })}
         width={dock.width}

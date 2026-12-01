@@ -73,15 +73,21 @@ export function scrubPersistedEvent<T extends DraftEvent | ThreadEvent>(event: T
 }
 export type WorkHandoffNote = Extract<DraftEvent, { type: 'system_note' }>
 /**
- * `revision` is the current revision's `seq`: it changes whenever what the frame shows changes,
- * and goes down after an undo. `undo` and `redo` say whether an older or newer revision is kept.
+ * A design's current revision. `revision` is that revision's `seq`: it changes whenever what
+ * the design shows changes, and goes down after an undo. `undo` and `redo` say whether an
+ * older or newer revision is kept. `frames` is JSON text, the frames' places without their
+ * layers, which the store keeps without reading. `savedAt` is when the design last changed.
  */
-export interface CanvasFrameSummary { id: string; title: string; width: number; height: number; revision: number; savedAt: string; agentId: string; undo: boolean; redo: boolean }
-/** `body` is JSON text `{ style, tree }`, which the store keeps without reading it. */
-export interface StoredCanvasFrame extends CanvasFrameSummary { body: string }
-/** A frame with the chat it belongs to, null for one that belongs to none. */
-export interface CanvasFramePlace extends CanvasFrameSummary { chatId: string | null }
-export interface CanvasFrameDraft { id: string; title: string; width: number; height: number; body: string }
+export interface CanvasDesignRow {
+  id: string; title: string; chatId: string | null; folderId: string | null
+  revision: number; frames: string; savedAt: string; agentId: string; undo: boolean; redo: boolean
+}
+/** Every live design is listed with its chat and folder; the alias names the overview's use. */
+export type CanvasDesignPlace = CanvasDesignRow
+/** `body` is JSON text `{ frames }`, which the store keeps without reading it. */
+export interface StoredCanvasDesign extends CanvasDesignRow { body: string }
+export interface CanvasDesignDraft { id: string; frames: string; body: string }
+export interface CanvasFolderRow { id: string; name: string; projectId: string | null }
 /** A position in the event log: the newest event when a boot sweep began. */
 export interface TurnSweepMark { seq: number; chatId: string; eventId: string }
 export interface UnresolvedOutboundSubmission {
@@ -485,30 +491,38 @@ export interface Store {
   loadDocument(chatId: string, documentId: string): Promise<Uint8Array | undefined>
   /** The ids of every original this chat still holds, read without their bytes. */
   documentIds(chatId: string): Promise<ReadonlySet<string>>
+  /** The live designs made in a chat, oldest first, as their current revision. */
+  listCanvasDesigns(chatId: string): Promise<CanvasDesignRow[]>
+  /** Every live design, with and without a chat or folder, the one changed last first. */
+  listAllCanvasDesigns(): Promise<CanvasDesignPlace[]>
+  /** A live design with its body, or undefined. Who may reach it is the canvas tools' call. */
+  loadCanvasDesign(designId: string): Promise<StoredCanvasDesign | undefined>
   /**
-   * The canvas frames of a chat that are not removed, oldest first, as their current revision.
-   * In every canvas call a null `chatId` is the frames that belong to no chat, which the user
-   * makes from the Design door.
+   * Saves a design as its newest revision. A new id needs `place`: the chat it is made in,
+   * the folder and the name it starts with. A second save in the same turn replaces that
+   * turn's revision. Throws for a removed design, an unknown folder and past a cap.
    */
-  listCanvasFrames(chatId: string | null): Promise<CanvasFrameSummary[]>
-  /** Every frame that is not removed, with and without a chat, newest first. */
-  listAllCanvasFrames(): Promise<CanvasFramePlace[]>
-  /** A live frame of this chat with its body, or undefined. */
-  loadCanvasFrame(chatId: string | null, frameId: string): Promise<StoredCanvasFrame | undefined>
+  saveCanvasDesign(design: CanvasDesignDraft, by: { turnId: string; agentId: string }, place?: { chatId: string | null; folderId: string | null; title: string }): Promise<void>
+  /** Hides a design and keeps its revisions; false when no live design had that id. */
+  removeCanvasDesign(designId: string): Promise<boolean>
   /**
-   * Saves a frame as its newest revision, creating it when the id is new. A second save
-   * in the same turn replaces that turn's revision. Throws when the frame is another
-   * chat's or removed, and when a new frame would pass the chat's frame cap.
+   * Undo and Redo of a design: shows its nearest older or newer revision. The next save
+   * drops the revisions newer than the one shown. False when nothing is kept that way.
    */
-  saveCanvasFrame(chatId: string | null, frame: CanvasFrameDraft, by: { turnId: string; agentId: string }): Promise<void>
-  /** Hides a frame and keeps its revisions; false when no live frame had that id. */
-  removeCanvasFrame(chatId: string | null, frameId: string): Promise<boolean>
-  /**
-   * Undo and Redo of the Design panel: shows the frame's nearest older or newer revision. The
-   * next save drops the revisions newer than the one shown. False when the frame is not a live
-   * frame of this chat or nothing is kept in that direction.
-   */
-  stepCanvasFrame(chatId: string | null, frameId: string, direction: 'undo' | 'redo'): Promise<boolean>
+  stepCanvasDesign(designId: string, direction: 'undo' | 'redo'): Promise<boolean>
+  /** False when no live design had that id. */
+  renameCanvasDesign(designId: string, title: string): Promise<boolean>
+  /** Into a folder, or into none with null. Throws for an unknown folder; false for an unknown design. */
+  moveCanvasDesign(designId: string, folderId: string | null): Promise<boolean>
+  /** The folders of the Design door: the projects' and the user's own, by name. */
+  listCanvasFolders(): Promise<CanvasFolderRow[]>
+  /** The folder a project's designs go to, or undefined for a project without a thread. */
+  canvasFolderOfProject(projectId: string): Promise<CanvasFolderRow | undefined>
+  createCanvasFolder(name: string): Promise<CanvasFolderRow>
+  /** A project's folder follows its project and is refused. False for an unknown folder. */
+  renameCanvasFolder(folderId: string, name: string): Promise<boolean>
+  /** Deletes one of the user's folders; its designs stay in none. A project's folder is refused. */
+  removeCanvasFolder(folderId: string): Promise<boolean>
   /**
    * `originals` are the bytes of the documents the event names, written in the same
    * transaction so a refused or discarded message never leaves one behind.

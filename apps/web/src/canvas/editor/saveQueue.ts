@@ -1,4 +1,4 @@
-import type { Draft } from './editorModel'
+import type { DesignDraft } from './editorModel'
 
 /** How long the editor waits after the last change before it stores the frame. */
 export const SAVE_IDLE_MS = 1200
@@ -9,7 +9,7 @@ type SaveQueueOptions = {
   /** The revision the editor opened on. */
   baseRevision: number
   /** Sends one save over the given revision; resolves with the revision it made, rejects with the reason it was refused. */
-  send: (draft: Draft, baseRevision: number) => Promise<number>
+  send: (draft: DesignDraft, baseRevision: number) => Promise<number>
   onState: (state: SaveState, reason?: string) => void
   idleMs?: number
 }
@@ -23,7 +23,7 @@ type SaveQueueOptions = {
  */
 export function createSaveQueue({ baseRevision, send, onState, idleMs = SAVE_IDLE_MS }: SaveQueueOptions) {
   let base = baseRevision
-  let pending: Draft | null = null
+  let pending: DesignDraft | null = null
   let timer: ReturnType<typeof setTimeout> | null = null
   let inFlight: Promise<void> | null = null
   let failed = false
@@ -58,7 +58,7 @@ export function createSaveQueue({ baseRevision, send, onState, idleMs = SAVE_IDL
 
   return {
     /** The draft to store once the user pauses. */
-    change(draft: Draft) {
+    change(draft: DesignDraft) {
       if (failed) return
       pending = draft
       onState('unsaved')

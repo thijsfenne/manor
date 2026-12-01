@@ -1308,6 +1308,8 @@ export type NoteQuote = z.infer<typeof NoteQuoteSchema>
  * kind of layer it is in plain words and `text` holds the words it shows, maybe none.
  */
 export const LayerQuoteSchema = z.object({
+  /** Absent on a quote from before designs held several frames, whose design took the frame's id. */
+  designId: z.string().min(1).max(200).optional(),
   frameId: z.string().min(1).max(200),
   layerId: z.string().min(1).max(200),
   frameTitle: z.string().max(200),
@@ -1960,43 +1962,94 @@ export const DmFileSchema = z.object({
 })
 export type DmFile = z.infer<typeof DmFileSchema>
 
-/** One design frame on a chat's canvas, as the Canvas panel lists it. */
-export const CanvasFrameSummarySchema = z.object({
+/** The name and size a frame made by hand starts with, and the limits a hand edit keeps them in. */
+export const CANVAS_NEW_FRAME = { title: 'Untitled', width: 1280, height: 800, maxSide: 8000, titleChars: 80 } as const
+
+/** How many frames one design may hold. `@manor/canvas` checks the same number where a body is read. */
+export const CANVAS_DESIGN_MAX_FRAMES = 40
+
+/** Where one frame sits on its design's canvas and what it is called, without its layers. */
+export const CanvasFramePlaceSchema = z.object({
+  id: z.string().min(1).max(200),
+  title: z.string(),
+  x: z.number().int(),
+  y: z.number().int(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+})
+export type CanvasFramePlace = z.infer<typeof CanvasFramePlaceSchema>
+
+/**
+ * One design as the Design panel lists it: a file on an endless canvas that holds one or more
+ * frames (screens). Undo, Redo and the revision belong to the whole design.
+ */
+export const CanvasDesignSummarySchema = z.object({
+  id: z.string().min(1).max(200),
+  title: z.string(),
+  /**
+   * Changes whenever what the design shows changes, so a client knows when the body it holds
+   * is not the listed one. It goes down after an undo.
+   */
+  revision: z.number().int().positive(),
+  /** Whether the design's Undo and Redo have an older or newer version to go to. */
+  undo: z.boolean(),
+  redo: z.boolean(),
+  frames: z.array(CanvasFramePlaceSchema).max(CANVAS_DESIGN_MAX_FRAMES),
+})
+export type CanvasDesignSummary = z.infer<typeof CanvasDesignSummarySchema>
+
+/** The chat a design was made in, or null for one made from the Design door or whose chat is gone. */
+const CanvasChatIdSchema = z.string().max(200).nullable()
+
+/** One design as the Design door lists it: every design in the house, with its chat, its folder and when it last changed. */
+export const CanvasOverviewDesignSchema = CanvasDesignSummarySchema.extend({
+  chatId: CanvasChatIdSchema,
+  folderId: z.string().max(200).nullable(),
+  savedAt: z.string(),
+})
+export type CanvasOverviewDesign = z.infer<typeof CanvasOverviewDesignSchema>
+
+/**
+ * A folder in the Design door. A project's folder carries its `projectId` and follows the
+ * project's name; the user's own folders, and a removed project's folder, carry null.
+ */
+export const CanvasFolderSchema = z.object({
+  id: z.string().min(1).max(200),
+  name: z.string(),
+  projectId: z.string().nullable(),
+})
+export type CanvasFolder = z.infer<typeof CanvasFolderSchema>
+
+/** The longest name a design or a folder takes. */
+export const CANVAS_NAME_CHARS = 80
+
+/**
+ * One frame with its body, as `view_frame` draws it. `tree` is checked by `parseLayerTree` of
+ * `@manor/canvas` where it is drawn, so there is one validator and not two that drift.
+ */
+export const CanvasFrameSchema = z.object({
   id: z.string().min(1).max(200),
   title: z.string(),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
-  /**
-   * Changes whenever what the frame shows changes, so a client knows when the body it holds
-   * is not the listed one. It goes down after an undo.
-   */
   revision: z.number().int().positive(),
-  /** Whether the frame's Undo and Redo have an older or newer version to go to. */
-  undo: z.boolean(),
-  redo: z.boolean(),
-})
-export type CanvasFrameSummary = z.infer<typeof CanvasFrameSummarySchema>
-
-/** The chat a frame belongs to, or null for a frame made from the Design door, which belongs to none. */
-const CanvasChatIdSchema = z.string().max(200).nullable()
-
-/** One frame as the Design door lists it: every frame in the house, with the chat it belongs to. */
-export const CanvasOverviewFrameSchema = CanvasFrameSummarySchema.extend({ chatId: CanvasChatIdSchema })
-export type CanvasOverviewFrame = z.infer<typeof CanvasOverviewFrameSchema>
-
-/** The name and size a frame made by hand starts with, and the limits a hand edit keeps them in. */
-export const CANVAS_NEW_FRAME = { title: 'Untitled', width: 1280, height: 800, maxSide: 8000, titleChars: 80 } as const
-
-/**
- * One frame with its body. `tree` is checked by `parseLayerTree` of `@manor/canvas` where it
- * is drawn, so there is one validator and not two that drift. Undo and Redo are read from the
- * listed summary, never from a body a client keeps.
- */
-export const CanvasFrameSchema = CanvasFrameSummarySchema.omit({ undo: true, redo: true }).extend({
   style: z.string(),
   tree: z.unknown(),
 })
 export type CanvasFrame = z.infer<typeof CanvasFrameSchema>
+
+/**
+ * One design with the bodies of its frames. Each frame's `tree` is checked by
+ * `parseDesignBody` of `@manor/canvas` where it is drawn. Undo and Redo are read from the
+ * listed summary, never from a body a client keeps.
+ */
+export const CanvasDesignSchema = z.object({
+  id: z.string().min(1).max(200),
+  title: z.string(),
+  revision: z.number().int().positive(),
+  frames: z.array(CanvasFramePlaceSchema.extend({ style: z.string(), tree: z.unknown() })).max(CANVAS_DESIGN_MAX_FRAMES),
+})
+export type CanvasDesign = z.infer<typeof CanvasDesignSchema>
 
 /** The most characters a frame picture may hold as a PNG data URL, on the wire and where the server checks it. */
 export const CANVAS_PICTURE_MAX_CHARS = 4 * 1024 * 1024
@@ -4676,36 +4729,44 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('get_agent_notes'), agentId: z.string(), ...optionalRequestId }),
   /** Every file of one DM, newest first, for the Files page of its Agent settings. */
   z.object({ type: z.literal('get_dm_files'), chatId: z.string(), ...optionalRequestId }),
-  /** The frames on a chat's canvas, answered as `canvas_frames`. */
-  z.object({ type: z.literal('get_canvas_frames'), chatId: z.string().max(200), ...optionalRequestId }),
-  /** One frame with its body, answered as `canvas_frame` to the socket that asked. A null `chatId` is a frame that belongs to no chat. */
-  z.object({ type: z.literal('get_canvas_frame'), chatId: CanvasChatIdSchema, frameId: z.string().min(1).max(200), ...optionalRequestId }),
-  /** Every frame in the house for the Design door, answered as `canvas_overview`. */
+  /** The designs made in a chat, answered as `canvas_designs`. */
+  z.object({ type: z.literal('get_canvas_designs'), chatId: z.string().max(200), ...optionalRequestId }),
+  /** One design with its frames' bodies, answered as `canvas_design` to the socket that asked. */
+  z.object({ type: z.literal('get_canvas_design'), designId: z.string().min(1).max(200), ...optionalRequestId }),
+  /** Every design and folder in the house for the Design door, answered as `canvas_overview`. */
   z.object({ type: z.literal('get_canvas_overview'), ...optionalRequestId }),
-  /** Undo or Redo of one frame in the Design panel; the new list reaches every client as `canvas_frames`. */
-  z.object({ type: z.literal('step_canvas_frame'), chatId: CanvasChatIdSchema, frameId: z.string().min(1).max(200), direction: z.enum(['undo', 'redo']), ...optionalRequestId }),
-  /** An empty frame the user starts by hand, in a chat or in none. Answered as `canvas_frame_created`, or a notice when refused. */
-  z.object({ type: z.literal('create_canvas_frame'), chatId: CanvasChatIdSchema, ...optionalRequestId }),
-  /** The user removes a frame, as an agent's `remove_frame` does: hidden, its revisions kept. */
-  z.object({ type: z.literal('remove_canvas_frame'), chatId: CanvasChatIdSchema, frameId: z.string().min(1).max(200), ...optionalRequestId }),
+  /** Undo or Redo of one design; the new lists reach every client. */
+  z.object({ type: z.literal('step_canvas_design'), designId: z.string().min(1).max(200), direction: z.enum(['undo', 'redo']), ...optionalRequestId }),
   /**
-   * A frame the user edited by hand in the canvas editor. Saved over the revision `edit:`
-   * `editId` made before, so one editor opening keeps one revision, and refused with a
-   * notice when the frame no longer shows `baseRevision`. The frame's own name and size
-   * come along when the user changed them. Answered as `canvas_frame_saved`.
+   * An empty design with one frame, made by hand in a chat or in none. It goes into `folderId`
+   * when given, else into the chat's project folder. Answered as `canvas_design_created`, or a
+   * notice when refused.
+   */
+  z.object({ type: z.literal('create_canvas_design'), chatId: CanvasChatIdSchema, folderId: z.string().max(200).nullable().optional(), ...optionalRequestId }),
+  /** The user removes a design, as an agent's `remove_frame` without a frame does: hidden, its revisions kept. */
+  z.object({ type: z.literal('remove_canvas_design'), designId: z.string().min(1).max(200), ...optionalRequestId }),
+  /** A new name for a design; the lists after it carry the name. */
+  z.object({ type: z.literal('rename_canvas_design'), designId: z.string().min(1).max(200), title: z.string().trim().min(1).max(CANVAS_NAME_CHARS), ...optionalRequestId }),
+  /** Moves a design into a folder, or out of every folder with null. */
+  z.object({ type: z.literal('move_canvas_design'), designId: z.string().min(1).max(200), folderId: z.string().max(200).nullable(), ...optionalRequestId }),
+  /** A folder of the user's own; the overview after it lists it. */
+  z.object({ type: z.literal('create_canvas_folder'), name: z.string().trim().min(1).max(CANVAS_NAME_CHARS), ...optionalRequestId }),
+  /** Renames one of the user's own folders. A project's folder follows its project and is refused. */
+  z.object({ type: z.literal('rename_canvas_folder'), folderId: z.string().min(1).max(200), name: z.string().trim().min(1).max(CANVAS_NAME_CHARS), ...optionalRequestId }),
+  /** Deletes one of the user's own folders; its designs stay, in no folder. A project's folder is refused. */
+  z.object({ type: z.literal('remove_canvas_folder'), folderId: z.string().min(1).max(200), ...optionalRequestId }),
+  /**
+   * A design the user edited by hand in the canvas editor: every frame with its place and
+   * layers. Saved over the revision `edit:` `editId` made before, so one editor opening keeps
+   * one revision, and refused with a notice when the design no longer shows `baseRevision`.
+   * Answered as `canvas_design_saved`.
    */
   z.object({
-    type: z.literal('save_canvas_frame'),
-    chatId: CanvasChatIdSchema,
-    frameId: z.string().min(1).max(200),
+    type: z.literal('save_canvas_design'),
+    designId: z.string().min(1).max(200),
     editId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
     baseRevision: z.number().int().positive(),
-    // A frame's own style may hold an inline picture, which the style limit does not count.
-    style: z.string().max(1024 * 1024),
-    tree: z.unknown(),
-    title: z.string().trim().min(1).max(CANVAS_NEW_FRAME.titleChars).optional(),
-    width: z.number().int().min(1).max(CANVAS_NEW_FRAME.maxSide).optional(),
-    height: z.number().int().min(1).max(CANVAS_NEW_FRAME.maxSide).optional(),
+    frames: z.array(z.unknown()).min(1).max(CANVAS_DESIGN_MAX_FRAMES),
     ...optionalRequestId,
   }),
   /** The icon the project's linked folders offer for the icon picker, answered as `repo_icon`. */
@@ -5511,18 +5572,18 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   /** Reply to get_dm_files, to the socket that asked. Newest first. */
   z.object({ type: z.literal('dm_files'), ...optionalRequestId, chatId: z.string(), files: z.array(DmFileSchema) }),
   /**
-   * Reply to get_canvas_frames, and sent to every client after a canvas write. `first` is
-   * only on the push for the write that drew the chat's first live frame.
+   * Reply to get_canvas_designs, and sent to every client after a change to one of the chat's
+   * designs. `first` is set when a new design is the chat's only one, which reveals the panel.
    */
-  z.object({ type: z.literal('canvas_frames'), ...optionalRequestId, chatId: z.string(), frames: z.array(CanvasFrameSummarySchema), first: z.literal(true).optional() }),
+  z.object({ type: z.literal('canvas_designs'), ...optionalRequestId, chatId: z.string(), designs: z.array(CanvasDesignSummarySchema), first: z.literal(true).optional() }),
   /** Reply to get_canvas_overview, and sent to every client after any canvas change. Newest first. */
-  z.object({ type: z.literal('canvas_overview'), ...optionalRequestId, frames: z.array(CanvasOverviewFrameSchema) }),
-  /** Reply to save_canvas_frame, to the socket that asked, ahead of the lists that carry the saved revision. */
-  z.object({ type: z.literal('canvas_frame_saved'), ...optionalRequestId, chatId: CanvasChatIdSchema, frameId: z.string(), revision: z.number().int().positive() }),
-  /** Reply to create_canvas_frame, to the socket that asked, ahead of the lists that carry the new frame. */
-  z.object({ type: z.literal('canvas_frame_created'), ...optionalRequestId, chatId: CanvasChatIdSchema, frameId: z.string() }),
-  /** Reply to get_canvas_frame, to the socket that asked. `null` when the frame is gone or cannot be read. */
-  z.object({ type: z.literal('canvas_frame'), ...optionalRequestId, chatId: CanvasChatIdSchema, frameId: z.string(), frame: CanvasFrameSchema.nullable() }),
+  z.object({ type: z.literal('canvas_overview'), ...optionalRequestId, designs: z.array(CanvasOverviewDesignSchema), folders: z.array(CanvasFolderSchema) }),
+  /** Reply to save_canvas_design, to the socket that asked, ahead of the lists that carry the saved revision. */
+  z.object({ type: z.literal('canvas_design_saved'), ...optionalRequestId, designId: z.string(), revision: z.number().int().positive() }),
+  /** Reply to create_canvas_design, to the socket that asked, ahead of the lists that carry the new design. */
+  z.object({ type: z.literal('canvas_design_created'), ...optionalRequestId, designId: z.string() }),
+  /** Reply to get_canvas_design, to the socket that asked. `null` when the design is gone or cannot be read. */
+  z.object({ type: z.literal('canvas_design'), ...optionalRequestId, designId: z.string(), design: CanvasDesignSchema.nullable() }),
   /** Reply to find_repo_icon, to the socket that asked. `icon` is null when no folder holds one. */
   z.object({
     type: z.literal('repo_icon'),

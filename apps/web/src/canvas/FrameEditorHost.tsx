@@ -1,67 +1,65 @@
-import { parseLayerTree } from '@manor/canvas'
-import type { CanvasFrame, CanvasFrameSummary } from '@manor/contracts'
+import { parseDesignBody } from '@manor/canvas'
+import type { CanvasDesign, CanvasDesignSummary } from '@manor/contracts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from '../notices'
 import type { RequestEvents } from '../useRequest'
 import type { CanvasHandEditRequest } from '../useWorkspace'
 import { canvasRequest } from './canvasRequest'
 import { CanvasEditor } from './editor/CanvasEditor'
-import type { Draft } from './editor/editorModel'
+import type { DesignDraft } from './editor/editorModel'
 
-interface FrameEditorHostProps {
-  /** The chat the frame belongs to, or null for a frame that belongs to none. */
-  chatId: string | null
-  frameId: string
-  /** The frame as its list names it now; undefined until a frame made just now is listed, and again once it is gone. */
-  frame: CanvasFrameSummary | undefined
-  /** The newest body this client holds for the frame. The view that opens the editor keeps asking for it. */
-  held: CanvasFrame | null | undefined
-  /** Stores a frame edited by hand; the answer comes on `requestEvents` under the request id. */
+interface DesignEditorHostProps {
+  designId: string
+  /** The design as its list names it now; undefined until a design made just now is listed, and again once it is gone. */
+  design: CanvasDesignSummary | undefined
+  /** The newest body this client holds for the design. The view that opens the editor keeps asking for it. */
+  held: CanvasDesign | null | undefined
+  /** Stores a design edited by hand; the answer comes on `requestEvents` under the request id. */
   onSave: (edit: CanvasHandEditRequest, requestId: string) => boolean
   requestEvents: RequestEvents
   onClose: () => void
 }
 
 /**
- * The full screen editor on one frame, from whichever list it was opened. It opens once
- * the body of the listed revision is here, so a frame made a moment ago opens as soon as
+ * The full screen editor on one design, from whichever list it was opened. It opens once
+ * the body of the listed revision is here, so a design made a moment ago opens as soon as
  * it is listed, and Load latest opens it again on the newest revision.
  */
-export function FrameEditorHost({ chatId, frameId, frame, held, onSave, requestEvents, onClose }: FrameEditorHostProps) {
+export function DesignEditorHost({ designId, design, held, onSave, requestEvents, onClose }: DesignEditorHostProps) {
   /** `session` remounts the editor after Load latest; `opened` is null while it waits for the body. */
-  const [state, setState] = useState<{ opened: ({ revision: number } & Draft) | null; session: number }>({ opened: null, session: 0 })
+  const [state, setState] = useState<{ opened: ({ revision: number } & DesignDraft) | null; session: number }>({ opened: null, session: 0 })
   const listed = useRef(false)
   useEffect(() => {
-    if (frame === undefined) {
-      // Listed before and gone now: the frame was removed while it was open.
+    if (design === undefined) {
+      // Listed before and gone now: the design was removed while it was open.
       if (listed.current) onClose()
       return
     }
     listed.current = true
     if (state.opened !== null || held === undefined) return
-    if (held !== null && held.revision !== frame.revision) return
+    if (held !== null && held.revision !== design.revision) return
     try {
       if (held === null) throw new Error('unreadable')
-      const { revision, title, width, height, style } = held
-      setState({ opened: { revision, title, width, height, style, tree: parseLayerTree(held.tree) }, session: state.session })
+      setState({ opened: { revision: held.revision, frames: parseDesignBody(held).frames }, session: state.session })
     } catch {
-      toast.error(`${frame.title} could not be opened.`)
+      toast.error(`${design.title} could not be opened.`)
       onClose()
     }
-  }, [frame, held, state, onClose])
+  }, [design, held, state, onClose])
 
-  const save = useCallback((draft: Draft, baseRevision: number, editId: string) => canvasRequest(
+  const save = useCallback((draft: DesignDraft, baseRevision: number, editId: string) => canvasRequest(
     requestEvents,
-    (requestId) => onSave({ chatId, frameId, editId, baseRevision, ...draft }, requestId),
-    (response) => (response.type === 'canvas_frame_saved' ? response.revision : undefined),
+    (requestId) => onSave({ designId, editId, baseRevision, frames: [...draft.frames] }, requestId),
+    (response) => (response.type === 'canvas_design_saved' ? response.revision : undefined),
     { unanswered: 'The server did not answer. Your latest edits may not be saved.', offline: 'Not connected. Your latest edits were not saved.' },
-  ), [chatId, frameId, onSave, requestEvents])
+  ), [designId, onSave, requestEvents])
 
-  if (state.opened === null || frame === undefined) return null
+  if (state.opened === null || design === undefined) return null
   return (
     <CanvasEditor
       key={state.session}
-      revision={frame.revision}
+      title={design.title}
+      revision={design.revision}
       opened={state.opened}
       save={save}
       onClose={onClose}

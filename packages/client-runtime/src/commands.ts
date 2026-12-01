@@ -251,21 +251,32 @@ export function createWorkspaceCommands(send: Send, update: Update) {
     getRoutineRuns: (routineId: string) => send({ type: 'get_routine_runs', routineId }),
     /** One DM's file library, answered as `dm_files` into `WorkspaceState.dmFiles`. */
     getDmFiles: (chatId: string) => send({ type: 'get_dm_files', chatId }),
-    /** A chat's canvas frames, answered as `canvas_frames` into `WorkspaceState.canvasFrames`. */
-    getCanvasFrames: (chatId: string) => send({ type: 'get_canvas_frames', chatId }),
-    /** Every frame across all chats, answered as `canvas_overview` into `WorkspaceState.canvasOverview`. */
+    /** The designs made in a chat, answered as `canvas_designs` into `WorkspaceState.canvasDesigns`. */
+    getCanvasDesigns: (chatId: string) => send({ type: 'get_canvas_designs', chatId }),
+    /** Every design and folder, answered as `canvas_overview` into `WorkspaceState.canvasOverview`. */
     getCanvasOverview: () => send({ type: 'get_canvas_overview' }),
-    /** One frame's body, answered as `canvas_frame` into `WorkspaceState.canvasBodies`. A null chat is a frame without one. */
-    getCanvasFrame: (chatId: string | null, frameId: string) => send({ type: 'get_canvas_frame', chatId, frameId }),
-    /** Undo or Redo of one frame; the moved list comes back to every client as `canvas_frames`. */
-    stepCanvasFrame: (chatId: string | null, frameId: string, direction: 'undo' | 'redo') => send({ type: 'step_canvas_frame', chatId, frameId, direction }),
-    /** An empty frame made by hand; answered as `canvas_frame_created` with this request id, or a notice when refused. */
-    createCanvasFrame: (chatId: string | null, requestId: string) => send({ type: 'create_canvas_frame', chatId, requestId }),
-    /** Takes a frame off the canvas; the lists after it no longer name it. */
-    removeCanvasFrame: (chatId: string | null, frameId: string) => send({ type: 'remove_canvas_frame', chatId, frameId }),
-    /** A frame edited by hand; answered as `canvas_frame_saved` with this request id, or a notice when refused. */
-    saveCanvasFrame: (edit: Omit<Extract<ClientMessage, { type: 'save_canvas_frame' }>, 'type' | 'requestId'>, requestId: string) =>
-      send({ type: 'save_canvas_frame', ...edit, requestId }),
+    /** One design with its frames' bodies, answered as `canvas_design` into `WorkspaceState.canvasBodies`. */
+    getCanvasDesign: (designId: string) => send({ type: 'get_canvas_design', designId }),
+    /** Undo or Redo of one design; the moved lists come back to every client. */
+    stepCanvasDesign: (designId: string, direction: 'undo' | 'redo') => send({ type: 'step_canvas_design', designId, direction }),
+    /**
+     * A design of one empty frame made by hand, in `folderId` when given and else in the chat's
+     * project folder; answered as `canvas_design_created` with this request id, or a notice.
+     */
+    createCanvasDesign: (chatId: string | null, folderId: string | null | undefined, requestId: string) =>
+      send(folderId === undefined ? { type: 'create_canvas_design', chatId, requestId } : { type: 'create_canvas_design', chatId, folderId, requestId }),
+    /** Takes a design off the canvas; the lists after it no longer name it. */
+    removeCanvasDesign: (designId: string) => send({ type: 'remove_canvas_design', designId }),
+    renameCanvasDesign: (designId: string, title: string) => send({ type: 'rename_canvas_design', designId, title }),
+    /** Null takes the design out of every folder. */
+    moveCanvasDesign: (designId: string, folderId: string | null) => send({ type: 'move_canvas_design', designId, folderId }),
+    createCanvasFolder: (name: string) => send({ type: 'create_canvas_folder', name }),
+    renameCanvasFolder: (folderId: string, name: string) => send({ type: 'rename_canvas_folder', folderId, name }),
+    /** The folder's designs move to no folder; a project's folder refuses. */
+    removeCanvasFolder: (folderId: string) => send({ type: 'remove_canvas_folder', folderId }),
+    /** A design edited by hand; answered as `canvas_design_saved` with this request id, or a notice when refused. */
+    saveCanvasDesign: (edit: Omit<Extract<ClientMessage, { type: 'save_canvas_design' }>, 'type' | 'requestId'>, requestId: string) =>
+      send({ type: 'save_canvas_design', ...edit, requestId }),
     /** The icon a project's folders offer, answered as `repo_icon` into `WorkspaceState.repoIcons`. */
     findRepoIcon: (projectId: string) => send({ type: 'find_repo_icon', projectId }),
     /** Read means shown: send once a run's result is on screen. The dot goes at once. */

@@ -211,10 +211,35 @@ async function handle(body) {
     const x = flags.from === 'left' ? box.x + 1 : box.x + box.width / 2, y = box.y + box.height / 2
     await page.mouse.move(x, y)
     await page.mouse.down()
-    // Always let go, so a failed move cannot leave the button held for the next check.
+    // `--hold` keeps the button down at the end, for a screenshot mid-gesture; `release` lets go.
+    // Otherwise always let go, so a failed move cannot leave the button held for the next check.
+    if (flags.hold) {
+      try { await page.mouse.move(x + dx, y + dy, { steps }) } catch (error) { await page.mouse.up(); throw error }
+      await page.waitForTimeout(300)
+      return { dx, dy, steps, held: true }
+    }
     try { await page.mouse.move(x + dx, y + dy, { steps }) } finally { await page.mouse.up() }
     await page.waitForTimeout(300)
     return { dx, dy, steps }
+  }
+  if (cmd === 'release') {
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    return { released: true }
+  }
+  // What a native colour picker sends while the user drags in it: each step an `input` event,
+  // and `change` once as it closes (`--commit`). The OS panel itself is not part of the page.
+  if (cmd === 'pick-color') {
+    const value = String(flags.value ?? '')
+    if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error('pick-color takes --value #rrggbb')
+    await locatorFor(flags).evaluate((input, { value, commit }) => {
+      if (!(input instanceof HTMLInputElement) || input.type !== 'color') throw new Error('pick-color needs an <input type="color">')
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      if (commit) input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, { value: value.toLowerCase(), commit: Boolean(flags.commit) })
+    await page.waitForTimeout(300)
+    return { picked: value, committed: Boolean(flags.commit) }
   }
   // Files from disk dragged onto the located element through Chromium's own drag pipeline
   // (CDP Input.dispatchDragEvent), like a drag from the desktop: the drop only fires when the

@@ -3,16 +3,16 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CanvasFrameView } from '../src/canvas/CanvasFrameView'
 import { CanvasPanel } from '../src/canvas/CanvasPanel'
-import { FrameEditorHost } from '../src/canvas/FrameEditorHost'
+import { DesignEditorHost } from '../src/canvas/FrameEditorHost'
 import { ConfirmModal } from '../src/components/Confirm'
 import type { RequestEvents } from '../src/useRequest'
 
 vi.mock('../src/canvas/CanvasFrameView', () => ({ CanvasFrameView: () => <div data-frame="" /> }))
-vi.mock('../src/canvas/FrameEditorHost', () => ({ FrameEditorHost: () => null }))
+vi.mock('../src/canvas/FrameEditorHost', () => ({ DesignEditorHost: () => null }))
 vi.mock('../src/components/Confirm', () => ({ ConfirmModal: () => null }))
 vi.mock('../src/canvas/frameBodies', async (original) => ({
   ...await original<typeof import('../src/canvas/frameBodies')>(),
-  FramePreview: ({ frame }: { frame: { width: number } }) => <div data-preview={frame.width} />,
+  DesignPreview: ({ design }: { design: { frames: unknown[] } }) => <div data-preview={design.frames.length} />,
 }))
 
 let view: ReactTestRenderer | undefined
@@ -30,15 +30,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const summary = (id: string, revision = 1, undo = false, redo = false) => ({ id, title: `Frame ${id}`, width: 400, height: 300, revision, undo, redo })
+const place = (id: string, x = 0) => ({ id: `${id}1`, title: `Frame ${id}`, x, y: 0, width: 400, height: 300 })
+const summary = (id: string, revision = 1, undo = false, redo = false) => ({ id, title: `Design ${id}`, revision, undo, redo, frames: [place(id)] })
 const tree = { roots: ['t'], layers: { t: { id: 't', kind: 'text', text: 'Hi' } } }
-const held = (id: string, revision: number, body: unknown = tree) => ({ [id]: { chatId: 'dm', frame: { id, title: `Frame ${id}`, width: 400, height: 300, revision, style: '', tree: body } } })
-const onAsk = vi.fn(() => true)
+// The tree is any value here: a test may hand the panel a body that does not read.
+const held = (id: string, revision: number, body: unknown = tree) => ({ [id]: { id, title: `Design ${id}`, revision, frames: [{ ...place(id), style: '', tree: body as typeof tree }] } })
+const getDesign = vi.fn((_designId: string) => true)
 const onPoint = vi.fn()
-const onStep = vi.fn()
-const onCreate = vi.fn(() => true)
-const onRemove = vi.fn(() => true)
-const onSave = vi.fn(() => true)
+const step = vi.fn()
+const createDesign = vi.fn((_chatId: string | null, _folderId: string | null | undefined, _requestId: string) => true)
+const remove = vi.fn((_designId: string) => true)
+const save = vi.fn(() => true)
+const canvas = { getDesign, step, create: createDesign, remove, save }
 let listeners: Parameters<RequestEvents['subscribe']>[0][] = []
 const requestEvents: RequestEvents = {
   subscribe: (listener) => {
@@ -46,8 +49,10 @@ const requestEvents: RequestEvents = {
     return () => { listeners = listeners.filter((entry) => entry !== listener) }
   },
 }
+// One object, as the store keeps it while no body arrives: a new one reads as an answer.
+const NO_BODIES = {}
 const props = (extra: Partial<ComponentProps<typeof CanvasPanel>> = {}): ComponentProps<typeof CanvasPanel> => ({
-  chatId: 'dm', frames: [summary('a'), summary('b')], bodies: {}, connected: true, onAsk, onStep, onCreate, onRemove, onPoint, onSave, requestEvents,
+  chatId: 'dm', designs: [summary('a'), summary('b')], bodies: NO_BODIES, connected: true, canvas, onPoint, requestEvents,
   width: 420, resizing: false, resizeProps: {}, onClose: () => {}, ...extra,
 })
 const render = (next: ComponentProps<typeof CanvasPanel>) => act(() => {
@@ -63,120 +68,124 @@ const button = (label: string) => shown().root.find((node) => node.type === 'but
 const rows = () => shown().root.findAll((node) => node.type === 'li').map((row) => row.findByType('button'))
 const open = (index: number) => act(() => rows()[index]?.props.onClick())
 
-it('lists the frames newest first, each with a small preview and its size', () => {
-  render(props())
+it('lists the designs newest first, each with a small preview and its frame count', () => {
+  render(props({ designs: [summary('a'), { ...summary('b'), frames: [place('b'), place('c', 480)] }] }))
   expect(rows()).toHaveLength(2)
-  expect(text().indexOf('Frame b')).toBeLessThan(text().indexOf('Frame a'))
-  expect(rows().map((row) => row.findAll((node) => node.props['data-preview'] === 400).length)).toEqual([1, 1])
-  expect(text()).toContain('"400"," × ","300"')
+  expect(text().indexOf('Design b')).toBeLessThan(text().indexOf('Design a'))
+  expect(rows().map((row) => row.findAll((node) => node.props['data-preview'] !== undefined)[0]?.props['data-preview'])).toEqual([2, 1])
+  expect(text()).toContain('2 frames')
+  expect(text()).toContain('1 frame')
 })
 
-it('offers a new frame where there are none yet', () => {
-  render(props({ frames: [] }))
+it('offers a new design where there are none yet', () => {
+  render(props({ designs: [] }))
   expect(text()).toContain('No designs yet')
   const offer = shown().root.find((node) => node.type === 'button' && node.children.includes('New design'))
   expect(offer.props.disabled).toBe(false)
 })
 
-it('opens a frame on its own, fitted to the column, and goes back to the list', () => {
-  render(props({ bodies: held('b', 1) }))
+it('opens a design with each frame fitted to the column, and goes back to the list', () => {
+  render(props({ designs: [summary('a'), { ...summary('b'), frames: [place('b'), place('c', 480)] }], bodies: held('b', 1) }))
   open(0)
+  // The held body has one of the two frames; the other shows as an empty surface of its size.
   expect(shown().root.findAll((node) => node.props['data-frame'] === '')).toHaveLength(1)
-  expect(shown().root.findAll((node) => node.props.style?.width === 200 && node.props.style?.height === 150)).toHaveLength(1)
-  act(() => button('All frames').props.onClick())
+  expect(shown().root.findAll((node) => node.props.style?.width === 200 && node.props.style?.height === 150)).toHaveLength(2)
+  expect(text()).toContain('Frame c')
+  act(() => button('All designs').props.onClick())
   expect(rows()).toHaveLength(2)
 })
 
-it('goes back to the list once the shown frame leaves it', () => {
+it('goes back to the list once the shown design leaves it', () => {
   render(props())
   open(0)
   expect(rows()).toHaveLength(0)
-  render(props({ frames: [summary('a')] }))
+  render(props({ designs: [summary('a')] }))
   expect(rows()).toHaveLength(1)
 })
 
-it('asks for one body at a time, once per frame and revision, and again after a reconnect', () => {
-  onAsk.mockClear()
-  const frames = [summary('a'), summary('b')]
-  render(props({ frames }))
-  render(props({ frames }))
-  expect(onAsk.mock.calls).toEqual([['dm', 'a']])
-  render(props({ frames, bodies: held('a', 1) }))
-  expect(onAsk.mock.calls.slice(1)).toEqual([['dm', 'b']])
-  const answered = { ...held('a', 1), b: { chatId: 'dm', frame: null } }
-  render(props({ frames, bodies: answered }))
-  render(props({ frames: [summary('a', 2), summary('b')], bodies: answered }))
-  expect(onAsk.mock.calls.slice(2)).toEqual([['dm', 'a']])
-  render(props({ frames: [summary('a', 2), summary('b')], bodies: answered, connected: false }))
-  render(props({ frames: [summary('a', 2), summary('b')], bodies: answered }))
-  expect(onAsk.mock.calls.slice(3)).toEqual([['dm', 'a']])
+it('asks for one body at a time, once per design and revision, and again after a reconnect', () => {
+  getDesign.mockClear()
+  const designs = [summary('a'), summary('b')]
+  render(props({ designs }))
+  render(props({ designs }))
+  expect(getDesign.mock.calls).toEqual([['a']])
+  render(props({ designs, bodies: held('a', 1) }))
+  expect(getDesign.mock.calls.slice(1)).toEqual([['b']])
+  const answered = { ...held('a', 1), b: null }
+  render(props({ designs, bodies: answered }))
+  render(props({ designs: [summary('a', 2), summary('b')], bodies: answered }))
+  expect(getDesign.mock.calls.slice(2)).toEqual([['a']])
+  render(props({ designs: [summary('a', 2), summary('b')], bodies: answered, connected: false }))
+  render(props({ designs: [summary('a', 2), summary('b')], bodies: answered }))
+  expect(getDesign.mock.calls.slice(3)).toEqual([['a']])
 })
 
-it('shows Undo and Redo only for a frame with another version, and steps that frame', () => {
-  onStep.mockClear()
-  render(props({ frames: [summary('a'), summary('b', 2, true)] }))
+it('shows Undo and Redo only for a design with another version, and steps that design', () => {
+  step.mockClear()
+  render(props({ designs: [summary('a'), summary('b', 2, true)] }))
   open(0)
   const steps = () => shown().root.findAll((node) => node.type === 'button' && ['Undo', 'Redo'].includes(node.props['aria-label']))
-  expect(steps().map((step) => [step.props['aria-label'], step.props.disabled])).toEqual([['Undo', false], ['Redo', true]])
+  expect(steps().map((each) => [each.props['aria-label'], each.props.disabled])).toEqual([['Undo', false], ['Redo', true]])
   act(() => steps()[0]?.props.onClick())
-  expect(onStep).toHaveBeenCalledWith('dm', 'b', 'undo')
-  render(props({ frames: [summary('a'), summary('b', 1, false, true)] }))
-  expect(steps().map((step) => step.props.disabled)).toEqual([true, false])
+  expect(step).toHaveBeenCalledWith('b', 'undo')
+  render(props({ designs: [summary('a'), summary('b', 1, false, true)] }))
+  expect(steps().map((each) => each.props.disabled)).toEqual([true, false])
 })
 
 it('says so for a body that does not read', () => {
-  render(props({ frames: [summary('a')], bodies: held('a', 1, { roots: ['missing'], layers: {} }) }))
+  render(props({ designs: [summary('a')], bodies: held('a', 1, { roots: ['missing'], layers: {} }) }))
   open(0)
-  expect(text()).toContain('This frame could not be drawn.')
+  expect(text()).toContain('This design could not be drawn.')
   expect(button('Edit').props.disabled).toBe(true)
 })
 
-it('opens the editor on the shown frame', () => {
+it('opens the editor on the shown design', () => {
   render(props({ bodies: held('b', 1) }))
   open(0)
   act(() => button('Edit').props.onClick())
-  expect(shown().root.findByType(FrameEditorHost).props).toMatchObject({ chatId: 'dm', frameId: 'b', frame: summary('b') })
-  act(() => shown().root.findByType(FrameEditorHost).props.onClose())
-  expect(shown().root.findAllByType(FrameEditorHost)).toHaveLength(0)
+  expect(shown().root.findByType(DesignEditorHost).props).toMatchObject({ designId: 'b', design: summary('b') })
+  act(() => shown().root.findByType(DesignEditorHost).props.onClose())
+  expect(shown().root.findAllByType(DesignEditorHost)).toHaveLength(0)
 })
 
-it('removes a frame only once the user confirms', () => {
-  onRemove.mockClear()
+it('removes a design only once the user confirms', () => {
+  remove.mockClear()
   render(props())
   open(0)
-  act(() => button('Remove frame').props.onClick())
-  expect(onRemove).not.toHaveBeenCalled()
+  act(() => button('Remove design').props.onClick())
+  expect(remove).not.toHaveBeenCalled()
   act(() => shown().root.findByType(ConfirmModal).props.onConfirm())
-  expect(onRemove).toHaveBeenCalledWith('dm', 'b')
+  expect(remove).toHaveBeenCalledWith('b')
   expect(shown().root.findAllByType(ConfirmModal)).toHaveLength(0)
 })
 
-it('makes a new frame, shows it and opens the editor on it at once', async () => {
-  onCreate.mockClear()
+it('makes a new design in this chat, shows it and opens the editor on it at once', async () => {
+  createDesign.mockClear()
   listeners = []
   render(props())
-  act(() => button('New frame').props.onClick())
-  expect(button('New frame').props.disabled).toBe(true)
-  const requestId = (onCreate.mock.calls[0] as unknown as [string, string])[1]
-  expect(onCreate).toHaveBeenCalledWith('dm', requestId)
+  act(() => button('New design').props.onClick())
+  expect(button('New design').props.disabled).toBe(true)
+  const requestId = createDesign.mock.calls[0]?.[2] ?? ''
+  // No folder named: the server puts it in this chat's project folder, if there is one.
+  expect(createDesign).toHaveBeenCalledWith('dm', undefined, requestId)
   await act(async () => {
-    for (const listener of [...listeners]) listener({ type: 'canvas_frame_created', requestId, chatId: 'dm', frameId: 'c' })
+    for (const listener of [...listeners]) listener({ type: 'canvas_design_created', requestId, designId: 'c' })
   })
-  expect(shown().root.findByType(FrameEditorHost).props).toMatchObject({ chatId: 'dm', frameId: 'c', frame: undefined })
-  render(props({ frames: [summary('a'), summary('b'), summary('c')] }))
+  expect(shown().root.findByType(DesignEditorHost).props).toMatchObject({ designId: 'c', design: undefined })
+  render(props({ designs: [summary('a'), summary('b'), summary('c')] }))
   expect(rows()).toHaveLength(0)
-  expect(text()).toContain('Frame c')
-  expect(button('New frame').props.disabled).toBe(false)
+  expect(text()).toContain('Design c')
+  expect(button('New design').props.disabled).toBe(false)
 })
 
-it('quotes a pressed layer and outlines it until no layer is pressed or the chat changes', () => {
+it('quotes a pressed layer with its design and frame, and outlines it until no layer is pressed or the chat changes', () => {
   const heading = { roots: ['h'], layers: { h: { id: 'h', kind: 'element', tag: 'h1', attrs: {}, children: ['t'] }, t: { id: 't', kind: 'text', text: 'Hi' } } }
-  const next = props({ frames: [summary('a')], bodies: held('a', 1, heading) })
+  const next = props({ designs: [summary('a')], bodies: held('a', 1, heading) })
   render(next)
   open(0)
   const frame = () => shown().root.findByType(CanvasFrameView)
   act(() => frame().props.onSelect('h'))
-  expect(onPoint).toHaveBeenCalledWith({ frameId: 'a', layerId: 'h', frameTitle: 'Frame a', label: 'Heading', text: 'Hi' })
+  expect(onPoint).toHaveBeenCalledWith({ designId: 'a', frameId: 'a1', layerId: 'h', frameTitle: 'Frame a', label: 'Heading', text: 'Hi' })
   expect(frame().props.selectedId).toBe('h')
   // Another chat in the same panel starts on its list, with nothing picked.
   render({ ...next, chatId: 'other' })
@@ -185,4 +194,13 @@ it('quotes a pressed layer and outlines it until no layer is pressed or the chat
   act(() => frame().props.onSelect(null))
   expect(frame().props.selectedId).toBeNull()
   expect(onPoint).toHaveBeenCalledTimes(1)
+})
+
+it('quotes nothing while the shown body is a revision behind the list', () => {
+  onPoint.mockClear()
+  const heading = { roots: ['h'], layers: { h: { id: 'h', kind: 'element', tag: 'h1', attrs: {}, children: ['t'] }, t: { id: 't', kind: 'text', text: 'Hi' } } }
+  render(props({ designs: [summary('a', 2)], bodies: held('a', 1, heading) }))
+  open(0)
+  act(() => shown().root.findByType(CanvasFrameView).props.onSelect('h'))
+  expect(onPoint).not.toHaveBeenCalled()
 })

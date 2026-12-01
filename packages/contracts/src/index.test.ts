@@ -388,48 +388,51 @@ test('a reaction is exactly one emoji, joined, toned and flagged ones included',
   for (const value of ['👍🎉', '1👍', 'yes', '1', '', '👍 ', '🇳', '#', '😀🏽', Array(12).fill('👍').join('\u200D')]) assert.equal(isReactionEmoji(value), false, value)
 })
 
-test('the canvas messages carry frame summaries and one body, and refuse a revision that is not a positive integer', async () => {
+test('the canvas messages carry design summaries with their frames and one body, and refuse a revision that is not a positive integer', async () => {
   const { ClientMessageSchema, ServerMessageSchema } = await import('./index.js')
-  const summary = { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, undo: true, redo: false }
-  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_frames', chatId: 'chat', requestId: 'r1' }).success, true)
-  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_frame', chatId: 'chat', frameId: '' }).success, false)
-  const pushed = { type: 'canvas_frames', chatId: 'chat', frames: [summary], first: true }
+  const place = { id: 'frame1', title: 'Card', x: 0, y: 0, width: 400, height: 300 }
+  const summary = { id: 'design1', title: 'Cards', revision: 3, undo: true, redo: false, frames: [place, { ...place, id: 'frame2', x: 480 }] }
+  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_designs', chatId: 'chat', requestId: 'r1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_design', designId: '' }).success, false)
+  const pushed = { type: 'canvas_designs', chatId: 'chat', designs: [summary], first: true }
   assert.deepEqual(ServerMessageSchema.parse(pushed), pushed)
   assert.equal(ServerMessageSchema.safeParse({ ...pushed, first: false }).success, false)
-  assert.equal(ServerMessageSchema.safeParse({ ...pushed, frames: [{ ...summary, revision: 0 }] }).success, false)
-  assert.equal(ServerMessageSchema.safeParse({ ...pushed, frames: [{ ...summary, redo: undefined }] }).success, false)
-  const body = { type: 'canvas_frame', chatId: 'chat', frameId: 'frame1', frame: { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, style: '', tree: { roots: [] } } }
+  assert.equal(ServerMessageSchema.safeParse({ ...pushed, designs: [{ ...summary, revision: 0 }] }).success, false)
+  assert.equal(ServerMessageSchema.safeParse({ ...pushed, designs: [{ ...summary, frames: [{ ...place, x: 0.5 }] }] }).success, false)
+  const body = { type: 'canvas_design', designId: 'design1', design: { id: 'design1', title: 'Cards', revision: 3, frames: [{ ...place, style: '', tree: { roots: [] } }] } }
   assert.deepEqual(ServerMessageSchema.parse(body), body)
-  assert.equal(ServerMessageSchema.safeParse({ ...body, frame: null }).success, true)
+  assert.equal(ServerMessageSchema.safeParse({ ...body, design: null }).success, true)
 })
 
-test('a canvas step names one frame and undo or redo', async () => {
+test('a canvas step names one design and undo or redo', async () => {
   const { ClientMessageSchema } = await import('./index.js')
-  const step = { type: 'step_canvas_frame', chatId: 'chat', frameId: 'frame1', direction: 'undo', requestId: 'r1' }
+  const step = { type: 'step_canvas_design', designId: 'design1', direction: 'undo', requestId: 'r1' }
   assert.deepEqual(ClientMessageSchema.parse(step), step)
   assert.equal(ClientMessageSchema.safeParse({ ...step, direction: 'redo' }).success, true)
   assert.equal(ClientMessageSchema.safeParse({ ...step, direction: 'back' }).success, false)
-  assert.equal(ClientMessageSchema.safeParse({ ...step, frameId: '' }).success, false)
-  assert.equal(ClientMessageSchema.safeParse({ ...step, chatId: 'c'.repeat(201) }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ ...step, designId: '' }).success, false)
 })
 
-test('a frame may belong to no chat: made, saved, removed and listed with a null chat', async () => {
+test('designs are made, saved, moved and listed with their folders', async () => {
   const { ClientMessageSchema, ServerMessageSchema } = await import('./index.js')
-  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_frame', chatId: null, requestId: 'r1' }).success, true)
-  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_frame', requestId: 'r1' }).success, false)
-  assert.equal(ClientMessageSchema.safeParse({ type: 'remove_canvas_frame', chatId: null, frameId: 'frame1' }).success, true)
-  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_frame', chatId: null, frameId: 'frame1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_design', chatId: null, requestId: 'r1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_design', chatId: null, folderId: 'folder1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_design', requestId: 'r1' }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'remove_canvas_design', designId: 'design1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'move_canvas_design', designId: 'design1', folderId: null }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'rename_canvas_design', designId: 'design1', title: '   ' }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_folder', name: 'Clients' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'rename_canvas_folder', folderId: 'folder1', name: 'x'.repeat(81) }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'remove_canvas_folder', folderId: 'folder1' }).success, true)
   assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_overview' }).success, true)
-  const save = { type: 'save_canvas_frame', chatId: null, frameId: 'frame1', editId: 'e1', baseRevision: 1, style: '', tree: { roots: [] } }
+  const save = { type: 'save_canvas_design', designId: 'design1', editId: 'e1', baseRevision: 1, frames: [{}] }
   assert.equal(ClientMessageSchema.safeParse(save).success, true)
-  assert.equal(ClientMessageSchema.safeParse({ ...save, title: 'Sketch', width: 800, height: 600 }).success, true)
-  assert.equal(ClientMessageSchema.safeParse({ ...save, title: '   ' }).success, false)
-  assert.equal(ClientMessageSchema.safeParse({ ...save, width: 8001 }).success, false)
-  assert.equal(ClientMessageSchema.safeParse({ ...save, height: 0 }).success, false)
-  const summary = { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, undo: false, redo: false }
-  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_overview', frames: [{ ...summary, chatId: null }, { ...summary, chatId: 'chat' }] }).success, true)
-  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_overview', frames: [summary] }).success, false)
-  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_frame_created', chatId: null, frameId: 'frame1', requestId: 'r1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ ...save, frames: [] }).success, false)
+  const summary = { id: 'design1', title: 'Cards', revision: 3, undo: false, redo: false, frames: [] }
+  const overview = { type: 'canvas_overview', designs: [{ ...summary, chatId: null, folderId: null, savedAt: 'now' }, { ...summary, chatId: 'chat', folderId: 'folder1', savedAt: 'now' }], folders: [{ id: 'folder1', name: 'Manor', projectId: 'p1' }] }
+  assert.equal(ServerMessageSchema.safeParse(overview).success, true)
+  assert.equal(ServerMessageSchema.safeParse({ ...overview, designs: [summary] }).success, false)
+  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_design_created', designId: 'design1', requestId: 'r1' }).success, true)
 })
 
 test('a canvas picture is asked of one window with the frame and answered within its caps', async () => {

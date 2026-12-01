@@ -553,6 +553,8 @@ const commands = {
   resize: passthrough('resize'),
   wheel: passthrough('wheel'),
   drag: passthrough('drag'),
+  release: passthrough('release'),
+  'pick-color': passthrough('pick-color'),
   'drop-files': passthrough('drop-files'),
   hover: passthrough('hover'),
   attach: passthrough('attach'),
@@ -562,7 +564,7 @@ const commands = {
 }
 
 if (!command || !commands[command]) {
-  fail(`Unknown command ${command ?? '(none)'}. Use launch|doctor|home|open|snapshot|screenshot|click|hover|fill|attach|type|press|wheel|drag|drop-files|resize|scheme|clock|wait-settle|cleanup`)
+  fail(`Unknown command ${command ?? '(none)'}. Use launch|doctor|home|open|snapshot|screenshot|click|hover|fill|attach|type|press|wheel|drag|release|pick-color|drop-files|resize|scheme|clock|wait-settle|cleanup`)
 }
 
 await commands[command]()

@@ -2,37 +2,49 @@ import { importHtml, insertLayer, parentOf, readStyle } from '@manor/canvas'
 import { describe, expect, it } from 'vitest'
 import {
   alignmentCell, alignmentPatch, commit, drawParent, drawnBox, drawnLayer, dropTarget, frameSide, frameTitle, outermost, pinnedSize, pointInParent,
-  rangeSelection, readColor, readSizeMode, redo, sizePatch, startHistory, toggleSelection, typedHex, undo, type ParentCandidate, type ParentLayout,
+  newFrame, rangeSelection, readColor, readSizeMode, redo, sizePatch, startHistory, toggleSelection, typedHex, undo, withFrame, type ParentCandidate, type ParentLayout,
 } from './editorModel'
 
 const draft = (text: string) => ({ title: 'Home', width: 1280, height: 800, style: '', tree: importHtml(`<p>${text}</p>`).tree })
+const design = (text: string) => ({ frames: [{ ...draft(text), id: 'home', x: 0, y: 0 }] })
 
 describe('the editor history', () => {
   it('steps back and forth, and a new change drops what was undone', () => {
-    const [a, b, c] = [draft('a'), draft('b'), draft('c')]
+    const [a, b, c] = [design('a'), design('b'), design('c')]
     let history = commit(commit(startHistory(a), b), c)
     history = undo(undo(history))
     expect(history.present).toBe(a)
     history = redo(history)
     expect(history.present).toBe(b)
-    history = commit(history, draft('d'))
+    history = commit(history, design('d'))
     expect(history.future).toEqual([])
     expect(undo(history).present).toBe(b)
     expect(undo(startHistory(a)).present).toBe(a)
   })
 
-  it('takes the same draft again as no step', () => {
-    const a = draft('a')
+  it('takes the same frames again as no step', () => {
+    const a = design('a')
     const history = startHistory(a)
     expect(commit(history, { ...a })).toBe(history)
   })
 
-  it('takes a change to any of the five fields as a step', () => {
-    const a = draft('a')
-    const history = startHistory(a)
+  it('puts one frame in, and keeps the design when none of the five fields changed', () => {
+    const a = { frames: [...design('a').frames, { ...draft('b'), id: 'other', x: 1360, y: 0 }] }
+    const [home] = a.frames
+    expect(withFrame(a, 'home', { ...draft('x'), tree: home!.tree })).toBe(a)
+    expect(withFrame(a, 'gone', draft('x'))).toBe(a)
     for (const change of [{ title: 'Away' }, { width: 640 }, { height: 480 }, { style: 'background-color: red' }, { tree: draft('b').tree }]) {
-      expect(commit(history, { ...a, ...change }).past, JSON.stringify(Object.keys(change))).toEqual([a])
+      const next = withFrame(a, 'home', { ...home!, ...change })
+      expect(next.frames[0], JSON.stringify(Object.keys(change))).toMatchObject({ ...change, id: 'home', x: 0, y: 0 })
+      expect(next.frames[1]).toBe(a.frames[1])
     }
+  })
+
+  it('names a drawn frame after the next free number', () => {
+    const a = { frames: [{ ...draft('a'), id: 'one', x: 0, y: 0, title: 'Frame 2' }] }
+    const added = newFrame(a, { x: 1400, y: 0, width: 320, height: 200 })
+    expect(added).toMatchObject({ title: 'Frame 3', x: 1400, width: 320, tree: { roots: [], layers: {} } })
+    expect(added.id).toMatch(/^[a-z][a-z0-9]{9}$/)
   })
 })
 

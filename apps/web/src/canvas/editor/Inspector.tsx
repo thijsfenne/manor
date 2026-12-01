@@ -59,6 +59,9 @@ interface InspectorProps {
   frame: { title: string; width: number; height: number }
   onStyle: (patch: StylePatch) => void
   onFrameStyle: (patch: Patch) => void
+  /** A colour picker's drag shown on the canvas without a step of its own; the picker's close stores it through `onStyle`. */
+  onPreviewStyle: (patch: Patch) => void
+  onPreviewFrameStyle: (patch: Patch) => void
   /** A new name or size for the frame, already checked. */
   onFrame: (change: { title: string } | { width: number } | { height: number }) => void
   onText: (id: string, text: string) => void
@@ -71,7 +74,7 @@ interface InspectorProps {
  * layers selected a field shows what they share, Mixed where they differ, and a typed value
  * goes to all of them; what reads one layer alone, such as its words, stands down.
  */
-export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFrameStyle, onFrame, onText }: InspectorProps) {
+export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFrameStyle, onPreviewStyle, onPreviewFrameStyle, onFrame, onText }: InspectorProps) {
   if (targets.length === 0) {
     const [own] = metrics ?? []
     return (
@@ -86,7 +89,7 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
             <NumberField label="Frame height" prefix="H" value={frame.height} min={1} max={CANVAS_NEW_FRAME.maxSide} onCommit={(value) => onFrame({ height: frameSide(value) })} />
           </div>
         </Section>
-        {own === undefined ? null : <FillSection metrics={[own]} onStyle={onFrameStyle} />}
+        {own === undefined ? null : <FillSection metrics={[own]} onStyle={onFrameStyle} onPreview={onPreviewFrameStyle} />}
       </>
     )
   }
@@ -222,7 +225,7 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
         <NumberField label="Corner radius" prefix="R" {...number((each) => each.radius)} min={0} onCommit={(value) => onStyle({ 'border-radius': value === 0 ? null : px(value) })} />
       </Section>
 
-      <FillSection metrics={metrics} onStyle={onStyle} />
+      <FillSection metrics={metrics} onStyle={onStyle} onPreview={onPreviewStyle} />
 
       <Section
         title="Border"
@@ -242,6 +245,7 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
               label="Border"
               value={same(metrics.map(borderHex))}
               onCommit={(hex) => onStyle({ 'border-color': hex })}
+              onPreview={(hex) => onPreviewStyle({ 'border-color': hex })}
             />
           </div>
         ) : undefined}
@@ -269,7 +273,7 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
               className="h-7"
             />
             <NumberField label="Line height" prefix="LH" {...number((each) => each.lineHeight)} min={0} onCommit={(value) => onStyle({ 'line-height': px(value) })} />
-            <ColorField label="Text" value={same(metrics.map((each) => readColor(each.color)?.hex ?? null))} onCommit={(hex) => onStyle({ color: hex })} />
+            <ColorField label="Text" value={same(metrics.map((each) => readColor(each.color)?.hex ?? null))} onCommit={(hex) => onStyle({ color: hex })} onPreview={(hex) => onPreviewStyle({ color: hex })} />
           </div>
           <ChoiceRow
             label="Text alignment"
@@ -290,7 +294,7 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
 /** A border's colour as hex, null for a layer without a border or a colour outside sRGB. */
 const borderHex = (metrics: LayerMetrics) => (metrics.borderWidth > 0 ? readColor(metrics.borderColor)?.hex ?? null : null)
 
-function FillSection({ metrics, onStyle }: { metrics: readonly LayerMetrics[]; onStyle: (patch: Patch) => void }) {
+function FillSection({ metrics, onStyle, onPreview }: { metrics: readonly LayerMetrics[]; onStyle: (patch: Patch) => void; onPreview: (patch: Patch) => void }) {
   const shown = metrics.some(hasFill)
   const picture = metrics.some((each) => each.backgroundImage)
   return (
@@ -303,7 +307,7 @@ function FillSection({ metrics, onStyle }: { metrics: readonly LayerMetrics[]; o
       {shown || picture ? (
         <>
           {picture ? <p className="m-0 text-label text-muted">Gradient or picture</p> : null}
-          <ColorField label="Fill" value={same(metrics.map((each) => (hasFill(each) ? readColor(each.background)?.hex ?? null : null)))} onCommit={(hex) => onStyle({ 'background-color': hex })} />
+          <ColorField label="Fill" value={same(metrics.map((each) => (hasFill(each) ? readColor(each.background)?.hex ?? null : null)))} onCommit={(hex) => onStyle({ 'background-color': hex })} onPreview={(hex) => onPreview({ 'background-color': hex })} />
         </>
       ) : undefined}
     </Section>

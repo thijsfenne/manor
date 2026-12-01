@@ -1,30 +1,30 @@
-import { parseLayerTree } from '@manor/canvas'
-import type { CanvasFrame, CanvasFrameSummary } from '@manor/contracts'
+import { designBounds, parseDesignBody, type CanvasDesignFrame, type CanvasFrame } from '@manor/canvas'
+import type { CanvasDesign, CanvasDesignSummary } from '@manor/contracts'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { createFrameRenderer } from './frameRenderer'
 
-/** Every frame body this client holds, keyed by frame id; a null chat is a frame that belongs to none. */
-export type FrameBodies = Readonly<Record<string, { chatId: string | null; frame: CanvasFrame | null }>>
-
-/** A listed frame whose body a view wants, with the chat it is asked from. */
-export type WantedFrame = { chatId: string | null; frame: CanvasFrameSummary }
+/** Every design body this client holds, keyed by design id; null is a design the server could not read. */
+export type DesignBodies = Readonly<Record<string, CanvasDesign | null>>
 
 /**
- * Keeps the bodies of the listed frames a view draws. A body is asked for once per listed
+ * Keeps the bodies of the listed designs a view draws. A body is asked for once per listed
  * revision, and again after a reconnect, since an answer in flight then may never arrive.
- * One body is asked for at a time: a body can be a megabyte, and the server drops a client
+ * One body is asked for at a time: a body can be megabytes, and the server drops a client
  * whose unsent answers pile up. Pass a `wanted` list that keeps its identity while nothing
  * in it changed.
  */
-export function useFrameBodies(wanted: readonly WantedFrame[], bodies: FrameBodies, connected: boolean, onAsk: (chatId: string | null, frameId: string) => boolean) {
+export function useDesignBodies(wanted: readonly CanvasDesignSummary[], bodies: DesignBodies, connected: boolean, onAsk: (designId: string) => boolean) {
   /**
-   * The listed summary each frame's last request was for. Every list that changes brings new
-   * summaries, so a frame that went back to a revision it was asked for before, after an
+   * The listed summary each design's last request was for. Every list that changes brings new
+   * summaries, so a design that went back to a revision it was asked for before, after an
    * Undo, is asked for again; a list that did not change asks nothing.
    */
-  const asked = useRef(new Map<string, CanvasFrameSummary>())
-  /** The one request on its way, with the answer held when it left; a different one means it was answered. */
-  const waiting = useRef<{ frameId: string; before: FrameBodies[string] | undefined } | null>(null)
+  const asked = useRef(new Map<string, CanvasDesignSummary>())
+  /**
+   * The one request on its way, with the bodies held when it left. Its answer changes that
+   * design's entry, or, null again for a design that does not read, only the bodies object.
+   */
+  const waiting = useRef<{ designId: string; before: DesignBodies } | null>(null)
   useEffect(() => {
     if (!connected) {
       asked.current.clear()
@@ -32,59 +32,86 @@ export function useFrameBodies(wanted: readonly WantedFrame[], bodies: FrameBodi
       return
     }
     const sent = waiting.current
-    if (sent !== null && bodies[sent.frameId] === sent.before && wanted.some(({ frame }) => frame.id === sent.frameId)) return
+    const answered = sent !== null && (bodies[sent.designId] !== sent.before[sent.designId] || (bodies[sent.designId] === null && bodies !== sent.before))
+    if (sent !== null && !answered && wanted.some((design) => design.id === sent.designId)) return
     waiting.current = null
-    for (const { chatId, frame } of wanted) {
-      if (bodies[frame.id]?.frame?.revision === frame.revision || asked.current.get(frame.id) === frame) continue
-      if (!onAsk(chatId, frame.id)) return
-      asked.current.set(frame.id, frame)
-      waiting.current = { frameId: frame.id, before: bodies[frame.id] }
+    for (const design of wanted) {
+      if (bodies[design.id]?.revision === design.revision || asked.current.get(design.id) === design) continue
+      if (!onAsk(design.id)) return
+      asked.current.set(design.id, design)
+      waiting.current = { designId: design.id, before: bodies }
       return
     }
   }, [wanted, bodies, connected, onAsk])
 }
 
-/** A held body's layers, checked once per body received: undefined before the first answer, null for one that does not read. */
-export function useFrameTree(held: CanvasFrame | null | undefined) {
+/** A held body's frames, checked once per body received: undefined before the first answer, null for one that does not read. */
+export function useDesignFrames(held: CanvasDesign | null | undefined): readonly CanvasDesignFrame[] | null | undefined {
   return useMemo(() => {
     if (held === undefined) return undefined
     try {
-      return held === null ? null : parseLayerTree(held.tree)
+      return held === null ? null : parseDesignBody(held).frames
     } catch {
       return null
     }
   }, [held])
 }
 
-/**
- * A frame drawn small for a list, fitted inside `width` by `height` and never above its own
- * size. Nothing in it can be pressed or focused; the row or card around it is the control.
- */
-export function FramePreview({ frame, held, width, height }: {
-  frame: Pick<CanvasFrameSummary, 'width' | 'height'>
-  held: CanvasFrame | null | undefined
-  width: number
-  height: number
-}) {
-  const tree = useFrameTree(held)
+/** One frame drawn at its own size, where nothing can be pressed or focused. */
+export function FrameHost({ frame }: { frame: Pick<CanvasFrame, 'width' | 'height' | 'style' | 'tree'> }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<ReturnType<typeof createFrameRenderer> | null>(null)
-  const style = held?.style
+  const { style, tree } = frame
   useLayoutEffect(() => {
     const host = hostRef.current
-    if (host === null || !tree || style === undefined) return
+    if (host === null) return
     host.inert = true
     // StrictMode runs this twice, and a host takes only one shadow root.
     rendererRef.current ??= createFrameRenderer(host.shadowRoot ?? host.attachShadow({ mode: 'open' }))
     rendererRef.current.render({ style, tree })
   }, [style, tree])
-  const scale = Math.min(1, width / frame.width, height / frame.height)
+  return <div ref={hostRef} style={{ width: frame.width, height: frame.height }} />
+}
+
+/**
+ * A design drawn small for a list: the whole canvas, every frame where it stands, fitted
+ * inside `width` by `height` with a margin all round, so no frame touches the edge, and
+ * never above its own size. The listed places lay it out, so it moves with the list; a frame
+ * whose body is not here yet shows as an empty surface.
+ */
+export function DesignPreview({ design, held, width, height }: {
+  design: Pick<CanvasDesignSummary, 'frames'>
+  held: CanvasDesign | null | undefined
+  width: number
+  height: number
+}) {
+  const frames = useDesignFrames(held)
+  const bounds = designBounds(design.frames)
+  const margin = Math.round(Math.min(width, height) * 0.12)
+  const scale = bounds === null ? 1 : Math.min(1, (width - 2 * margin) / bounds.width, (height - 2 * margin) / bounds.height)
   return (
     // The agent's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme.
-    <div aria-hidden="true" className="pointer-events-none grid shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2" style={{ width, height }}>
-      <div className="overflow-hidden ring-1 ring-line" style={{ width: frame.width * scale, height: frame.height * scale }}>
-        <div ref={hostRef} className="origin-top-left" style={{ width: frame.width, height: frame.height, transform: `scale(${scale})` }} />
-      </div>
+    <div aria-hidden="true" className="pointer-events-none grid shrink-0 place-items-center overflow-hidden bg-surface-2" style={{ width, height }}>
+      {bounds === null ? null : (
+        <div className="relative" style={{ width: bounds.width * scale, height: bounds.height * scale }}>
+          {design.frames.map((place) => {
+            const body = frames?.find((frame) => frame.id === place.id)
+            return (
+              <div
+                key={place.id}
+                className="absolute overflow-hidden ring-1 ring-line"
+                style={{ left: (place.x - bounds.x) * scale, top: (place.y - bounds.y) * scale, width: place.width * scale, height: place.height * scale }}
+              >
+                {body === undefined ? null : (
+                  <div className="origin-top-left" style={{ transform: `scale(${scale})` }}>
+                    <FrameHost frame={{ ...body, width: place.width, height: place.height }} />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

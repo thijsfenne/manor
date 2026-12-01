@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { MinusSignIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { IconButton } from '../../components/ui/IconButton'
 import { typedHex, typedNumber } from './editorModel'
@@ -146,7 +146,8 @@ export function TextField({ label, prefix, value, maxLength, onCommit }: { label
 }
 
 /** A colour as a swatch that opens the system picker and its hex, which can be typed. Null for a colour that has no hex, such as one outside sRGB. */
-export function ColorField({ label, value, onCommit }: { label: string; value: string | null; onCommit: (hex: string) => void }) {
+/** `onPreview` shows each step of a picker drag without storing it; the colour is stored once, as the picker closes. */
+export function ColorField({ label, value, onCommit, onPreview }: { label: string; value: string | null; onCommit: (hex: string) => void; onPreview?: (hex: string) => void }) {
   const id = useId()
   const shown = value === null ? '' : value.slice(1).toUpperCase()
   const [text, setText] = useState(shown)
@@ -154,18 +155,30 @@ export function ColorField({ label, value, onCommit }: { label: string; value: s
   useEffect(() => {
     if (!focused) setText(shown)
   }, [shown, focused])
-  // The picker reports every step of a drag as input; its change event comes once, as it closes.
+  // The picker reports every step of a drag as input; its change event comes once, as it closes,
+  // and only when the pick differs from where it opened. That pick always commits: by then the
+  // previewed colour is already `value`, so comparing with it would drop the change.
+  // The listeners read the newest props, so a render during the drag never resets the picker.
   const picker = useRef<HTMLInputElement>(null)
+  const latest = useRef({ value, onCommit, onPreview })
+  useLayoutEffect(() => {
+    latest.current = { value, onCommit, onPreview }
+  })
+  useEffect(() => {
+    if (value !== null && picker.current !== null) picker.current.value = value
+  }, [value])
   useEffect(() => {
     const input = picker.current
     if (input === null) return
-    if (value !== null) input.value = value
-    const change = () => {
-      if (input.value !== value) onCommit(input.value)
-    }
+    const change = () => latest.current.onCommit(input.value)
+    const step = () => latest.current.onPreview?.(input.value)
     input.addEventListener('change', change)
-    return () => input.removeEventListener('change', change)
-  }, [value, onCommit])
+    input.addEventListener('input', step)
+    return () => {
+      input.removeEventListener('change', change)
+      input.removeEventListener('input', step)
+    }
+  }, [])
   const commit = () => {
     const hex = typedHex(text)
     if (hex === null || hex === value) setText(shown)

@@ -242,7 +242,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     }
     chats.delete(chatId)
     events.delete(chatId)
-    canvas.delete(chatId)
+    canvas.deleteChat(chatId)
     summaries.delete(chatId)
     unsettledAt.delete(chatId)
     sideSessions.delete(chatId)
@@ -1165,17 +1165,24 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     loadDocument: (chatId, documentId) => events.loadDocument(chatId, documentId),
     documentIds: (chatId) => events.documentIds(chatId),
-    listCanvasFrames: (chatId) => canvas.list(chatId),
-    listAllCanvasFrames: () => canvas.listAll(),
-    loadCanvasFrame: (chatId, frameId) => canvas.load(chatId, frameId),
-    saveCanvasFrame(chatId, frame, by) {
+    listCanvasDesigns: (chatId) => canvas.list(chatId),
+    listAllCanvasDesigns: () => canvas.listAll(),
+    loadCanvasDesign: (designId) => canvas.load(designId),
+    saveCanvasDesign(design, by, place) {
       // A turn can outlive its chat; a save that lands after the delete would leave rows nothing removes.
-      if (chatId !== null && !chats.has(chatId)) throw new Error(`unknown chat ${chatId}`)
-      canvas.save(chatId, frame, by)
+      if (place?.chatId != null && !chats.has(place.chatId)) throw new Error(`unknown chat ${place.chatId}`)
+      canvas.save(design, by, place)
       return undefined
     },
-    removeCanvasFrame: (chatId, frameId) => canvas.remove(chatId, frameId),
-    stepCanvasFrame: (chatId, frameId, direction) => canvas.step(chatId, frameId, direction),
+    removeCanvasDesign: (designId) => canvas.remove(designId),
+    stepCanvasDesign: (designId, direction) => canvas.step(designId, direction),
+    renameCanvasDesign: (designId, title) => canvas.rename(designId, title),
+    moveCanvasDesign: (designId, folderId) => canvas.move(designId, folderId),
+    listCanvasFolders: () => canvas.listFolders(),
+    canvasFolderOfProject: (projectId) => canvas.projectFolder(projectId),
+    createCanvasFolder: (name) => canvas.createFolder(name),
+    renameCanvasFolder: (folderId, name) => canvas.renameFolder(folderId, name),
+    removeCanvasFolder: (folderId) => canvas.removeFolder(folderId),
     listUnresolvedOutboundSubmissions() {
       return events.unresolved()
     },
@@ -1613,11 +1620,17 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
           CONFIRM_REQUEST_PREFIX.test(modelTextOf(event))))) reopenConfirmedGoal(held)
     }
   })
+  // The project folders of the Design door follow the projects, from the first start on.
+  transaction(db, () => canvas.syncFolders([...projects.values()]))
   const store = Object.fromEntries(Object.entries(operations).map(([key, operation]) => [key,
     key === 'subscribeHouseholdChanges' ? operation : (...args: unknown[]) => {
       const run = READS.has(key as keyof SyncStore) ? readTransaction : transaction
       try {
-        const result: unknown = run(db, () => Reflect.apply(operation, operations, args))
+        const result: unknown = run(db, () => {
+          const done: unknown = Reflect.apply(operation, operations, args)
+          if (PROJECT_CHANGES.has(key)) canvas.syncFolders([...projects.values()])
+          return done
+        })
         return Promise.resolve(result)
       } catch (error) {
         events.clearCache()
@@ -1627,6 +1640,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   ])) as unknown as Store
   return { ...store, db, close: () => db.close() }
 }
+
+/** The writes that can make, rename or remove a project or give it a thread, after which its design folder follows. */
+const PROJECT_CHANGES = new Set<string>(['createProject', 'updateProject', 'deleteProject', 'setProjectThread'])
 
 type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaited<ReturnType<Store[K]>> }
 
@@ -1640,7 +1656,7 @@ const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
-  'listCanvasFrames', 'listAllCanvasFrames', 'loadCanvasFrame',
+  'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',

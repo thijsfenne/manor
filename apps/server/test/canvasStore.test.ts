@@ -21,224 +21,218 @@ async function fixture() {
   const chat = await store.createChat({ kind: 'dm', memberIds: [sage.id] })
   return { store, filename, chat }
 }
+type Store = Awaited<ReturnType<typeof fixture>>['store']
 
-const frame = (id: string, body = '{}') => ({ id, title: `Frame ${id}`, width: 400, height: 300, body })
+const design = (id: string, body = '{}') => ({ id, frames: '[]', body })
 const by = (turnId: string) => ({ turnId, agentId: sage.id })
-const revisions = (store: Awaited<ReturnType<typeof fixture>>['store'], frameId: string) =>
-  Number(store.db.prepare('SELECT COUNT(*) AS count FROM canvas_revisions WHERE frame_id = ?').get(frameId)?.count)
+const place = (chatId: string | null, folderId: string | null = null, title = 'Design') => ({ chatId, folderId, title })
+const count = (store: Store, sql: string, ...values: string[]) => Number(store.db.prepare(sql).get(...values)?.count)
+const revisions = (store: Store, designId: string) => count(store, 'SELECT COUNT(*) AS count FROM canvas_design_revisions WHERE design_id = ?', designId)
 
-describe('canvas frames in SQLite', () => {
+/** A project with its thread, which is what gives it a design folder. */
+async function projectWithThread(store: Store, name: string) {
+  const project = await store.createProject(name)
+  const thread = await store.createChat({ kind: 'project', projectId: project.id, mode: 'single', title: name })
+  await store.setProjectThread(project.id, thread.id)
+  const folder = await store.canvasFolderOfProject(project.id)
+  if (folder === undefined) throw new Error('a project with a thread should have a folder')
+  return { project, thread, folder }
+}
+
+describe('canvas designs in SQLite', () => {
   it('loads what it saved, replaces within a turn and adds a revision per later turn', async () => {
     const { store, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('f1', 'one'), by('t1'))
-    expect(await store.loadCanvasFrame(chat.id, 'f1')).toMatchObject({ id: 'f1', title: 'Frame f1', width: 400, height: 300, agentId: sage.id, body: 'one' })
-    await store.saveCanvasFrame(chat.id, frame('f1', 'two'), by('t1'))
-    expect(revisions(store, 'f1')).toBe(1)
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('two')
-    await store.saveCanvasFrame(chat.id, frame('f1', 'three'), by('t2'))
-    expect(revisions(store, 'f1')).toBe(2)
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('three')
-    // The earlier turn saving again still becomes the current state.
-    await store.saveCanvasFrame(chat.id, frame('f1', 'four'), by('t1'))
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('four')
+    await store.saveCanvasDesign(design('d1', 'one'), by('t1'), place(chat.id, null, 'Home'))
+    expect(await store.loadCanvasDesign('d1')).toMatchObject({ id: 'd1', title: 'Home', chatId: chat.id, folderId: null, agentId: sage.id, body: 'one' })
+    await store.saveCanvasDesign(design('d1', 'two'), by('t1'))
+    expect(revisions(store, 'd1')).toBe(1)
+    await store.saveCanvasDesign(design('d1', 'three'), by('t2'))
+    expect(revisions(store, 'd1')).toBe(2)
+    expect((await store.loadCanvasDesign('d1'))?.body).toBe('three')
+    // A design that does not exist needs a place to be made in.
+    await expect(store.saveCanvasDesign(design('nowhere'), by('t1'))).rejects.toThrow('Design nowhere does not exist.')
   })
 
-  it('raises the revision with a second save in the same turn', async () => {
+  it('keeps the newest 20 revisions and refuses a new design beyond 30 in a chat', async () => {
     const { store, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('f1', 'one'), by('t1'))
-    const [first] = await store.listCanvasFrames(chat.id)
-    await store.saveCanvasFrame(chat.id, frame('f1', 'two'), by('t1'))
-    const [second] = await store.listCanvasFrames(chat.id)
-    expect(second?.revision).toBeGreaterThan(first?.revision ?? Infinity)
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.revision).toBe(second?.revision)
+    for (let turn = 1; turn <= 22; turn += 1) await store.saveCanvasDesign(design('d0', `turn ${turn}`), by(`t${turn}`), place(chat.id))
+    expect(revisions(store, 'd0')).toBe(20)
+    for (let index = 1; index < 30; index += 1) await store.saveCanvasDesign(design(`d${index}`), by('t1'), place(chat.id))
+    await expect(store.saveCanvasDesign(design('extra'), by('t1'), place(chat.id))).rejects.toThrow('There are already 30 designs here. Remove one first.')
+    await store.removeCanvasDesign('d0')
+    await store.saveCanvasDesign(design('extra'), by('t1'), place(chat.id))
+    expect(await store.listCanvasDesigns(chat.id)).toHaveLength(30)
   })
 
-  it('keeps the newest 20 revisions of a frame', async () => {
+  it('walks the revisions with undo and redo and drops the undone ones with the next save', async () => {
     const { store, chat } = await fixture()
-    for (let turn = 1; turn <= 22; turn += 1) await store.saveCanvasFrame(chat.id, frame('f1', `turn ${turn}`), by(`t${turn}`))
-    expect(revisions(store, 'f1')).toBe(20)
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('turn 22')
-  })
-
-  it('refuses a new frame beyond 30 live ones', async () => {
-    const { store, chat } = await fixture()
-    for (let index = 0; index < 30; index += 1) await store.saveCanvasFrame(chat.id, frame(`f${index}`), by('t1'))
-    await expect(store.saveCanvasFrame(chat.id, frame('extra'), by('t1'))).rejects.toThrow('This canvas already holds 30 frames. Remove one first.')
-    await store.saveCanvasFrame(chat.id, frame('f0', 'again'), by('t2'))
-    await store.removeCanvasFrame(chat.id, 'f0')
-    await store.saveCanvasFrame(chat.id, frame('extra'), by('t2'))
-    expect((await store.listCanvasFrames(chat.id)).map((summary) => summary.id)).toEqual([...Array.from({ length: 29 }, (_, index) => `f${index + 1}`), 'extra'])
-  })
-
-  it('keeps a frame inside its own chat', async () => {
-    const { store, chat } = await fixture()
-    const project = await store.createProject('Client')
-    const other = await store.createChat({ kind: 'project', projectId: project.id, mode: 'single' })
-    await store.saveCanvasFrame(chat.id, frame('f1', 'mine'), by('t1'))
-    expect(await store.loadCanvasFrame(other.id, 'f1')).toBeUndefined()
-    await expect(store.saveCanvasFrame(other.id, frame('f1', 'theirs'), by('t2'))).rejects.toThrow('Frame f1 is not on this canvas.')
-    expect(await store.removeCanvasFrame(other.id, 'f1')).toBe(false)
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('mine')
-  })
-
-  it('hides a removed frame, refuses to save over it and keeps only the newest 10 removed', async () => {
-    const { store, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('f1'), by('t1'))
-    expect(await store.removeCanvasFrame(chat.id, 'f1')).toBe(true)
-    expect(await store.removeCanvasFrame(chat.id, 'f1')).toBe(false)
-    expect(await store.listCanvasFrames(chat.id)).toEqual([])
-    expect(await store.loadCanvasFrame(chat.id, 'f1')).toBeUndefined()
-    expect(revisions(store, 'f1')).toBe(1)
-    await expect(store.saveCanvasFrame(chat.id, frame('f1'), by('t2'))).rejects.toThrow('Frame f1 is not on this canvas.')
-    for (let index = 2; index <= 12; index += 1) {
-      await store.saveCanvasFrame(chat.id, frame(`f${index}`), by('t1'))
-      await store.removeCanvasFrame(chat.id, `f${index}`)
-    }
-    expect(store.db.prepare('SELECT COUNT(*) AS count FROM canvas_frames').get()?.count).toBe(10)
-    expect(await store.removeCanvasFrame(chat.id, 'never')).toBe(false)
-    expect(store.db.prepare('SELECT COUNT(*) AS count FROM canvas_frames').get()?.count).toBe(10)
-  })
-
-  it('walks the revisions with undo and redo', async () => {
-    const { store, chat } = await fixture()
-    for (const turn of ['t1', 't2', 't3']) await store.saveCanvasFrame(chat.id, frame('f1', turn), by(turn))
+    for (const turn of ['t1', 't2', 't3']) await store.saveCanvasDesign(design('d1', turn), by(turn), place(chat.id))
     const shown = async () => {
-      const [summary] = await store.listCanvasFrames(chat.id)
-      return { body: (await store.loadCanvasFrame(chat.id, 'f1'))?.body, undo: summary?.undo, redo: summary?.redo }
+      const [summary] = await store.listCanvasDesigns(chat.id)
+      return { body: (await store.loadCanvasDesign('d1'))?.body, undo: summary?.undo, redo: summary?.redo }
     }
-    expect(await shown()).toEqual({ body: 't3', undo: true, redo: false })
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'redo')).toBe(false)
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'undo')).toBe(true)
-    expect(await shown()).toEqual({ body: 't2', undo: true, redo: true })
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'undo')).toBe(true)
+    expect(await store.stepCanvasDesign('d1', 'redo')).toBe(false)
+    expect(await store.stepCanvasDesign('d1', 'undo')).toBe(true)
+    expect(await store.stepCanvasDesign('d1', 'undo')).toBe(true)
     expect(await shown()).toEqual({ body: 't1', undo: false, redo: true })
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'undo')).toBe(false)
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'redo')).toBe(true)
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'redo')).toBe(true)
-    expect(await shown()).toEqual({ body: 't3', undo: true, redo: false })
-    expect(store.db.prepare('SELECT head_seq FROM canvas_frames WHERE id = ?').get('f1')?.head_seq).toBeNull()
+    await store.saveCanvasDesign(design('d1', 't4'), by('t4'))
+    expect(await shown()).toEqual({ body: 't4', undo: true, redo: false })
+    expect(revisions(store, 'd1')).toBe(2)
+    await store.removeCanvasDesign('d1')
+    expect(await store.stepCanvasDesign('d1', 'undo')).toBe(false)
+    await expect(store.saveCanvasDesign(design('d1'), by('t5'))).rejects.toThrow('Design d1 was removed.')
   })
 
-  it('drops the undone revisions with the next save', async () => {
+  it('renames a design, and lists every live one newest first with its chat and folder', async () => {
     const { store, chat } = await fixture()
-    for (const turn of ['t1', 't2', 't3']) await store.saveCanvasFrame(chat.id, frame('f1', turn), by(turn))
-    await store.stepCanvasFrame(chat.id, 'f1', 'undo')
-    await store.stepCanvasFrame(chat.id, 'f1', 'undo')
-    await store.saveCanvasFrame(chat.id, frame('f1', 't4'), by('t4'))
-    expect(revisions(store, 'f1')).toBe(2)
-    expect(await store.listCanvasFrames(chat.id)).toEqual([expect.objectContaining({ undo: true, redo: false })])
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('t4')
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'undo')).toBe(true)
-    expect((await store.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('t1')
-  })
-
-  it('steps only a live frame of its own chat', async () => {
-    const { store, chat } = await fixture()
-    const project = await store.createProject('Client')
-    const other = await store.createChat({ kind: 'project', projectId: project.id, mode: 'single' })
-    await store.saveCanvasFrame(chat.id, frame('f1', 'one'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('f1', 'two'), by('t2'))
-    expect(await store.stepCanvasFrame(other.id, 'f1', 'undo')).toBe(false)
-    expect(await store.stepCanvasFrame(chat.id, 'never', 'undo')).toBe(false)
-    await store.removeCanvasFrame(chat.id, 'f1')
-    expect(await store.stepCanvasFrame(chat.id, 'f1', 'undo')).toBe(false)
-    expect(store.db.prepare('SELECT head_seq FROM canvas_frames WHERE id = ?').get('f1')?.head_seq).toBeNull()
-  })
-
-  it('refuses a save for a chat that is gone', async () => {
-    const { store, chat } = await fixture()
-    await store.deleteChat(chat.id)
-    await expect(store.saveCanvasFrame(chat.id, frame('f1'), by('t1'))).rejects.toThrow('unknown chat')
-    expect(store.db.prepare('SELECT COUNT(*) AS count FROM canvas_frames').get()?.count).toBe(0)
-  })
-
-  it('deletes frames and revisions with the chat', async () => {
-    const { store, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('f1'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('f2'), by('t1'))
-    await store.removeCanvasFrame(chat.id, 'f2')
-    await store.deleteChat(chat.id)
-    expect(store.db.prepare('SELECT COUNT(*) AS count FROM canvas_frames').get()?.count).toBe(0)
-    expect(store.db.prepare('SELECT COUNT(*) AS count FROM canvas_revisions').get()?.count).toBe(0)
-  })
-
-  it('keeps a frame when the store is closed and opened again', async () => {
-    const { store, filename, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('f1', 'kept'), by('t1'))
-    store.close()
-    const reopened = createSqliteStore({ filename })
-    opened.push(reopened)
-    expect(await reopened.listCanvasFrames(chat.id)).toEqual([expect.objectContaining({ id: 'f1', title: 'Frame f1' })])
-    expect((await reopened.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('kept')
-  })
-
-  it('holds a frame without a chat apart from every chat, through a restart', async () => {
-    const { store, filename, chat } = await fixture()
-    await store.saveCanvasFrame(null, frame('loose', 'one'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('f1', 'mine'), by('t1'))
-    expect((await store.listCanvasFrames(null)).map((summary) => summary.id)).toEqual(['loose'])
-    expect((await store.listCanvasFrames(chat.id)).map((summary) => summary.id)).toEqual(['f1'])
-    expect(await store.loadCanvasFrame(chat.id, 'loose')).toBeUndefined()
-    expect(await store.loadCanvasFrame(null, 'f1')).toBeUndefined()
-    await expect(store.saveCanvasFrame(chat.id, frame('loose', 'theirs'), by('t2'))).rejects.toThrow('Frame loose is not on this canvas.')
-    expect(await store.removeCanvasFrame(chat.id, 'loose')).toBe(false)
-
-    await store.saveCanvasFrame(null, frame('loose', 'two'), by('t2'))
-    expect(await store.stepCanvasFrame(chat.id, 'loose', 'undo')).toBe(false)
-    expect(await store.stepCanvasFrame(null, 'loose', 'undo')).toBe(true)
-    expect((await store.loadCanvasFrame(null, 'loose'))?.body).toBe('one')
-
-    await store.deleteChat(chat.id)
-    store.close()
-    const reopened = createSqliteStore({ filename })
-    opened.push(reopened)
-    expect(await reopened.listAllCanvasFrames()).toEqual([expect.objectContaining({ id: 'loose', chatId: null, undo: false, redo: true })])
-    expect(await reopened.removeCanvasFrame(null, 'loose')).toBe(true)
-    expect(await reopened.listAllCanvasFrames()).toEqual([])
-  })
-
-  it('lists every live frame with its chat, newest first', async () => {
-    const { store, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('first'), by('t1'))
-    await store.saveCanvasFrame(null, frame('second'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('third'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('gone'), by('t1'))
-    await store.removeCanvasFrame(chat.id, 'gone')
-    expect((await store.listAllCanvasFrames()).map(({ id, chatId }) => ({ id, chatId }))).toEqual([
-      { id: 'third', chatId: chat.id }, { id: 'second', chatId: null }, { id: 'first', chatId: chat.id },
+    const folder = await store.createCanvasFolder('Mine')
+    await store.saveCanvasDesign(design('first'), by('t1'), place(chat.id))
+    await store.saveCanvasDesign(design('second'), by('t1'), place(null, folder.id))
+    await store.saveCanvasDesign(design('gone'), by('t1'), place(chat.id))
+    await store.removeCanvasDesign('gone')
+    expect(await store.renameCanvasDesign('first', 'Landing')).toBe(true)
+    expect(await store.renameCanvasDesign('gone', 'Ghost')).toBe(false)
+    const all = await store.listAllCanvasDesigns()
+    expect(all.map(({ id, chatId, folderId, title }) => ({ id, chatId, folderId, title }))).toEqual([
+      { id: 'second', chatId: null, folderId: folder.id, title: 'Design' },
+      { id: 'first', chatId: chat.id, folderId: null, title: 'Landing' },
     ])
   })
 
-  it('holds more frames without a chat than one chat may, up to their own limit', async () => {
-    const { store } = await fixture()
-    for (let index = 0; index < 200; index += 1) await store.saveCanvasFrame(null, frame(`f${index}`), by('t1'))
-    expect(await store.listCanvasFrames(null)).toHaveLength(200)
-    await expect(store.saveCanvasFrame(null, frame('over'), by('t1'))).rejects.toThrow(/200/)
-    // A frame that is already there still saves, and a removed one frees its place.
-    await store.saveCanvasFrame(null, frame('f0', 'again'), by('t2'))
-    await store.removeCanvasFrame(null, 'f1')
-    await store.saveCanvasFrame(null, frame('over'), by('t1'))
-    expect(await store.listCanvasFrames(null)).toHaveLength(200)
+  it('refuses a folder that does not exist and moves a design between folders', async () => {
+    const { store, chat } = await fixture()
+    await expect(store.saveCanvasDesign(design('d1'), by('t1'), place(chat.id, 'nope'))).rejects.toThrow('Folder nope does not exist.')
+    await store.saveCanvasDesign(design('d1'), by('t1'), place(chat.id))
+    const folder = await store.createCanvasFolder('Ideas')
+    expect(await store.moveCanvasDesign('d1', folder.id)).toBe(true)
+    expect((await store.loadCanvasDesign('d1'))?.folderId).toBe(folder.id)
+    await expect(store.moveCanvasDesign('d1', 'nope')).rejects.toThrow('Folder nope does not exist.')
+    expect(await store.moveCanvasDesign('d1', null)).toBe(true)
+    expect((await store.loadCanvasDesign('d1'))?.folderId).toBeNull()
+    expect(await store.moveCanvasDesign('never', folder.id)).toBe(false)
   })
 
-  it('keeps the frames of a store from before a frame could go without a chat', async () => {
+  it('renames and deletes the user\'s own folder; its designs stay, in no folder', async () => {
+    const { store, chat } = await fixture()
+    const folder = await store.createCanvasFolder('Ideas')
+    await store.saveCanvasDesign(design('d1'), by('t1'), place(chat.id, folder.id))
+    expect(await store.renameCanvasFolder(folder.id, 'Sketches')).toBe(true)
+    expect((await store.listCanvasFolders()).map((each) => each.name)).toContain('Sketches')
+    expect(await store.removeCanvasFolder(folder.id)).toBe(true)
+    expect((await store.listCanvasFolders()).some((each) => each.id === folder.id)).toBe(false)
+    expect((await store.loadCanvasDesign('d1'))?.folderId).toBeNull()
+  })
+
+  it('deletes a chat\'s designs in no folder with it and keeps those in a folder without a chat', async () => {
+    const { store, chat } = await fixture()
+    const folder = await store.createCanvasFolder('Kept')
+    await store.saveCanvasDesign(design('loose'), by('t1'), place(chat.id))
+    await store.saveCanvasDesign(design('kept'), by('t1'), place(chat.id, folder.id))
+    await store.deleteChat(chat.id)
+    expect(await store.loadCanvasDesign('loose')).toBeUndefined()
+    expect(revisions(store, 'loose')).toBe(0)
+    expect(await store.loadCanvasDesign('kept')).toMatchObject({ chatId: null, folderId: folder.id })
+    await expect(store.saveCanvasDesign(design('late'), by('t1'), place(chat.id))).rejects.toThrow('unknown chat')
+  })
+
+  it('keeps designs and folders when the store is closed and opened again', async () => {
     const { store, filename, chat } = await fixture()
-    await store.saveCanvasFrame(chat.id, frame('f1', 'one'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('f2', 'two'), by('t1'))
-    await store.saveCanvasFrame(chat.id, frame('f1', 'three'), by('t2'))
-    await store.stepCanvasFrame(chat.id, 'f1', 'undo')
-    // The table as migration 020 made it.
-    store.db.exec(`ALTER TABLE canvas_frames RENAME TO held;
-      CREATE TABLE canvas_frames (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, created_at TEXT NOT NULL, removed_at TEXT, head_seq INTEGER);
-      INSERT INTO canvas_frames SELECT id, chat_id, created_at, removed_at, head_seq FROM held ORDER BY rowid;
-      DROP TABLE held;
-      PRAGMA user_version = 20`)
+    const folder = await store.createCanvasFolder('Ideas')
+    await store.saveCanvasDesign(design('d1', 'kept'), by('t1'), place(chat.id, folder.id, 'Home'))
     store.close()
+    const reopened = createSqliteStore({ filename })
+    opened.push(reopened)
+    expect(await reopened.loadCanvasDesign('d1')).toMatchObject({ title: 'Home', folderId: folder.id, body: 'kept' })
+    expect((await reopened.listCanvasFolders()).map((each) => each.name)).toContain('Ideas')
+  })
+})
+
+describe('design folders that follow the projects', () => {
+  it('gives a project a folder once it has a thread, and the folder follows its renames', async () => {
+    const { store } = await fixture()
+    const plain = await store.createProject('No thread')
+    expect(await store.canvasFolderOfProject(plain.id)).toBeUndefined()
+    const { project, folder } = await projectWithThread(store, 'Client')
+    expect(folder).toMatchObject({ name: 'Client', projectId: project.id })
+    await store.updateProject(project.id, 'Client B', [])
+    expect(await store.canvasFolderOfProject(project.id)).toMatchObject({ id: folder.id, name: 'Client B' })
+    await expect(store.renameCanvasFolder(folder.id, 'Mine')).rejects.toThrow(/follows its project/)
+    await expect(store.removeCanvasFolder(folder.id)).rejects.toThrow(/follows its project/)
+  })
+
+  it('keeps a removed project\'s folder while it holds a design, and drops it once empty', async () => {
+    const { store, chat } = await fixture()
+    const { project, folder } = await projectWithThread(store, 'Client')
+    await store.saveCanvasDesign(design('d1'), by('t1'), place(chat.id, folder.id))
+    await store.deleteProject(project.id)
+    expect(await store.listCanvasFolders()).toContainEqual({ id: folder.id, name: 'Client', projectId: null })
+    // It is the user's now: renamed and deleted by hand like any other.
+    expect(await store.renameCanvasFolder(folder.id, 'Old client')).toBe(true)
+    await store.moveCanvasDesign('d1', null)
+    expect((await store.listCanvasFolders()).some((each) => each.id === folder.id)).toBe(false)
+  })
+
+  it('drops a removed project\'s empty folder at once, and gives existing projects folders on start', async () => {
+    const { store, filename } = await fixture()
+    const { project, folder } = await projectWithThread(store, 'Empty')
+    await store.deleteProject(project.id)
+    expect((await store.listCanvasFolders()).some((each) => each.id === folder.id)).toBe(false)
+
+    // A store from before folders: the project has a thread and no folder until the store opens.
+    const { project: older } = await projectWithThread(store, 'Older')
+    store.db.prepare('DELETE FROM canvas_folders WHERE project_id = ?').run(older.id)
+    store.close()
+    const reopened = createSqliteStore({ filename })
+    opened.push(reopened)
+    expect(await reopened.canvasFolderOfProject(older.id)).toMatchObject({ name: 'Older' })
+  })
+})
+
+describe('the move from frames to designs', () => {
+  it('turns every frame into a design of one frame with its revisions, its undo state and its id', async () => {
+    const { store, filename, chat } = await fixture()
+    const { project, thread } = await projectWithThread(store, 'Manor')
+    // The tables as migrations 020 and 021 left them, with three frames: one stepped back, one without a chat, one in a project's thread.
+    store.db.exec(`DROP TABLE canvas_design_revisions; DROP TABLE canvas_designs; DROP TABLE canvas_folders;
+      CREATE TABLE canvas_frames (id TEXT PRIMARY KEY, chat_id TEXT, created_at TEXT NOT NULL, removed_at TEXT, head_seq INTEGER);
+      CREATE TABLE canvas_revisions (seq INTEGER PRIMARY KEY AUTOINCREMENT, frame_id TEXT NOT NULL, turn_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+        title TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, body TEXT NOT NULL, saved_at TEXT NOT NULL, UNIQUE(frame_id, turn_id));
+      PRAGMA user_version = 21`)
+    const tree = { roots: ['a'], layers: { a: { id: 'a', kind: 'text', text: 'Hi' } } }
+    const frameBody = (word: string) => JSON.stringify({ style: `color: ${word}`, tree })
+    store.db.prepare("INSERT INTO canvas_frames VALUES ('f1', ?, '2026-11-01T10:00:00.000Z', NULL, NULL)").run(chat.id)
+    store.db.prepare("INSERT INTO canvas_frames VALUES ('loose', NULL, '2026-11-02T10:00:00.000Z', NULL, NULL)").run()
+    store.db.prepare("INSERT INTO canvas_frames VALUES ('plan', ?, '2026-11-03T10:00:00.000Z', NULL, NULL)").run(thread.id)
+    const revision = store.db.prepare('INSERT INTO canvas_revisions(frame_id, turn_id, agent_id, title, width, height, body, saved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    revision.run('f1', 't1', sage.id, 'Home', 400, 300, frameBody('red'), '2026-11-01T10:00:00.000Z')
+    revision.run('f1', 't2', sage.id, 'Home v2', 640, 480, frameBody('blue'), '2026-11-01T11:00:00.000Z')
+    revision.run('loose', 't1', '', 'Sketch', 320, 200, 'not json', '2026-11-02T10:00:00.000Z')
+    revision.run('plan', 't1', sage.id, 'Plan', 400, 300, frameBody('green'), '2026-11-03T10:00:00.000Z')
+    const stepped = Number(store.db.prepare("SELECT seq FROM canvas_revisions WHERE frame_id = 'f1' AND turn_id = 't1'").get()?.seq)
+    store.db.prepare("UPDATE canvas_frames SET head_seq = ? WHERE id = 'f1'").run(stepped)
+    store.close()
+
     const migrated = createSqliteStore({ filename })
     opened.push(migrated)
-    expect((await migrated.listCanvasFrames(chat.id)).map(({ id, redo }) => ({ id, redo }))).toEqual([{ id: 'f1', redo: true }, { id: 'f2', redo: false }])
-    expect((await migrated.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('one')
-    await migrated.saveCanvasFrame(null, frame('loose'), by('t1'))
-    expect((await migrated.listAllCanvasFrames()).map((summary) => summary.id)).toEqual(['loose', 'f2', 'f1'])
+    expect(Number(migrated.db.prepare('PRAGMA user_version').get()?.user_version)).toBeGreaterThanOrEqual(22)
+    // Both revisions came along, and the design still shows the one the user stepped back to.
+    expect(revisions(migrated, 'f1')).toBe(2)
+    const [summary] = await migrated.listCanvasDesigns(chat.id)
+    expect(summary).toMatchObject({ id: 'f1', title: 'Home', revision: stepped, undo: false, redo: true, folderId: null })
+    expect(JSON.parse(summary?.frames ?? '')).toEqual([{ id: 'f1', title: 'Home', x: 0, y: 0, width: 400, height: 300 }])
+    expect(JSON.parse((await migrated.loadCanvasDesign('f1'))?.body ?? '')).toEqual({
+      frames: [{ id: 'f1', title: 'Home', x: 0, y: 0, width: 400, height: 300, style: 'color: red', tree }],
+    })
+    expect(await migrated.stepCanvasDesign('f1', 'redo')).toBe(true)
+    expect(JSON.parse((await migrated.loadCanvasDesign('f1'))?.body ?? '')).toMatchObject({ frames: [{ title: 'Home v2', width: 640, style: 'color: blue' }] })
+    // A body that never read stays a frame without layers, and the frame without a chat stays without one.
+    expect(await migrated.loadCanvasDesign('loose')).toMatchObject({ chatId: null, title: 'Sketch' })
+    expect(JSON.parse((await migrated.loadCanvasDesign('loose'))?.body ?? '')).toEqual({ frames: [{ id: 'loose', title: 'Sketch', x: 0, y: 0, width: 320, height: 200, style: '', tree: null }] })
+    // The frame from the project's thread sits in the project's folder, which the move made.
+    const folder = await migrated.canvasFolderOfProject(project.id)
+    expect(folder).toMatchObject({ name: 'Manor' })
+    expect(await migrated.loadCanvasDesign('plan')).toMatchObject({ chatId: thread.id, folderId: folder?.id })
+    expect(count(migrated, 'SELECT COUNT(*) AS count FROM canvas_folders')).toBe(1)
+    expect(count(migrated, "SELECT COUNT(*) AS count FROM sqlite_master WHERE name IN ('canvas_frames', 'canvas_revisions')")).toBe(0)
   })
 })

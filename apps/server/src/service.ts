@@ -63,7 +63,7 @@ import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
 import { RoutineModule } from './routineModule.js'
-import { canvasFrameFor, canvasFramesFor, canvasOverviewFor, createHandFrame, removeHandFrame, saveHandEdit, stepCanvasFrame, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
+import { announceCanvasFolders, canvasDesignFor, canvasDesignsFor, canvasOverviewFor, changeCanvasPlaces, createHandDesign, removeHandDesign, saveHandEdit, stepCanvasDesign, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
 import type {
   RoutineToolContext,
   RoutineToolName,
@@ -1033,20 +1033,17 @@ export class ManorService {
 
   /** The broker seam behind the canvas tools; chat, persona and turn come from the capability. */
   async useCanvasTool(context: CanvasToolContext, tool: CanvasToolName, input: unknown): Promise<unknown> {
-    const announce = this.canvasAnnounce(context.chatId)
     const picture = this.options.canvasPicture
-    return this.withReplyLanguage(context, await useCanvasTool(this.options.store, context, tool, input, { announce, ...(picture === undefined ? {} : { picture }) }))
+    return this.withReplyLanguage(context, await useCanvasTool(this.options.store, context, tool, input, { announce: this.canvasAnnounce, ...(picture === undefined ? {} : { picture }) }))
   }
 
   /**
-   * Every client hears a chat's frames after a canvas tool call or a change made by hand, and
-   * the Design door's list of every frame after it. A frame of no chat is only in that list.
+   * Every client hears the designs of the chat a changed design was made in, after a canvas
+   * tool call or a change made by hand, and the Design door's designs and folders after it.
    */
-  private canvasAnnounce(chatId: string | null): CanvasAnnounce {
-    return ({ frames, first, all }) => {
-      if (chatId !== null) this.options.broadcast({ type: 'canvas_frames', chatId, frames, ...(first ? { first: true as const } : {}) })
-      this.options.broadcast({ type: 'canvas_overview', frames: all })
-    }
+  private readonly canvasAnnounce: CanvasAnnounce = ({ chatId, designs, first, overview }) => {
+    if (chatId !== null) this.options.broadcast({ type: 'canvas_designs', chatId, designs, ...(first ? { first: true as const } : {}) })
+    this.options.broadcast({ type: 'canvas_overview', ...overview })
   }
 
   /** The only broker seam for a Chat persona's bounded Work write. */
@@ -1258,48 +1255,63 @@ export class ManorService {
           reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'That answer could not be changed.' })
         }
         return
-      // A chat Manor does not know has no frames; the panel shows that without a notice.
-      case 'get_canvas_frames':
-        reply({ type: 'canvas_frames', chatId: message.chatId, frames: await canvasFramesFor(store, message.chatId), ...(requestId === undefined ? {} : { requestId }) })
+      // A chat Manor does not know has no designs; the panel shows that without a notice.
+      case 'get_canvas_designs':
+        reply({ type: 'canvas_designs', chatId: message.chatId, designs: await canvasDesignsFor(store, message.chatId), ...(requestId === undefined ? {} : { requestId }) })
         return
-      case 'get_canvas_frame':
-        reply({ type: 'canvas_frame', chatId: message.chatId, frameId: message.frameId, frame: await canvasFrameFor(store, message.chatId, message.frameId), ...(requestId === undefined ? {} : { requestId }) })
+      case 'get_canvas_design':
+        reply({ type: 'canvas_design', designId: message.designId, design: await canvasDesignFor(store, message.designId), ...(requestId === undefined ? {} : { requestId }) })
         return
       case 'get_canvas_overview':
-        reply({ type: 'canvas_overview', frames: await canvasOverviewFor(store), ...(requestId === undefined ? {} : { requestId }) })
+        reply({ type: 'canvas_overview', ...await canvasOverviewFor(store), ...(requestId === undefined ? {} : { requestId }) })
         return
-      // The answer goes ahead of the lists, so the panel that asked knows which frame to open.
-      case 'create_canvas_frame':
+      // The answer goes ahead of the lists, so the view that asked knows which design to open.
+      case 'create_canvas_design':
         try {
-          const { chatId } = message
-          await createHandFrame(store, chatId, {
-            announce: this.canvasAnnounce(chatId),
-            created: (frameId) => reply({ type: 'canvas_frame_created', chatId, frameId, ...(requestId === undefined ? {} : { requestId }) }),
+          await createHandDesign(store, message.chatId, message.folderId, {
+            announce: this.canvasAnnounce,
+            created: (designId) => reply({ type: 'canvas_design_created', designId, ...(requestId === undefined ? {} : { requestId }) }),
           })
         } catch (error: unknown) {
-          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The frame could not be made.' })
+          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The design could not be made.' })
         }
         return
-      // A frame that was already gone is acknowledged too: the lists say so either way.
-      case 'remove_canvas_frame':
-        await removeHandFrame(store, message.chatId, message.frameId, this.canvasAnnounce(message.chatId))
+      // A design that was already gone is acknowledged too: the lists say so either way.
+      case 'remove_canvas_design':
+        await removeHandDesign(store, message.designId, this.canvasAnnounce)
         ack()
         return
       // A step that moved nothing is acknowledged and not announced: it changed nothing for the clients to learn.
-      case 'step_canvas_frame':
-        await stepCanvasFrame(store, message.chatId, message.frameId, message.direction, this.canvasAnnounce(message.chatId))
+      case 'step_canvas_design':
+        await stepCanvasDesign(store, message.designId, message.direction, this.canvasAnnounce)
         ack()
         return
-      // The answer goes ahead of the list, so the editor knows the listed revision is its own.
-      case 'save_canvas_frame':
+      case 'rename_canvas_design':
+      case 'move_canvas_design':
+      case 'create_canvas_folder':
+      case 'rename_canvas_folder':
+      case 'remove_canvas_folder':
         try {
-          const { chatId, frameId, editId, baseRevision, style, tree, title, width, height } = message
-          await saveHandEdit(store, { chatId, frameId, editId, baseRevision, style, tree, title, width, height }, {
-            announce: this.canvasAnnounce(chatId),
-            saved: (revision) => reply({ type: 'canvas_frame_saved', chatId, frameId, revision, ...(requestId === undefined ? {} : { requestId }) }),
+          await changeCanvasPlaces(store, message.type === 'rename_canvas_design' ? { kind: 'rename_design', designId: message.designId, title: message.title }
+            : message.type === 'move_canvas_design' ? { kind: 'move_design', designId: message.designId, folderId: message.folderId }
+              : message.type === 'create_canvas_folder' ? { kind: 'create_folder', name: message.name }
+                : message.type === 'rename_canvas_folder' ? { kind: 'rename_folder', folderId: message.folderId, name: message.name }
+                  : { kind: 'remove_folder', folderId: message.folderId }, this.canvasAnnounce)
+          ack()
+        } catch (error: unknown) {
+          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'That change to the designs was not made.' })
+        }
+        return
+      // The answer goes ahead of the list, so the editor knows the listed revision is its own.
+      case 'save_canvas_design':
+        try {
+          const { designId, editId, baseRevision, frames } = message
+          await saveHandEdit(store, { designId, editId, baseRevision, frames }, {
+            announce: this.canvasAnnounce,
+            saved: (revision) => reply({ type: 'canvas_design_saved', designId, revision, ...(requestId === undefined ? {} : { requestId }) }),
           })
         } catch (error: unknown) {
-          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The edited frame was not saved.' })
+          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The edited design was not saved.' })
         }
         return
       case 'get_chat_summary':
@@ -1448,13 +1460,19 @@ export class ManorService {
       case 'reorder_projects':
       case 'update_project':
       case 'find_repo_icon':
+      {
+        // A project's design folder follows its name and outlives it; a deleted chat's designs leave or stay in their folder.
+        const touchesDesigns = message.type === 'create_project' || message.type === 'update_project' || message.type === 'delete_project' || message.type === 'delete_chat'
+        const before = touchesDesigns ? JSON.stringify(await canvasOverviewFor(store)) : undefined
         await this.projectModule.handle(message, {
           ...(requestId === undefined ? {} : { requestId }),
           send: sendReply,
           reply,
           ack,
         })
+        if (before !== undefined && JSON.stringify(await canvasOverviewFor(store)) !== before) await announceCanvasFolders(store, this.canvasAnnounce)
         return
+      }
       case 'session_repo':
       case 'session_diff':
       case 'commit_session':
@@ -1487,6 +1505,8 @@ export class ManorService {
           if (message.type === 'create_project_thread') {
             const workChatId = await this.projectThreads.create(message.projectId)
             if (requestId !== undefined) sendReply({ type: 'ack', requestId, workChatId })
+            // A thread is what gives a project its design folder.
+            await announceCanvasFolders(store, this.canvasAnnounce)
           } else {
             await this.projectThreads.remove(message.projectId)
             if (requestId !== undefined) sendReply({ type: 'ack', requestId })

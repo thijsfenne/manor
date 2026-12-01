@@ -43,6 +43,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '019_endless_rooms_unsettled.sql' },
   { file: '020_canvas_frames.sql' },
   { file: '021_canvas_frames_without_chat.sql' },
+  { file: '022_canvas_designs.sql' },
 ]
 
 /** The `user_version` the last migration sets. */

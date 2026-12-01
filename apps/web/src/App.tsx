@@ -674,34 +674,34 @@ function Workspace({
   }, [setViewedChats, occupiedChatIds, browserViewedId, stageUp, focusMode, focusedId, coveredThreadId])
 
   /**
-   * The canvas of each chat on the stage that can hold one. Asked again when the connection
+   * The designs of each chat on the stage that can hold them. Asked again when the connection
    * comes back; in between, every canvas write pushes the list.
    */
   const canvasChatKey = [...occupiedChatIds].filter((chatId) => {
     const chat = chatOf(workspace, chatId)
     return chat !== null && holdsCanvas(chat)
   }).join(' ')
-  const getCanvasFrames = manor.getCanvasFrames
+  const getCanvasDesigns = manor.canvas.getDesigns
   useEffect(() => {
     if (status !== 'live' || canvasChatKey === '') return
-    for (const chatId of canvasChatKey.split(' ')) getCanvasFrames(chatId)
-  }, [canvasChatKey, status, getCanvasFrames])
+    for (const chatId of canvasChatKey.split(' ')) getCanvasDesigns(chatId)
+  }, [canvasChatKey, status, getCanvasDesigns])
 
   /**
-   * A chat's first frame opens its Design panel once, beside the pane that shows the chat.
-   * Closed after that, it stays closed until another first frame. It waits for the list,
-   * which lands a moment after the notice, so the panel opens on the new frame.
+   * A chat's first design opens its Design panel once, beside the pane that shows the chat.
+   * Closed after that, it stays closed until another first design. It waits for the list,
+   * which lands a moment after the notice, so the panel opens on the new design.
    */
   const consumeCanvasAttention = manor.consumeCanvasAttention
-  const canvasFrames = workspace.canvasFrames
+  const canvasDesigns = workspace.canvasDesigns
   useEffect(() => {
     if (phone) return
     for (const chatId of manor.canvasAttention) {
-      if (!occupiedChatIds.has(chatId) || (canvasFrames[chatId]?.length ?? 0) === 0) continue
+      if (!occupiedChatIds.has(chatId) || (canvasDesigns[chatId]?.length ?? 0) === 0) continue
       showRightPanelFor(chatId, 'canvas')
       consumeCanvasAttention(chatId)
     }
-  }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasFrames, phone, showRightPanelFor])
+  }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasDesigns, phone, showRightPanelFor])
 
   const onOpenFile = (path: string) => {
     if (open !== null) openFileFor(open, path)

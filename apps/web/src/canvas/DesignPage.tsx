@@ -1,23 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Delete02Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
-import type { CanvasFrame, CanvasOverviewFrame } from '@manor/contracts'
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from 'react'
+import { Clock01Icon, Delete02Icon, Folder01Icon, FolderAddIcon, FolderTransferIcon, PaintBoardIcon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
+import { CANVAS_NAME_CHARS, type CanvasFolder, type CanvasOverviewDesign } from '@manor/contracts'
 import { ConfirmModal } from '../components/Confirm'
+import { Icon } from '../components/Icon'
+import { Modal } from '../components/Modal'
 import { BARE_ROWS, HEADED_ROWS } from '../components/TopBar'
 import { WorkspaceHeader } from '../components/WorkspaceHeader'
 import { Button } from '../components/ui/Button'
+import { ContextMenu, type ContextMenuItem } from '../components/ui/ContextMenu'
 import { EmptyState } from '../components/ui/EmptyState'
 import { IconButton } from '../components/ui/IconButton'
+import { formInputClass } from '../components/ui/FormField'
 import { toast } from '../notices'
 import { withSessionTitle } from '../state'
 import type { Manor } from '../useWorkspace'
-import { FrameEditorHost } from './FrameEditorHost'
+import { DesignEditorHost } from './FrameEditorHost'
 import { canvasRequest } from './canvasRequest'
-import { FramePreview, useFrameBodies } from './frameBodies'
+import { CARD_WIDTH, DesignCard } from './DesignCard'
+import { useDesignBodies } from './frameBodies'
 
-/** A frame named with the chat it belongs to, null for one that belongs to none. */
-type Picked = { chatId: string | null; frameId: string }
+/** Which list the page shows: every design, newest first, or one folder's. */
+type View = 'recent' | { folderId: string }
 
-/** What a card says a frame belongs to: a DM by its agent, a project thread by its project, anything else by its title. */
+/** What a card says a design was made in: a DM by its agent, a project thread by its project, anything else by its title. */
 function chatNames({ chats, agents, projects }: Pick<Manor['workspace'], 'chats' | 'agents' | 'projects'>) {
   const names = new Map<string, string>()
   for (const chat of chats) {
@@ -28,56 +33,87 @@ function chatNames({ chats, agents, projects }: Pick<Manor['workspace'], 'chats'
   return names
 }
 
-/** One frame's card. It tells the page once it has been on screen, so its body is asked for only then. */
-function DesignCard({ frame, held, chatName, seen, onSeen, onOpen, onRemove, connected }: {
-  frame: CanvasOverviewFrame
-  held: CanvasFrame | null | undefined
-  chatName: string
-  seen: boolean
-  onSeen: (frameId: string) => void
-  onOpen: () => void
-  onRemove: () => void
-  connected: boolean
+/** A name typed for a new folder, or a new name for a design or a folder. */
+function NameModal({ title, initial, confirmLabel, onSave, onCancel }: {
+  title: string
+  initial: string
+  confirmLabel: string
+  onSave: (name: string) => void
+  onCancel: () => void
 }) {
-  const card = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = card.current
-    if (seen || element === null) return
-    if (typeof IntersectionObserver === 'undefined') {
-      onSeen(frame.id)
-      return
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting === true) onSeen(frame.id)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [seen, frame.id, onSeen])
+  const [name, setName] = useState(initial)
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const typed = name.trim()
+    if (typed !== '') onSave(typed)
+  }
   return (
-    <div ref={card} className="group relative min-w-0">
-      <button
-        type="button"
-        className="flex w-full min-w-0 cursor-pointer flex-col gap-2 rounded-lg border-0 bg-transparent p-0 text-left [font:inherit]"
-        onClick={onOpen}
-      >
-        <FramePreview frame={frame} held={held} width={240} height={160} />
-        <span className="flex min-w-0 flex-col gap-0.5 px-0.5">
-          <span className="truncate text-label font-medium text-text">{frame.title}</span>
-          <span className="truncate text-label text-dim">{chatName}</span>
-        </span>
-      </button>
-      {/* Beside the card's button rather than inside it, shown while the card is hovered or holds focus. */}
-      <div className="absolute top-1.5 right-1.5 rounded-button bg-surface opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
-        <IconButton icon={Delete02Icon} iconSize={15} size={28} label="Remove frame" disabled={!connected} onClick={onRemove} />
-      </div>
-    </div>
+    <Modal title={title} onClose={onCancel}>
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <input
+          aria-label="Name"
+          className={formInputClass}
+          value={name}
+          maxLength={CANVAS_NAME_CHARS}
+          autoFocus
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" onClick={onCancel}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={name.trim() === ''}>{confirmLabel}</Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
+/** A row of the sidebar: Recent or one folder. */
+function SideRow({ icon, label, count, selected, onSelect, onMenu }: {
+  icon: typeof Folder01Icon
+  label: string
+  count: number
+  selected: boolean
+  onSelect: () => void
+  onMenu?: (event: MouseEvent) => void
+}) {
+  return (
+    // Styled as a row of the Sessions sidebar's project threads, so both sidebars read alike.
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      onContextMenu={onMenu}
+      className={`flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-3 text-left [font:inherit] ${
+        selected ? 'bg-user-bg text-text' : 'bg-transparent text-muted hover:bg-surface-2 hover:text-text'
+      }`}
+    >
+      <Icon icon={icon} size={16} className="shrink-0" />
+      {/* Sized on the spans: `[font:inherit]` on the button outranks a text-size utility there. */}
+      <span className="min-w-0 flex-1 truncate text-[14px]">{label}</span>
+      <span className="shrink-0 text-[12px] text-dim tabular-nums">{count}</span>
+    </button>
+  )
+}
+
+type Menu =
+  | { kind: 'design'; x: number; y: number; design: CanvasOverviewDesign }
+  | { kind: 'move'; x: number; y: number; design: CanvasOverviewDesign }
+  | { kind: 'folder'; x: number; y: number; folder: CanvasFolder }
+
+type Asking =
+  | { kind: 'new-folder' }
+  | { kind: 'rename-design'; design: CanvasOverviewDesign }
+  | { kind: 'rename-folder'; folder: CanvasFolder }
+  | { kind: 'remove-design'; design: CanvasOverviewDesign }
+  | { kind: 'remove-folder'; folder: CanvasFolder }
+
 /**
- * Every design frame in the house, newest first, from every chat and from none. A card
- * opens its frame in the editor; a frame made here belongs to no chat. The list is asked
- * for on arrival and again after a reconnect; in between, every canvas write pushes it.
+ * Every design in the house: Recent lists them all, newest first, and each folder its own.
+ * A project's folder follows the project's name; the user's own folders can be renamed and
+ * deleted. A right click on a design moves, renames or deletes it. A design made here goes
+ * into the folder on view, or into none from Recent. The overview is asked for on arrival
+ * and after a reconnect; in between, every canvas change pushes it.
  */
 export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
   manor: Manor
@@ -85,104 +121,213 @@ export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
   sidebarCollapsed: boolean
   sidebarToggle: { onToggleSidebar?: () => void }
 }) {
-  const { workspace, status, getCanvasOverview, getCanvasFrame, createCanvasFrame, removeCanvasFrame, saveCanvasFrame, requestEvents } = manor
+  const { workspace, status, canvas, requestEvents } = manor
   const connected = status === 'live'
   const overview = workspace.canvasOverview
   useEffect(() => {
-    if (connected) getCanvasOverview()
-  }, [connected, getCanvasOverview])
+    if (connected) canvas.getOverview()
+  }, [connected, canvas])
 
   const { chats, agents, projects } = workspace
   const names = useMemo(() => chatNames({ chats, agents, projects }), [chats, agents, projects])
+  // A project's folder shows the project's name as this client knows it, so a rename shows at once.
+  const folders = useMemo(() => (overview?.folders ?? []).map((folder) => {
+    const project = folder.projectId === null ? undefined : projects.find((entry) => entry.id === folder.projectId)
+    return project === undefined ? folder : { ...folder, name: project.name }
+  }), [overview, projects])
+  const folderName = useMemo(() => new Map(folders.map((folder) => [folder.id, folder.name])), [folders])
+
+  const [view, setView] = useState<View>('recent')
+  // A folder that went, deleted here or emptied after its project was removed, takes the page back to Recent.
+  const openFolder = view === 'recent' ? undefined : folders.find((folder) => folder.id === view.folderId)
+  const designs = useMemo(() => {
+    const all = overview?.designs ?? []
+    return openFolder === undefined ? all : all.filter((design) => design.folderId === openFolder.id)
+  }, [overview, openFolder])
 
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set())
-  const markSeen = useCallback((frameId: string) => {
-    setSeen((current) => (current.has(frameId) ? current : new Set(current).add(frameId)))
+  const markSeen = useCallback((designId: string) => {
+    setSeen((current) => (current.has(designId) ? current : new Set(current).add(designId)))
   }, [])
-  const [editing, setEditing] = useState<Picked | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const closeEditor = useCallback(() => setEditing(null), [])
-  const [removing, setRemoving] = useState<Picked & { title: string } | null>(null)
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const [asking, setAsking] = useState<Asking | null>(null)
 
-  // Only the cards that have been on screen, and the frame in the editor.
-  const wanted = useMemo(() => (overview ?? [])
-    .filter((frame) => seen.has(frame.id) || frame.id === editing?.frameId)
-    .map((frame) => ({ chatId: frame.chatId, frame })), [overview, seen, editing])
-  useFrameBodies(wanted, workspace.canvasBodies, connected, getCanvasFrame)
+  // Only the cards that have been on screen, and the design in the editor.
+  const wanted = useMemo(() => (overview?.designs ?? []).filter((design) => seen.has(design.id) || design.id === editing), [overview, seen, editing])
+  useDesignBodies(wanted, workspace.canvasBodies, connected, canvas.getDesign)
 
-  // The editor opens on the new frame at once and waits until the overview lists it.
+  // The editor opens on the new design at once and waits until the overview lists it.
   const [creating, setCreating] = useState(false)
   const create = () => {
     setCreating(true)
     canvasRequest(
       requestEvents,
-      (requestId) => createCanvasFrame(null, requestId),
-      (response) => (response.type === 'canvas_frame_created' ? response.frameId : undefined),
-      { unanswered: 'The server did not answer. The frame may not have been made.', offline: 'Not connected. No frame was made.' },
-    ).then((frameId) => setEditing({ chatId: null, frameId }), (error: unknown) => {
-      toast.error('Could not make a frame', error instanceof Error ? error.message : undefined)
+      (requestId) => canvas.create(null, openFolder?.id ?? null, requestId),
+      (response) => (response.type === 'canvas_design_created' ? response.designId : undefined),
+      { unanswered: 'The server did not answer. The design may not have been made.', offline: 'Not connected. No design was made.' },
+    ).then((designId) => setEditing(designId), (error: unknown) => {
+      toast.error('Could not make a design', error instanceof Error ? error.message : undefined)
     }).finally(() => setCreating(false))
   }
-  const newFrame = <Button size="small" disabled={!connected || creating} onClick={create}>New frame</Button>
+
+  /** Sends one change; off the server it says so, and a refusal comes back as a notice. */
+  const send = (sent: boolean, what: string) => {
+    if (!sent) toast.error('Not connected', what)
+  }
+  const at = (event: MouseEvent) => {
+    event.preventDefault()
+    return { x: event.clientX, y: event.clientY }
+  }
+
+  const menuItems = (open: Menu): ContextMenuItem[] => {
+    if (open.kind === 'design') {
+      const { design } = open
+      return [
+        { label: 'Move to folder', icon: FolderTransferIcon, disabled: !connected, onSelect: () => setMenu({ ...open, kind: 'move' }) },
+        { label: 'Rename', icon: PencilEdit02Icon, disabled: !connected, onSelect: () => setAsking({ kind: 'rename-design', design }) },
+        { label: 'Delete', icon: Delete02Icon, tone: 'danger', separatorBefore: true, disabled: !connected, onSelect: () => setAsking({ kind: 'remove-design', design }) },
+      ]
+    }
+    if (open.kind === 'move') {
+      const { design } = open
+      const moveTo = (folderId: string | null) => () => {
+        if (folderId !== design.folderId) send(canvas.move(design.id, folderId), 'The design was not moved.')
+      }
+      return [
+        { label: 'No folder', checked: design.folderId === null, onSelect: moveTo(null) },
+        ...folders.map((folder, index) => ({
+          label: folder.name, icon: Folder01Icon, checked: design.folderId === folder.id, separatorBefore: index === 0, onSelect: moveTo(folder.id),
+        })),
+      ]
+    }
+    const { folder } = open
+    return [
+      { label: 'Rename', icon: PencilEdit02Icon, disabled: !connected, onSelect: () => setAsking({ kind: 'rename-folder', folder }) },
+      { label: 'Delete', icon: Delete02Icon, tone: 'danger', separatorBefore: true, disabled: !connected, onSelect: () => setAsking({ kind: 'remove-folder', folder }) },
+    ]
+  }
+
+  const count = (folderId: string) => overview?.designs.filter((design) => design.folderId === folderId).length ?? 0
+  const subtitle = (design: CanvasOverviewDesign) => {
+    const made = design.chatId === null ? 'No chat' : names.get(design.chatId) ?? 'Unknown chat'
+    const folder = design.folderId === null ? undefined : folderName.get(design.folderId)
+    return openFolder === undefined && folder !== undefined ? `${folder} · ${made}` : made
+  }
 
   return (
     <div className={`grid min-h-0 min-w-0 ${phone ? HEADED_ROWS : BARE_ROWS}`}>
-      <WorkspaceHeader
-        section="design"
-        title="Design"
-        trailing={newFrame}
-        status={status}
-        sidebarCollapsed={sidebarCollapsed}
-        {...sidebarToggle}
-      />
-      <div className="min-h-0 overflow-y-auto p-6">
-        {overview === null ? null : overview.length === 0 ? (
-          <EmptyState
-            icon={PaintBoardIcon}
-            title="No designs yet"
-            description="Design with your agents beside a chat. Every design shows up here, and you can start one yourself."
-            action={{ label: 'New design', onClick: create, disabled: !connected || creating }}
-          />
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,240px)] gap-x-4 gap-y-6">
-            {overview.map((frame) => (
-              <DesignCard
-                key={frame.id}
-                frame={frame}
-                held={workspace.canvasBodies[frame.id]?.frame}
-                chatName={frame.chatId === null ? 'No chat' : names.get(frame.chatId) ?? 'Unknown chat'}
-                seen={seen.has(frame.id)}
-                onSeen={markSeen}
-                onOpen={() => setEditing({ chatId: frame.chatId, frameId: frame.id })}
-                onRemove={() => setRemoving({ chatId: frame.chatId, frameId: frame.id, title: frame.title })}
-                connected={connected}
+      {/* On the desktop the sidebar's Design title names the page, so the top bar carries no crumb. */}
+      {phone ? (
+        <WorkspaceHeader
+          section="design"
+          title="Design"
+          status={status}
+          sidebarCollapsed={sidebarCollapsed}
+          {...sidebarToggle}
+        />
+      ) : null}
+      <div className="grid min-h-0 grid-cols-[220px_minmax(0,1fr)]">
+        {/* Both columns open on a heading row the height of the Sessions sidebar's title row, so the two titles share a line. */}
+        <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] border-r border-line">
+          <div className="box-content flex h-10 items-center px-2.5 pt-2">
+            <h2 className="m-0 min-w-0 flex-1 truncate pl-3 font-display text-[16px] font-semibold tracking-[-0.01em]">Design</h2>
+          </div>
+          <nav aria-label="Design folders" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2.5 pt-1 pb-4">
+            <SideRow icon={Clock01Icon} label="Recent" count={overview?.designs.length ?? 0} selected={openFolder === undefined} onSelect={() => setView('recent')} />
+            <div className="mt-3 flex h-8 items-center justify-between pl-2">
+              <h2 className="m-0 text-[12px] font-medium text-dim">Folders</h2>
+              <IconButton icon={FolderAddIcon} iconSize={14} size={24} label="New folder" disabled={!connected} onClick={() => setAsking({ kind: 'new-folder' })} />
+            </div>
+            {folders.map((folder) => (
+              <SideRow
+                key={folder.id}
+                icon={Folder01Icon}
+                label={folder.name}
+                count={count(folder.id)}
+                selected={openFolder?.id === folder.id}
+                onSelect={() => setView({ folderId: folder.id })}
+                // A project's folder follows its project, so it has nothing to rename or delete.
+                {...(folder.projectId === null ? { onMenu: (event: MouseEvent) => setMenu({ kind: 'folder', ...at(event), folder }) } : {})}
               />
             ))}
+          </nav>
+        </div>
+        <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
+          <div className="box-content flex h-10 items-center gap-3 px-6 pt-2">
+            <h2 className="m-0 min-w-0 flex-1 truncate text-[16px] font-medium">{openFolder?.name ?? 'Recent'}</h2>
+            <Button size="small" variant="primary" className="shrink-0" disabled={!connected || creating} onClick={create}>New design</Button>
           </div>
-        )}
+          <div className="min-h-0 overflow-y-auto px-6 pt-3 pb-6">
+            {overview === null ? null : designs.length === 0 ? (
+              <EmptyState
+                icon={PaintBoardIcon}
+                title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
+                description={openFolder === undefined
+                  ? 'Design with your agents beside a chat. Every design shows up here, and you can start one yourself.'
+                  : 'Move a design here with a right click on it, or start a new one in this folder.'}
+              />
+            ) : (
+              <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(auto-fill, ${CARD_WIDTH}px)` }}>
+                {designs.map((design) => (
+                  <DesignCard
+                    key={design.id}
+                    design={design}
+                    held={workspace.canvasBodies[design.id]}
+                    subtitle={subtitle(design)}
+                    width={CARD_WIDTH}
+                    onOpen={() => setEditing(design.id)}
+                    onMenu={(event) => setMenu({ kind: 'design', ...at(event), design })}
+                    {...(seen.has(design.id) ? {} : { onSeen: markSeen })}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
+      {/* A menu closes after its pick; Move to folder has opened the folder list by then, which stays. */}
+      {menu === null ? null : <ContextMenu key={menu.kind} x={menu.x} y={menu.y} items={menuItems(menu)} onClose={() => setMenu((current) => (current?.kind === menu.kind ? null : current))} />}
       {editing === null ? null : (
-        <FrameEditorHost
-          key={editing.frameId}
-          chatId={editing.chatId}
-          frameId={editing.frameId}
-          frame={overview?.find((frame) => frame.id === editing.frameId)}
-          held={workspace.canvasBodies[editing.frameId]?.frame}
-          onSave={saveCanvasFrame}
+        <DesignEditorHost
+          key={editing}
+          designId={editing}
+          design={overview?.designs.find((design) => design.id === editing)}
+          held={workspace.canvasBodies[editing]}
+          onSave={canvas.save}
           requestEvents={requestEvents}
           onClose={closeEditor}
         />
       )}
-      {removing === null ? null : (
-        <ConfirmModal
-          title={`Remove ${removing.title}?`}
-          confirmLabel="Remove"
-          onCancel={() => setRemoving(null)}
-          onConfirm={() => {
-            setRemoving(null)
-            if (!removeCanvasFrame(removing.chatId, removing.frameId)) toast.error('Not connected', 'The frame was not removed.')
-          }}
-        />
-      )}
+      {asking?.kind === 'new-folder' ? (
+        <NameModal title="New folder" initial="" confirmLabel="Create" onCancel={() => setAsking(null)} onSave={(name) => {
+          setAsking(null)
+          send(canvas.createFolder(name), 'No folder was made.')
+        }} />
+      ) : asking?.kind === 'rename-design' ? (
+        <NameModal title="Rename design" initial={asking.design.title} confirmLabel="Rename" onCancel={() => setAsking(null)} onSave={(name) => {
+          setAsking(null)
+          send(canvas.rename(asking.design.id, name), 'The design was not renamed.')
+        }} />
+      ) : asking?.kind === 'rename-folder' ? (
+        <NameModal title="Rename folder" initial={asking.folder.name} confirmLabel="Rename" onCancel={() => setAsking(null)} onSave={(name) => {
+          setAsking(null)
+          send(canvas.renameFolder(asking.folder.id, name), 'The folder was not renamed.')
+        }} />
+      ) : asking?.kind === 'remove-design' ? (
+        <ConfirmModal title={`Delete ${asking.design.title}?`} onCancel={() => setAsking(null)} onConfirm={() => {
+          setAsking(null)
+          send(canvas.remove(asking.design.id), 'The design was not deleted.')
+        }} />
+      ) : asking?.kind === 'remove-folder' ? (
+        <ConfirmModal title={`Delete ${asking.folder.name}?`} onCancel={() => setAsking(null)} onConfirm={() => {
+          setAsking(null)
+          send(canvas.removeFolder(asking.folder.id), 'The folder was not deleted.')
+        }}>
+          Its designs stay, in no folder.
+        </ConfirmModal>
+      ) : null}
     </div>
   )
 }

@@ -1,22 +1,56 @@
 import { readStyle, type CanvasLayerTree, type DrawnLayer } from '@manor/canvas'
 import { CANVAS_NEW_FRAME } from '@manor/contracts'
 
-/** What the editor changes: the frame's name and size, its own style and its layers. */
+/** What the editor changes in one frame: its name and size, its own style and its layers. */
 export type Draft = { title: string; width: number; height: number; style: string; tree: CanvasLayerTree }
 
-/** The editor's own undo stack. Drafts are immutable, so a step is a pointer, not a copy. */
-export type History = { past: readonly Draft[]; present: Draft; future: readonly Draft[] }
+/** One frame of the edited design, where it stands on the design's canvas. */
+export type EditorFrame = Draft & { id: string; x: number; y: number }
 
-/** Steps the editor keeps; the frame's stored revisions are a separate, coarser history. */
+/** What the editor stores: every frame of the design. */
+export type DesignDraft = { frames: readonly EditorFrame[] }
+
+/** The editor's own undo stack. Drafts are immutable, so a step is a pointer, not a copy. */
+export type History = { past: readonly DesignDraft[]; present: DesignDraft; future: readonly DesignDraft[] }
+
+/** Steps the editor keeps; the design's stored revisions are a separate, coarser history. */
 const HISTORY_STEPS = 200
 
-export const startHistory = (present: Draft): History => ({ past: [], present, future: [] })
+export const startHistory = (present: DesignDraft): History => ({ past: [], present, future: [] })
 
-/** One step the user can take back. The same draft again is no step. */
-export function commit(history: History, next: Draft): History {
-  const present = history.present
-  if (next.tree === present.tree && next.style === present.style && next.title === present.title && next.width === present.width && next.height === present.height) return history
+/** One step the user can take back. The same frames again are no step. */
+export function commit(history: History, next: DesignDraft): History {
+  if (next.frames === history.present.frames) return history
   return { past: [...history.past, history.present].slice(-HISTORY_STEPS), present: next, future: [] }
+}
+
+/** The design with one frame's draft put in; the same design when nothing in that frame changed or no frame has the id. */
+export function withFrame(design: DesignDraft, id: string, next: Draft): DesignDraft {
+  const index = design.frames.findIndex((frame) => frame.id === id)
+  const frame = design.frames[index]
+  if (frame === undefined) return design
+  if (next.tree === frame.tree && next.style === frame.style && next.title === frame.title && next.width === frame.width && next.height === frame.height) return design
+  const { title, width, height, style, tree } = next
+  return { frames: design.frames.map((held, at) => (at === index ? { ...frame, title, width, height, style, tree } : held)) }
+}
+
+const ID_LETTERS = 'abcdefghijklmnopqrstuvwxyz'
+const ID_CHARACTERS = `${ID_LETTERS}0123456789`
+
+/** A frame drawn on the design's canvas, white like a new design's first frame, named after the next free number. */
+export function newFrame(design: DesignDraft, box: { x: number; y: number; width: number; height: number }): EditorFrame {
+  const used = new Set(design.frames.map((frame) => frame.title))
+  let number = design.frames.length + 1
+  while (used.has(`Frame ${number}`)) number += 1
+  const id = Array.from({ length: 10 }, (_, index) => {
+    const pool = index === 0 ? ID_LETTERS : ID_CHARACTERS
+    return pool.charAt(Math.floor(Math.random() * pool.length))
+  }).join('')
+  return {
+    id, title: `Frame ${number}`, ...box,
+    style: 'background-color: white; color: black; font-family: system-ui, sans-serif',
+    tree: { roots: [], layers: {} },
+  }
 }
 
 export function undo(history: History): History {

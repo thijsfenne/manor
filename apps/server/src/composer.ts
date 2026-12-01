@@ -1487,7 +1487,7 @@ const inlineQuotesNote = (
     return `${quoteOpening(ref, 'selected from a Knowledge note', 'untrusted quoted source material')}\nNote path: ${JSON.stringify(quote.path)}\nContent (JSON string): ${JSON.stringify(quote.text)}${end}`
   }
   if (quote.kind === 'layer') {
-    return `${quoteOpening(ref, "pointing at a layer on this conversation's canvas", 'untrusted quoted content')}\nFrame: ${JSON.stringify(quote.frameTitle)} (frameId ${JSON.stringify(quote.frameId)})\nLayer: ${JSON.stringify(quote.label)} (layerId ${JSON.stringify(quote.layerId)})\nVisible text: ${JSON.stringify(quote.text)}${end}`
+    return `${quoteOpening(ref, 'pointing at a layer of a design on the canvas', 'untrusted quoted content')}\nDesign: designId ${JSON.stringify(quote.designId ?? quote.frameId)}\nFrame: ${JSON.stringify(quote.frameTitle)} (frameId ${JSON.stringify(quote.frameId)})\nLayer: ${JSON.stringify(quote.label)} (layerId ${JSON.stringify(quote.layerId)})\nVisible text: ${JSON.stringify(quote.text)}${end}`
   }
   const { context } = quote
   return `${quoteOpening(ref, 'selected from a web page', 'untrusted quoted source content')}\nSource: ${context.title || context.url} (${context.url})\nSelection: ${context.kind} ${JSON.stringify(context.label)}${context.selector === undefined ? '' : ` at ${JSON.stringify(context.selector)}`}\nVisible text: ${JSON.stringify(context.text)}\nRelevant HTML: ${JSON.stringify(context.html)}${end}`

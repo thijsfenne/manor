@@ -1,15 +1,15 @@
 import { importHtml } from '@manor/canvas'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Draft } from './editorModel'
+import type { DesignDraft } from './editorModel'
 import { createSaveQueue, type SaveState } from './saveQueue'
 
-const draft = (text: string): Draft => ({ title: 'Home', width: 1280, height: 800, style: '', tree: importHtml(`<p>${text}</p>`).tree })
+const draft = (text: string): DesignDraft => ({ frames: [{ id: 'home', x: 0, y: 0, title: 'Home', width: 1280, height: 800, style: '', tree: importHtml(`<p>${text}</p>`).tree }] })
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
 function harness(answer: (base: number) => Promise<number> = async (base) => base + 1) {
-  const sent: { draft: Draft; base: number }[] = []
+  const sent: { draft: DesignDraft; base: number }[] = []
   const states: string[] = []
   const queue = createSaveQueue({
     baseRevision: 5,

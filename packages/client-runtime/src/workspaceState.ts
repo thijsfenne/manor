@@ -39,7 +39,7 @@ import type {
   WorkHandoff,
   ContextFiles,
 } from '@manor/contracts'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type CanvasFrame, type CanvasFrameSummary, type CanvasOverviewFrame, type DmFile, type SessionRepo } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type CanvasDesign, type CanvasDesignSummary, type CanvasFolder, type CanvasOverviewDesign, type DmFile, type SessionRepo } from '@manor/contracts'
 import { confirmTasks } from './confirmTasks'
 import { plainPreview } from './plainPreview'
 import { NO_REMINDERS_YET, reduceReminders, type RemindersState } from './reminders'
@@ -413,15 +413,15 @@ export interface WorkspaceState {
   repoFileWrites: Record<string, RepoFileWrite>
   /** A DM's file library as last listed, keyed by chat. Asked for by its Files page. */
   dmFiles: Record<string, readonly DmFile[]>
-  /** The frames on each chat's canvas, keyed by chat, as last listed or pushed after a canvas write. */
-  canvasFrames: Record<string, readonly CanvasFrameSummary[]>
+  /** The designs made in each chat, keyed by chat, as last listed or pushed after a canvas write. */
+  canvasDesigns: Record<string, readonly CanvasDesignSummary[]>
   /**
-   * The answers to the Canvas panel's body requests, keyed by frame id, which is unique
-   * across chats. `frame` is null for a frame the server could not read.
+   * The answers to body requests, keyed by design id, which is unique across chats. Null is a
+   * design the server could not read. A body is kept while a list still names its design.
    */
-  canvasBodies: Record<string, { chatId: string | null; frame: CanvasFrame | null }>
-  /** Every frame across all chats and the ones without a chat, newest first; null until the Design page asked. */
-  canvasOverview: readonly CanvasOverviewFrame[] | null
+  canvasBodies: Record<string, CanvasDesign | null>
+  /** Every design, newest first, and every folder; null until the Design page asked. */
+  canvasOverview: { designs: readonly CanvasOverviewDesign[]; folders: readonly CanvasFolder[] } | null
   /** The icon each project's folders offer, keyed by project; null when none. Asked for by the icon picker. */
   repoIcons: Record<string, Extract<ServerMessage, { type: 'repo_icon' }>['icon']>
   /** Last `checkout_status` reply per chat, asked with the composer. */
@@ -693,7 +693,7 @@ export const emptyWorkspace: WorkspaceState = {
   notice: null,
   dirs: NOT_BROWSING,
   dmFiles: {},
-  canvasFrames: {},
+  canvasDesigns: {},
   canvasBodies: {},
   canvasOverview: null,
   repoIcons: {},
@@ -1000,12 +1000,13 @@ export function reduce(
       const relit = state.relight !== null && msg.runningTurns !== undefined ? relightRunning(reconciled, msg.runningTurns, live, state.relight.ended) : reconciled
       const activity = msg.awaitingInput === undefined ? relit : awaitingFromDirectory(relit, msg.awaitingInput, live)
       let threads = keepLive(state.threads, live)
-      // Frame bodies can be megabytes, so a deleted chat's canvas goes with it.
-      const keptBodies = Object.entries(state.canvasBodies).filter(([, body]) => body.chatId === null || live.has(body.chatId))
-      const canvasBodies = keptBodies.length === Object.keys(state.canvasBodies).length ? state.canvasBodies : Object.fromEntries(keptBodies)
-      // Its frames leave the list of every frame as well; the server only sends that list after a canvas change.
-      const keptOverview = state.canvasOverview?.filter((frame) => frame.chatId === null || live.has(frame.chatId)) ?? null
-      const canvasOverview = keptOverview?.length === state.canvasOverview?.length ? state.canvasOverview : keptOverview
+      // A deleted chat takes the designs it made in no folder with it; the server keeps the ones
+      // in a folder. Bodies can be megabytes, so they go with the lists that named them.
+      const canvasDesigns = keepLive(state.canvasDesigns, live)
+      const overview = state.canvasOverview
+      const keptOverview = overview?.designs.filter((design) => design.folderId !== null || design.chatId === null || live.has(design.chatId))
+      const canvasOverview = overview === null || keptOverview === undefined || keptOverview.length === overview.designs.length ? overview : { ...overview, designs: keptOverview }
+      const canvasBodies = keepListedBodies(state.canvasBodies, canvasDesigns, canvasOverview)
       if (msg.runningTurns !== undefined) {
         for (const [chatId, thread] of Object.entries(threads)) {
           const active = new Set(msg.runningTurns[chatId] ?? [])
@@ -1032,7 +1033,7 @@ export function reduce(
           state.pendingChatId !== null && live.has(state.pendingChatId) ? state.pendingChatId : null,
         threads,
         activity,
-        canvasFrames: keepLive(state.canvasFrames, live),
+        canvasDesigns,
         canvasBodies,
         canvasOverview,
       }
@@ -1341,41 +1342,32 @@ export function reduce(
     }
     case 'dm_files':
       return { ...state, dmFiles: { ...state.dmFiles, [msg.chatId]: msg.files } }
-    // A body whose frame left the list goes with it; the body of another listed revision replaces it when asked for.
-    case 'canvas_frames': {
-      const current = state.canvasFrames[msg.chatId]
-      const same = current !== undefined && sameFrames(current, msg.frames)
-      const listed = new Set(msg.frames.map((frame) => frame.id))
-      const kept = Object.entries(state.canvasBodies).filter(([id, body]) => body.chatId !== msg.chatId || listed.has(id))
-      const bodiesSame = kept.length === Object.keys(state.canvasBodies).length
-      if (same && bodiesSame) return state
-      return {
-        ...state,
-        canvasFrames: same ? state.canvasFrames : { ...state.canvasFrames, [msg.chatId]: msg.frames },
-        canvasBodies: bodiesSame ? state.canvasBodies : Object.fromEntries(kept),
-      }
+    // A body whose design no list names any more goes with it.
+    case 'canvas_designs': {
+      const current = state.canvasDesigns[msg.chatId]
+      const same = current !== undefined && sameDesigns(current, msg.designs)
+      if (same) return state
+      const canvasDesigns = { ...state.canvasDesigns, [msg.chatId]: msg.designs }
+      return { ...state, canvasDesigns, canvasBodies: keepListedBodies(state.canvasBodies, canvasDesigns, state.canvasOverview) }
     }
-    // Every answer is kept, a null one too, so the panel knows its request ended. An
-    // answer for a frame that left the list meanwhile has nothing to draw.
-    case 'canvas_frame': {
-      const inChat = msg.chatId !== null && state.canvasFrames[msg.chatId]?.some((frame) => frame.id === msg.frameId) === true
-      const inOverview = state.canvasOverview?.some((frame) => frame.id === msg.frameId && frame.chatId === msg.chatId) === true
-      if (!inChat && !inOverview) return state
-      return { ...state, canvasBodies: { ...state.canvasBodies, [msg.frameId]: { chatId: msg.chatId, frame: msg.frame } } }
+    // Every answer is kept, a null one too, so the page knows its request ended. An answer for
+    // a design no list names has nothing to draw.
+    case 'canvas_design': {
+      if (!listsDesign(state.canvasDesigns, state.canvasOverview, msg.designId)) return state
+      return { ...state, canvasBodies: { ...state.canvasBodies, [msg.designId]: msg.design } }
     }
-    // The overview names every live frame, so a body it no longer lists has nothing to draw.
+    // The overview names every live design, so a body neither it nor a chat list names goes.
     case 'canvas_overview': {
-      const listed = new Set(msg.frames.map((frame) => frame.id))
-      const kept = Object.entries(state.canvasBodies).filter(([id]) => listed.has(id))
-      const bodiesSame = kept.length === Object.keys(state.canvasBodies).length
       const current = state.canvasOverview
-      const same = current !== null && sameFrames(current, msg.frames) && current.every((frame, index) => frame.chatId === msg.frames[index]?.chatId)
-      if (same && bodiesSame) return state
-      return { ...state, canvasOverview: same ? current : msg.frames, canvasBodies: bodiesSame ? state.canvasBodies : Object.fromEntries(kept) }
+      const same = current !== null && sameOverview(current.designs, msg.designs)
+      const foldersSame = current !== null && sameFolders(current.folders, msg.folders)
+      if (same && foldersSame) return state
+      const canvasOverview = { designs: same ? current.designs : msg.designs, folders: foldersSame ? current.folders : msg.folders }
+      return { ...state, canvasOverview, canvasBodies: keepListedBodies(state.canvasBodies, state.canvasDesigns, canvasOverview) }
     }
-    // Only the window that saved or made the frame reads these; the lists after them bring the change.
-    case 'canvas_frame_saved':
-    case 'canvas_frame_created':
+    // Only the window that saved or made the design reads these; the lists after them bring the change.
+    case 'canvas_design_saved':
+    case 'canvas_design_created':
       return state
     case 'repo_icon':
       return { ...state, repoIcons: { ...state.repoIcons, [msg.projectId]: msg.icon } }
@@ -1707,13 +1699,45 @@ export function reduce(
 }
 
 
-/** Whether two frame lists name the same frames in the same state, so a list that did not change keeps its identity. */
-function sameFrames(current: readonly CanvasFrameSummary[], next: readonly CanvasFrameSummary[]) {
-  return current.length === next.length && current.every((frame, index) => {
+const samePlaces = (current: CanvasDesignSummary['frames'], next: CanvasDesignSummary['frames']) =>
+  current.length === next.length && current.every((frame, index) => {
     const other = next[index]
-    return other !== undefined && frame.id === other.id && frame.revision === other.revision && frame.title === other.title && frame.width === other.width && frame.height === other.height &&
-      frame.undo === other.undo && frame.redo === other.redo
+    return other !== undefined && frame.id === other.id && frame.title === other.title && frame.x === other.x && frame.y === other.y &&
+      frame.width === other.width && frame.height === other.height
   })
+
+/** Whether two design lists name the same designs in the same state, so a list that did not change keeps its identity. */
+function sameDesigns(current: readonly CanvasDesignSummary[], next: readonly CanvasDesignSummary[]) {
+  return current.length === next.length && current.every((design, index) => {
+    const other = next[index]
+    return other !== undefined && design.id === other.id && design.revision === other.revision && design.title === other.title &&
+      design.undo === other.undo && design.redo === other.redo && samePlaces(design.frames, other.frames)
+  })
+}
+
+function sameOverview(current: readonly CanvasOverviewDesign[], next: readonly CanvasOverviewDesign[]) {
+  return sameDesigns(current, next) && current.every((design, index) => {
+    const other = next[index]
+    return other !== undefined && design.chatId === other.chatId && design.folderId === other.folderId && design.savedAt === other.savedAt
+  })
+}
+
+const sameFolders = (current: readonly CanvasFolder[], next: readonly CanvasFolder[]) =>
+  current.length === next.length && current.every((folder, index) => {
+    const other = next[index]
+    return other !== undefined && folder.id === other.id && folder.name === other.name && folder.projectId === other.projectId
+  })
+
+function listsDesign(lists: WorkspaceState['canvasDesigns'], overview: WorkspaceState['canvasOverview'], designId: string) {
+  return overview?.designs.some((design) => design.id === designId) === true ||
+    Object.values(lists).some((designs) => designs.some((design) => design.id === designId))
+}
+
+/** The bodies whose design a list still names; the same object when none went. */
+function keepListedBodies(bodies: WorkspaceState['canvasBodies'], lists: WorkspaceState['canvasDesigns'], overview: WorkspaceState['canvasOverview']) {
+  const listed = new Set([...(overview?.designs ?? []), ...Object.values(lists).flat()].map((design) => design.id))
+  const kept = Object.entries(bodies).filter(([id]) => listed.has(id))
+  return kept.length === Object.keys(bodies).length ? bodies : Object.fromEntries(kept)
 }
 
 function mergeMyMindObjects(current: readonly MyMindArtifact[], incoming: readonly MyMindArtifact[]): MyMindArtifact[] {

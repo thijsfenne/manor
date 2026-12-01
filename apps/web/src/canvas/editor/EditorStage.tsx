@@ -1,9 +1,10 @@
-import { layerTagKind, moveLayers, parentOf, readStyle, setLayerStyle, siblingsOf, type CanvasLayerTree } from '@manor/canvas'
+import { CANVAS_DESIGN_LIMITS, designBounds, insertLayer, layerTagKind, moveLayers, parentOf, readStyle, setLayerStyle, siblingsOf, type CanvasLayerTree } from '@manor/canvas'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { FrameHost } from '../frameBodies'
 import { createFrameRenderer } from '../frameRenderer'
 import {
-  DRAG_THRESHOLD, drawParent, drawnBox, dropTarget, outermost, pinnedSize, pointInParent, readSizeMode, sizePatch,
-  type Draft, type DrawTool, type DrawnBox, type ParentCandidate, type SizeMode,
+  DRAG_THRESHOLD, drawParent, drawnBox, drawnLayer, dropTarget, frameSide, outermost, pinnedSize, pointInParent, readSizeMode, sizePatch,
+  type Draft, type DrawTool, type DrawnBox, type EditorFrame, type ParentCandidate, type SizeMode,
 } from './editorModel'
 import { inViewport, isAbsolute, parentLayout, readMetrics, screenBox, type Box, type LayerMetrics } from './measure'
 
@@ -21,10 +22,10 @@ const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
 export const clampZoom = (zoom: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
 
-/** The camera that shows a whole frame in a viewport, never larger than twice its size. */
-export function fitCamera(frame: { width: number; height: number }, viewport: { width: number; height: number }): Camera {
-  const zoom = clampZoom(Math.min((viewport.width - FIT_PADDING * 2) / frame.width, (viewport.height - FIT_PADDING * 2) / frame.height, 2))
-  return { zoom, x: (viewport.width - frame.width * zoom) / 2, y: (viewport.height - frame.height * zoom) / 2 }
+/** The camera that shows a whole box of the canvas in a viewport, never larger than twice its size. */
+export function fitCamera(box: { x: number; y: number; width: number; height: number }, viewport: { width: number; height: number }): Camera {
+  const zoom = clampZoom(Math.min((viewport.width - FIT_PADDING * 2) / box.width, (viewport.height - FIT_PADDING * 2) / box.height, 2))
+  return { zoom, x: (viewport.width - box.width * zoom) / 2 - box.x * zoom, y: (viewport.height - box.height * zoom) / 2 - box.y * zoom }
 }
 
 /** A camera zoomed by `factor` around a point in the viewport, which stays where it is. */
@@ -49,6 +50,8 @@ type Gesture =
   | { kind: 'press'; id: string; x: number; y: number; collapse: boolean }
   | { kind: 'move'; x: number; y: number; layers: readonly { id: string; left: number; top: number; keep: Record<string, string | null> }[] }
   | { kind: 'draw'; tool: DrawTool; x: number; y: number; target: DrawTarget }
+  /** The Frame tool pressed beside every frame: a new frame of the design. */
+  | { kind: 'frame'; x: number; y: number }
   /** `ids` take a new place together; `id` is the pressed one of them. */
   | { kind: 'reorder'; id: string; ids: readonly string[]; x: number; y: number; index: number | null }
   | {
@@ -57,10 +60,15 @@ type Gesture =
   }
 
 interface EditorStageProps {
-  /** The edited frame as it stands in the history; its title and size are drawn too. */
-  present: Draft
-  /** What a drag or resize shows before it is let go; drawn instead of `present`. */
+  /** The active frame as it stands in the history; its title and size are drawn too. */
+  present: EditorFrame
+  /** What a drag, a resize or a draw shows before it is let go; drawn instead of `present`. */
   preview: Draft | null
+  /** The design's other frames, drawn where they stand; a press on one makes it the active frame. */
+  others: readonly EditorFrame[]
+  onActivate: (id: string) => void
+  /** A new frame drawn beside the others, in canvas pixels. */
+  onAddFrame: (box: { x: number; y: number; width: number; height: number }) => void
   selection: readonly string[]
   hovered: string | null
   /** The hand pans whatever is pressed; the space bar lends it for as long as it is held. */
@@ -88,15 +96,16 @@ interface EditorStageProps {
 }
 
 /**
- * The editor's middle: one frame drawn at the camera's zoom, with the selection, its
+ * The editor's middle: every frame of the design drawn at the camera's zoom where it stands
+ * on the canvas. Only the active frame takes presses on its layers, with the selection, its
  * handles and its size drawn above it in screen pixels, so they read the same at any zoom.
  * Nothing in the design acts: a press selects, a drag moves or reorders, a double click on
  * words types into them. With a drawing tool a press on the frame draws a box instead.
  */
 export function EditorStage(props: EditorStageProps) {
-  const { present, preview, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest } = props
+  const { present, preview, others, onActivate, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest } = props
   const shown = preview ?? present
-  const { title, width, height } = shown
+  const { width, height } = shown
   const viewportRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<ReturnType<typeof createFrameRenderer> | null>(null)
@@ -107,7 +116,7 @@ export function EditorStage(props: EditorStageProps) {
   const [drop, setDrop] = useState<{ line: { x: number; y: number; length: number; vertical: boolean } | null; ghosts: readonly Box[] } | null>(null)
   /** The box being drawn, in the viewport's pixels. */
   const [drawing, setDrawing] = useState<Box | null>(null)
-  const [overlay, setOverlay] = useState<{ selected: Box[]; hovered: Box | null; frame: Box | null; badge: string | null }>({ selected: [], hovered: null, frame: null, badge: null })
+  const [overlay, setOverlay] = useState<{ selected: Box[]; hovered: Box | null; badge: string | null }>({ selected: [], hovered: null, badge: null })
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   /** Bumped to draw the stored layers again over what a called off text edit left in the page. */
   const [redraw, setRedraw] = useState(0)
@@ -131,13 +140,14 @@ export function EditorStage(props: EditorStageProps) {
     return () => observer.disconnect()
   }, [])
 
-  // Zoom to fit on the first measured size and whenever the parent asks again.
+  // Zoom to fit every frame on the first measured size and whenever the parent asks again.
+  const bounds = designBounds([shown.width === present.width && shown.height === present.height ? present : { ...present, width, height }, ...others])
   const fitted = useRef(-1)
   useLayoutEffect(() => {
-    if (viewportSize.width === 0 || fitted.current === fitRequest) return
+    if (viewportSize.width === 0 || fitted.current === fitRequest || bounds === null) return
     fitted.current = fitRequest
-    onCamera(() => fitCamera({ width, height }, viewportSize))
-  }, [fitRequest, viewportSize, width, height, onCamera])
+    onCamera(() => fitCamera(bounds, viewportSize))
+  }, [fitRequest, viewportSize, bounds, onCamera])
 
   const primary = selection.at(-1) ?? null
 
@@ -166,7 +176,7 @@ export function EditorStage(props: EditorStageProps) {
       const label = (mode: SizeMode, size: number) => `${mode === 'fixed' ? '' : mode === 'fit' ? 'Fit ' : 'Fill '}${Math.round(size)}`
       badge = `${label(readSizeMode(style, 'width', metrics.parent, metrics.block), metrics.width)} × ${label(readSizeMode(style, 'height', metrics.parent, metrics.block), metrics.height)}`
     }
-    setOverlay({ selected, hovered: hovered === null || selection.includes(hovered) ? null : boxOf(hovered), frame: inViewport(host.getBoundingClientRect(), origin), badge })
+    setOverlay({ selected, hovered: hovered === null || selection.includes(hovered) ? null : boxOf(hovered), badge })
     onMetrics({ frame: frameNode instanceof Element ? readMetrics(frameNode, camera.zoom) : null, layers })
   }, [shown, selection, primary, measureIds, hovered, camera, viewportSize, redraw, nodeOf, onMetrics])
 
@@ -279,6 +289,15 @@ export function EditorStage(props: EditorStageProps) {
       return
     }
     if (event.button !== 0) return
+    // Beside the active frame a press makes the frame under it the active one, or with the
+    // Frame tool draws a new frame there; elsewhere it lets go of the selection.
+    if (!inActiveFrame(event.clientX, event.clientY)) {
+      const other = otherFrameAt(event.clientX, event.clientY)
+      if (other !== undefined) onActivate(other.id)
+      else if (draw === 'frame') gesture.current = { kind: 'frame', x: event.clientX, y: event.clientY }
+      else onSelect(null, event.shiftKey)
+      return
+    }
     if (draw !== null) {
       const target = drawTarget(event.clientX, event.clientY)
       gesture.current = target === null ? null : { kind: 'draw', tool: draw, x: event.clientX, y: event.clientY, target }
@@ -289,6 +308,23 @@ export function EditorStage(props: EditorStageProps) {
     const collapse = id !== null && !event.shiftKey && selection.length > 1 && selection.includes(id)
     if (!collapse) onSelect(id, event.shiftKey)
     gesture.current = id === null || event.shiftKey ? null : { kind: 'press', id, x: event.clientX, y: event.clientY, collapse }
+  }
+
+  function inActiveFrame(x: number, y: number) {
+    const box = hostRef.current?.getBoundingClientRect()
+    return box !== undefined && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+  }
+
+  /** A screen point on the design's canvas, through the camera. */
+  function canvasPoint(x: number, y: number) {
+    const origin = viewportRef.current?.getBoundingClientRect()
+    return { x: (x - (origin?.left ?? 0) - camera.x) / camera.zoom, y: (y - (origin?.top ?? 0) - camera.y) / camera.zoom }
+  }
+
+  /** The topmost other frame under a screen point; frames drawn later lie on top. */
+  function otherFrameAt(x: number, y: number) {
+    const point = canvasPoint(x, y)
+    return [...others].reverse().find((frame) => point.x >= frame.x && point.x <= frame.x + frame.width && point.y >= frame.y && point.y <= frame.y + frame.height)
   }
 
   /**
@@ -333,6 +369,23 @@ export function EditorStage(props: EditorStageProps) {
       return
     }
     if (current.kind === 'draw') {
+      // The layer itself is drawn while the pointer moves, so every tool shows what it makes.
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+        onPreview(null)
+        return
+      }
+      const { target } = current
+      const from = pointInParent({ x: current.x, y: current.y }, target.rect, camera.zoom)
+      const to = pointInParent({ x: event.clientX, y: event.clientY }, target.rect, camera.zoom)
+      try {
+        const holder = target.parent !== null && target.relative ? setLayerStyle(present.tree, target.parent, { position: 'relative' }).tree : present.tree
+        onPreview({ ...present, tree: insertLayer(holder, target.parent, drawnLayer(current.tool, drawnBox(current.tool, from, to, camera.zoom))).tree })
+      } catch {
+        onPreview(null)
+      }
+      return
+    }
+    if (current.kind === 'frame') {
       const origin = viewportRef.current?.getBoundingClientRect()
       if (origin === undefined) return
       setDrawing(Math.hypot(dx, dy) < DRAG_THRESHOLD ? null : {
@@ -445,8 +498,15 @@ export function EditorStage(props: EditorStageProps) {
     }
     if (current.kind === 'press') {
       if (current.collapse) onSelect(current.id, false)
-    } else if (current.kind === 'draw') {
+    } else if (current.kind === 'frame') {
       setDrawing(null)
+      const from = canvasPoint(current.x, current.y)
+      const box = drawnBox('frame', from, canvasPoint(event.clientX, event.clientY), camera.zoom)
+      const { reach } = CANVAS_DESIGN_LIMITS
+      const place = (value: number) => Math.max(-reach, Math.min(reach, Math.round(value)))
+      onAddFrame({ x: place(box.left), y: place(box.top), width: frameSide(box.width ?? 1), height: frameSide(box.height ?? 1) })
+    } else if (current.kind === 'draw') {
+      onPreview(null)
       const { target } = current
       const from = pointInParent({ x: current.x, y: current.y }, target.rect, camera.zoom)
       const to = pointInParent({ x: event.clientX, y: event.clientY }, target.rect, camera.zoom)
@@ -480,7 +540,9 @@ export function EditorStage(props: EditorStageProps) {
     if (layer.children.every((child) => shown.tree.layers[child]?.kind === 'text')) onEditText(id)
   }
 
-  const { selected, frame, badge } = overlay
+  const { selected, badge } = overlay
+  /** Each frame's name and size above it, in screen pixels; the active frame's reads stronger. */
+  const labels = [...others.map((frame) => ({ frame, active: false })), { frame: { ...present, title: shown.title, width, height }, active: true }]
   const single = selection.length === 1 && draw === null && editingText === null && primary !== null && shown.tree.layers[primary]?.kind === 'element' ? selected[0] : undefined
   const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`
 
@@ -499,17 +561,26 @@ export function EditorStage(props: EditorStageProps) {
     >
       <div className="absolute top-0 left-0 origin-top-left" style={{ transform }}>
         {/* The agent's colours stay as drawn; the hairline keeps a frame the colour of the stage visible. */}
-        <div ref={hostRef} className="ring-1 ring-line" style={{ width, height }} />
+        {others.map((frame) => (
+          <div key={frame.id} data-editor-frame={frame.id} className="absolute ring-1 ring-line" style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}>
+            <FrameHost frame={frame} />
+          </div>
+        ))}
+        <div ref={hostRef} data-editor-frame={present.id} data-editor-active="" className="absolute ring-1 ring-line" style={{ left: present.x, top: present.y, width, height }} />
       </div>
       {/* Above the design, so the hand's cursor wins over the frame's own. */}
       {hand ? <div aria-hidden="true" className="absolute inset-0" /> : draw !== null ? <div aria-hidden="true" className="absolute inset-0 cursor-crosshair" /> : null}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        {frame === null ? null : (
-          <div className="absolute flex gap-2 text-label whitespace-nowrap" style={{ left: frame.left, top: frame.top - 22, maxWidth: Math.max(80, frame.width) }}>
-            <span className="min-w-0 truncate text-muted">{title}</span>
-            <span className="shrink-0 text-dim tabular-nums">{width} × {height}</span>
+        {labels.map(({ frame, active }) => (
+          <div
+            key={frame.id}
+            className="absolute flex gap-2 text-label whitespace-nowrap"
+            style={{ left: frame.x * camera.zoom + camera.x, top: frame.y * camera.zoom + camera.y - 22, maxWidth: Math.max(80, frame.width * camera.zoom) }}
+          >
+            <span className={`min-w-0 truncate ${active ? 'text-text' : 'text-muted'}`}>{frame.title}</span>
+            {active ? <span className="shrink-0 text-dim tabular-nums">{frame.width} × {frame.height}</span> : null}
           </div>
-        )}
+        ))}
         {overlay.hovered === null || gesture.current !== null ? null : (
           <div data-editor-hover="" className="absolute outline-1 outline-busy" style={boxStyle(overlay.hovered)} />
         )}
