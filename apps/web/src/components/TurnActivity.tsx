@@ -38,6 +38,7 @@ import {
 } from '../turnTrace'
 import { AgentBubble } from './Bubbles'
 import { AskAnswers } from './AskCard'
+import { DeliveredBlock } from './DeliveredFiles'
 import type { DraftActions } from './OutboundDraftBubble'
 import { OutboundDraftGroup } from './OutboundDraftGroup'
 import { EditGroup } from './EditGroup'
@@ -138,7 +139,7 @@ export function TurnActivity({
   // in a closed fold, and so does a reply still streaming in beside them.
   const directory = useSubagentDirectory()
   const folded = blocks.filter((segment) => segment.kind === 'ask' || segment.kind === 'todo' || segment.kind === 'draft'
-    || segment.kind === 'user'
+    || segment.kind === 'user' || segment.kind === 'files'
     || (running && segment.kind === 'reply' && segment.live === true)
     || (!bubble && segment.kind === 'subagents' && (running || segment.agents.some((step) => subagentStepState(step, running, directory) === 'running'))))
   // A click still folding. Closing onto nothing keeps the open rows until the fold is
@@ -273,6 +274,10 @@ export function TurnActivity({
           ) : segment.kind === 'todo' ? (
             <li key={segment.key} data-chrome="" className={card}>
               <TodoList todos={segment.todos} foldKey={segment.key} />
+            </li>
+          ) : segment.kind === 'files' ? (
+            <li key={segment.key} className="flex min-w-0 flex-col gap-1.5">
+              <DeliveredBlock files={segment.files} color={persona.color} agents={agents} bubble={bubble} />
             </li>
           ) : segment.kind === 'subagents' ? (
             <li key={segment.key} data-chrome="" className={card}>

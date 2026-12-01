@@ -260,9 +260,20 @@ export interface TurnDraft {
   drafts: DraftRecord[]
 }
 
-export type TurnStanding = TurnReply | TurnTodo | TurnAsk | TurnDraft | TurnUser
-export type TurnSegment = TurnWork | TurnReply | TurnEdits | TurnTodo | TurnAsk | TurnDraft | TurnUser
-type TurnTimelineItem = TurnActivity | TurnTodo | TurnAsk | DraftItem | TurnUser
+/**
+ * Files a turn delivered before the user last spoke in it: an answered question or, outside
+ * a DM, a steer. They keep their place in the turn as one block where the first landed,
+ * because the turn's foot (`TurnRow.files`) belongs to the stretch that is still going on.
+ */
+export interface TurnFiles {
+  kind: 'files'
+  key: string
+  files: DeliveredFile[]
+}
+
+export type TurnStanding = TurnReply | TurnTodo | TurnAsk | TurnDraft | TurnUser | TurnFiles
+export type TurnSegment = TurnWork | TurnReply | TurnEdits | TurnTodo | TurnAsk | TurnDraft | TurnUser | TurnFiles
+type TurnTimelineItem = TurnActivity | TurnTodo | TurnAsk | DraftItem | TurnUser | TurnFiles
 
 /** One ask-user card on a turn. Answers land later on the same record. */
 export interface AskRecord {
@@ -419,7 +430,10 @@ export interface TurnRow {
   asks: AskRecord[]
   /** Outbound Gmail/Slack drafts prepared on this turn. */
   drafts: DraftRecord[]
-  /** Files the persona handed over with `deliver_file`, shown under the answer. */
+  /**
+   * Files the persona handed over with `deliver_file` since the user last spoke in this
+   * turn, shown under the answer. Earlier ones stand where they landed (`TurnFiles`).
+   */
   files?: DeliveredFile[]
   /** Accounts this turn needed connected, as cards under the answer. */
   connects?: ConnectRecord[]
@@ -497,6 +511,10 @@ export interface TurnRow {
   quiet?: true
 }
 
+/** Whether the turn handed over any file, at its foot or earlier in it. */
+const deliveredFiles = (turn: TurnRow): boolean =>
+  (turn.files?.length ?? 0) > 0 || (turn.timeline ?? []).some((item) => item.kind === 'files')
+
 /**
  * A turn that is over and never said anything. Worth its own line in the transcript,
  * because the failure it usually means is invisible otherwise: a turn whose process
@@ -514,7 +532,7 @@ export const finishedSilent = (turn: TurnRow): boolean =>
   turn.answer.length === 0 &&
   (turn.asks ?? []).length === 0 &&
   (turn.drafts ?? []).length === 0 &&
-  (turn.files ?? []).length === 0 &&
+  !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0
 
 /**
@@ -526,7 +544,7 @@ export const endedQuietly = (turn: TurnRow): boolean =>
   turn.live === undefined &&
   turn.note === undefined &&
   turn.tail.length === 0 &&
-  (turn.files ?? []).length === 0 &&
+  !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0
 
 /** The agent's `react` call: its badge on the user's message is the whole trace it leaves. */
@@ -548,7 +566,7 @@ export const onlyConsulted = (turn: TurnRow): boolean =>
   turn.note === undefined &&
   turn.hasSentRelay === true &&
   turn.tail.length === 0 &&
-  (turn.files ?? []).length === 0 &&
+  !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0 &&
   (turn.memoryChanges ?? []).length === 0 &&
   turn.segments.every((segment) => segment.kind === 'work' || segment.kind === 'edits')
@@ -1092,7 +1110,7 @@ const quietWakeTurn = perRow((turn: TurnRow): boolean =>
   turn.asks.length === 0 &&
   !ENDS_ON_QUESTION.test(turn.answer.at(-1)?.text ?? '') &&
   turn.drafts.length === 0 &&
-  (turn.files ?? []).length === 0 &&
+  !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0 &&
   (turn.note === undefined || turn.note.kind === 'info'))
 
@@ -2404,7 +2422,7 @@ function presentationTimeline(turn: TurnRow, dmBeats: boolean): TurnTimelineItem
       continue
     }
     timeline.push(step)
-    if (step.kind === 'tool' || step.kind === 'todo' || step.kind === 'ask' || step.kind === 'draft' || step.kind === 'user') reply = undefined
+    if (step.kind === 'tool' || step.kind === 'todo' || step.kind === 'ask' || step.kind === 'draft' || step.kind === 'user' || step.kind === 'files') reply = undefined
   }
   return timeline
 }
@@ -2507,8 +2525,23 @@ function segmentsOf(
   // rather than opening a second one below the narration that introduced them.
   let drafts: TurnDraft | undefined
   let afterEdit = false
+  // Files of a stretch the user has since spoken after; the foot keeps the rest.
+  const atFoot = new Set(turn.files)
+  let files: TurnFiles | undefined
 
   for (const step of presentationTimeline(turn, dmBeats)) {
+    if (step.kind === 'files') {
+      const earlier = step.files.filter((file) => !atFoot.has(file))
+      if (earlier.length === 0) continue
+      work = undefined
+      edits = undefined
+      if (files === undefined) {
+        files = { kind: 'files', key: step.key, files: earlier }
+        segments.push(files)
+      } else files.files.push(...earlier)
+      continue
+    }
+    if (step.kind === 'user' || (step.kind === 'ask' && step.ask.answers !== undefined)) files = undefined
     if (step.kind === 'draft') {
       work = undefined
       edits = undefined
@@ -2571,7 +2604,7 @@ function segmentsOf(
       let movedCard = false
       for (;;) {
         const last = segments.at(-1)
-        if (last?.kind === 'reply' || last?.kind === 'user' || ((last?.kind === 'todo' || last?.kind === 'ask' || last?.kind === 'draft') && skipped.length === 0)) {
+        if (last?.kind === 'reply' || last?.kind === 'user' || ((last?.kind === 'todo' || last?.kind === 'ask' || last?.kind === 'draft' || last?.kind === 'files') && skipped.length === 0)) {
           const standing = segments.pop() as TurnStanding
           tail.unshift(standing)
           if (standing.kind === 'reply') answer.unshift(standing)
@@ -2597,7 +2630,8 @@ function segmentsOf(
   // while later tool work runs; the trace remains independently foldable above it.
   const allSegments = [...segments]
   const answer = allSegments.filter((segment): segment is TurnReply => segment.kind === 'reply')
-  const standingKeys = new Set(answer.map((reply) => reply.key))
+  // Files stand with the bubbles of their stretch, never in the trace.
+  const standingKeys = new Set(allSegments.flatMap((segment) => segment.kind === 'reply' || segment.kind === 'files' ? [segment.key] : []))
   if (!running) {
     // A trailing daily-log write does not end the answer. Memory lives in the walls,
     // and a persona that logs between (or after) its closing sentences is doing
@@ -2685,7 +2719,7 @@ function cloneTurn(turn: TurnRow): TurnRow {
     timeline: turn.timeline.map((item) => {
       if (item.kind === 'ask') return { ...item, ask: asks.get(item.ask)! }
       if (item.kind === 'draft') return { ...item, draft: drafts.get(item.draft)! }
-      if (item.kind === 'todo' || item.kind === 'user') return { ...item }
+      if (item.kind === 'todo' || item.kind === 'user' || item.kind === 'files') return { ...item }
       return activities.get(item)!
     }),
     segments: [],
@@ -2898,13 +2932,14 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
           // Outside a DM the steer is part of the turn it redirected, not a row above it.
           steered.timeline.push({ kind: 'user', key: row.key, row })
           steered.endedAt = Math.max(steered.endedAt ?? event.ts, event.ts)
+          delete steered.files
           break
         }
         rows.push(row)
         if (event.steersTurnId !== undefined) {
           if (steered !== undefined) {
             const previous = rows.indexOf(steered)
-            if (previous >= 0 && dmBeats && (steered.timeline.some(shownInDm) || steered.files !== undefined)) {
+            if (previous >= 0 && dmBeats && (steered.timeline.some(shownInDm) || deliveredFiles(steered))) {
               // What the turn already said keeps its place above the steer; it goes on below.
               const shown = splitShown(steered, row.key, event.ts)
               rows[previous] = shown
@@ -3040,11 +3075,14 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         const turn = turnFor(event.turnId, event.agentId, event.ts)
         const ask = turn.asks.find((entry) => entry.requestId === event.requestId)
         if (ask !== undefined) ask.answers = event.answers
+        // The user answered: what the turn delivered before stays with that stretch.
+        if (ask !== undefined) delete turn.files
         break
       }
       case 'file_delivery': {
         const turn = turnFor(event.turnId, event.agentId, event.ts)
         turn.files = [...turn.files ?? [], event.file]
+        turn.timeline.push({ kind: 'files', key: event.id, files: [event.file] })
         break
       }
       case 'connect_request': {
@@ -3253,7 +3291,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   // A turn that ended without showing anything after its last steer had said it all
   // before: it folds back into the part above, rather than leaving an empty turn below.
   for (const [turn, shown] of shownBefore) {
-    if (open.get(turnIdentity(turn.turnId, turn.agentId)) === turn || turn.files !== undefined || turn.connects !== undefined ||
+    if (open.get(turnIdentity(turn.turnId, turn.agentId)) === turn || deliveredFiles(turn) || turn.connects !== undefined ||
       turn.timeline.some((item) => shownInDm(item) || item.kind === 'draft' || item.kind === 'ask')) continue
     const { key, startedAt, timeline, activities } = shown
     Object.assign(shown, turn, { key, startedAt, timeline: [...timeline, ...turn.timeline], activities: [...activities, ...turn.activities] })

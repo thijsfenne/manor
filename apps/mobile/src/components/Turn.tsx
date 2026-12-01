@@ -14,7 +14,7 @@ import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import ViewIcon from '@hugeicons/core-free-icons/ViewIcon'
 import Wrench01Icon from '@hugeicons/core-free-icons/Wrench01Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
-import { ROUTINE_LATE_AFTER_MS, SECRET_CLOSED_TEXT, isSkippedAnswer, userInputAnswerText, type AgentConfig, type MessageReaction, type Project, type FileEdit, type EventImage, type MessageReply, type UserInputQuestion, type UserInputAnswers } from '@manor/contracts'
+import { ROUTINE_LATE_AFTER_MS, SECRET_CLOSED_TEXT, isSkippedAnswer, userInputAnswerText, type AgentConfig, type DeliveredFile, type MessageReaction, type Project, type FileEdit, type EventImage, type MessageReply, type UserInputQuestion, type UserInputAnswers } from '@manor/contracts'
 import {
   answerTextOf,
   endedQuietly,
@@ -345,6 +345,8 @@ export function Turn({
             key={segment.key}
             {...(draftActions === undefined ? {} : { actions: draftActions })}
           />
+        ) : segment.kind === 'files' ? (
+          <DeliveredBlock agents={agents} bubble={bubbleReplies} files={segment.files} key={segment.key} links={links} />
         ) : (
           <AskAnswers answers={segment.ask.answers} key={segment.key} questions={segment.ask.questions} superseded={segment.ask.superseded === true} />
         ),
@@ -872,7 +874,7 @@ function TurnActivity({
     ? blocks
     : blocks.filter((segment) => segment.kind === 'ask' || segment.kind === 'todo' || segment.kind === 'draft'
       // His steering messages are his words, not work, and a reply still streaming beside them stays in view.
-      || segment.kind === 'user'
+      || segment.kind === 'user' || segment.kind === 'files'
       || (running && segment.kind === 'reply' && segment.live === true)
       || (!quiet && !bubble && segment.kind === 'subagents' && (running || segment.agents.some((step) => subagentStepState(step, running, directory) === 'running'))))
   const active = activeCall(turn, blocks)
@@ -953,6 +955,8 @@ function Segment({
           {...(draftActions === undefined ? {} : { actions: draftActions })}
         />
       )
+    case 'files':
+      return <DeliveredBlock agents={agents} bubble={bubble} files={segment.files} />
     case 'bundle':
       return <WorkRun accent={accent} activeTool={activeTool} breaks={segment.breaks} edits={segment.edits} steps={segment.steps} />
     case 'subagents':
@@ -1239,6 +1243,17 @@ function AskAnswers({ questions, answers, superseded }: { questions: readonly Us
 const SWIPE_REPLY_AT = 52
 // Stiff and clamped: the message is home fast with no bounce past its edge.
 const SWIPE_HOME = { stiffness: 520, damping: 46, mass: 1, overshootClamping: true }
+
+/** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as rows. */
+function DeliveredBlock({ files, agents, bubble, links }: { files: readonly DeliveredFile[]; agents: AgentConfig[]; bubble: boolean; links?: MarkdownLinks }) {
+  const { rows, pictures } = splitDeliveredFiles(files, [])
+  return (
+    <View style={styles.turn}>
+      {pictures.length === 0 ? null : <Reply agents={agents} bubble={bubble} images={pictures} text="" {...(links === undefined ? {} : { links })} />}
+      <DeliveredFiles files={rows} />
+    </View>
+  )
+}
 
 function Reply({
   text,

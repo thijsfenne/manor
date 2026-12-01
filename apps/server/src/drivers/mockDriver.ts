@@ -682,7 +682,10 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
     const deliverUrl = brokerFlag(deliverer, '--deliver-url')
     const capability = deliverer.runtimeEnv?.MANOR_USER_INPUT_CAPABILITY
     if (deliverUrl === undefined || capability === undefined) return undefined
+    // "mock deliver: <path> mock ask: <question> | <a> | <b>" asks after delivering, in the same turn.
+    const ask = /\bmock ask/i.test(line) ? projectScriptFor(input, request) : undefined
     return {
+      ...(ask === undefined ? {} : { next: ask }),
       tool: 'mcp__manor__deliver_file',
       run: async (signal) => {
         const notes: string[] = []

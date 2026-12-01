@@ -843,6 +843,16 @@ const snapshots = {
     { id: 'we-say', ts: now - 20_000 + 1, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-we', text: 'Het icoon en de planning als PDF.' },
     ...['splash-icon.png', 'planning.pdf'].map((name, index) => delivered(`we-f${index}`, now - 20_000 + 2 + index, 'turn-we', name)),
     { id: 'we-result', ts: now - 20_000 + 5, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-we' },
+    // A turn that delivered, asked, and went on after the answer: the PDF stays above the
+    // question it came with, the picture delivered after the answer stands under the reply.
+    { id: 'wf-ask', ts: now - 15_000, type: 'user_message', text: 'Welke planning kies ik?', mentions: [] },
+    delivered('wf-f0', now - 15_000 + 1, 'turn-wf', 'planning.pdf'),
+    { id: 'wf-q', ts: now - 15_000 + 2, type: 'user_input_request', agentId: 'agent-marlow', turnId: 'turn-wf', requestId: 'request-wf',
+      questions: [{ id: 'plan', question: 'Welke planning?', options: [{ label: 'Kort' }, { label: 'Lang' }] }] },
+    { id: 'wf-a', ts: now - 15_000 + 3, type: 'user_input_response', agentId: 'agent-marlow', turnId: 'turn-wf', requestId: 'request-wf', answers: { plan: 'Kort' } },
+    delivered('wf-f1', now - 15_000 + 4, 'turn-wf', 'favicon.png'),
+    { id: 'wf-say', ts: now - 15_000 + 5, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-wf', text: 'De korte planning, met het icoon erbij.' },
+    { id: 'wf-result', ts: now - 15_000 + 6, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-wf' },
     // A short sent line led by a quote pill, for the pill's centre against the words.
     { id: 'wq-short', ts: now - 10_000, type: 'user_message', mentions: [], text: '[Quote #1] al gedaan',
       quotes: [{ kind: 'message', eventId: 'we-say', agentId: 'agent-marlow', text: 'Het icoon en de planning als PDF.' }] },

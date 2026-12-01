@@ -1013,6 +1013,46 @@ describe('delivered files', () => {
     expect(turns[0]?.answer.map((reply) => reply.text)).toEqual(['Here it is.'])
     expect(finishedSilent(turns[1]!)).toBe(false)
   })
+
+  // A goal Session's turn delivered, asked, and went on for an hour after the answer: its
+  // early files sat at the turn's foot, above the plan card of the work running now.
+  it('keeps files delivered before the user answered with that stretch, live and settled, in a Session and a DM', () => {
+    const file = (id: string, name: string) => ({ id, name, mime: 'video/mp4', size: 4, src: `/media/c/${id}/sig` })
+    const ask = { id: 'pick', header: 'Pick', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }
+    const events: ThreadEvent[] = [
+      { id: 'u', ts: 1, type: 'user_message', text: 'trailers', mentions: [] },
+      { id: 'f1', ts: 2, type: 'file_delivery', turnId: 't', agentId: 'smith', file: file('a', 'a.mp4') },
+      { id: 'm1', ts: 3, type: 'agent_message', turnId: 't', agentId: 'smith', text: 'Step one is done.' },
+      { id: 'q', ts: 4, type: 'user_input_request', turnId: 't', agentId: 'smith', requestId: 'r', questions: [ask] },
+      { id: 'a', ts: 5, type: 'user_input_response', turnId: 't', agentId: 'smith', requestId: 'r', answers: { pick: 'A' } },
+      { id: 'tool', ts: 6, type: 'tool_use', turnId: 't', agentId: 'smith', tool: 'Bash', toolCallId: 'c1' },
+      { id: 'f2', ts: 7, type: 'file_delivery', turnId: 't', agentId: 'smith', file: file('b', 'b.mp4') },
+    ]
+    const live = { ...emptyThread, events, liveTurns: [{ turnId: 't', agentId: 'smith', messages: [], state: 'running' as const, startedAt: 1 }] }
+    const settled = { ...emptyThread, events: [...events, { id: 'm2', ts: 8, type: 'agent_message', turnId: 't', agentId: 'smith', text: 'Done.' } as const, { id: 'end', ts: 9, type: 'turn_result', turnId: 't', agentId: 'smith' } as const] }
+    const read = (thread: Parameters<typeof rowsOf>[0], kind?: Chat['kind']) => {
+      const turn = rowsOf(thread, kind).find((row) => row.kind === 'turn')!
+      const blocks = [...turn.segments, ...turn.tail].flatMap((segment) => segment.kind === 'files' ? [segment.files.map((delivered) => delivered.name)] : [])
+      return { foot: turn.files?.map((delivered) => delivered.name), blocks, order: [...turn.segments, ...turn.tail].map((segment) => segment.kind).slice(0, 4) }
+    }
+
+    for (const thread of [live, settled]) {
+      // In a Session they stand where they landed: above the answered question, not under the work after it.
+      expect(read(thread, 'project')).toMatchObject({ foot: ['b.mp4'], blocks: [['a.mp4']], order: ['files', 'reply', 'ask', 'work'] })
+      // A DM stands them beside the bubble they came with, never in the closed trace.
+      const dm = read(thread, 'dm')
+      expect(dm).toMatchObject({ foot: ['b.mp4'], blocks: [['a.mp4']] })
+      expect(rowsOf(thread, 'dm').find((row) => row.kind === 'turn')!.tail.map((segment) => segment.kind).slice(0, 2)).toEqual(['files', 'reply'])
+    }
+    // A steer is the same boundary in a Session, and a turn that only delivered before it is not silent.
+    const steered = rowsOf({ ...emptyThread, events: [
+      events[0]!, events[1]!,
+      { id: 's', ts: 3, type: 'user_message', text: 'also this', mentions: [], steersTurnId: 't' },
+      { id: 'end', ts: 4, type: 'turn_result', turnId: 't', agentId: 'smith' },
+    ] }, 'project').find((row) => row.kind === 'turn')!
+    expect(steered.files).toBeUndefined()
+    expect(finishedSilent(steered)).toBe(false)
+  })
 })
 
 describe('outbound draft projection', () => {

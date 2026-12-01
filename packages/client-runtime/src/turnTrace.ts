@@ -326,7 +326,7 @@ export const runningSubagents = (subagents: readonly ChatSubagent[], summary?: (
  */
 export const traceCountOf = (segments: TurnSegment[]): number =>
   shownSegments(segments).filter((segment) => segment.kind !== 'ask' && segment.kind !== 'todo' && segment.kind !== 'draft'
-    && segment.kind !== 'user' && !(segment.kind === 'reply' && segment.live === true)).length
+    && segment.kind !== 'user' && segment.kind !== 'files' && !(segment.kind === 'reply' && segment.live === true)).length
 
 /**
  * A pause rather than work: holding for the user's answer, or for background work the

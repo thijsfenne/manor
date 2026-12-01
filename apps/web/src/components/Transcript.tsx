@@ -60,7 +60,7 @@ import { AskAnswers } from './AskCard'
 import type { DraftActions } from './OutboundDraftBubble'
 import { OutboundDraftGroup } from './OutboundDraftGroup'
 import { ChangedFiles } from './ChangedFiles'
-import { DeliveredFiles } from './DeliveredFiles'
+import { DeliveredBlock, DeliveredFiles } from './DeliveredFiles'
 import { ConnectCards } from './ConnectCards'
 import { BOUNDS_ATTRIBUTE, BubbleActions, MessageFooter } from './MessageFooter'
 import { ReactionBadge } from './Reactions'
@@ -1377,7 +1377,8 @@ const TurnRow = memo(function TurnRow({
       {bubbleReplies ? null : header}
       {/* `data-chrome` marks what focus mode hides: the work around an answer, not the answer. */}
       {showActivity ? (
-        <div data-chrome={inlineUsers ? undefined : ''} className="contents">
+        // Its rows mark themselves when the user's words or earlier deliveries must outlast focus mode.
+        <div data-chrome={inlineUsers || turn.segments.some((segment) => segment.kind === 'files') ? undefined : ''} className="contents">
         <TurnActivity
           turn={traced}
           persona={persona}
@@ -1720,6 +1721,7 @@ function StandingSegment({
       />
     )
   }
+  if (segment.kind === 'files') return <DeliveredBlock files={segment.files} color={color} agents={agents} bubble={bubble} />
   return (
     <div className={bubble ? 'min-w-0 max-w-bubble' : 'min-w-0'}>
       <AskAnswers

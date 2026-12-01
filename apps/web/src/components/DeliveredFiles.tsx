@@ -10,12 +10,14 @@ import {
   SquareArrowUpRightIcon,
   ZoomInAreaIcon,
 } from '@hugeicons/core-free-icons'
-import type { DeliveredFile } from '@manor/contracts'
+import type { AgentConfig, DeliveredFile } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
+import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { requestPageSelection } from '../browserPageSelection'
 import { desktopFiles } from '../desktopBrowser'
 import { DISCLOSURE } from '../motion'
 import { BROWSER_EXPANDED_KEY, expandPanel } from '../useFilesPanel'
+import { AgentBubble } from './Bubbles'
 import { useLinkChatId, useOpenWebsite, usePicksPageContext } from './ExternalLink'
 import { FileMark } from './fileMark'
 import { Icon } from './Icon'
@@ -35,6 +37,22 @@ const previewsInChat = (file: DeliveredFile) => file.mime === 'text/html' && fil
  * copy in the app macOS picks, and saves through its own dialog; a browser tab opens or
  * downloads the link, where the server itself says when a file is gone.
  */
+/** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as rows. */
+export function DeliveredBlock({ files, color, agents, bubble = false }: {
+  files: readonly DeliveredFile[]
+  color: string
+  agents: readonly AgentConfig[]
+  bubble?: boolean
+}) {
+  const { rows, pictures } = splitDeliveredFiles(files, [])
+  return (
+    <>
+      {pictures.length === 0 ? null : <AgentBubble bubble={bubble} color={color} text="" agents={agents} images={pictures} />}
+      <DeliveredFiles files={rows} bubble={bubble} />
+    </>
+  )
+}
+
 export function DeliveredFiles({ files, bubble = false }: { files: readonly DeliveredFile[]; bubble?: boolean }) {
   if (files.length === 0) return null
   return (
