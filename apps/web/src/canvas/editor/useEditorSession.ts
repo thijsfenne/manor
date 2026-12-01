@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  CANVAS_DESIGN_LIMITS, duplicateLayer, groupLayers, insertLayer, moveLayers, parentOf, patchStyle, readStyle, removeLayer, setLayerStyle, setLayerText,
+  CANVAS_DESIGN_LIMITS, duplicateLayer, groupLayers, insertLayer, moveLayers, parentOf, patchStyle, readStyle, removeLayer, renameLayer, setLayerStyle, setLayerText,
   siblingsOf, ungroupLayer, type CanvasLayerTree,
 } from '@manor/canvas'
 import { toast } from '../../notices'
 import { zoomAt, type Camera, type DrawRequest, type Measured, type Measurer } from './EditorStage'
 import {
-  arrangement, commit, drawnLayer, newFrame, outermost, pinnedSize, redo as redoStep, startHistory, toggleSelection, undo as undoStep, withFrame,
-  type DesignDraft, type Draft, type History, type Tool,
+  arrangement, commit, drawnLayer, frameTitle, newFrame, outermost, pinnedSize, redo as redoStep, startHistory, toggleSelection, undo as undoStep, withFrame,
+  type DesignDraft, type Draft, type EditorFrame, type History, type Tool,
 } from './editorModel'
 import type { StylePatch } from './Inspector'
 import { createSaveQueue, type SaveState } from './saveQueue'
@@ -22,8 +22,10 @@ export type FitRequest = { id: number; to: 'all' | 'selection' }
 const FREE_PLACE = { position: null, left: null, top: null, right: null, bottom: null, inset: null } as const
 
 interface SessionOptions {
-  /** The design's name, which the editor does not change. */
+  /** The design's name as its list names it; a rename goes through `onRename` and comes back here. */
   title: string
+  /** Renames the design; absent where the editor offers no rename. */
+  onRename?: (title: string) => void
   /** The revision the list names for this design now; another one than the session knows means it changed underneath. */
   revision: number
   /** The revision the session opened on, with every frame checked. */
@@ -44,12 +46,14 @@ interface SessionOptions {
  * and the full screen editor draw the same session, so going between them keeps the edits,
  * the Undo steps and the one revision this opening stores.
  */
-export function useEditorSession({ title, revision, opened, save, stepRevision }: SessionOptions) {
+export function useEditorSession({ title, onRename, revision, opened, save, stepRevision }: SessionOptions) {
   const [history, setHistory] = useState<History>(() => startHistory({ frames: opened.frames }))
   const [activeId, setActiveId] = useState(() => opened.frames[0]?.id ?? '')
   /** What a drag, a draw or a colour picker shows before it is let go, for the frame it was made on. */
   const [previewOf, setPreviewOf] = useState<{ base: Draft; draft: Draft } | null>(null)
   const [picked, setSelection] = useState<readonly string[]>([])
+  /** The active frame itself is selected; it shows only while no layer is. */
+  const [framePicked, setFramePicked] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
   const [editingText, setEditingText] = useState<string | null>(null)
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 })
@@ -78,6 +82,7 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
   // Undo can take away a layer that is selected; what is gone is no longer selected.
   const selection = useMemo(() => picked.filter((id) => Object.hasOwn(tree.layers, id)), [picked, tree])
   const primary = selection.at(-1) ?? null
+  const frameSelected = framePicked && selection.length === 0
   const primaryLayer = primary === null ? undefined : tree.layers[primary]
   /**
    * The elements the inspector styles: the selected ones. A selected text is styled through
@@ -183,14 +188,58 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
   }, [present, setPreview])
 
   const setFrame = useCallback((change: { title: string } | { width: number } | { height: number }) => apply({ ...present, ...change }), [present, apply])
+
+  /** One step on any frame of the design, active or not. */
+  const changeFrame = useCallback((id: string, change: (frame: EditorFrame) => EditorFrame) => setHistory((current) => {
+    const frame = current.present.frames.find((each) => each.id === id)
+    if (frame === undefined) return current
+    const next = change(frame)
+    return next === frame ? current : commit(current, { frames: current.present.frames.map((each) => (each === frame ? next : each)) })
+  }), [])
+  /** A frame's new name; an empty one keeps the old. */
+  const renameFrame = useCallback((id: string, name: string) => {
+    changeFrame(id, (frame) => {
+      const title = frameTitle(name, frame.title)
+      return title === frame.title ? frame : { ...frame, title }
+    })
+  }, [changeFrame])
+  /** A layer's new name in the layers list; an empty one gives it back the name the list makes up. */
+  const renameLayerIn = useCallback((frameId: string, id: string, name: string) => {
+    changeFrame(frameId, (frame) => {
+      const layer = frame.tree.layers[id]
+      if (layer?.kind !== 'element' || (layer.attrs['data-name'] ?? '') === name.trim()) return frame
+      return { ...frame, tree: renameLayer(frame.tree, id, name) }
+    })
+  }, [changeFrame])
+  /** Where the active frame stands and how large it is, as one step: a frame moved or resized on the canvas. */
+  const placeFrame = useCallback((box: { x: number; y: number; width: number; height: number }) => {
+    changeFrame(activeFrame, (frame) => (
+      frame.x === box.x && frame.y === box.y && frame.width === box.width && frame.height === box.height ? frame : { ...frame, ...box }
+    ))
+  }, [changeFrame, activeFrame])
   const setText = useCallback((id: string, text: string) => apply({ ...present, tree: setLayerText(present.tree, id, text) }), [present, apply])
 
   /** Makes another frame the active one; the selection belonged to the frame before. */
   const activate = useCallback((id: string) => {
     setActiveId(id)
     setSelection([])
+    setFramePicked(false)
     setHovered(null)
   }, [])
+  /** Selects a frame itself, making it the active one. */
+  const selectFrame = useCallback((id: string) => {
+    setActiveId(id)
+    setSelection([])
+    setFramePicked(true)
+    setHovered(null)
+  }, [])
+  /** A whole new selection, in the frame `frameId`, which becomes the active one: a press in the layers list. */
+  const selectIn = useCallback((frameId: string, ids: readonly string[]) => {
+    if (frameId !== activeFrame) setHovered(null)
+    setActiveId(frameId)
+    setSelection(ids)
+    setFramePicked(false)
+  }, [activeFrame])
 
   /** A new frame drawn beside the others, as one step, made the active one. */
   const addFrame = useCallback((box: { x: number; y: number; width: number; height: number }) => {
@@ -222,6 +271,7 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
   }, [present, apply])
 
   const selectLayer = useCallback((id: string | null, additive: boolean) => {
+    if (id !== null || !additive) setFramePicked(false)
     setSelection((current) => {
       if (id === null) return additive ? current : []
       if (!additive) return current.length === 1 && current[0] === id ? current : [id]
@@ -367,7 +417,7 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
     const laid = arrangement(siblings.ids.map((id) => ({ id, box: siblings.read.get(id)!.box })), zoom)
     try {
       const result = groupLayers(present.tree, siblings.ids, {
-        name: 'Auto layout',
+        name: 'Frame',
         style: { display: 'flex', 'flex-direction': laid.direction, gap: `${laid.gap}px`, 'align-items': 'flex-start' },
         ...(siblings.free ? { boxes: boxesOf(siblings.ids, siblings.read) } : {}),
       })
@@ -393,9 +443,11 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
   }, [targets, styleSelected])
 
   const selectAll = useCallback(() => setSelection(primary === null ? tree.roots : siblingsOf(tree, primary)), [primary, tree])
+  /** The layer holding the selected one; from a layer at the top, the frame itself. */
   const selectParent = useCallback(() => {
     const parent = primary === null ? null : parentOf(tree, primary)
     setSelection(parent === null ? [] : [parent])
+    if (parent === null && primary !== null) setFramePicked(true)
   }, [primary, tree])
   /** The selected layer's own layers; a layer that holds only words is typed into instead. */
   const selectChildren = useCallback(() => {
@@ -474,6 +526,7 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
       case 'escape':
         if (showShortcuts) return setShowShortcuts(false)
         if (tool !== 'select') return setTool('select')
+        if (frameSelected) return setFramePicked(false)
         if (selection.length === 0) return onEscapeEmpty()
         return selectParent()
       case 'forward': case 'backward': case 'front': case 'back': return reorder(command.kind)
@@ -484,17 +537,18 @@ export function useEditorSession({ title, revision, opened, save, stepRevision }
       case 'zoomSelection': return requestFit(selection.length > 0 ? 'selection' : 'all')
       case 'shortcuts': return setShowShortcuts((open) => !open)
     }
-  }, [nudge, undo, redo, duplicateSelected, removeSelected, group, ungroup, autoLayout, removeAutoLayout, selectAll, selectParent, selectChildren, showShortcuts, tool, selection, reorder, zoomBy, zoomTo100, requestFit])
+  }, [nudge, undo, redo, duplicateSelected, removeSelected, group, ungroup, autoLayout, removeAutoLayout, selectAll, selectParent, selectChildren, showShortcuts, tool, selection, frameSelected, reorder, zoomBy, zoomTo100, requestFit])
 
   return {
-    title, design, present, others, tree, preview, setPreview,
-    selection, setSelection, selectLayer, primary, primaryLayer, targets, targetMetrics,
+    title, onRename, design, present, others, tree, preview, setPreview,
+    selection, setSelection, selectLayer, selectIn, frameSelected, selectFrame, primary, primaryLayer, targets, targetMetrics,
     hovered, setHovered, editingText, setEditingText, textDone,
     camera, setCamera, fit, requestFit, zoomBy, zoomTo100, viewport, measurer, measured, setMeasured,
     tool, setTool, spaceHeld, setSpaceHeld, hand: tool === 'hand' || spaceHeld,
     saveState, stale, touched, flush: () => saves.flush(),
     showShortcuts, setShowShortcuts,
     apply, activate, addFrame, drawLayer, styleSelected, styleFrame, previewSelected, previewFrame, setFrame, setText,
+    renameFrame, renameLayer: renameLayerIn, placeFrame,
     autoLayout, removeAutoLayout, undo, redo, canUndo, canRedo, run,
   }
 }

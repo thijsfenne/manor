@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
 import { toast } from '../../notices'
-import { ArrowDown02Icon, ArrowHorizontalIcon, ArrowRight02Icon, ArrowVerticalIcon, MinusSignIcon, PlusSignIcon, TextAlignCenterIcon, TextAlignLeftIcon, TextAlignRightIcon } from '@hugeicons/core-free-icons'
+import { AlignBottomIcon, AlignTopIcon, AlignVerticalCenterIcon, ArrowDown02Icon, ArrowHorizontalIcon, ArrowRight02Icon, ArrowVerticalIcon, MinusSignIcon, PlusSignIcon, RotateClockwiseIcon, TextAlignCenterIcon, TextAlignLeftIcon, TextAlignRightIcon } from '@hugeicons/core-free-icons'
 import type { CanvasLayerTree } from '@manor/canvas'
 import { CANVAS_NEW_FRAME } from '@manor/contracts'
 import { Icon } from '../../components/Icon'
 import { Button } from '../../components/ui/Button'
+import { Checkbox } from '../../components/ui/Checkbox'
 import { IconButton } from '../../components/ui/IconButton'
 import { Select } from '../../components/ui/Select'
 import { alignmentCell, alignmentPatch, frameSide, frameTitle, readColor, readSizeMode, sizePatch, type Axis, type SizeMode } from './editorModel'
-import { ChoiceRow, ColorField, MIXED, NumberField, Section, TextField } from './fields'
+import { ChoiceRow, ColorField, Labeled, MIXED, NumberField, Section, TextField } from './fields'
+import { FONT_STACKS, fontLabel, letterSpacingPatch, letterSpacingPercent, matchFontStack, rotatePatch, verticalAlignOf, verticalAlignPatch } from './inspectorModel'
 import type { LayerMetrics } from './measure'
 
 type Patch = Record<string, string | null>
@@ -17,17 +19,20 @@ export type StylePatch = Patch | ((index: number) => Patch)
 
 const SIZE_MODES = [
   { value: 'fixed', label: 'Fixed' },
-  { value: 'fit', label: 'Fit' },
+  { value: 'fit', label: 'Hug' },
   { value: 'fill', label: 'Fill' },
 ] as const
 
 const WEIGHTS = [
+  { value: '100', label: 'Thin' },
+  { value: '200', label: 'Extra light' },
   { value: '300', label: 'Light' },
   { value: '400', label: 'Regular' },
   { value: '500', label: 'Medium' },
   { value: '600', label: 'Semibold' },
   { value: '700', label: 'Bold' },
   { value: '800', label: 'Extra bold' },
+  { value: '900', label: 'Black' },
 ] as const
 
 /** A fill or border added where there was none: a neutral grey that shows on light and dark designs. */
@@ -147,19 +152,33 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
   const cells = metrics.map((each) => (each.flex ? alignmentCell(each.direction, each.justify, each.align) : null))
   const cell = cells.every((each) => each !== null && each.column === cells[0]?.column && each.row === cells[0]?.row) ? cells[0] ?? null : null
   const bordered = metrics.some((each) => each.borderWidth > 0)
-  const weight = same(metrics.map((each) => String(Math.round(each.fontWeight / 100) * 100)))
+  const weight = same(metrics.map((each) => String(Math.min(900, Math.max(100, Math.round(each.fontWeight / 100) * 100)))))
   const align = same(metrics.map((each) => (each.textAlign === 'center' || each.textAlign === 'right' ? each.textAlign : 'left')))
+  const family = same(metrics.map((each) => matchFontStack(each.fontFamily)?.value ?? each.fontFamily))
+  const families = [...FONT_STACKS, ...(family === null || matchFontStack(family) !== null ? [] : [{ value: family, label: fontLabel(family) }])]
+    .map((stack) => ({ ...stack, style: { fontFamily: stack.value } }))
+  // Making a box a flex column to place its words would break a run of words mixed with other layers, so only a box of words alone, or one already flex, takes it.
+  const wordsAlone = (id: string) => {
+    const target = tree.layers[id]
+    return target?.kind === 'element' && target.children.length > 0 && target.children.every((child) => tree.layers[child]?.kind === 'text')
+  }
+  const placesWords = targets.every((id, index) => metricsAt(index).flex || wordsAlone(id))
+  const vertical = same(metrics.map(verticalAlignOf))
+  const clipped = metrics.every((each) => each.clip)
 
   return (
     <>
-      {allAbsolute ? (
-        <Section title="Position">
-          <div className="grid grid-cols-2 gap-2">
-            <NumberField label="X" prefix="X" {...number((each) => each.left)} onCommit={(value) => onStyle({ left: px(value), right: null, inset: null })} />
-            <NumberField label="Y" prefix="Y" {...number((each) => each.top)} onCommit={(value) => onStyle({ top: px(value), bottom: null, inset: null })} />
-          </div>
-        </Section>
-      ) : null}
+      <Section title="Position">
+        <div className="grid grid-cols-2 gap-2">
+          {allAbsolute ? (
+            <>
+              <NumberField label="X" prefix="X" {...number((each) => each.left)} onCommit={(value) => onStyle({ left: px(value), right: null, inset: null })} />
+              <NumberField label="Y" prefix="Y" {...number((each) => each.top)} onCommit={(value) => onStyle({ top: px(value), bottom: null, inset: null })} />
+            </>
+          ) : null}
+          <NumberField label="Rotation" prefix={<Icon icon={RotateClockwiseIcon} size={12} />} {...number((each) => each.rotate)} suffix="°" onCommit={(value) => onStyle(rotatePatch(value))} />
+        </div>
+      </Section>
 
       <Section title="Layout">
         {(['width', 'height'] as const).map((axis) => {
@@ -198,41 +217,53 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
           />
         </div>
         {allFlex ? (
-          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
-            <div role="group" aria-label="Alignment" className="grid grid-cols-3 grid-rows-3 place-items-center rounded-md bg-field p-1" style={{ height: 64 }}>
-              {Array.from({ length: 9 }, (_, index) => {
-                const column = index % 3
-                const row = Math.floor(index / 3)
-                const on = cell?.column === column && cell.row === row
-                return (
-                  <button
-                    key={index}
-                    type="button"
-                    aria-label={`Align ${['top', 'middle', 'bottom'][row]} ${['left', 'centre', 'right'][column]}`}
-                    aria-pressed={on}
-                    onClick={() => onStyle((target) => alignmentPatch(metricsAt(target).direction, column, row))}
-                    className="grid size-5 cursor-pointer place-items-center rounded-[4px] border-0 bg-transparent p-0 hover:bg-icon-fill"
-                  >
-                    <span className={on ? 'h-2.5 w-1 rounded-full bg-busy' : 'size-1 rounded-full bg-dim'} />
-                  </button>
-                )
-              })}
-            </div>
-            <div className="flex min-w-0 flex-col gap-2">
+          <>
+            <Labeled label="Flow">
               <ChoiceRow
-                label="Direction"
+                label="Flow"
                 value={same(metrics.map((each) => each.direction))}
                 options={[{ value: 'column', label: 'Vertical', icon: ArrowDown02Icon }, { value: 'row', label: 'Horizontal', icon: ArrowRight02Icon }]}
                 onChange={(direction) => onStyle({ 'flex-direction': direction })}
               />
-              <NumberField label="Gap" prefix="Gap" {...number((each) => each.gap)} min={0} onCommit={(value) => onStyle({ gap: px(value) })} />
+            </Labeled>
+            <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
+              <Labeled label="Alignment">
+                <div role="group" aria-label="Alignment" className="grid grid-cols-3 grid-rows-3 place-items-center rounded-md bg-field p-1" style={{ height: 64 }}>
+                  {Array.from({ length: 9 }, (_, index) => {
+                    const column = index % 3
+                    const row = Math.floor(index / 3)
+                    const on = cell?.column === column && cell.row === row
+                    return (
+                      <button
+                        key={index}
+                        type="button"
+                        aria-label={`Align ${['top', 'middle', 'bottom'][row]} ${['left', 'centre', 'right'][column]}`}
+                        aria-pressed={on}
+                        onClick={() => onStyle((target) => alignmentPatch(metricsAt(target).direction, column, row))}
+                        className="grid size-5 cursor-pointer place-items-center rounded-[4px] border-0 bg-transparent p-0 hover:bg-icon-fill"
+                      >
+                        <span className={on ? 'h-2.5 w-1 rounded-full bg-busy' : 'size-1 rounded-full bg-dim'} />
+                      </button>
+                    )
+                  })}
+                </div>
+              </Labeled>
+              <Labeled label="Gap">
+                <NumberField label="Gap" prefix={<Icon icon={metrics.every((each) => each.direction === 'row') ? ArrowHorizontalIcon : ArrowVerticalIcon} size={12} />} {...number((each) => each.gap)} min={0} onCommit={(value) => onStyle({ gap: px(value) })} />
+              </Labeled>
             </div>
-          </div>
+          </>
         ) : null}
-        <div className="grid grid-cols-2 gap-2">
-          <NumberField label="Horizontal padding" prefix={<Icon icon={ArrowHorizontalIcon} size={12} />} {...number((each) => each.paddingX)} min={0} onCommit={(value) => onStyle({ 'padding-left': px(value), 'padding-right': px(value) })} />
-          <NumberField label="Vertical padding" prefix={<Icon icon={ArrowVerticalIcon} size={12} />} {...number((each) => each.paddingY)} min={0} onCommit={(value) => onStyle({ 'padding-top': px(value), 'padding-bottom': px(value) })} />
-        </div>
+        <Labeled label="Padding">
+          <div className="grid grid-cols-2 gap-2">
+            <NumberField label="Horizontal padding" prefix={<Icon icon={ArrowHorizontalIcon} size={12} />} {...number((each) => each.paddingX)} min={0} onCommit={(value) => onStyle({ 'padding-left': px(value), 'padding-right': px(value) })} />
+            <NumberField label="Vertical padding" prefix={<Icon icon={ArrowVerticalIcon} size={12} />} {...number((each) => each.paddingY)} min={0} onCommit={(value) => onStyle({ 'padding-top': px(value), 'padding-bottom': px(value) })} />
+          </div>
+        </Labeled>
+        <label className="flex h-6 cursor-pointer items-center gap-2 text-label text-text">
+          <Checkbox checked={clipped} onChange={(clip) => onStyle(clip ? { overflow: 'hidden' } : { overflow: null, 'overflow-x': null, 'overflow-y': null })} />
+          Clip content
+        </label>
       </Section>
 
       <Section title="Appearance">
@@ -269,12 +300,21 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
       </Section>
 
       {holdsWords ? (
-        <Section title="Text">
+        <Section title="Typography">
           {editableWords === null ? null : (
             <WordsField key={editableWords} value={wordsOf(tree, editableWords)} onCommit={(value) => onText(editableWords, value)} />
           )}
-          <div className="grid grid-cols-2 gap-2">
-            <NumberField label="Font size" {...number((each) => each.fontSize)} min={1} suffix="px" onCommit={(value) => onStyle({ 'font-size': px(value) })} />
+          <Select<string>
+            label="Font family"
+            value={family ?? ''}
+            options={families}
+            placeholder={MIXED}
+            onChange={(next) => {
+              if (next !== family) onStyle({ 'font-family': next })
+            }}
+            className="h-7"
+          />
+          <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
             <Select<(typeof WEIGHTS)[number]['value'] | ''>
               label="Font weight"
               value={WEIGHTS.find((option) => option.value === weight)?.value ?? ''}
@@ -285,19 +325,44 @@ export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFram
               }}
               className="h-7"
             />
-            <NumberField label="Line height" prefix="LH" {...number((each) => each.lineHeight)} min={0} onCommit={(value) => onStyle({ 'line-height': px(value) })} />
-            <ColorField label="Text" value={same(metrics.map((each) => readColor(each.color)?.hex ?? null))} onCommit={(hex) => onStyle({ color: hex })} onPreview={(hex) => onPreviewStyle({ color: hex })} />
+            <NumberField label="Font size" {...number((each) => each.fontSize)} min={1} suffix="px" onCommit={(value) => onStyle({ 'font-size': px(value) })} />
           </div>
-          <ChoiceRow
-            label="Text alignment"
-            value={align}
-            options={[
-              { value: 'left', label: 'Align left', icon: TextAlignLeftIcon },
-              { value: 'center', label: 'Align centre', icon: TextAlignCenterIcon },
-              { value: 'right', label: 'Align right', icon: TextAlignRightIcon },
-            ]}
-            onChange={(next) => onStyle({ 'text-align': next })}
-          />
+          <div className="grid grid-cols-2 gap-2">
+            <Labeled label="Line height">
+              <NumberField label="Line height" {...number((each) => each.lineHeight)} min={0} placeholder="Auto" suffix="px" onCommit={(value) => onStyle({ 'line-height': px(value) })} />
+            </Labeled>
+            <Labeled label="Letter spacing">
+              <NumberField label="Letter spacing" {...number((each) => letterSpacingPercent(each.letterSpacing, each.fontSize))} suffix="%" onCommit={(value) => onStyle(letterSpacingPatch(value))} />
+            </Labeled>
+          </div>
+          <Labeled label="Alignment">
+            <div className="grid grid-cols-2 gap-2">
+              <ChoiceRow
+                label="Text alignment"
+                value={align}
+                options={[
+                  { value: 'left', label: 'Align left', icon: TextAlignLeftIcon },
+                  { value: 'center', label: 'Align centre', icon: TextAlignCenterIcon },
+                  { value: 'right', label: 'Align right', icon: TextAlignRightIcon },
+                ]}
+                onChange={(next) => onStyle({ 'text-align': next })}
+              />
+              <ChoiceRow
+                label="Vertical alignment"
+                value={vertical}
+                disabled={!placesWords}
+                options={[
+                  { value: 'top', label: 'Align top', icon: AlignTopIcon },
+                  { value: 'middle', label: 'Align middle', icon: AlignVerticalCenterIcon },
+                  { value: 'bottom', label: 'Align bottom', icon: AlignBottomIcon },
+                ]}
+                onChange={(side) => onStyle((index) => verticalAlignPatch(metricsAt(index), side))}
+              />
+            </div>
+          </Labeled>
+          <Labeled label="Colour">
+            <ColorField label="Text" value={same(metrics.map((each) => readColor(each.color)?.hex ?? null))} onCommit={(hex) => onStyle({ color: hex })} onPreview={(hex) => onPreviewStyle({ color: hex })} />
+          </Labeled>
         </Section>
       ) : null}
 

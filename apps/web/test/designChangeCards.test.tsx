@@ -8,6 +8,9 @@ vi.mock('../src/canvas/frameBodies', async (original) => ({
   ...await original<typeof import('../src/canvas/frameBodies')>(),
   DesignPreview: ({ design }: { design: { frames: unknown[] } }) => <div data-preview={design.frames.length} />,
 }))
+vi.mock('../src/canvas/FrameEditorHost', () => ({
+  DesignEditorHost: ({ designId, onClose }: { designId: string; onClose: () => void }) => <div data-editing={designId} onClick={onClose} />,
+}))
 
 let view: ReactTestRenderer | undefined
 afterEach(() => {
@@ -23,7 +26,7 @@ const getDesign = vi.fn((_designId: string) => true)
 const getOverview = vi.fn(() => true)
 const NO_BODIES = {}
 const provider = (extra: Partial<ComponentProps<typeof DesignCardProvider>> = {}): Omit<ComponentProps<typeof DesignCardProvider>, 'children'> => ({
-  chatId: 'dm', designs: [summary('a', 9), summary('b')], overview: null, projects: [], bodies: NO_BODIES, connected: true, getDesign, getOverview, ...extra,
+  chatId: 'dm', designs: [summary('a', 9), summary('b')], overview: null, projects: [], bodies: NO_BODIES, connected: true, getDesign, getOverview, opens: { kind: 'panel' }, ...extra,
 })
 const render = (props: Omit<ComponentProps<typeof DesignCardProvider>, 'children'>, designIds: readonly string[]) => act(() => {
   const tree = <DesignCardProvider {...props}><DesignChangeCards designIds={designIds} /></DesignCardProvider>
@@ -81,6 +84,26 @@ it('asks the panel to open the design, and reads Opened with a border while the 
   expect(text()).toContain('Opened')
   expect(shown().root.findAll((node) => node.type === 'button' && node.children.includes('Open'))).toHaveLength(1)
   stop()
+})
+
+it('opens the design full screen over a chat without a Design panel, and closes back to the chat', () => {
+  const opened: string[] = []
+  const stop = onDesignOpenRequest((chatId) => opened.push(chatId))
+  render(provider({ opens: { kind: 'full', onSave: () => true, onRename: () => true, requestEvents: { subscribe: () => () => {} } as never } }), ['a'])
+  const editor = () => shown().root.findAll((node) => node.type === 'div' && node.props['data-editing'] !== undefined)
+  expect(editor()).toHaveLength(0)
+  act(() => shown().root.find((node) => node.type === 'button' && node.children.includes('Open')).props.onClick())
+  expect(editor().map((node) => node.props['data-editing'])).toEqual(['a'])
+  expect(opened).toEqual([])
+  act(() => editor()[0]?.props.onClick())
+  expect(editor()).toHaveLength(0)
+  stop()
+})
+
+it('offers no Open where the chat has no place to edit', () => {
+  render(provider({ opens: null }), ['a'])
+  expect(text()).toContain('Design a')
+  expect(shown().root.findAll((node) => node.type === 'button')).toHaveLength(0)
 })
 
 it('says so for a design removed since, and offers nothing to open', () => {

@@ -1,4 +1,5 @@
 import type { ParentLayout } from './editorModel'
+import { readLetterSpacing, readRotate } from './inspectorModel'
 
 export type Box = { left: number; top: number; width: number; height: number }
 
@@ -20,7 +21,7 @@ const px = (value: string) => Number.parseFloat(value) || 0
 
 /** What the inspector shows for one element, read from the style the browser computed. */
 export type LayerMetrics = {
-  /** Its border box in frame pixels. */
+  /** Its border box in frame pixels, before any rotation. */
   width: number
   height: number
   absolute: boolean
@@ -28,6 +29,8 @@ export type LayerMetrics = {
   top: number
   flex: boolean
   direction: 'row' | 'column'
+  /** A reversed flex direction, which puts `flex-start` at the far end. */
+  reverse: boolean
   justify: string
   align: string
   gap: number
@@ -39,9 +42,17 @@ export type LayerMetrics = {
   borderWidth: number
   borderColor: string
   opacity: number
+  /** The computed `rotate` in degrees, 0 when there is none. */
+  rotate: number
+  /** Clips what overflows its box. */
+  clip: boolean
+  /** The computed `font-family` stack, as the browser serialises it. */
+  fontFamily: string
   fontSize: number
   fontWeight: number
   lineHeight: number | null
+  /** The computed `letter-spacing` in pixels, 0 for `normal`. */
+  letterSpacing: number
   color: string
   textAlign: string
   parent: ParentLayout
@@ -72,14 +83,18 @@ export function readMetrics(element: Element, scale: number): LayerMetrics {
   const box = element.getBoundingClientRect()
   const contentBox = style.boxSizing !== 'border-box'
   const lineHeight = style.lineHeight === 'normal' ? null : px(style.lineHeight)
+  const rotate = readRotate(style.rotate)
+  // A turned layer's box on screen is the turned outline; its own size is what W and H set.
+  const turned = rotate !== 0 && element instanceof HTMLElement
   return {
-    width: box.width / scale,
-    height: box.height / scale,
+    width: turned ? element.offsetWidth : box.width / scale,
+    height: turned ? element.offsetHeight : box.height / scale,
     absolute: style.position === 'absolute' || style.position === 'fixed',
     left: px(style.left),
     top: px(style.top),
     flex: style.display === 'flex' || style.display === 'inline-flex',
     direction: style.flexDirection.startsWith('row') ? 'row' : 'column',
+    reverse: style.flexDirection.endsWith('-reverse'),
     justify: style.justifyContent,
     align: style.alignItems,
     gap: px(style.rowGap === 'normal' ? style.columnGap : style.rowGap),
@@ -91,9 +106,13 @@ export function readMetrics(element: Element, scale: number): LayerMetrics {
     borderWidth: style.borderTopStyle === 'none' ? 0 : px(style.borderTopWidth),
     borderColor: style.borderTopColor,
     opacity: Number.parseFloat(style.opacity),
+    rotate,
+    clip: style.overflowX === 'hidden' || style.overflowX === 'clip',
+    fontFamily: style.fontFamily,
     fontSize: px(style.fontSize),
     fontWeight: Number.parseFloat(style.fontWeight) || 400,
     lineHeight,
+    letterSpacing: readLetterSpacing(style.letterSpacing),
     color: style.color,
     textAlign: style.textAlign,
     parent: parentLayout(element.parentElement),

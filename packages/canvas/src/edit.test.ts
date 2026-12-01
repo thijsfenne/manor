@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupLayers, removeLayer, setLayerStyle, setLayerText, ungroupLayer } from './edit'
+import { groupLayers, removeLayer, renameLayer, setLayerStyle, setLayerText, ungroupLayer } from './edit'
 import { importHtml } from './importHtml'
 import { CANVAS_LIMITS, type CanvasLayerTree } from './model'
 
@@ -91,6 +91,17 @@ describe('setLayerStyle', () => {
   it('throws for a missing layer and for a text layer', () => {
     expect(() => setLayerStyle(frame(), 'zz', {})).toThrow('zz does not exist')
     expect(() => setLayerStyle(frame(), 'b', {})).toThrow('b is a text layer')
+  })
+})
+
+describe('renameLayer', () => {
+  it('sets the name, keeps the style, and takes an empty name away', () => {
+    const tree = frame('color: red')
+    expect(attrsOf(renameLayer(tree, 'a', '  Price card '))).toEqual({ 'data-name': 'Price card', style: 'color: red' })
+    expect(attrsOf(renameLayer(tree, 'a', ' '))).toEqual({ style: 'color: red' })
+  })
+  it('refuses a text layer', () => {
+    expect(() => renameLayer(frame(), 'b', 'x')).toThrow(/text layer/)
   })
 })
 

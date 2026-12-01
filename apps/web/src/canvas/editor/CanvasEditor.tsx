@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { CANVAS_NAME_CHARS } from '@manor/contracts'
 import { ArrowLeft01Icon, Cancel01Icon, FitToScreenIcon, KeyboardIcon, MinusSignIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { IconButton } from '../../components/ui/IconButton'
-import { desktopTitleBarIsInset } from '../../desktopBrowser'
+import { useTrafficLights } from '../../components/TopBar'
 import { exportFramePng } from '../framePicture'
 import { EditorStage } from './EditorStage'
 import { ShortcutSheet, useEditorKeys } from './editorKeys'
 import { Inspector } from './Inspector'
-import { LayerTree } from './LayerTree'
+import { LayerTree, NameField } from './LayerTree'
 import { Toolbar } from './Toolbar'
 import { SAVE_LABEL, type EditorSession } from './useEditorSession'
 
@@ -19,7 +20,10 @@ export function SessionStage({ session }: { session: EditorSession }) {
       present={s.present}
       preview={s.preview}
       others={s.others}
-      onActivate={s.activate}
+      frameSelected={s.frameSelected}
+      onSelectFrame={s.selectFrame}
+      onPlaceFrame={s.placeFrame}
+      onSelectMany={s.selectIn}
       onAddFrame={s.addFrame}
       selection={s.selection}
       hovered={s.hovered}
@@ -57,34 +61,44 @@ export function StaleNotice({ session, onReload }: { session: EditorSession; onR
   )
 }
 
-/** The frames of the design, the active one marked; a press makes another one active. */
-function FrameList({ session }: { session: EditorSession }) {
+/**
+ * The design's name in a header; a click turns it into a field where the name is typed, kept
+ * on Enter or on leaving the field and let go with Escape. Without `onRename` it is plain text.
+ */
+export function DesignTitle({ title, onRename }: { title: string; onRename: ((title: string) => void) | undefined }) {
+  const [editing, setEditing] = useState(false)
+  if (onRename === undefined) return <span className="min-w-0 truncate text-label font-medium text-text">{title}</span>
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => setEditing(true)}
+        aria-label={`Rename ${title}`}
+        className="h-7 min-w-0 cursor-text truncate rounded-md border-0 bg-transparent px-1.5 text-left text-label font-medium text-text [font:inherit] hover:bg-icon-fill"
+      >
+        {title}
+      </button>
+    )
+  }
   return (
-    <ul className="m-0 flex list-none flex-col gap-px p-0 px-1.5 pb-2">
-      {session.design.frames.map((frame) => {
-        const active = frame.id === session.present.id
-        return (
-          <li key={frame.id}>
-            <button
-              type="button"
-              aria-current={active ? 'true' : undefined}
-              onClick={() => session.activate(frame.id)}
-              className={`flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md border-0 px-2 text-left text-label [font:inherit] ${active ? 'bg-user-bg text-text' : 'bg-transparent text-muted hover:bg-surface-2 hover:text-text'}`}
-            >
-              <span className="min-w-0 flex-1 truncate">{frame.title}</span>
-              <span className="shrink-0 text-meta text-dim tabular-nums">{frame.width} × {frame.height}</span>
-            </button>
-          </li>
-        )
-      })}
-    </ul>
+    <NameField
+      initial={title}
+      label="Design name"
+      maxLength={CANVAS_NAME_CHARS}
+      onDone={(name) => {
+        setEditing(false)
+        const trimmed = name?.trim() ?? ''
+        if (trimmed !== '' && trimmed !== title) onRename(trimmed)
+      }}
+      className="h-7 w-56 min-w-0 rounded-md px-1.5 font-medium"
+    />
   )
 }
 
 /**
- * A design open large over the chat: the design's frames and the active frame's layers
- * left, every frame on one canvas in the middle with the drawing bar at its foot, the
- * selection's properties right. It draws a session the panel may also draw, so closing it
+ * A design open large over the chat: the design's frames with their layers left, every
+ * frame on one canvas in the middle with the drawing bar at its foot, the selection's
+ * properties right. It draws a session the panel may also draw, so closing it
  * (Escape with nothing selected, or the button at the start of its header) goes back to
  * wherever it was opened from with every edit kept.
  */
@@ -113,7 +127,8 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
     }
   }, [])
 
-  const inset = useMemo(() => desktopTitleBarIsInset(), [])
+  // The traffic lights' corner stays free, except in native full screen where they hide.
+  const inset = useTrafficLights()
   const back = closeLabel.startsWith('Back')
 
   return createPortal(
@@ -131,8 +146,7 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
         style={{ paddingLeft: inset ? 'calc(84px / var(--desktop-zoom, 1))' : 8 }}
       >
         {back ? <IconButton icon={ArrowLeft01Icon} label={closeLabel} onClick={onClose} /> : null}
-        <span className="min-w-0 truncate text-label font-medium">{s.title}</span>
-        <span className="min-w-0 truncate text-meta text-dim tabular-nums">{s.present.title} · {s.present.width} × {s.present.height}</span>
+        <DesignTitle title={s.title} onRename={s.onRename} />
         <span className={`shrink-0 text-meta ${s.saveState.state === 'failed' ? 'text-danger' : 'text-dim'}`} aria-live="polite">{SAVE_LABEL[s.saveState.state]}</span>
         <div className="ml-auto flex items-center gap-0.5">
           <IconButton icon={MinusSignIcon} label="Zoom out (⌘−)" onClick={() => s.zoomBy(1 / 1.25)} />
@@ -157,15 +171,20 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
         </div>
       </header>
       <div className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_272px]">
-        <aside className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] border-r border-line bg-surface" aria-label="Frames and layers">
-          <div className="flex max-h-[40vh] min-h-0 flex-col border-b border-line">
-            <h2 className="m-0 flex h-9 shrink-0 items-center px-3 text-label font-medium text-muted">Frames</h2>
-            <div className="min-h-0 overflow-y-auto"><FrameList session={s} /></div>
-          </div>
-          <div className="flex min-h-0 flex-col">
-            <h2 className="m-0 flex h-9 shrink-0 items-center px-3 text-label font-medium text-muted">Layers</h2>
-            <LayerTree tree={s.tree} selection={s.selection} hovered={s.hovered} onSelect={s.setSelection} onHover={s.setHovered} />
-          </div>
+        <aside className="flex min-h-0 flex-col border-r border-line bg-surface" aria-label="Layers">
+          <h2 className="m-0 flex h-9 shrink-0 items-center px-3 text-label font-medium text-muted">Layers</h2>
+          <LayerTree
+            frames={s.design.frames}
+            activeId={s.present.id}
+            selection={s.selection}
+            frameSelected={s.frameSelected}
+            hovered={s.hovered}
+            onSelect={s.selectIn}
+            onSelectFrame={s.selectFrame}
+            onHover={s.setHovered}
+            onRenameFrame={s.renameFrame}
+            onRenameLayer={s.renameLayer}
+          />
         </aside>
         <div className="relative grid min-h-0 min-w-0">
           <SessionStage session={s} />

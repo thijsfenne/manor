@@ -534,6 +534,7 @@ export function StageChatPane({
   <ExternalLinkProvider open={openWebsiteUrl} chatId={chat.id} picksPageContext={hasOwnBrowserPanel(chat, kit.stage.roomThreadOf(chat.id) !== undefined)}>
   <ConnectCardProvider chatId={chat.id} open={manor.openConnectCard} connected={status === 'live'}>
   <DesignCardProvider
+    key={chat.id}
     chatId={chat.id}
     designs={workspace.canvasDesigns[chat.id]}
     overview={workspace.canvasOverview}
@@ -542,6 +543,7 @@ export function StageChatPane({
     connected={status === 'live'}
     getDesign={manor.canvas.getDesign}
     getOverview={manor.canvas.getOverview}
+    opens={phone ? null : items.some((item) => item.id === 'canvas') ? { kind: 'panel' } : { kind: 'full', onSave: manor.canvas.save, onRename: manor.canvas.rename, requestEvents: manor.requestEvents }}
   >
   <DiffReviewContext.Provider value={phone ? undefined : reviewerFor(chat.id)}>
   <AnnotateImageContext.Provider value={chat.kind === 'pair' ? undefined : annotateImageFor(chat.id)}>

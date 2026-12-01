@@ -43,7 +43,7 @@ const createDesign = vi.fn((_chatId: string | null, _folderId: string | null | u
 const remove = vi.fn((_designId: string) => true)
 const save = vi.fn(() => true)
 const getOverview = vi.fn(() => true)
-const canvas = { getDesign, getOverview, step, create: createDesign, remove, save }
+const canvas = { getDesign, getOverview, step, create: createDesign, remove, save, rename: vi.fn((_designId: string, _title: string) => true) }
 let listeners: Parameters<RequestEvents['subscribe']>[0][] = []
 const requestEvents: RequestEvents = {
   subscribe: (listener) => {

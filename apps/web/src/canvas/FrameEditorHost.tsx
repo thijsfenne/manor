@@ -18,6 +18,8 @@ interface DesignEditorHostProps {
   held: CanvasDesign | null | undefined
   /** Stores a design edited by hand; the answer comes on `requestEvents` under the request id. */
   onSave: (edit: CanvasHandEditRequest, requestId: string) => boolean
+  /** Renames the design; false when it could not be sent. */
+  onRename: (designId: string, title: string) => boolean
   requestEvents: RequestEvents
   /** The design went, or could not be opened, or the full screen editor of a page closed. */
   onClose: () => void
@@ -43,7 +45,7 @@ type Opened = { revision: number } & DesignDraft
  * Undo step stays. An agent's change under a session the user has not touched is loaded at
  * once; under one the user edited, Load latest offers it.
  */
-export function DesignEditorHost({ designId, design, held, onSave, requestEvents, onClose, panel }: DesignEditorHostProps) {
+export function DesignEditorHost({ designId, design, held, onSave, onRename, requestEvents, onClose, panel }: DesignEditorHostProps) {
   /** `session` remounts the editor after Load latest; `opened` is null while it waits for the body. */
   const [state, setState] = useState<{ opened: Opened | null; session: number }>({ opened: null, session: 0 })
   const [full, setFull] = useState(panel === undefined)
@@ -74,6 +76,9 @@ export function DesignEditorHost({ designId, design, held, onSave, requestEvents
   ), [designId, onSave, requestEvents])
 
   const reload = useCallback(() => setState((current) => ({ opened: null, session: current.session + 1 })), [])
+  const rename = useCallback((title: string) => {
+    if (!onRename(designId, title)) toast.error('Not connected', 'The design was not renamed.')
+  }, [designId, onRename])
 
   if (state.opened === null || design === undefined) return panel === undefined ? null : <>{panel.waiting}</>
   return (
@@ -82,6 +87,7 @@ export function DesignEditorHost({ designId, design, held, onSave, requestEvents
       design={design}
       opened={state.opened}
       save={save}
+      onRename={rename}
       full={full}
       onFull={setFull}
       onClose={onClose}
@@ -91,10 +97,11 @@ export function DesignEditorHost({ designId, design, held, onSave, requestEvents
   )
 }
 
-function EditingSession({ design, opened, save, full, onFull, onClose, onReload, panel }: {
+function EditingSession({ design, opened, save, onRename, full, onFull, onClose, onReload, panel }: {
   design: CanvasDesignSummary
   opened: Opened
   save: (draft: DesignDraft, baseRevision: number, editId: string) => Promise<number>
+  onRename: (title: string) => void
   full: boolean
   onFull: (full: boolean) => void
   onClose: () => void
@@ -106,7 +113,7 @@ function EditingSession({ design, opened, save, full, onFull, onClose, onReload,
     () => (onStep === undefined ? undefined : { undo: design.undo, redo: design.redo, step: onStep }),
     [design.undo, design.redo, onStep],
   )
-  const session = useEditorSession({ title: design.title, revision: design.revision, opened, save, ...(stepRevision === undefined ? {} : { stepRevision }) })
+  const session = useEditorSession({ title: design.title, onRename, revision: design.revision, opened, save, ...(stepRevision === undefined ? {} : { stepRevision }) })
 
   // Nothing of the user's would be lost, so the newest revision is loaded without asking.
   const follow = session.stale && !session.touched && session.saveState.state === 'saved'

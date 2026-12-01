@@ -30,7 +30,7 @@ const round = (value: number) => (Math.abs(value - Math.round(value)) < 0.05 ? S
  * on Enter or when the field loses focus; Escape puts the shown value back. `mixed` shows
  * Mixed for layers that differ; the arrows then wait for a typed value.
  */
-export function NumberField({ label, prefix, value, onCommit, min, max, suffix, disabled = false, mixed = false }: {
+export function NumberField({ label, prefix, value, onCommit, min, max, suffix, placeholder, disabled = false, mixed = false }: {
   label: string
   /** A letter or icon inside the field, before the number. */
   prefix?: ReactNode
@@ -39,6 +39,8 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
   min?: number
   max?: number
   suffix?: string
+  /** Shown for a null value that is not Mixed, such as Auto for a line height the font decides. */
+  placeholder?: string
   disabled?: boolean
   mixed?: boolean
 }) {
@@ -83,7 +85,7 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
         aria-label={label}
         disabled={disabled}
         value={text}
-        {...(mixed ? { placeholder: MIXED } : {})}
+        {...(mixed ? { placeholder: MIXED } : placeholder === undefined ? {} : { placeholder })}
         inputMode="decimal"
         onChange={(event) => setText(event.target.value)}
         onFocus={(event) => {
@@ -224,12 +226,13 @@ export function ColorField({ label, value, onCommit, onPreview }: { label: strin
   )
 }
 
-/** A row of icon buttons of which one is picked, such as a direction or a text alignment. */
-export function ChoiceRow<Value extends string>({ label, value, options, onChange }: {
+/** A row of icon buttons of which one is picked, such as a direction or a text alignment. Disabled where the choice cannot apply to the selection. */
+export function ChoiceRow<Value extends string>({ label, value, options, onChange, disabled = false }: {
   label: string
   value: Value | null
   options: readonly { value: Value; label: string; icon: Parameters<typeof IconButton>[0]['icon'] }[]
   onChange: (value: Value) => void
+  disabled?: boolean
 }) {
   return (
     <div role="radiogroup" aria-label={label} className="flex h-7 items-center gap-0.5 rounded-md bg-field p-0.5">
@@ -242,12 +245,23 @@ export function ChoiceRow<Value extends string>({ label, value, options, onChang
           role="radio"
           aria-checked={value === option.value}
           label={option.label}
-          selected={value === option.value}
+          selected={!disabled && value === option.value}
+          disabled={disabled}
           onClick={() => onChange(option.value)}
           className="flex-1"
           style={{ width: 'auto' }}
         />
       ))}
+    </div>
+  )
+}
+
+/** A small caption over one or more fields, such as Line height or Padding. */
+export function Labeled({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`flex min-w-0 flex-col gap-1 ${className}`}>
+      <span className="text-meta text-dim">{label}</span>
+      {children}
     </div>
   )
 }

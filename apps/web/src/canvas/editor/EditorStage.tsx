@@ -46,6 +46,9 @@ export type Measurer = (ids: readonly string[]) => ReadonlyMap<string, { metrics
 /** What a move or a resize snaps to, read once when it starts: in the viewport's pixels. */
 type SnapTargets = { rects: readonly Rect[]; neighbours: readonly Rect[]; container: Rect | null }
 
+/** Where a frame stands on the canvas and how large it is, in canvas pixels. */
+export type FrameBox = { x: number; y: number; width: number; height: number }
+
 /** A box drawn on the frame: the tool, the parent it goes into (null for the frame), and whether that parent needs `position: relative` to hold it. */
 export type DrawRequest = { tool: DrawTool; parent: string | null; box: DrawnBox; relative: boolean }
 
@@ -60,6 +63,11 @@ type Gesture =
   | { kind: 'draw'; tool: DrawTool; x: number; y: number; target: DrawTarget }
   /** The Frame tool pressed beside every frame: a new frame of the design. */
   | { kind: 'frame'; x: number; y: number }
+  /** A selected frame dragged by its name or its empty ground; `from` is where it stood, in canvas pixels. */
+  | { kind: 'frameMove'; x: number; y: number; id: string; from: FrameBox; snap: readonly Rect[] }
+  | { kind: 'frameResize'; x: number; y: number; handle: Handle; from: FrameBox }
+  /** A box dragged over empty ground selects what it touches; `inside` when it started on the active frame. `base` is what Shift keeps. */
+  | { kind: 'marquee'; x: number; y: number; inside: boolean; base: readonly string[] }
   /** `ids` take a new place together; `id` is the pressed one of them. */
   | { kind: 'reorder'; id: string; ids: readonly string[]; x: number; y: number; index: number | null }
   | {
@@ -73,9 +81,16 @@ interface EditorStageProps {
   present: EditorFrame
   /** What a drag, a resize or a draw shows before it is let go; drawn instead of `present`. */
   preview: Draft | null
-  /** The design's other frames, drawn where they stand; a press on one makes it the active frame. */
+  /** The design's other frames, drawn where they stand; a press on one selects it. */
   others: readonly EditorFrame[]
-  onActivate: (id: string) => void
+  /** The active frame itself is selected: it shows handles and its size, and a drag on its empty ground moves it. */
+  frameSelected: boolean
+  /** Selects a frame itself, making it the active one. */
+  onSelectFrame: (id: string) => void
+  /** Where the active frame now stands and how large it is, after a move or a resize. */
+  onPlaceFrame: (box: FrameBox) => void
+  /** A whole new selection of the active frame's layers, as a dragged box makes it. */
+  onSelectMany: (frameId: string, ids: readonly string[]) => void
   /** A new frame drawn beside the others, in canvas pixels. */
   onAddFrame: (box: { x: number; y: number; width: number; height: number }) => void
   selection: readonly string[]
@@ -87,7 +102,7 @@ interface EditorStageProps {
   onDraw: (request: DrawRequest) => void
   camera: Camera
   onCamera: (change: (camera: Camera) => Camera) => void
-  /** A press on a layer, or null for one on the frame or around it. `additive` with Shift. */
+  /** A press on a layer, or null for one beside every frame. `additive` with Shift. */
   onSelect: (id: string | null, additive: boolean) => void
   onHover: (id: string | null) => void
   onPreview: (draft: Draft | null) => void
@@ -116,7 +131,7 @@ interface EditorStageProps {
  * words types into them. With a drawing tool a press on the frame draws a box instead.
  */
 export function EditorStage(props: EditorStageProps) {
-  const { present, preview, others, onActivate, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest, viewport, measurer } = props
+  const { present, preview, others, frameSelected, onSelectFrame, onPlaceFrame, onSelectMany, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest, viewport, measurer } = props
   const shown = preview ?? present
   const { width, height } = shown
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -125,10 +140,16 @@ export function EditorStage(props: EditorStageProps) {
   const gesture = useRef<Gesture | null>(null)
   /** The pointer the gesture belongs to; a second finger or pen neither starts nor ends it. */
   const gesturePointer = useRef<number | null>(null)
+  /** What a frame drag or a box drag has reached, read when it is let go. */
+  const reached = useRef<{ frame: FrameBox | null; marquee: boolean }>({ frame: null, marquee: false })
   const [panning, setPanning] = useState(false)
   const [drop, setDrop] = useState<{ line: { x: number; y: number; length: number; vertical: boolean } | null; ghosts: readonly Box[] } | null>(null)
   /** The box being drawn, in the viewport's pixels. */
   const [drawing, setDrawing] = useState<Box | null>(null)
+  /** The box dragged over empty ground to select, in the viewport's pixels. */
+  const [marquee, setMarquee] = useState<Box | null>(null)
+  /** Where the active frame stands while it is dragged by its name or resized from its west or north side. */
+  const [placing, setPlacing] = useState<{ id: string; x: number; y: number } | null>(null)
   const [overlay, setOverlay] = useState<{ selected: Box[]; hovered: Box | null; badge: string | null }>({ selected: [], hovered: null, badge: null })
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   /** Bumped to draw the stored layers again over what a called off text edit left in the page. */
@@ -229,7 +250,7 @@ export function EditorStage(props: EditorStageProps) {
     if (metrics !== undefined && primary !== null) {
       const layer = shown.tree.layers[primary]
       const style = layer?.kind === 'element' ? layer.attrs.style ?? '' : ''
-      const label = (mode: SizeMode, size: number) => `${mode === 'fixed' ? '' : mode === 'fit' ? 'Fit ' : 'Fill '}${Math.round(size)}`
+      const label = (mode: SizeMode, size: number) => `${mode === 'fixed' ? '' : mode === 'fit' ? 'Hug ' : 'Fill '}${Math.round(size)}`
       badge = `${label(readSizeMode(style, 'width', metrics.parent, metrics.block), metrics.width)} × ${label(readSizeMode(style, 'height', metrics.parent, metrics.block), metrics.height)}`
     }
     setOverlay({ selected, hovered: hovered === null || selection.includes(hovered) ? null : boxOf(hovered), badge })
@@ -334,6 +355,28 @@ export function EditorStage(props: EditorStageProps) {
     }
   }
 
+  /** A frame pressed by its name, its empty ground or, beside the active one, anywhere: it is selected, and a drag moves it. */
+  function startFrameMove(event: { clientX: number; clientY: number }, frame: EditorFrame) {
+    if (frame.id !== present.id || !frameSelected) onSelectFrame(frame.id)
+    const view = (each: FrameBox): Rect => ({ left: each.x * camera.zoom + camera.x, top: each.y * camera.zoom + camera.y, width: each.width * camera.zoom, height: each.height * camera.zoom })
+    reached.current = { frame: null, marquee: false }
+    gesture.current = {
+      kind: 'frameMove', x: event.clientX, y: event.clientY, id: frame.id,
+      from: { x: frame.x, y: frame.y, width: frame.width, height: frame.height },
+      snap: [present, ...others].filter((each) => each.id !== frame.id).map(view),
+    }
+  }
+
+  function startFrameResize(event: ReactPointerEvent, handle: Handle) {
+    event.stopPropagation()
+    event.preventDefault()
+    if (gesturePointer.current !== null) return
+    gesturePointer.current = event.pointerId
+    viewportRef.current?.setPointerCapture(event.pointerId)
+    reached.current = { frame: null, marquee: false }
+    gesture.current = { kind: 'frameResize', x: event.clientX, y: event.clientY, handle, from: { x: present.x, y: present.y, width: present.width, height: present.height } }
+  }
+
   /**
    * What layers that move or resize snap to: the layers beside them, the layer that holds
    * them, the active frame and the design's other frames, all as they stand when the
@@ -378,13 +421,22 @@ export function EditorStage(props: EditorStageProps) {
       return
     }
     if (event.button !== 0) return
-    // Beside the active frame a press makes the frame under it the active one, or with the
-    // Frame tool draws a new frame there; elsewhere it lets go of the selection.
+    const base = event.shiftKey ? selection : []
+    // A frame's name above it selects the frame and drags it.
+    const label = event.target instanceof Element ? event.target.closest('[data-frame-label]')?.getAttribute('data-frame-label') : null
+    const labelled = label === null || label === undefined ? undefined : [present, ...others].find((frame) => frame.id === label)
+    if (labelled !== undefined) {
+      startFrameMove(event, labelled)
+      return
+    }
+    // Beside the active frame a press selects the frame under it, or with the Frame tool draws
+    // a new frame there; on empty ground a drag selects with a box, a click lets go.
     if (!inActiveFrame(event.clientX, event.clientY)) {
       const other = otherFrameAt(event.clientX, event.clientY)
-      if (other !== undefined) onActivate(other.id)
+      if (other !== undefined) startFrameMove(event, other)
       else if (draw === 'frame') gesture.current = { kind: 'frame', x: event.clientX, y: event.clientY }
-      else onSelect(null, event.shiftKey)
+      else gesture.current = { kind: 'marquee', x: event.clientX, y: event.clientY, inside: false, base }
+      reached.current = { frame: null, marquee: false }
       return
     }
     if (draw !== null) {
@@ -393,6 +445,13 @@ export function EditorStage(props: EditorStageProps) {
       return
     }
     const id = layerAt(event.nativeEvent)
+    // The frame's own ground: a selected frame moves, else a drag selects with a box and a click selects the frame.
+    if (id === null) {
+      reached.current = { frame: null, marquee: false }
+      if (frameSelected && !event.shiftKey) startFrameMove(event, present)
+      else gesture.current = { kind: 'marquee', x: event.clientX, y: event.clientY, inside: true, base }
+      return
+    }
     // A press on a layer of a selection of several keeps them all, so a drag moves the lot.
     const collapse = id !== null && !event.shiftKey && selection.length > 1 && selection.includes(id)
     if (!collapse) onSelect(id, event.shiftKey)
@@ -472,6 +531,54 @@ export function EditorStage(props: EditorStageProps) {
       } catch {
         onPreview(null)
       }
+      return
+    }
+    if (current.kind === 'frameMove') {
+      if (reached.current.frame === null && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+      const { from } = current
+      const raw = { left: from.x * camera.zoom + camera.x + dx, top: from.y * camera.zoom + camera.y + dy, width: from.width * camera.zoom, height: from.height * camera.zoom }
+      const snapped = snapping(event) ? snapMove(raw, current.snap) : { dx: 0, dy: 0, guides: [] }
+      setGuides({ lines: snapped.guides, gaps: [] })
+      const box = { ...from, x: onCanvas(from.x + (dx + snapped.dx) / camera.zoom), y: onCanvas(from.y + (dy + snapped.dy) / camera.zoom) }
+      reached.current = { ...reached.current, frame: box }
+      setPlacing({ id: current.id, x: box.x, y: box.y })
+      return
+    }
+    if (current.kind === 'frameResize') {
+      // The pressed sides follow the pointer; a west or north side moves the frame so the opposite side stays.
+      const { from, handle } = current
+      const [mx, my] = [dx / camera.zoom, dy / camera.zoom]
+      // A west or north side stops at the canvas's reach, where the frame's place would no longer save.
+      const { reach } = CANVAS_DESIGN_LIMITS
+      const width = handle.includes('e') ? frameSide(from.width + mx) : handle.includes('w') ? Math.min(frameSide(from.width - mx), from.x + from.width + reach) : from.width
+      const height = handle.includes('s') ? frameSide(from.height + my) : handle.includes('n') ? Math.min(frameSide(from.height - my), from.y + from.height + reach) : from.height
+      const box = { x: handle.includes('w') ? from.x + from.width - width : from.x, y: handle.includes('n') ? from.y + from.height - height : from.y, width, height }
+      reached.current = { ...reached.current, frame: box }
+      setPlacing({ id: present.id, x: box.x, y: box.y })
+      onPreview({ ...present, width, height })
+      return
+    }
+    if (current.kind === 'marquee') {
+      const origin = viewportRef.current?.getBoundingClientRect()
+      if (origin === undefined || (!reached.current.marquee && Math.hypot(dx, dy) < DRAG_THRESHOLD)) return
+      reached.current = { ...reached.current, marquee: true }
+      const box = { left: Math.min(current.x, event.clientX) - origin.left, top: Math.min(current.y, event.clientY) - origin.top, width: Math.abs(dx), height: Math.abs(dy) }
+      setMarquee(box)
+      // The active frame's top layers it touches; beside every frame, else the frame it touches.
+      const hits = present.tree.roots.filter((id) => {
+        const layer = screenBox(nodeOf(id))
+        return layer !== null && touches(inViewport(layer, origin), box)
+      })
+      if (hits.length === 0 && !current.inside) {
+        const view = (frame: FrameBox) => ({ left: frame.x * camera.zoom + camera.x, top: frame.y * camera.zoom + camera.y, width: frame.width * camera.zoom, height: frame.height * camera.zoom })
+        const frame = [present, ...others].find((each) => touches(view(each), box))
+        if (frame !== undefined) {
+          if (frame.id !== present.id || !frameSelected) onSelectFrame(frame.id)
+          return
+        }
+      }
+      const next = [...current.base, ...hits.filter((id) => !current.base.includes(id))]
+      if (next.length !== selection.length || next.some((id, index) => selection[index] !== id) || frameSelected) onSelectMany(present.id, next)
       return
     }
     if (current.kind === 'frame') {
@@ -603,10 +710,27 @@ export function EditorStage(props: EditorStageProps) {
     setPanning(false)
     setGuides(null)
     if (current === null) return
+    const { frame: placed, marquee: boxed } = reached.current
+    reached.current = { frame: null, marquee: false }
+    setPlacing(null)
+    setMarquee(null)
     if (!commit) {
       setDrop(null)
       setDrawing(null)
       onPreview(null)
+      return
+    }
+    if (current.kind === 'frameMove' || current.kind === 'frameResize') {
+      if (placed !== null) onPlaceFrame(placed)
+      onPreview(null)
+      return
+    }
+    if (current.kind === 'marquee') {
+      // A click without a drag: on the frame's ground it selects the frame, beside every frame it lets go.
+      if (!boxed) {
+        if (!current.inside) onSelect(null, current.base.length > 0)
+        else if (current.base.length === 0) onSelectFrame(present.id)
+      }
       return
     }
     if (current.kind === 'press') {
@@ -654,8 +778,13 @@ export function EditorStage(props: EditorStageProps) {
   }
 
   const { selected, badge } = overlay
-  /** Each frame's name and size above it, in screen pixels; the active frame's reads stronger. */
-  const labels = [...others.map((frame) => ({ frame, active: false })), { frame: { ...present, title: shown.title, width, height }, active: true }]
+  const at = placing?.id === present.id ? placing : present
+  /** Each frame's name above it, in screen pixels; a press on it selects the frame and drags it. */
+  const labels = [...others.map((frame) => ({ frame, active: false })), { frame: { ...present, title: shown.title, x: at.x, y: at.y, width, height }, active: true }]
+  /** The selected frame's box in the viewport, for its outline, handles and size. */
+  const frameBox = frameSelected && draw === null && editingText === null
+    ? { left: at.x * camera.zoom + camera.x, top: at.y * camera.zoom + camera.y, width: width * camera.zoom, height: height * camera.zoom }
+    : undefined
   const single = selection.length === 1 && draw === null && editingText === null && primary !== null && shown.tree.layers[primary]?.kind === 'element' ? selected[0] : undefined
   const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`
 
@@ -680,7 +809,7 @@ export function EditorStage(props: EditorStageProps) {
             <FrameHost frame={frame} />
           </div>
         ))}
-        <div ref={hostRef} data-editor-frame={present.id} data-editor-active="" className="absolute ring-1 ring-line" style={{ left: present.x, top: present.y, width, height }} />
+        <div ref={hostRef} data-editor-frame={present.id} data-editor-active="" className="absolute ring-1 ring-line" style={{ left: at.x, top: at.y, width, height }} />
       </div>
       {/* Above the design, so the hand's cursor wins over the frame's own. */}
       {hand ? <div aria-hidden="true" className="absolute inset-0" /> : draw !== null ? <div aria-hidden="true" className="absolute inset-0 cursor-crosshair" /> : null}
@@ -688,13 +817,35 @@ export function EditorStage(props: EditorStageProps) {
         {labels.map(({ frame, active }) => (
           <div
             key={frame.id}
-            className="absolute flex gap-2 text-label whitespace-nowrap"
+            data-frame-label={frame.id}
+            className={`absolute truncate text-label whitespace-nowrap ${hand ? '' : 'pointer-events-auto cursor-default'} ${active && frameBox !== undefined ? 'text-busy' : active ? 'text-text' : 'text-muted'}`}
             style={{ left: frame.x * camera.zoom + camera.x, top: frame.y * camera.zoom + camera.y - 22, maxWidth: Math.max(80, frame.width * camera.zoom) }}
           >
-            <span className={`min-w-0 truncate ${active ? 'text-text' : 'text-muted'}`}>{frame.title}</span>
-            {active ? <span className="shrink-0 text-dim tabular-nums">{frame.width} × {frame.height}</span> : null}
+            {frame.title}
           </div>
         ))}
+        {frameBox === undefined ? null : (
+          <>
+            <div data-editor-frame-selection="" className="absolute outline-1 outline-busy" style={boxStyle(frameBox)} />
+            {HANDLES.map((handle) => (
+              <div
+                key={handle}
+                data-editor-frame-handle={handle}
+                onPointerDown={(event) => startFrameResize(event, handle)}
+                className={`pointer-events-auto absolute rounded-[2px] border border-busy bg-surface ${handleCursor(handle)}`}
+                style={handleStyle(frameBox, handle)}
+              />
+            ))}
+            <div
+              data-editor-size=""
+              className="absolute rounded-[4px] bg-busy px-1.5 py-px text-meta font-medium whitespace-nowrap text-on-primary tabular-nums"
+              style={{ left: frameBox.left + frameBox.width / 2, top: frameBox.top + frameBox.height + 8, transform: 'translateX(-50%)' }}
+            >
+              {width} × {height}
+            </div>
+          </>
+        )}
+        {marquee === null ? null : <div data-editor-marquee="" className="absolute bg-busy/10 outline-1 outline-busy" style={boxStyle(marquee)} />}
         {overlay.hovered === null || gesture.current !== null ? null : (
           <div data-editor-hover="" className="absolute outline-1 outline-busy" style={boxStyle(overlay.hovered)} />
         )}
@@ -777,6 +928,17 @@ function GapMark({ gap }: { gap: Gap }) {
       </span>
     </div>
   )
+}
+
+/** Whether two boxes overlap, edges included, as a dragged selection box takes what it touches. */
+function touches(a: Rect, b: Rect) {
+  return a.left <= b.left + b.width && b.left <= a.left + a.width && a.top <= b.top + b.height && b.top <= a.top + a.height
+}
+
+/** A frame's place on the canvas, whole pixels within the canvas's reach. */
+function onCanvas(value: number) {
+  const { reach } = CANVAS_DESIGN_LIMITS
+  return Math.max(-reach, Math.min(reach, Math.round(value)))
 }
 
 /** The box around several boxes. */

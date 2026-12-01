@@ -35,7 +35,7 @@ interface CanvasPanelProps {
   bodies: DesignBodies
   connected: boolean
   /** Asks, steps, makes, removes and stores designs; each change comes back in the pushed lists. */
-  canvas: Pick<CanvasCommands, 'getDesign' | 'getOverview' | 'step' | 'create' | 'remove' | 'save'>
+  canvas: Pick<CanvasCommands, 'getDesign' | 'getOverview' | 'step' | 'create' | 'remove' | 'save' | 'rename'>
   /** A layer quoted into this chat's composer. */
   onPoint: (quote: LayerQuote) => void
   requestEvents: RequestEvents
@@ -256,6 +256,7 @@ export function CanvasPanel({ chatId, designs, overview, projects, bodies, conne
           design={shownDesign}
           held={bodies[shownId]}
           onSave={canvas.save}
+          onRename={canvas.rename}
           requestEvents={requestEvents}
           onClose={back}
           panel={panel}

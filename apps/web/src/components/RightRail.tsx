@@ -12,6 +12,7 @@ import {
   PaintBoardIcon as PaintBoardSolidIcon,
   SmartPhone01Icon as SmartPhone01SolidIcon,
 } from '@manor/client-runtime/solid-icons'
+import { isHomeRoom } from '../state'
 import { MAX_RIGHT_PANELS, layoutFull, layoutHas, type PanelLayout, type RightPanelId } from '../useRightPanel'
 import { AiBotHeadLookingIcon, AiBotHeadLookingSolidIcon, SessionListIcon, SessionListSolidIcon } from './customIcons'
 import { Icon } from './Icon'
@@ -61,6 +62,14 @@ export const chatKindOffersSideChat = (kind: Chat['kind']) => kind !== 'dm'
 export const holdsCanvas = (chat: Chat): boolean =>
   chat.kind === 'dm' || (chat.kind === 'project' && chat.routineId === null)
 
+/**
+ * Whether a chat's rail has the Design door: always where frames can be, also before the first
+ * one. A Session in one of the user's projects has none (2026-12-01); its project thread holds
+ * the door, and its design cards open the editor full screen.
+ */
+export const offersDesignPanel = (chat: Chat, projectThread: boolean): boolean =>
+  holdsCanvas(chat) && (chat.kind !== 'project' || projectThread || chat.projectId == null || isHomeRoom(chat.projectId))
+
 /** What one thread's rail can open. Pair chats have none. */
 export function chatRailItems(
   chat: Chat,
@@ -98,8 +107,7 @@ export function chatRailItems(
   const simulator: RailItem[] = options.hasSimulator === true && !options.phone && chat.kind === 'project' && options.projectThread !== true
     ? [{ id: 'simulator', label: 'Simulator', icon: SmartPhone01Icon }]
     : []
-  // Always there where frames can be, also before the first one, so a frame can be made from it.
-  const canvas: RailItem[] = !options.phone && holdsCanvas(chat)
+  const canvas: RailItem[] = !options.phone && offersDesignPanel(chat, options.projectThread === true)
     ? [{ id: 'canvas', label: 'Design', icon: PaintBoardIcon }]
     : []
   if (options.roomSession === true) {

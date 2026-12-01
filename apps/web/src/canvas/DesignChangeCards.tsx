@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CanvasDesignSummary, CanvasFolder, CanvasOverviewDesign, Project } from '@manor/contracts'
 import { Button } from '../components/ui/Button'
+import type { RequestEvents } from '../useRequest'
+import type { CanvasHandEditRequest } from '../useWorkspace'
 import { requestOpenDesign, useShownDesign } from './designPanelStore'
+import { DesignEditorHost } from './FrameEditorHost'
 import { DesignPreview, useDesignBodies, type DesignBodies } from './frameBodies'
 
 interface DesignCardSource {
@@ -15,7 +18,20 @@ interface DesignCardSource {
   bodies: DesignBodies
   /** A card on screen: its design's body is asked for, and the folders once. */
   seen: (designId: string) => void
+  /** Open on a card, or absent where the chat has no place to edit a design. */
+  open: ((designId: string) => void) | null
 }
+
+/** Where a card's Open edits its design: the chat's Design panel, or full screen over the chat where the chat has no panel. */
+export type DesignCardOpen =
+  | { kind: 'panel' }
+  | {
+    kind: 'full'
+    onSave: (edit: CanvasHandEditRequest, requestId: string) => boolean
+    onRename: (designId: string, title: string) => boolean
+    requestEvents: RequestEvents
+  }
+  | null
 
 const DesignCardContext = createContext<DesignCardSource | null>(null)
 
@@ -26,7 +42,7 @@ const NO_DESIGNS: readonly CanvasDesignSummary[] = []
  * bodies for the pictures. Only designs a card has shown are asked for, one body at a time.
  * Without it the cards stand down.
  */
-export function DesignCardProvider({ chatId, designs: listedDesigns, overview, projects, bodies, connected, getDesign, getOverview, children }: {
+export function DesignCardProvider({ chatId, designs: listedDesigns, overview, projects, bodies, connected, getDesign, getOverview, opens, children }: {
   chatId: string
   designs: readonly CanvasDesignSummary[] | undefined
   overview: DesignCardSource['overview']
@@ -35,6 +51,7 @@ export function DesignCardProvider({ chatId, designs: listedDesigns, overview, p
   connected: boolean
   getDesign: (designId: string) => boolean
   getOverview: () => boolean
+  opens: DesignCardOpen
   children: ReactNode
 }) {
   const designs = listedDesigns ?? NO_DESIGNS
@@ -55,14 +72,38 @@ export function DesignCardProvider({ chatId, designs: listedDesigns, overview, p
   useEffect(() => {
     if (connected && anyShown && overview === null) getOverview()
   }, [connected, anyShown, overview, getOverview])
-  const value = useMemo(() => ({ chatId, designs, loaded, overview, projects, bodies, seen }), [chatId, designs, loaded, overview, projects, bodies, seen])
-  return <DesignCardContext.Provider value={value}>{children}</DesignCardContext.Provider>
+  const [editing, setEditing] = useState<string | null>(null)
+  const kind = opens?.kind ?? null
+  const open = useMemo(() => (
+    kind === 'panel' ? (designId: string) => requestOpenDesign(chatId, designId)
+      : kind === 'full' ? setEditing
+        : null
+  ), [kind, chatId])
+  const closeEditor = useCallback(() => setEditing(null), [])
+  const value = useMemo(() => ({ chatId, designs, loaded, overview, projects, bodies, seen, open }), [chatId, designs, loaded, overview, projects, bodies, seen, open])
+  return (
+    <DesignCardContext.Provider value={value}>
+      {children}
+      {editing === null || opens?.kind !== 'full' ? null : (
+        <DesignEditorHost
+          key={editing}
+          designId={editing}
+          design={designs.find((design) => design.id === editing) ?? overview?.designs.find((design) => design.id === editing)}
+          held={bodies[editing]}
+          onSave={opens.onSave}
+          onRename={opens.onRename}
+          requestEvents={opens.requestEvents}
+          onClose={closeEditor}
+        />
+      )}
+    </DesignCardContext.Provider>
+  )
 }
 
 const PICTURE = { width: 96, height: 64 }
 
 function DesignChangeCard({ designId, source, bubble }: { designId: string; source: DesignCardSource; bubble: boolean }) {
-  const { chatId, designs, loaded, overview, projects, bodies, seen } = source
+  const { chatId, designs, loaded, overview, projects, bodies, seen, open } = source
   useEffect(() => seen(designId), [designId, seen])
   const listed = designs.find((design) => design.id === designId)
   const inOverview = overview?.designs.find((design) => design.id === designId)
@@ -90,10 +131,10 @@ function DesignChangeCard({ designId, source, bubble }: { designId: string; sour
             )}
           </span>
         </div>
-        {design === undefined ? null : opened ? (
+        {design === undefined || open === null ? null : opened ? (
           <span className="shrink-0 px-1.5 text-label text-muted">Opened</span>
         ) : (
-          <Button size="compact" className="shrink-0" onClick={() => requestOpenDesign(chatId, designId)}>Open</Button>
+          <Button size="compact" className="shrink-0" onClick={() => open(designId)}>Open</Button>
         )}
       </div>
     </div>
@@ -102,8 +143,9 @@ function DesignChangeCard({ designId, source, bubble }: { designId: string; sour
 
 /**
  * The designs an agent made or changed in a turn, under its answer: the whole canvas small,
- * the name, the frame count and the folder, with Open for the Design panel beside the chat.
- * The card of the design the panel shows reads Opened.
+ * the name, the frame count and the folder, with Open for the Design panel beside the chat,
+ * or for the full screen editor in a chat without that panel. The card of the design the
+ * panel shows reads Opened.
  */
 export function DesignChangeCards({ designIds, bubble = false }: { designIds: readonly string[]; bubble?: boolean }) {
   const source = useContext(DesignCardContext)

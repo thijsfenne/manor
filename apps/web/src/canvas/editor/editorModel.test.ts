@@ -109,7 +109,10 @@ describe('drawing a layer', () => {
       name: 'Ellipse',
       style: { position: 'absolute', left: '1px', top: '2px', width: '3px', height: '4px', 'background-color': 'gainsboro', 'border-radius': '50%' },
     })
-    expect(drawnLayer('text', { left: 0, top: 0, width: null, height: null })).toMatchObject({ name: 'Text', text: 'Text', style: { 'white-space': 'nowrap', 'font-size': '16px' } })
+    // Without a name, so the layers list shows what is typed.
+    const text = drawnLayer('text', { left: 0, top: 0, width: null, height: null })
+    expect(text).toMatchObject({ text: 'Text', style: { 'white-space': 'nowrap', 'font-size': '16px' } })
+    expect(text).not.toHaveProperty('name')
     expect(drawnLayer('text', { left: 0, top: 0, width: 90, height: null }).style).not.toHaveProperty('white-space')
   })
 

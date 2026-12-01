@@ -331,18 +331,19 @@ export function drawnBox(tool: DrawTool, from: { x: number; y: number }, to: { x
   return { left, top, width, height: tool === 'text' ? null : height }
 }
 
-const DRAWN: Record<DrawTool, { name: string; style: Record<string, string>; text?: string }> = {
+/** Drawn text goes without a name, so the layers list shows its words. */
+const DRAWN: Record<DrawTool, { name?: string; style: Record<string, string>; text?: string }> = {
   frame: { name: 'Frame', style: { 'background-color': 'white', overflow: 'hidden' } },
   rectangle: { name: 'Rectangle', style: { 'background-color': 'gainsboro' } },
   ellipse: { name: 'Ellipse', style: { 'background-color': 'gainsboro', 'border-radius': '50%' } },
-  text: { name: 'Text', style: { 'font-size': '16px', color: 'black' }, text: 'Text' },
+  text: { style: { 'font-size': '16px', color: 'black' }, text: 'Text' },
 }
 
 /** The layer one tool draws in a box, as `insertLayer` takes it. Text without a width stays on one line. */
 export function drawnLayer(tool: DrawTool, box: DrawnBox): DrawnLayer {
   const { name, style, text } = DRAWN[tool]
   return {
-    name,
+    ...(name === undefined ? {} : { name }),
     ...(text === undefined ? {} : { text }),
     style: {
       position: 'absolute',

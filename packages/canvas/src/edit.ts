@@ -81,6 +81,19 @@ export function setLayerStyle(tree: CanvasLayerTree, id: string, patch: Readonly
   return { tree: replaceLayer(tree, { ...layer, attrs }), dropped: result.dropped }
 }
 
+/**
+ * Names the element layer `id` as a layers list shows it, through the same allowlist as an
+ * import; an empty name takes the given one away, so the list falls back to its own name.
+ */
+export function renameLayer(tree: CanvasLayerTree, id: string, name: string) {
+  const layer = findLayer(tree, id)
+  if (layer.kind !== 'element') throw new Error(`Layer ${id} is a text layer and has no name.`)
+  const { 'data-name': _, ...others } = layer.attrs
+  const trimmed = name.trim()
+  const attrs = trimmed === '' ? others : { ...others, ...sanitizeAttributes(layer.tag, { 'data-name': trimmed }).attrs }
+  return replaceLayer(tree, { ...layer, attrs })
+}
+
 /** A new tree without the layer `id` and everything inside it. */
 export function removeLayer(tree: CanvasLayerTree, id: string) {
   findLayer(tree, id)

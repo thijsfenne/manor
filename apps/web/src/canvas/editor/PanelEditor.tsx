@@ -3,7 +3,7 @@ import { ArrowExpand01Icon, ArrowLeft01Icon, Cancel01Icon, Delete02Icon, LeftToR
 import { nameLayer } from '@manor/canvas'
 import type { LayerQuote } from '@manor/contracts'
 import { IconButton } from '../../components/ui/IconButton'
-import { SessionStage, StaleNotice } from './CanvasEditor'
+import { DesignTitle, SessionStage, StaleNotice } from './CanvasEditor'
 import { ShortcutSheet, useEditorKeys } from './editorKeys'
 import { readColor, sizePatch, type Axis } from './editorModel'
 import { ColorField, NumberField } from './fields'
@@ -33,18 +33,18 @@ function shared(metrics: readonly LayerMetrics[], pick: (each: LayerMetrics) => 
 }
 
 /** The panel's header row: back to the list, where the design sits, and what to do with it. */
-export function PanelHeader({ title, chrome, children }: { title: string; chrome: PanelChrome; children?: ReactNode }) {
+export function PanelHeader({ title, onRename, chrome, children }: { title: string; onRename?: (title: string) => void; chrome: PanelChrome; children?: ReactNode }) {
   return (
     <div className="flex h-11 min-w-0 items-center gap-1 border-b border-line pr-2 pl-1.5">
       <IconButton icon={ArrowLeft01Icon} label="All designs" onClick={chrome.onBack} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1 text-label">
+      <span className="flex min-w-0 flex-1 items-center gap-1 text-label">
         {chrome.folder === null ? null : (
           <>
             <span className="min-w-0 shrink truncate text-dim">{chrome.folder}</span>
             <span aria-hidden className="shrink-0 text-dim">/</span>
           </>
         )}
-        <span className="min-w-0 truncate font-medium text-text">{title}</span>
+        <DesignTitle title={title} onRename={onRename} />
       </span>
       {children}
       <IconButton icon={Delete02Icon} label="Remove design" disabled={!chrome.connected} onClick={chrome.onRemove} />
@@ -134,7 +134,7 @@ export function PanelEditor({ session, chrome, paused, onFull, onReload }: {
 
   return (
     <div ref={root} className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]">
-      <PanelHeader title={s.title} chrome={chrome}>
+      <PanelHeader title={s.title} onRename={s.onRename} chrome={chrome}>
         <span className={`mr-1 shrink-0 text-meta ${s.saveState.state === 'failed' ? 'text-danger' : 'text-dim'}`} aria-live="polite">
           {s.saveState.state === 'saved' ? '' : SAVE_LABEL[s.saveState.state]}
         </span>

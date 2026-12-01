@@ -38,12 +38,12 @@ import { useMailArchivedNotice } from './components/mail/mailArchivedNotice'
 import { useMailLabelledNotice } from './components/mail/mailLabelledNotice'
 import { SESSION_SCOPE } from './components/session/DiffPanel'
 import { FileMarkSprite } from './components/fileMark'
-import { chatKindOffersSideChat, holdsCanvas } from './components/RightRail'
+import { chatKindOffersSideChat, holdsCanvas, offersDesignPanel } from './components/RightRail'
 import { BrowserWebviewHost } from './components/BrowserWebviewHost'
 import { lastCreatedProjectId } from './lastProject'
 import { navDestinationOf, sidebarPanelOf, type NavDestination } from './navDestination'
 import type { ScheduleKind } from './routines'
-import { chatOf, emptyThread, isHomeRoom, roomOf, rowsOf, threadOf } from './state'
+import { chatOf, emptyThread, isHomeRoom, isProjectThread, roomOf, rowsOf, threadOf } from './state'
 import { desktopBrowser, openWebsiteInBrowser } from './desktopBrowser'
 import { routeWebsiteLink } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
@@ -700,10 +700,12 @@ function Workspace({
     if (phone) return
     for (const chatId of manor.canvasAttention) {
       if (!occupiedChatIds.has(chatId) || (canvasDesigns[chatId]?.length ?? 0) === 0) continue
-      showRightPanelFor(chatId, 'canvas')
+      // A chat without the Design door shows the turn card only; a hidden panel would bring up another one.
+      const chat = chatOf(workspace, chatId)
+      if (chat !== null && offersDesignPanel(chat, isProjectThread(workspace, chatId))) showRightPanelFor(chatId, 'canvas')
       consumeCanvasAttention(chatId)
     }
-  }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasDesigns, phone, showRightPanelFor])
+  }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasDesigns, phone, showRightPanelFor, workspace])
   // Open on a design card in the transcript brings up the chat's Design panel, which then opens the design.
   useEffect(() => onDesignOpenRequest((chatId) => showRightPanelFor(chatId, 'canvas')), [showRightPanelFor])
 

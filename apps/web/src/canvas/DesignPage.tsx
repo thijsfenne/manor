@@ -302,6 +302,7 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
           design={overview?.designs.find((design) => design.id === editing)}
           held={workspace.canvasBodies[editing]}
           onSave={canvas.save}
+          onRename={canvas.rename}
           requestEvents={requestEvents}
           onClose={closeEditor}
         />
