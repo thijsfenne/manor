@@ -76,8 +76,9 @@ export function FrameHost({ frame }: { frame: Pick<CanvasFrame, 'width' | 'heigh
 /**
  * A design drawn small for a list: the whole canvas, every frame where it stands, fitted
  * inside `width` by `height` with a margin all round, so no frame touches the edge, and
- * never above its own size. The listed places lay it out, so it moves with the list; a frame
- * whose body is not here yet shows as an empty surface.
+ * never above its own size. The surface fills its container's width, so a rounded pixel
+ * leaves no gap; `width` only sizes the drawing. The listed places lay it out, so it moves
+ * with the list; a frame whose body is not here yet shows as an empty surface.
  */
 export function DesignPreview({ design, held, width, height }: {
   design: Pick<CanvasDesignSummary, 'frames'>
@@ -91,7 +92,7 @@ export function DesignPreview({ design, held, width, height }: {
   const scale = bounds === null ? 1 : Math.min(1, (width - 2 * margin) / bounds.width, (height - 2 * margin) / bounds.height)
   return (
     // The agent's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme.
-    <div aria-hidden="true" className="pointer-events-none grid shrink-0 place-items-center overflow-hidden bg-surface-2" style={{ width, height }}>
+    <div aria-hidden="true" className="pointer-events-none grid w-full shrink-0 place-items-center overflow-hidden bg-surface-2" style={{ height }}>
       {bounds === null ? null : (
         <div className="relative" style={{ width: bounds.width * scale, height: bounds.height * scale }}>
           {design.frames.map((place) => {

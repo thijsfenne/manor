@@ -6,7 +6,7 @@ import type { SidebarView } from './useSidebar'
 export type NavDestination = 'chats' | 'work' | 'browser' | 'knowledge' | 'reminders' | 'artifacts' | 'design' | 'routines' | 'mail' | 'plugins'
 
 /** The destinations that bring a list of their own into the sidebar. */
-export type SidebarPanel = 'work' | 'chats' | 'knowledge' | 'reminders' | 'mail'
+export type SidebarPanel = 'work' | 'chats' | 'knowledge' | 'reminders' | 'mail' | 'design'
 
 /**
  * Which rail item the stage is in, so exactly one reads as current. A thread belongs
@@ -54,12 +54,12 @@ export function navDestinationOf(
 
 /**
  * The list the sidebar shows beside the stage. Knowledge's note tree, Reminders'
- * tiles and lists and Mail's threads live there like the Work inbox does. Artifacts, Design, Browser, Plugins and Scheduled tasks carry their own
+ * tiles and lists, Mail's threads and Design's folders live there like the Work inbox does. Artifacts, Browser, Plugins and Scheduled tasks carry their own
  * navigation inside the stage, so they get no sidebar at all rather than a panel
  * holding some other destination's list.
  */
 export function sidebarPanelOf(destination: NavDestination | null): SidebarPanel | null {
-  return destination === 'work' || destination === 'chats' || destination === 'knowledge' || destination === 'reminders' || destination === 'mail'
+  return destination === 'work' || destination === 'chats' || destination === 'knowledge' || destination === 'reminders' || destination === 'mail' || destination === 'design'
     ? destination
     : null
 }

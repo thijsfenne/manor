@@ -354,6 +354,7 @@ function Workspace({
   const [remindersSlot, setRemindersSlot] = useState<HTMLDivElement | null>(null)
   const [mailSlot, setMailSlot] = useState<HTMLDivElement | null>(null)
   const [mailActionSlot, setMailActionSlot] = useState<HTMLDivElement | null>(null)
+  const [designSlot, setDesignSlot] = useState<HTMLDivElement | null>(null)
   // The phone drawer always opens, because it carries the rail; on the desktop a
   // destination without a list simply has no sidebar.
   const sidebarAvailable = phone || sidebarPanel !== null
@@ -883,6 +884,7 @@ function Workspace({
         remindersSlot={setRemindersSlot}
         mailSlot={setMailSlot}
         mailActionSlot={setMailActionSlot}
+        designSlot={setDesignSlot}
         hasDirectory={workspace.hasDirectory}
         width={phone ? (sidebarPanel === null ? NAV_RAIL_WIDTH : viewportWidth) : sidebarWidth}
         mobile={phone}
@@ -991,7 +993,7 @@ function Workspace({
           settingsOpen={settingsOpen}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={sidebarHandle}
-          slots={{ knowledge: knowledgeSlot, knowledgeAction: knowledgeActionSlot, reminders: remindersSlot, mail: mailSlot, mailAction: mailActionSlot }}
+          slots={{ knowledge: knowledgeSlot, knowledgeAction: knowledgeActionSlot, reminders: remindersSlot, mail: mailSlot, mailAction: mailActionSlot, design: designSlot }}
           noteRequest={noteRequest}
           onNoteRequestHandled={clearNoteRequest}
           reminderRequest={reveals.reminderRequest}

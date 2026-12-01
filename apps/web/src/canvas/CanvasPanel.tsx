@@ -149,6 +149,8 @@ export function CanvasPanel({ chatId, designs, bodies, connected, canvas, onPoin
   const [shown, setShown] = useState<Picked | null>(null)
   const shownDesign = shown?.chatId === chatId ? designs.find((design) => design.id === shown.designId) : undefined
   const [editing, setEditing] = useState<Picked | null>(null)
+  // The card a click selected, kept with its chat like the design on view.
+  const [picked, setPicked] = useState<Picked | null>(null)
   const editedId = editing?.chatId === chatId ? editing.designId : null
   const closeEditor = useCallback(() => setEditing(null), [])
   const [removing, setRemoving] = useState<Picked & { title: string } | null>(null)
@@ -207,7 +209,7 @@ export function CanvasPanel({ chatId, designs, bodies, connected, canvas, onPoin
       </div>
       <div className="flex h-11 min-w-0 items-center gap-1 border-b border-line px-3.5 pr-2">
         <h2 className="m-0 mr-auto text-label font-medium text-muted">Design</h2>
-        <IconButton icon={PlusSignIcon} label="New design" disabled={!canCreate} onClick={create} />
+        <IconButton icon={PlusSignIcon} label="Create design" disabled={!canCreate} onClick={create} />
         <IconButton icon={Cancel01Icon} label="Hide design" onClick={onClose} />
       </div>
       <div ref={body} className="min-h-0 overflow-y-auto p-3.5">
@@ -230,7 +232,7 @@ export function CanvasPanel({ chatId, designs, bodies, connected, canvas, onPoin
             icon={PaintBoardIcon}
             title="No designs yet"
             description="Design with your agents beside the chat. Ask one for a layout, or start one yourself."
-            action={{ label: 'New design', onClick: create, disabled: !canCreate }}
+            action={{ label: 'Create design', onClick: create, disabled: !canCreate }}
           />
         ) : (
           <ul ref={list} className="m-0 grid list-none p-0" style={{ gap: CARD_GAP, gridTemplateColumns: `repeat(${cards.columns}, ${cards.width}px)` }}>
@@ -241,6 +243,8 @@ export function CanvasPanel({ chatId, designs, bodies, connected, canvas, onPoin
                   held={bodies[design.id]}
                   subtitle={design.frames.length === 1 ? '1 frame' : `${design.frames.length} frames`}
                   width={cards.width}
+                  selected={picked?.chatId === chatId && picked.designId === design.id}
+                  onSelect={() => setPicked({ chatId, designId: design.id })}
                   onOpen={() => setShown({ chatId, designId: design.id })}
                 />
               </li>

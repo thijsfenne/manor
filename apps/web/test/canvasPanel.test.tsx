@@ -66,7 +66,7 @@ const shown = () => {
 const text = () => JSON.stringify(shown().toJSON())
 const button = (label: string) => shown().root.find((node) => node.type === 'button' && node.props['aria-label'] === label)
 const rows = () => shown().root.findAll((node) => node.type === 'li').map((row) => row.findByType('button'))
-const open = (index: number) => act(() => rows()[index]?.props.onClick())
+const open = (index: number) => act(() => rows()[index]?.props.onDoubleClick())
 
 it('lists the designs newest first, each with a small preview and its frame count', () => {
   render(props({ designs: [summary('a'), { ...summary('b'), frames: [place('b'), place('c', 480)] }] }))
@@ -80,8 +80,23 @@ it('lists the designs newest first, each with a small preview and its frame coun
 it('offers a new design where there are none yet', () => {
   render(props({ designs: [] }))
   expect(text()).toContain('No designs yet')
-  const offer = shown().root.find((node) => node.type === 'button' && node.children.includes('New design'))
+  const offer = shown().root.find((node) => node.type === 'button' && node.children.includes('Create design'))
   expect(offer.props.disabled).toBe(false)
+})
+
+it('selects a card on a pointer click and opens it on a double click', () => {
+  render(props({ designs: [summary('a'), summary('b')] }))
+  act(() => rows()[1]?.props.onClick({ detail: 1 }))
+  expect(rows().map((row) => row.props['aria-pressed'])).toEqual([false, true])
+  expect(text()).not.toContain('All designs')
+  open(1)
+  expect(button('All designs')).toBeDefined()
+})
+
+it('opens a card on a click from the keyboard or a screen reader', () => {
+  render(props({ designs: [summary('a')] }))
+  act(() => rows()[0]?.props.onClick({ detail: 0 }))
+  expect(button('All designs')).toBeDefined()
 })
 
 it('opens a design with each frame fitted to the column, and goes back to the list', () => {
@@ -163,8 +178,8 @@ it('makes a new design in this chat, shows it and opens the editor on it at once
   createDesign.mockClear()
   listeners = []
   render(props())
-  act(() => button('New design').props.onClick())
-  expect(button('New design').props.disabled).toBe(true)
+  act(() => button('Create design').props.onClick())
+  expect(button('Create design').props.disabled).toBe(true)
   const requestId = createDesign.mock.calls[0]?.[2] ?? ''
   // No folder named: the server puts it in this chat's project folder, if there is one.
   expect(createDesign).toHaveBeenCalledWith('dm', undefined, requestId)
@@ -175,7 +190,7 @@ it('makes a new design in this chat, shows it and opens the editor on it at once
   render(props({ designs: [summary('a'), summary('b'), summary('c')] }))
   expect(rows()).toHaveLength(0)
   expect(text()).toContain('Design c')
-  expect(button('New design').props.disabled).toBe(false)
+  expect(button('Create design').props.disabled).toBe(false)
 })
 
 it('quotes a pressed layer with its design and frame, and outlines it until no layer is pressed or the chat changes', () => {

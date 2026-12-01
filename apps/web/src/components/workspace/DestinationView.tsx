@@ -91,13 +91,14 @@ export function DestinationView({
   sidebarCollapsed: boolean
   /** The "show sidebar" handle, only where there is a sidebar to show. */
   onToggleSidebar: (() => void) | undefined
-  /** Where Knowledge, Reminders and Mail portal their lists into the workspace sidebar. */
+  /** Where Knowledge, Reminders, Mail and Design portal their lists into the workspace sidebar. */
   slots: {
     knowledge: HTMLDivElement | null
     knowledgeAction: HTMLDivElement | null
     reminders: HTMLDivElement | null
     mail: HTMLDivElement | null
     mailAction: HTMLDivElement | null
+    design: HTMLDivElement | null
   }
   noteRequest: { path: string; beside: string | null; id: number } | null
   onNoteRequestHandled: (id: number) => void
@@ -242,7 +243,7 @@ export function DestinationView({
     )
   }
   if (view === 'design') {
-    return <DesignPage manor={manor} phone={phone} sidebarCollapsed={sidebarCollapsed} sidebarToggle={sidebarToggle} />
+    return <DesignPage manor={manor} phone={phone} sidebarSlot={slots.design} sidebarCollapsed={sidebarCollapsed} sidebarToggle={sidebarToggle} />
   }
   if (view === 'usage') {
     return (

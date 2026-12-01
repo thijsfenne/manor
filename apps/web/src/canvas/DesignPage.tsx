@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type MouseEvent } from 'react'
-import { Clock01Icon, Delete02Icon, Folder01Icon, FolderAddIcon, FolderTransferIcon, PaintBoardIcon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
+import { createPortal } from 'react-dom'
+import { Clock01Icon, Delete02Icon, Folder01Icon, FolderTransferIcon, PaintBoardIcon, PencilEdit02Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { CANVAS_NAME_CHARS, type CanvasFolder, type CanvasOverviewDesign } from '@manor/contracts'
 import { ConfirmModal } from '../components/Confirm'
 import { Icon } from '../components/Icon'
@@ -81,7 +82,7 @@ function SideRow({ icon, label, count, selected, onSelect, onMenu }: {
     // Styled as a row of the Sessions sidebar's project threads, so both sidebars read alike.
     <button
       type="button"
-      aria-pressed={selected}
+      aria-current={selected ? 'page' : undefined}
       onClick={onSelect}
       onContextMenu={onMenu}
       className={`flex h-9 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 px-3 text-left [font:inherit] ${
@@ -111,13 +112,16 @@ type Asking =
 /**
  * Every design in the house: Recent lists them all, newest first, and each folder its own.
  * A project's folder follows the project's name; the user's own folders can be renamed and
- * deleted. A right click on a design moves, renames or deletes it. A design made here goes
+ * deleted. A click selects a design, a double click opens it, and a right click moves,
+ * renames or deletes it. A design made here goes
  * into the folder on view, or into none from Recent. The overview is asked for on arrival
  * and after a reconnect; in between, every canvas change pushes it.
  */
-export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
+export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sidebarToggle }: {
   manor: Manor
   phone: boolean
+  /** Where Recent and the folders mount, in the workspace sidebar. */
+  sidebarSlot: HTMLDivElement | null
   sidebarCollapsed: boolean
   sidebarToggle: { onToggleSidebar?: () => void }
 }) {
@@ -152,6 +156,7 @@ export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
   const [editing, setEditing] = useState<string | null>(null)
   const closeEditor = useCallback(() => setEditing(null), [])
   const [menu, setMenu] = useState<Menu | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
   const [asking, setAsking] = useState<Asking | null>(null)
 
   // Only the cards that have been on screen, and the design in the editor.
@@ -218,7 +223,7 @@ export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
 
   return (
     <div className={`grid min-h-0 min-w-0 ${phone ? HEADED_ROWS : BARE_ROWS}`}>
-      {/* On the desktop the sidebar's Design title names the page, so the top bar carries no crumb. */}
+      {/* On the desktop the workspace sidebar's Design title names the page, so the top bar carries no crumb. */}
       {phone ? (
         <WorkspaceHeader
           section="design"
@@ -228,63 +233,64 @@ export function DesignPage({ manor, phone, sidebarCollapsed, sidebarToggle }: {
           {...sidebarToggle}
         />
       ) : null}
-      <div className="grid min-h-0 grid-cols-[220px_minmax(0,1fr)]">
-        {/* Both columns open on a heading row the height of the Sessions sidebar's title row, so the two titles share a line. */}
-        <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] border-r border-line">
-          <div className="box-content flex h-10 items-center px-2.5 pt-2">
-            <h2 className="m-0 min-w-0 flex-1 truncate pl-3 font-display text-[16px] font-semibold tracking-[-0.01em]">Design</h2>
+      {sidebarSlot === null ? null : createPortal(
+        // Styled as the Sessions sidebar's sections, which share this panel.
+        <nav aria-label="Design folders" className="flex flex-col gap-0.5 pt-2">
+          <SideRow icon={Clock01Icon} label="Recent" count={overview?.designs.length ?? 0} selected={openFolder === undefined} onSelect={() => setView('recent')} />
+          <div className="mt-2 flex h-8 items-center gap-1 pl-2">
+            <h3 className="m-0 min-w-0 flex-1 truncate text-[12px] font-medium text-dim">Folders</h3>
+            <IconButton icon={PlusSignIcon} iconSize={15} size={28} label="New folder" disabled={!connected} onClick={() => setAsking({ kind: 'new-folder' })} />
           </div>
-          <nav aria-label="Design folders" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2.5 pt-1 pb-4">
-            <SideRow icon={Clock01Icon} label="Recent" count={overview?.designs.length ?? 0} selected={openFolder === undefined} onSelect={() => setView('recent')} />
-            <div className="mt-3 flex h-8 items-center justify-between pl-2">
-              <h2 className="m-0 text-[12px] font-medium text-dim">Folders</h2>
-              <IconButton icon={FolderAddIcon} iconSize={14} size={24} label="New folder" disabled={!connected} onClick={() => setAsking({ kind: 'new-folder' })} />
-            </div>
-            {folders.map((folder) => (
-              <SideRow
-                key={folder.id}
-                icon={Folder01Icon}
-                label={folder.name}
-                count={count(folder.id)}
-                selected={openFolder?.id === folder.id}
-                onSelect={() => setView({ folderId: folder.id })}
-                // A project's folder follows its project, so it has nothing to rename or delete.
-                {...(folder.projectId === null ? { onMenu: (event: MouseEvent) => setMenu({ kind: 'folder', ...at(event), folder }) } : {})}
-              />
-            ))}
-          </nav>
+          {folders.map((folder) => (
+            <SideRow
+              key={folder.id}
+              icon={Folder01Icon}
+              label={folder.name}
+              count={count(folder.id)}
+              selected={openFolder?.id === folder.id}
+              onSelect={() => setView({ folderId: folder.id })}
+              // A project's folder follows its project, so it has nothing to rename or delete.
+              {...(folder.projectId === null ? { onMenu: (event: MouseEvent) => setMenu({ kind: 'folder', ...at(event), folder }) } : {})}
+            />
+          ))}
+        </nav>,
+        sidebarSlot,
+      )}
+      {/* A click beside the cards lets go of the selected one. */}
+      <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]" onClick={(event) => { if (event.target instanceof Element && event.target.closest('button') === null) setSelected(null) }}>
+        {/* The height of the sidebar's title row, so the two titles share a line. */}
+        <div className="box-content flex h-10 items-center gap-3 px-6 pt-2">
+          <h2 className="m-0 min-w-0 flex-1 truncate text-[16px] font-medium">{openFolder?.name ?? 'Recent'}</h2>
+          <Button size="small" variant="primary" className="shrink-0" disabled={!connected || creating} onClick={create}>Create design</Button>
         </div>
-        <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
-          <div className="box-content flex h-10 items-center gap-3 px-6 pt-2">
-            <h2 className="m-0 min-w-0 flex-1 truncate text-[16px] font-medium">{openFolder?.name ?? 'Recent'}</h2>
-            <Button size="small" variant="primary" className="shrink-0" disabled={!connected || creating} onClick={create}>New design</Button>
-          </div>
-          <div className="min-h-0 overflow-y-auto px-6 pt-3 pb-6">
-            {overview === null ? null : designs.length === 0 ? (
-              <EmptyState
-                icon={PaintBoardIcon}
-                title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
-                description={openFolder === undefined
-                  ? 'Design with your agents beside a chat. Every design shows up here, and you can start one yourself.'
-                  : 'Move a design here with a right click on it, or start a new one in this folder.'}
-              />
-            ) : (
-              <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(auto-fill, ${CARD_WIDTH}px)` }}>
-                {designs.map((design) => (
-                  <DesignCard
-                    key={design.id}
-                    design={design}
-                    held={workspace.canvasBodies[design.id]}
-                    subtitle={subtitle(design)}
-                    width={CARD_WIDTH}
-                    onOpen={() => setEditing(design.id)}
-                    onMenu={(event) => setMenu({ kind: 'design', ...at(event), design })}
-                    {...(seen.has(design.id) ? {} : { onSeen: markSeen })}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
+        <div className="min-h-0 overflow-y-auto px-6 pt-3 pb-6">
+          {overview === null ? null : designs.length === 0 ? (
+            <EmptyState
+              icon={PaintBoardIcon}
+              title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
+              description={openFolder === undefined
+                ? 'Design with your agents beside a chat. Every design shows up here, and you can start one yourself.'
+                : 'Move a design here with a right click on it, or start a new one in this folder.'}
+              action={{ label: 'Create design', onClick: create, disabled: !connected || creating }}
+            />
+          ) : (
+            <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(auto-fill, ${CARD_WIDTH}px)` }}>
+              {designs.map((design) => (
+                <DesignCard
+                  key={design.id}
+                  design={design}
+                  held={workspace.canvasBodies[design.id]}
+                  subtitle={subtitle(design)}
+                  width={CARD_WIDTH}
+                  selected={selected === design.id}
+                  onSelect={() => setSelected(design.id)}
+                  onOpen={() => setEditing(design.id)}
+                  onMenu={(event) => setMenu({ kind: 'design', ...at(event), design })}
+                  {...(seen.has(design.id) ? {} : { onSeen: markSeen })}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </div>
       {/* A menu closes after its pick; Move to folder has opened the folder list by then, which stays. */}

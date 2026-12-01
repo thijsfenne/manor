@@ -57,6 +57,8 @@ interface SidebarProps {
   /** Where the Mail door mounts its search, tabs and cards, and its triage button in the title row. */
   mailSlot?: (node: HTMLDivElement | null) => void
   mailActionSlot?: (node: HTMLDivElement | null) => void
+  /** Where the Design door mounts Recent and its folders. */
+  designSlot?: (node: HTMLDivElement | null) => void
   hasDirectory: boolean
   width: number
   /** Phone lets this overlay own the whole viewport and makes its controls touch-sized. */
@@ -138,7 +140,7 @@ interface SidebarProps {
   onRemoveProjectThread: (projectId: string) => void
 }
 
-const PANEL_TITLE: Record<SidebarPanel, string> = { work: 'Sessions', chats: 'Agents', knowledge: 'Knowledge', reminders: 'Reminders', mail: 'Mail' }
+const PANEL_TITLE: Record<SidebarPanel, string> = { work: 'Sessions', chats: 'Agents', knowledge: 'Knowledge', reminders: 'Reminders', mail: 'Mail', design: 'Design' }
 
 /** Arrow keys follow visible work rows across unsettled and settled; DMs stay separate. */
 export function navigateSidebarRows(event: KeyboardEvent<HTMLElement>) {
@@ -172,6 +174,7 @@ function SidebarNav({
   remindersSlot,
   mailSlot,
   mailActionSlot,
+  designSlot,
   hasDirectory,
   width,
   mobile = false,
@@ -346,6 +349,8 @@ function SidebarNav({
     <div ref={knowledgeSlot} className="min-w-0" />
   ) : panel === 'mail' ? (
     <div ref={mailSlot} className="min-w-0" />
+  ) : panel === 'design' ? (
+    <div ref={designSlot} className="min-w-0" />
   ) : panel === 'reminders' ? (
     <div ref={remindersSlot} className="min-w-0" />
   ) : null

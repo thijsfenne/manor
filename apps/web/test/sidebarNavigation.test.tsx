@@ -197,9 +197,9 @@ describe('navigation destination', () => {
   })
 
   it('gives a sidebar only to the destinations with a list', () => {
-    const listed = ['work', 'chats', 'knowledge'] as const
+    const listed = ['work', 'chats', 'knowledge', 'design'] as const
     expect(listed.map((d) => sidebarPanelOf(d))).toEqual([...listed])
-    for (const d of ['artifacts', 'design', 'browser', 'plugins', 'routines'] as const) expect(sidebarPanelOf(d)).toBeNull()
+    for (const d of ['artifacts', 'browser', 'plugins', 'routines'] as const) expect(sidebarPanelOf(d)).toBeNull()
     expect(sidebarPanelOf(null)).toBeNull()
   })
 })
