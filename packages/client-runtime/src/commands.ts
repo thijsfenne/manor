@@ -253,12 +253,18 @@ export function createWorkspaceCommands(send: Send, update: Update) {
     getDmFiles: (chatId: string) => send({ type: 'get_dm_files', chatId }),
     /** A chat's canvas frames, answered as `canvas_frames` into `WorkspaceState.canvasFrames`. */
     getCanvasFrames: (chatId: string) => send({ type: 'get_canvas_frames', chatId }),
-    /** One frame's body, answered as `canvas_frame` into `WorkspaceState.canvasBodies`. */
-    getCanvasFrame: (chatId: string, frameId: string) => send({ type: 'get_canvas_frame', chatId, frameId }),
+    /** Every frame across all chats, answered as `canvas_overview` into `WorkspaceState.canvasOverview`. */
+    getCanvasOverview: () => send({ type: 'get_canvas_overview' }),
+    /** One frame's body, answered as `canvas_frame` into `WorkspaceState.canvasBodies`. A null chat is a frame without one. */
+    getCanvasFrame: (chatId: string | null, frameId: string) => send({ type: 'get_canvas_frame', chatId, frameId }),
     /** Undo or Redo of one frame; the moved list comes back to every client as `canvas_frames`. */
-    stepCanvasFrame: (chatId: string, frameId: string, direction: 'undo' | 'redo') => send({ type: 'step_canvas_frame', chatId, frameId, direction }),
+    stepCanvasFrame: (chatId: string | null, frameId: string, direction: 'undo' | 'redo') => send({ type: 'step_canvas_frame', chatId, frameId, direction }),
+    /** An empty frame made by hand; answered as `canvas_frame_created` with this request id, or a notice when refused. */
+    createCanvasFrame: (chatId: string | null, requestId: string) => send({ type: 'create_canvas_frame', chatId, requestId }),
+    /** Takes a frame off the canvas; the lists after it no longer name it. */
+    removeCanvasFrame: (chatId: string | null, frameId: string) => send({ type: 'remove_canvas_frame', chatId, frameId }),
     /** A frame edited by hand; answered as `canvas_frame_saved` with this request id, or a notice when refused. */
-    saveCanvasFrame: (edit: { chatId: string; frameId: string; editId: string; baseRevision: number; style: string; tree: unknown }, requestId: string) =>
+    saveCanvasFrame: (edit: Omit<Extract<ClientMessage, { type: 'save_canvas_frame' }>, 'type' | 'requestId'>, requestId: string) =>
       send({ type: 'save_canvas_frame', ...edit, requestId }),
     /** The icon a project's folders offer, answered as `repo_icon` into `WorkspaceState.repoIcons`. */
     findRepoIcon: (projectId: string) => send({ type: 'find_repo_icon', projectId }),

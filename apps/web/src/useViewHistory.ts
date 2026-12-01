@@ -13,6 +13,7 @@ export type WorkspaceLocation =
   | { kind: 'reminders' }
   | { kind: 'mail' }
   | { kind: 'artifacts' }
+  | { kind: 'design' }
   | { kind: 'browser' }
   | { kind: 'usage' }
 
@@ -51,6 +52,7 @@ function locationFrom(value: unknown): WorkspaceLocation | null {
     case 'reminders':
     case 'mail':
     case 'artifacts':
+    case 'design':
     case 'browser':
     case 'usage':
       return { kind: value.kind }

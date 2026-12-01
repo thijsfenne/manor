@@ -108,4 +108,11 @@ describe('locationOf', () => {
     expect(locationOf('routines', null, undefined, null)).toEqual({ kind: 'routines', routineId: null })
     expect(locationOf('routines', null, undefined, 'r1')).toEqual({ kind: 'routines', routineId: 'r1' })
   })
+
+  it('records the Design page, which a reload reads back', () => {
+    expect(locationOf('design', null, undefined, null)).toEqual({ kind: 'design' })
+    vi.stubGlobal('window', { sessionStorage: { getItem: () => '{"sidebarView":"inbox","location":{"kind":"design"}}' } })
+    expect(readReloadLocation()).toEqual({ location: { kind: 'design' }, sidebarView: 'inbox' })
+    vi.unstubAllGlobals()
+  })
 })

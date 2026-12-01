@@ -79,6 +79,8 @@ export type WorkHandoffNote = Extract<DraftEvent, { type: 'system_note' }>
 export interface CanvasFrameSummary { id: string; title: string; width: number; height: number; revision: number; savedAt: string; agentId: string; undo: boolean; redo: boolean }
 /** `body` is JSON text `{ style, tree }`, which the store keeps without reading it. */
 export interface StoredCanvasFrame extends CanvasFrameSummary { body: string }
+/** A frame with the chat it belongs to, null for one that belongs to none. */
+export interface CanvasFramePlace extends CanvasFrameSummary { chatId: string | null }
 export interface CanvasFrameDraft { id: string; title: string; width: number; height: number; body: string }
 /** A position in the event log: the newest event when a boot sweep began. */
 export interface TurnSweepMark { seq: number; chatId: string; eventId: string }
@@ -483,24 +485,30 @@ export interface Store {
   loadDocument(chatId: string, documentId: string): Promise<Uint8Array | undefined>
   /** The ids of every original this chat still holds, read without their bytes. */
   documentIds(chatId: string): Promise<ReadonlySet<string>>
-  /** The canvas frames of a chat that are not removed, oldest first, as their current revision. */
-  listCanvasFrames(chatId: string): Promise<CanvasFrameSummary[]>
+  /**
+   * The canvas frames of a chat that are not removed, oldest first, as their current revision.
+   * In every canvas call a null `chatId` is the frames that belong to no chat, which the user
+   * makes from the Design door.
+   */
+  listCanvasFrames(chatId: string | null): Promise<CanvasFrameSummary[]>
+  /** Every frame that is not removed, with and without a chat, newest first. */
+  listAllCanvasFrames(): Promise<CanvasFramePlace[]>
   /** A live frame of this chat with its body, or undefined. */
-  loadCanvasFrame(chatId: string, frameId: string): Promise<StoredCanvasFrame | undefined>
+  loadCanvasFrame(chatId: string | null, frameId: string): Promise<StoredCanvasFrame | undefined>
   /**
    * Saves a frame as its newest revision, creating it when the id is new. A second save
    * in the same turn replaces that turn's revision. Throws when the frame is another
    * chat's or removed, and when a new frame would pass the chat's frame cap.
    */
-  saveCanvasFrame(chatId: string, frame: CanvasFrameDraft, by: { turnId: string; agentId: string }): Promise<void>
+  saveCanvasFrame(chatId: string | null, frame: CanvasFrameDraft, by: { turnId: string; agentId: string }): Promise<void>
   /** Hides a frame and keeps its revisions; false when no live frame had that id. */
-  removeCanvasFrame(chatId: string, frameId: string): Promise<boolean>
+  removeCanvasFrame(chatId: string | null, frameId: string): Promise<boolean>
   /**
-   * Undo and Redo of the Canvas panel: shows the frame's nearest older or newer revision. The
+   * Undo and Redo of the Design panel: shows the frame's nearest older or newer revision. The
    * next save drops the revisions newer than the one shown. False when the frame is not a live
    * frame of this chat or nothing is kept in that direction.
    */
-  stepCanvasFrame(chatId: string, frameId: string, direction: 'undo' | 'redo'): Promise<boolean>
+  stepCanvasFrame(chatId: string | null, frameId: string, direction: 'undo' | 'redo'): Promise<boolean>
   /**
    * `originals` are the bytes of the documents the event names, written in the same
    * transaction so a refused or discarded message never leaves one behind.

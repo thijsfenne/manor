@@ -3,7 +3,7 @@ import type { WorkspaceView } from './components/Sidebar'
 import type { SidebarView } from './useSidebar'
 
 /** The places the left rail leads to, in the order it lists them. */
-export type NavDestination = 'chats' | 'work' | 'browser' | 'knowledge' | 'reminders' | 'artifacts' | 'routines' | 'mail' | 'plugins'
+export type NavDestination = 'chats' | 'work' | 'browser' | 'knowledge' | 'reminders' | 'artifacts' | 'design' | 'routines' | 'mail' | 'plugins'
 
 /** The destinations that bring a list of their own into the sidebar. */
 export type SidebarPanel = 'work' | 'chats' | 'knowledge' | 'reminders' | 'mail'
@@ -28,6 +28,7 @@ export function navDestinationOf(
     case 'knowledge':
     case 'reminders':
     case 'artifacts':
+    case 'design':
     case 'browser':
     case 'routines':
     case 'mail':
@@ -53,7 +54,7 @@ export function navDestinationOf(
 
 /**
  * The list the sidebar shows beside the stage. Knowledge's note tree, Reminders'
- * tiles and lists and Mail's threads live there like the Work inbox does. Artifacts, Browser, Plugins and Scheduled tasks carry their own
+ * tiles and lists and Mail's threads live there like the Work inbox does. Artifacts, Design, Browser, Plugins and Scheduled tasks carry their own
  * navigation inside the stage, so they get no sidebar at all rather than a panel
  * holding some other destination's list.
  */

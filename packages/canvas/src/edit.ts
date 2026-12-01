@@ -126,14 +126,34 @@ function withSiblings(tree: CanvasLayerTree, id: string, siblings: readonly stri
 }
 
 /**
- * A new tree in which layer `id` stands at `index` among its own siblings; the index counts
- * the siblings without the layer, so it is where the layer lands. Only a reorder: a layer
- * never changes parent here, so its place in a flex or flow parent changes and nothing else.
+ * A new tree in which the layers `ids` stand together at `index` among their siblings, in the
+ * order they had; the index counts the siblings without them, so it is where the first one
+ * lands. Only a reorder: a layer never changes parent here, so its place in a flex or flow
+ * parent changes and nothing else, and an id that is not beside the first stays where it is.
+ * The same tree comes back when nothing changes place.
  */
-export function moveLayer(tree: CanvasLayerTree, id: string, index: number) {
-  const others = siblingsOf(tree, id).filter((sibling) => sibling !== id)
+export function moveLayers(tree: CanvasLayerTree, ids: readonly string[], index: number) {
+  const [first] = ids
+  if (first === undefined) return tree
+  const siblings = siblingsOf(tree, first)
+  const picked = new Set(ids)
+  const moving = siblings.filter((sibling) => picked.has(sibling))
+  const others = siblings.filter((sibling) => !picked.has(sibling))
   const at = Math.max(0, Math.min(others.length, Math.round(index)))
-  return withSiblings(tree, id, [...others.slice(0, at), id, ...others.slice(at)])
+  const order = [...others.slice(0, at), ...moving, ...others.slice(at)]
+  return order.every((id, place) => id === siblings[place]) ? tree : withSiblings(tree, first, order)
+}
+
+/** An id no layer has, claimed in `taken` at once, so a layer made in the same edit never gets it too. */
+function claimId(taken: Set<string>, newId: () => string) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const candidate = newId()
+    if (!taken.has(candidate)) {
+      taken.add(candidate)
+      return candidate
+    }
+  }
+  throw new Error('The id generator keeps returning ids that are already in use.')
 }
 
 /**
@@ -143,21 +163,11 @@ export function moveLayer(tree: CanvasLayerTree, id: string, index: number) {
  */
 export function duplicateLayer(tree: CanvasLayerTree, id: string, newId: () => string = newLayerId) {
   const layers: Record<string, CanvasLayer> = { ...tree.layers }
-  let added = 0
-  function unusedId() {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      const candidate = newId()
-      if (!Object.hasOwn(layers, candidate)) return candidate
-    }
-    throw new Error('The id generator keeps returning ids that are already in use.')
-  }
+  const taken = new Set(Object.keys(tree.layers))
   function copy(from: string): string {
     const layer = findLayer(tree, from)
-    added += 1
-    if (Object.keys(tree.layers).length + added > CANVAS_LIMITS.layers) throw new Error(`A frame holds at most ${CANVAS_LIMITS.layers} layers.`)
-    const to = unusedId()
-    // Claimed before the children are copied, so a child never takes the same id.
-    layers[to] = layer
+    if (taken.size >= CANVAS_LIMITS.layers) throw new Error(`A frame holds at most ${CANVAS_LIMITS.layers} layers.`)
+    const to = claimId(taken, newId)
     layers[to] = layer.kind === 'text' ? { ...layer, id: to } : { ...layer, id: to, children: layer.children.map(copy) }
     return to
   }
@@ -166,6 +176,38 @@ export function duplicateLayer(tree: CanvasLayerTree, id: string, newId: () => s
   const at = siblings.indexOf(id) + 1
   const grown = { roots: tree.roots, layers }
   return { tree: withSiblings(grown, id, [...siblings.slice(0, at), copied, ...siblings.slice(at)]), copy: copied }
+}
+
+/** A layer the user draws: a box with its style, the name the layer tree shows and the text it starts with. */
+export type DrawnLayer = { style: Readonly<Record<string, string>>; name?: string; text?: string }
+
+/**
+ * A new tree with a drawn box, a `div`, as the last child of element `parent`, or as the last
+ * root when `parent` is null, so it draws on top of what is there. Its attributes pass the
+ * same allowlists as an agent's HTML. `id` is the new element and `text` its text layer,
+ * null when it has none.
+ */
+export function insertLayer(tree: CanvasLayerTree, parent: string | null, drawn: DrawnLayer, newId: () => string = newLayerId) {
+  const holder = parent === null ? null : findLayer(tree, parent)
+  if (holder !== null && holder.kind !== 'element') throw new Error(`Layer ${parent} is a text layer and holds no layers.`)
+  let depth = drawn.text === undefined ? 1 : 2
+  for (let above = parent; above !== null; above = parentOf(tree, above)) depth += 1
+  if (depth > CANVAS_LIMITS.depth) throw new Error(`A frame is nested at most ${CANVAS_LIMITS.depth} levels deep.`)
+  if (Object.keys(tree.layers).length + (drawn.text === undefined ? 1 : 2) > CANVAS_LIMITS.layers) throw new Error(`A frame holds at most ${CANVAS_LIMITS.layers} layers.`)
+  if (drawn.text !== undefined && drawn.text.length > CANVAS_LIMITS.textChars) throw new Error(`The text is longer than ${CANVAS_LIMITS.textChars} characters.`)
+
+  const taken = new Set(Object.keys(tree.layers))
+  const style = patchStyle('', drawn.style)
+  const { attrs, dropped } = sanitizeAttributes('div', {
+    ...(drawn.name === undefined ? {} : { 'data-name': drawn.name }),
+    ...(style.style === '' ? {} : { style: style.style }),
+  })
+  const id = claimId(taken, newId)
+  const text = drawn.text === undefined ? null : claimId(taken, newId)
+  const layers: Record<string, CanvasLayer> = { ...tree.layers, [id]: { id, kind: 'element', tag: 'div', attrs, children: text === null ? [] : [text] } }
+  if (text !== null && drawn.text !== undefined) layers[text] = { id: text, kind: 'text', text: drawn.text }
+  if (holder !== null) layers[holder.id] = { ...holder, children: [...holder.children, id] }
+  return { tree: { roots: holder === null ? [...tree.roots, id] : tree.roots, layers }, id, text, dropped: [...style.dropped, ...dropped] }
 }
 
 /**

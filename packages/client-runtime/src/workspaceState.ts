@@ -39,7 +39,7 @@ import type {
   WorkHandoff,
   ContextFiles,
 } from '@manor/contracts'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type CanvasFrame, type CanvasFrameSummary, type DmFile, type SessionRepo } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type CanvasFrame, type CanvasFrameSummary, type CanvasOverviewFrame, type DmFile, type SessionRepo } from '@manor/contracts'
 import { confirmTasks } from './confirmTasks'
 import { plainPreview } from './plainPreview'
 import { NO_REMINDERS_YET, reduceReminders, type RemindersState } from './reminders'
@@ -419,7 +419,9 @@ export interface WorkspaceState {
    * The answers to the Canvas panel's body requests, keyed by frame id, which is unique
    * across chats. `frame` is null for a frame the server could not read.
    */
-  canvasBodies: Record<string, { chatId: string; frame: CanvasFrame | null }>
+  canvasBodies: Record<string, { chatId: string | null; frame: CanvasFrame | null }>
+  /** Every frame across all chats and the ones without a chat, newest first; null until the Design page asked. */
+  canvasOverview: readonly CanvasOverviewFrame[] | null
   /** The icon each project's folders offer, keyed by project; null when none. Asked for by the icon picker. */
   repoIcons: Record<string, Extract<ServerMessage, { type: 'repo_icon' }>['icon']>
   /** Last `checkout_status` reply per chat, asked with the composer. */
@@ -693,6 +695,7 @@ export const emptyWorkspace: WorkspaceState = {
   dmFiles: {},
   canvasFrames: {},
   canvasBodies: {},
+  canvasOverview: null,
   repoIcons: {},
   repoFiles: {},
   repoFilePreviews: {},
@@ -998,8 +1001,11 @@ export function reduce(
       const activity = msg.awaitingInput === undefined ? relit : awaitingFromDirectory(relit, msg.awaitingInput, live)
       let threads = keepLive(state.threads, live)
       // Frame bodies can be megabytes, so a deleted chat's canvas goes with it.
-      const keptBodies = Object.entries(state.canvasBodies).filter(([, body]) => live.has(body.chatId))
+      const keptBodies = Object.entries(state.canvasBodies).filter(([, body]) => body.chatId === null || live.has(body.chatId))
       const canvasBodies = keptBodies.length === Object.keys(state.canvasBodies).length ? state.canvasBodies : Object.fromEntries(keptBodies)
+      // Its frames leave the list of every frame as well; the server only sends that list after a canvas change.
+      const keptOverview = state.canvasOverview?.filter((frame) => frame.chatId === null || live.has(frame.chatId)) ?? null
+      const canvasOverview = keptOverview?.length === state.canvasOverview?.length ? state.canvasOverview : keptOverview
       if (msg.runningTurns !== undefined) {
         for (const [chatId, thread] of Object.entries(threads)) {
           const active = new Set(msg.runningTurns[chatId] ?? [])
@@ -1028,6 +1034,7 @@ export function reduce(
         activity,
         canvasFrames: keepLive(state.canvasFrames, live),
         canvasBodies,
+        canvasOverview,
       }
     }
 
@@ -1337,11 +1344,7 @@ export function reduce(
     // A body whose frame left the list goes with it; the body of another listed revision replaces it when asked for.
     case 'canvas_frames': {
       const current = state.canvasFrames[msg.chatId]
-      const same = current !== undefined && current.length === msg.frames.length && current.every((frame, index) => {
-        const next = msg.frames[index]
-        return next !== undefined && frame.id === next.id && frame.revision === next.revision && frame.title === next.title && frame.width === next.width && frame.height === next.height &&
-          frame.undo === next.undo && frame.redo === next.redo
-      })
+      const same = current !== undefined && sameFrames(current, msg.frames)
       const listed = new Set(msg.frames.map((frame) => frame.id))
       const kept = Object.entries(state.canvasBodies).filter(([id, body]) => body.chatId !== msg.chatId || listed.has(id))
       const bodiesSame = kept.length === Object.keys(state.canvasBodies).length
@@ -1355,11 +1358,24 @@ export function reduce(
     // Every answer is kept, a null one too, so the panel knows its request ended. An
     // answer for a frame that left the list meanwhile has nothing to draw.
     case 'canvas_frame': {
-      if (state.canvasFrames[msg.chatId]?.some((frame) => frame.id === msg.frameId) !== true) return state
+      const inChat = msg.chatId !== null && state.canvasFrames[msg.chatId]?.some((frame) => frame.id === msg.frameId) === true
+      const inOverview = state.canvasOverview?.some((frame) => frame.id === msg.frameId && frame.chatId === msg.chatId) === true
+      if (!inChat && !inOverview) return state
       return { ...state, canvasBodies: { ...state.canvasBodies, [msg.frameId]: { chatId: msg.chatId, frame: msg.frame } } }
     }
-    // Only the editor that saved reads it; the list after it brings the new revision.
+    // The overview names every live frame, so a body it no longer lists has nothing to draw.
+    case 'canvas_overview': {
+      const listed = new Set(msg.frames.map((frame) => frame.id))
+      const kept = Object.entries(state.canvasBodies).filter(([id]) => listed.has(id))
+      const bodiesSame = kept.length === Object.keys(state.canvasBodies).length
+      const current = state.canvasOverview
+      const same = current !== null && sameFrames(current, msg.frames) && current.every((frame, index) => frame.chatId === msg.frames[index]?.chatId)
+      if (same && bodiesSame) return state
+      return { ...state, canvasOverview: same ? current : msg.frames, canvasBodies: bodiesSame ? state.canvasBodies : Object.fromEntries(kept) }
+    }
+    // Only the window that saved or made the frame reads these; the lists after them bring the change.
     case 'canvas_frame_saved':
+    case 'canvas_frame_created':
       return state
     case 'repo_icon':
       return { ...state, repoIcons: { ...state.repoIcons, [msg.projectId]: msg.icon } }
@@ -1690,6 +1706,15 @@ export function reduce(
   }
 }
 
+
+/** Whether two frame lists name the same frames in the same state, so a list that did not change keeps its identity. */
+function sameFrames(current: readonly CanvasFrameSummary[], next: readonly CanvasFrameSummary[]) {
+  return current.length === next.length && current.every((frame, index) => {
+    const other = next[index]
+    return other !== undefined && frame.id === other.id && frame.revision === other.revision && frame.title === other.title && frame.width === other.width && frame.height === other.height &&
+      frame.undo === other.undo && frame.redo === other.redo
+  })
+}
 
 function mergeMyMindObjects(current: readonly MyMindArtifact[], incoming: readonly MyMindArtifact[]): MyMindArtifact[] {
   const byId = new Map(current.map((artifact) => [artifact.id, artifact]))

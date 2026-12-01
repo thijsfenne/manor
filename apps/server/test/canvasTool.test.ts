@@ -294,7 +294,7 @@ describe('the canvas through the service', () => {
     const { manor, chatId, broadcast, ask } = await serviceHarness()
     const { frameId } = await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_1' }, 'write_frame', card) as { frameId: string }
     const frames = [{ id: frameId, title: 'Card', width: 400, height: 300, revision: expect.any(Number), undo: false, redo: false }]
-    expect(broadcast).toEqual([{ type: 'canvas_frames', chatId, frames, first: true }])
+    expect(broadcast).toEqual([{ type: 'canvas_frames', chatId, frames, first: true }, { type: 'canvas_overview', frames: [{ ...frames[0], chatId }] }])
     expect(await ask({ type: 'get_canvas_frames', chatId, requestId: 'r1' })).toEqual([{ type: 'canvas_frames', chatId, frames, requestId: 'r1' }])
     expect(await ask({ type: 'get_canvas_frame', chatId, frameId, requestId: 'r2' })).toEqual([{
       type: 'canvas_frame', chatId, frameId, requestId: 'r2',
@@ -308,9 +308,10 @@ describe('the canvas through the service', () => {
     await manor.useCanvasTool({ chatId, agentId: 'sage', turnId: 'turn_2' }, 'write_frame', { ...card, title: 'Second', frameId })
     broadcast.length = 0
     expect(await ask({ type: 'step_canvas_frame', chatId, frameId, direction: 'undo', requestId: 'r1' })).toEqual([{ type: 'ack', requestId: 'r1' }])
-    expect(broadcast).toEqual([{ type: 'canvas_frames', chatId, frames: [expect.objectContaining({ title: 'Card', undo: false, redo: true })] }])
+    const stepped = [expect.objectContaining({ title: 'Card', undo: false, redo: true })]
+    expect(broadcast).toEqual([{ type: 'canvas_frames', chatId, frames: stepped }, { type: 'canvas_overview', frames: stepped }])
     expect(await ask({ type: 'step_canvas_frame', chatId, frameId, direction: 'undo', requestId: 'r2' })).toEqual([{ type: 'ack', requestId: 'r2' }])
-    expect(broadcast).toHaveLength(1)
+    expect(broadcast).toHaveLength(2)
   })
 
   it('answers an unknown chat or frame with nothing and no notice', async () => {

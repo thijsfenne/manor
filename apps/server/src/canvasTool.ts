@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { CANVAS_LIMITS, importHtml, outlineLayers, parseLayerTree, removeLayer, sanitizeStyle, sanitizeTree, setLayerStyle, setLayerText, type CanvasLayerTree } from '@manor/canvas'
-import type { CanvasFrame, CanvasFrameSummary } from '@manor/contracts'
+import { CANVAS_NEW_FRAME, type CanvasFrame, type CanvasFrameSummary, type CanvasOverviewFrame } from '@manor/contracts'
 import { z } from 'zod'
 import { NO_CANVAS_WINDOW, type CanvasPicture } from './canvasPictures.js'
 import type { Store } from './store.js'
@@ -16,9 +16,9 @@ const CanvasReadInputSchema = z.object({
 }).strict().refine((input) => input.layerId === undefined || input.frameId !== undefined, 'read_canvas needs the frameId of the layer')
 
 const CanvasWriteInputSchema = z.object({
-  title: z.string().trim().min(1).max(80),
-  width: z.number().int().min(1).max(8000),
-  height: z.number().int().min(1).max(8000),
+  title: z.string().trim().min(1).max(CANVAS_NEW_FRAME.titleChars),
+  width: z.number().int().min(1).max(CANVAS_NEW_FRAME.maxSide),
+  height: z.number().int().min(1).max(CANVAS_NEW_FRAME.maxSide),
   html: z.string().max(CANVAS_LIMITS.sourceBytes),
   frameId: IdSchema.optional(),
 }).strict()
@@ -57,7 +57,7 @@ function newFrameId() {
 const notOnCanvas = (frameId: string) => new Error(`Frame ${frameId} is not on this canvas.`)
 
 /** A stored frame with its body checked; a body that does not read back is a plain error, not a crash. */
-async function loadFrame(store: Store, chatId: string, frameId: string) {
+async function loadFrame(store: Store, chatId: string | null, frameId: string) {
   const frame = await store.loadCanvasFrame(chatId, frameId)
   if (frame === undefined) throw notOnCanvas(frameId)
   try {
@@ -90,14 +90,20 @@ function fieldsOf<Schema extends z.ZodTypeAny>(tool: CanvasToolName, schema: Sch
   throw new Error(`${tool} received invalid fields${where}: ${issue?.message ?? 'check the arguments'}.`)
 }
 
-/** The frames of a chat as the Canvas panel lists them, oldest first. */
+/** The frames of a chat as the Design panel lists them, oldest first. */
 export async function canvasFramesFor(store: Store, chatId: string): Promise<CanvasFrameSummary[]> {
   const frames = await store.listCanvasFrames(chatId)
   return frames.map(({ id, title, width, height, revision, undo, redo }) => ({ id, title, width, height, revision, undo, redo }))
 }
 
-/** One frame with its body for the Canvas panel; null when it is gone or does not read back. */
-export async function canvasFrameFor(store: Store, chatId: string, frameId: string): Promise<CanvasFrame | null> {
+/** Every frame in the house as the Design door lists it, newest first. */
+export async function canvasOverviewFor(store: Store): Promise<CanvasOverviewFrame[]> {
+  const frames = await store.listAllCanvasFrames()
+  return frames.map(({ id, title, width, height, revision, undo, redo, chatId }) => ({ id, title, width, height, revision, undo, redo, chatId }))
+}
+
+/** One frame with its body for the Design panel; null when it is gone or does not read back. A null `chatId` is a frame of no chat. */
+export async function canvasFrameFor(store: Store, chatId: string | null, frameId: string): Promise<CanvasFrame | null> {
   try {
     const { id, title, width, height, revision, style, tree } = await loadFrame(store, chatId, frameId)
     return { id, title, width, height, revision, style, tree }
@@ -106,8 +112,11 @@ export async function canvasFrameFor(store: Store, chatId: string, frameId: stri
   }
 }
 
-/** Told the chat's frames after each canvas write and each Undo or Redo; `first` when a new frame is the chat's only live one. */
-export type CanvasAnnounce = (change: { frames: CanvasFrameSummary[]; first: boolean }) => void
+/**
+ * Told the chat's frames after each canvas change, with every frame in the house beside
+ * them; `first` when a new frame is the chat's only live one.
+ */
+export type CanvasAnnounce = (change: { frames: CanvasFrameSummary[]; first: boolean; all: CanvasOverviewFrame[] }) => void
 
 /** Draws a frame in an open web window for `view_frame`; rejects with the message the model reads. */
 export type CanvasPictureOf = (frame: CanvasFrame) => Promise<CanvasPicture>
@@ -115,10 +124,11 @@ export type CanvasPictureOf = (frame: CanvasFrame) => Promise<CanvasPicture>
 /** What a canvas call may reach beyond the store: the clients to tell, the window to draw in. */
 export type CanvasToolReach = { announce?: CanvasAnnounce; picture?: CanvasPictureOf }
 
-const chatTails = new Map<string, Promise<unknown>>()
+/** Keyed by chat; the frames of no chat queue together under null. */
+const chatTails = new Map<string | null, Promise<unknown>>()
 
 /** Runs after the chat's earlier canvas calls, whether those failed or not. */
-async function inChatOrder<T>(chatId: string, run: () => Promise<T>): Promise<T> {
+async function inChatOrder<T>(chatId: string | null, run: () => Promise<T>): Promise<T> {
   const current = (chatTails.get(chatId) ?? Promise.resolve()).then(run)
   const settled = current.catch(() => undefined)
   chatTails.set(chatId, settled)
@@ -130,11 +140,11 @@ async function inChatOrder<T>(chatId: string, run: () => Promise<T>): Promise<T>
 }
 
 /** Tells the clients the chat's frames once a change has landed; a failed read or listener must not fail that change. */
-async function announceFrames(store: Store, chatId: string, announce: CanvasAnnounce | undefined, created: boolean) {
+async function announceFrames(store: Store, chatId: string | null, announce: CanvasAnnounce | undefined, created: boolean) {
   if (announce === undefined) return
   try {
-    const frames = await canvasFramesFor(store, chatId)
-    announce({ frames, first: created && frames.length === 1 })
+    const frames = chatId === null ? [] : await canvasFramesFor(store, chatId)
+    announce({ frames, first: created && frames.length === 1, all: await canvasOverviewFor(store) })
   } catch {
     // The next write or the panel's own request brings the list.
   }
@@ -155,7 +165,7 @@ const guarded = (frame: { redo: boolean; agentId: string }) => frame.redo || fra
  * back what was undone or writes over what the user changed. Another turn's read starts the
  * set anew, and a step or a hand edit forgets its frame.
  */
-const turnReads = new Map<string, { turnId: string; frames: Set<string> }>()
+const turnReads = new Map<string | null, { turnId: string; frames: Set<string> }>()
 
 function noteRead({ chatId, turnId }: CanvasToolContext, frameId: string) {
   const held = turnReads.get(chatId)
@@ -182,10 +192,10 @@ const userNotes = (frame: { redo: boolean; agentId: string }) => ({
 })
 
 /**
- * Undo and Redo of the Canvas panel. In the chat's order, so a step never lands between an
+ * Undo and Redo of the Design panel. In the chat's order, so a step never lands between an
  * agent's read and its save, and announced as a write is. False when nothing moved.
  */
-export async function stepCanvasFrame(store: Store, chatId: string, frameId: string, direction: 'undo' | 'redo', announce?: CanvasAnnounce): Promise<boolean> {
+export async function stepCanvasFrame(store: Store, chatId: string | null, frameId: string, direction: 'undo' | 'redo', announce?: CanvasAnnounce): Promise<boolean> {
   return inChatOrder(chatId, async () => {
     if (!await store.stepCanvasFrame(chatId, frameId, direction)) return false
     turnReads.get(chatId)?.frames.delete(frameId)
@@ -194,8 +204,45 @@ export async function stepCanvasFrame(store: Store, chatId: string, frameId: str
   })
 }
 
-/** One save from the canvas editor, as the client sent it. */
-export type CanvasHandEdit = { chatId: string; frameId: string; editId: string; baseRevision: number; style: string; tree: unknown }
+/** A new id each call, for the one revision a frame made by hand starts with. */
+const newEditId = () => Array.from({ length: 12 }, () => ID_CHARACTERS.charAt(randomInt(ID_CHARACTERS.length))).join('')
+
+/** What an empty frame starts as: white, with a plain sans face, since a frame inherits nothing from the app. */
+const NEW_FRAME_STYLE = sanitizeStyle('background-color: white; color: black; font-family: system-ui, sans-serif').style
+
+/**
+ * An empty frame the user starts by hand, in a chat or, with a null `chatId`, in none. It is
+ * the user's revision from the start, so an agent reads it before it changes it. `created`
+ * hears the id before the clients hear the lists.
+ */
+export async function createHandFrame(store: Store, chatId: string | null, { announce, created }: { announce?: CanvasAnnounce; created?: (frameId: string) => void } = {}) {
+  return inChatOrder(chatId, async () => {
+    const frameId = newFrameId()
+    const { title, width, height } = CANVAS_NEW_FRAME
+    const body = JSON.stringify({ style: NEW_FRAME_STYLE, tree: { roots: [], layers: {} } })
+    await store.saveCanvasFrame(chatId, { id: frameId, title, width, height, body }, { turnId: `edit:${newEditId()}`, agentId: HAND_EDIT_AUTHOR })
+    created?.(frameId)
+    // Never `first`: the user made it where they already look, so no window owes them a reveal.
+    await announceFrames(store, chatId, announce, false)
+    return frameId
+  })
+}
+
+/** The user removes a frame, as `remove_frame` does for an agent. False when no live frame had that id. */
+export async function removeHandFrame(store: Store, chatId: string | null, frameId: string, announce?: CanvasAnnounce): Promise<boolean> {
+  return inChatOrder(chatId, async () => {
+    if (!await store.removeCanvasFrame(chatId, frameId)) return false
+    turnReads.get(chatId)?.frames.delete(frameId)
+    await announceFrames(store, chatId, announce, false)
+    return true
+  })
+}
+
+/** One save from the canvas editor, as the client sent it. The name and size are only there when the user changed them. */
+export type CanvasHandEdit = {
+  chatId: string | null; frameId: string; editId: string; baseRevision: number; style: string; tree: unknown
+  title?: string | undefined; width?: number | undefined; height?: number | undefined
+}
 
 /**
  * Stores a frame the user edited by hand as a revision made by the user. Every save of one
@@ -220,7 +267,8 @@ export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announc
     }
     const style = sanitizeStyle(edit.style).style
     const body = JSON.stringify({ style, tree })
-    await store.saveCanvasFrame(chatId, { id: frameId, title: held.title, width: held.width, height: held.height, body }, { turnId: `edit:${edit.editId}`, agentId: HAND_EDIT_AUTHOR })
+    const { title = held.title, width = held.width, height = held.height } = edit
+    await store.saveCanvasFrame(chatId, { id: frameId, title, width, height, body }, { turnId: `edit:${edit.editId}`, agentId: HAND_EDIT_AUTHOR })
     // A read from before this edit no longer covers it.
     turnReads.get(chatId)?.frames.delete(frameId)
     const revision = (await store.loadCanvasFrame(chatId, frameId))?.revision

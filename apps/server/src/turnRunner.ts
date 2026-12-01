@@ -1369,9 +1369,10 @@ export class TurnRunner {
       ? this.options.routineMcp?.(chatId, acting, turnId)
       : undefined
     // The canvas belongs to the conversation: every persona in a Session draws on the same
-    // frames, each turn with its own capability. A run, a relay, a side chat and the
-    // project thread draw where nobody shapes the layout with them, so they go without.
-    const canvasMcp = !unattended && !threadTurn && (room?.kind === 'dm' || room?.kind === 'project')
+    // frames, each turn with its own capability, and the project thread on its own, where
+    // the user draws beside it too. A run, a relay and a side chat draw where nobody shapes
+    // the layout with them, so they go without.
+    const canvasMcp = !unattended && (room?.kind === 'dm' || room?.kind === 'project')
       ? this.options.canvasMcp?.(chatId, acting, turnId)
       : undefined
     // One read serves two readers: the Work handoff tool's target list, and the

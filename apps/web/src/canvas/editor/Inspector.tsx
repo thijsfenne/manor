@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown02Icon, ArrowHorizontalIcon, ArrowRight02Icon, ArrowVerticalIcon, TextAlignCenterIcon, TextAlignLeftIcon, TextAlignRightIcon } from '@hugeicons/core-free-icons'
-import { Icon } from '../../components/Icon'
 import type { CanvasLayerTree } from '@manor/canvas'
+import { CANVAS_NEW_FRAME } from '@manor/contracts'
+import { Icon } from '../../components/Icon'
 import { Select } from '../../components/ui/Select'
-import { alignmentCell, alignmentPatch, readColor, readSizeMode, sizePatch, type Axis, type SizeMode } from './editorModel'
-import { ChoiceRow, ColorField, NumberField, Section, fieldBox } from './fields'
+import { alignmentCell, alignmentPatch, frameSide, frameTitle, readColor, readSizeMode, sizePatch, type Axis, type SizeMode } from './editorModel'
+import { ChoiceRow, ColorField, MIXED, NumberField, Section, TextField } from './fields'
 import type { LayerMetrics } from './measure'
 
 type Patch = Record<string, string | null>
+/** One patch for every target, or a patch per target worked out from its own metrics, by its index in `targets`. */
+export type StylePatch = Patch | ((index: number) => Patch)
 
 const SIZE_MODES = [
   { value: 'fixed', label: 'Fixed' },
@@ -34,96 +37,154 @@ function wordsOf(tree: CanvasLayerTree, id: string) {
   return layer?.kind === 'text' ? layer.text : ''
 }
 
+/** The value every target shares, or null when they differ. */
+function same<T>(values: readonly T[]) {
+  const [first] = values
+  return values.every((value) => value === first) ? first ?? null : null
+}
+
+const hasFill = (metrics: LayerMetrics) => {
+  const fill = readColor(metrics.background)
+  return fill !== null && fill.alpha > 0
+}
+
 interface InspectorProps {
   tree: CanvasLayerTree
-  /** The layer the inspector shows: the element that is selected, or the one holding a selected text. Null for the frame. */
-  target: string | null
+  /** The elements the inspector styles: the selected ones, or the one holding a selected text. Empty for the frame. */
+  targets: readonly string[]
   /** The selected text layer, whose words the Text section edits. */
   text: string | null
-  metrics: LayerMetrics | null
-  frame: { width: number; height: number }
-  /** Style changes for the target, or for every selected element when several are. */
-  onStyle: (patch: Patch) => void
+  /** Each target measured, in the order of `targets`, or the frame's own when there are none; null until measured. */
+  metrics: readonly LayerMetrics[] | null
+  frame: { title: string; width: number; height: number }
+  onStyle: (patch: StylePatch) => void
   onFrameStyle: (patch: Patch) => void
+  /** A new name or size for the frame, already checked. */
+  onFrame: (change: { title: string } | { width: number } | { height: number }) => void
   onText: (id: string, text: string) => void
 }
 
 /**
- * The selected layer's properties as the browser computed them, written back as inline
+ * The selected layers' properties as the browser computed them, written back as inline
  * style the same allowlists check as an agent's HTML. Only what a static frame may hold is
- * offered: size and place, flex, corners, fill, border, opacity and type.
+ * offered: size and place, flex, corners, fill, border, opacity and type. With several
+ * layers selected a field shows what they share, Mixed where they differ, and a typed value
+ * goes to all of them; what reads one layer alone, such as its words, stands down.
  */
-export function Inspector({ tree, target, text, metrics, frame, onStyle, onFrameStyle, onText }: InspectorProps) {
-  if (metrics === null) return <div className="p-3 text-label text-dim">Select a layer to change it.</div>
-
-  const fill = readColor(metrics.background)
-  const hasFill = fill !== null && fill.alpha > 0
-  if (target === null) {
+export function Inspector({ tree, targets, text, metrics, frame, onStyle, onFrameStyle, onFrame, onText }: InspectorProps) {
+  if (targets.length === 0) {
+    const [own] = metrics ?? []
     return (
       <>
         <Section title="Frame">
+          <TextField label="Frame name" value={frame.title} maxLength={CANVAS_NEW_FRAME.titleChars} onCommit={(typed) => {
+            const title = frameTitle(typed, frame.title)
+            if (title !== frame.title) onFrame({ title })
+          }} />
           <div className="grid grid-cols-2 gap-2">
-            <div className={fieldBox}><span className="text-meta text-dim">W</span><span className="tabular-nums">{frame.width}</span></div>
-            <div className={fieldBox}><span className="text-meta text-dim">H</span><span className="tabular-nums">{frame.height}</span></div>
+            <NumberField label="Frame width" prefix="W" value={frame.width} min={1} max={CANVAS_NEW_FRAME.maxSide} onCommit={(value) => onFrame({ width: frameSide(value) })} />
+            <NumberField label="Frame height" prefix="H" value={frame.height} min={1} max={CANVAS_NEW_FRAME.maxSide} onCommit={(value) => onFrame({ height: frameSide(value) })} />
           </div>
         </Section>
-        <FillSection metrics={metrics} onStyle={onFrameStyle} />
+        {own === undefined ? null : <FillSection metrics={[own]} onStyle={onFrameStyle} />}
       </>
     )
   }
+  if (metrics === null || metrics.length !== targets.length) return <div className="p-3 text-label text-dim">Select a layer to change it.</div>
 
-  const layer = tree.layers[target]
-  const style = layer?.kind === 'element' ? layer.attrs.style ?? '' : ''
-  const mode = (axis: Axis) => readSizeMode(style, axis, metrics.parent, metrics.block)
-  const setSize = (axis: Axis, next: SizeMode, borderBox: number) =>
-    onStyle(sizePatch(next, axis, metrics.parent, borderBox - (axis === 'width' ? metrics.extraX : metrics.extraY)))
-  const words = layer?.kind === 'element' ? layer.children.flatMap((child) => {
+  const many = metrics.length > 1
+  const [first] = metrics
+  if (first === undefined) return null
+  /** A number field's value: what every target shares, or Mixed. Compared as the field shows it. */
+  const number = (pick: (metrics: LayerMetrics) => number | null) => {
+    const values = metrics.map((each) => {
+      const value = pick(each)
+      return value === null ? null : Math.round(value * 10) / 10
+    })
+    return { value: values[0] ?? null, mixed: values.some((value) => value !== values[0]) }
+  }
+  const styleOf = (index: number) => {
+    const id = targets[index]
+    const layer = id === undefined ? undefined : tree.layers[id]
+    return layer?.kind === 'element' ? layer.attrs.style ?? '' : ''
+  }
+  const modeOf = (axis: Axis, index: number) => {
+    const each = metrics[index] ?? first
+    return readSizeMode(styleOf(index), axis, each.parent, each.block)
+  }
+  /** A size for each target on one axis; `borderBox` is the size on screen, which a content box stores less padding and border. */
+  const setSize = (axis: Axis, next: SizeMode, borderBox: (each: LayerMetrics) => number) => onStyle((index) => {
+    const each = metrics[index] ?? first
+    return sizePatch(next, axis, each.parent, borderBox(each) - (axis === 'width' ? each.extraX : each.extraY))
+  })
+  const metricsAt = (index: number) => metrics[index] ?? first
+
+  const layer = tree.layers[targets[0] ?? '']
+  const words = !many && layer?.kind === 'element' ? layer.children.flatMap((child) => {
     const held = tree.layers[child]
     return held?.kind === 'text' ? [held] : []
   }) : []
-  const editableWords = text ?? (layer?.kind === 'element' && words.length === 1 && layer.children.length === 1 ? words[0]?.id ?? null : null)
-  const cell = metrics.flex ? alignmentCell(metrics.direction, metrics.justify, metrics.align) : null
+  const editableWords = many ? null : text ?? (layer?.kind === 'element' && words.length === 1 && layer.children.length === 1 ? words[0]?.id ?? null : null)
+  const holdsWords = text !== null || targets.some((id) => {
+    const target = tree.layers[id]
+    return target?.kind === 'element' && target.children.some((child) => tree.layers[child]?.kind === 'text')
+  })
+  const allAbsolute = metrics.every((each) => each.absolute)
+  const allFlex = metrics.every((each) => each.flex)
+  const cells = metrics.map((each) => (each.flex ? alignmentCell(each.direction, each.justify, each.align) : null))
+  const cell = cells.every((each) => each !== null && each.column === cells[0]?.column && each.row === cells[0]?.row) ? cells[0] ?? null : null
+  const bordered = metrics.some((each) => each.borderWidth > 0)
+  const weight = same(metrics.map((each) => String(Math.round(each.fontWeight / 100) * 100)))
+  const align = same(metrics.map((each) => (each.textAlign === 'center' || each.textAlign === 'right' ? each.textAlign : 'left')))
 
   return (
     <>
       <Section title="Layout">
-        {metrics.absolute ? (
+        {allAbsolute ? (
           <div className="grid grid-cols-2 gap-2">
-            <NumberField label="X" prefix="X" value={metrics.left} onCommit={(value) => onStyle({ left: px(value), right: null, inset: null })} />
-            <NumberField label="Y" prefix="Y" value={metrics.top} onCommit={(value) => onStyle({ top: px(value), bottom: null, inset: null })} />
+            <NumberField label="X" prefix="X" {...number((each) => each.left)} onCommit={(value) => onStyle({ left: px(value), right: null, inset: null })} />
+            <NumberField label="Y" prefix="Y" {...number((each) => each.top)} onCommit={(value) => onStyle({ top: px(value), bottom: null, inset: null })} />
           </div>
         ) : null}
-        {(['width', 'height'] as const).map((axis) => (
-          <div key={axis} className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
-            <NumberField
-              label={axis === 'width' ? 'Width' : 'Height'}
-              prefix={axis === 'width' ? 'W' : 'H'}
-              value={axis === 'width' ? metrics.width : metrics.height}
-              min={0}
-              onCommit={(value) => setSize(axis, 'fixed', value)}
-            />
-            <Select
-              label={`${axis === 'width' ? 'Width' : 'Height'} sizing`}
-              value={mode(axis)}
-              options={SIZE_MODES}
-              onChange={(next) => setSize(axis, next, axis === 'width' ? metrics.width : metrics.height)}
-              className="h-7"
-            />
-          </div>
-        ))}
+        {(['width', 'height'] as const).map((axis) => {
+          const mode = same(metrics.map((_, index) => modeOf(axis, index)))
+          const measured = (each: LayerMetrics) => (axis === 'width' ? each.width : each.height)
+          return (
+            <div key={axis} className="grid grid-cols-[minmax(0,1fr)_88px] gap-2">
+              <NumberField
+                label={axis === 'width' ? 'Width' : 'Height'}
+                prefix={axis === 'width' ? 'W' : 'H'}
+                {...number(measured)}
+                min={0}
+                onCommit={(value) => setSize(axis, 'fixed', () => value)}
+              />
+              <Select<SizeMode | ''>
+                label={`${axis === 'width' ? 'Width' : 'Height'} sizing`}
+                value={mode ?? ''}
+                options={SIZE_MODES}
+                placeholder={MIXED}
+                onChange={(next) => {
+                  if (next !== '') setSize(axis, next, measured)
+                }}
+                className="h-7"
+              />
+            </div>
+          )
+        })}
         <div className="grid grid-cols-2 gap-2">
-          <NumberField label="Horizontal padding" prefix={<Icon icon={ArrowHorizontalIcon} size={12} />} value={metrics.paddingX} min={0} onCommit={(value) => onStyle({ 'padding-left': px(value), 'padding-right': px(value) })} />
-          <NumberField label="Vertical padding" prefix={<Icon icon={ArrowVerticalIcon} size={12} />} value={metrics.paddingY} min={0} onCommit={(value) => onStyle({ 'padding-top': px(value), 'padding-bottom': px(value) })} />
+          <NumberField label="Horizontal padding" prefix={<Icon icon={ArrowHorizontalIcon} size={12} />} {...number((each) => each.paddingX)} min={0} onCommit={(value) => onStyle({ 'padding-left': px(value), 'padding-right': px(value) })} />
+          <NumberField label="Vertical padding" prefix={<Icon icon={ArrowVerticalIcon} size={12} />} {...number((each) => each.paddingY)} min={0} onCommit={(value) => onStyle({ 'padding-top': px(value), 'padding-bottom': px(value) })} />
         </div>
       </Section>
 
       <Section
         title="Flex"
-        action={metrics.flex
+        action={allFlex
           ? { kind: 'remove', label: 'Remove flex', onClick: () => onStyle({ display: null, 'flex-direction': null, gap: null, 'justify-content': null, 'align-items': null }) }
-          : { kind: 'add', label: 'Add flex', onClick: () => onStyle({ display: 'flex' }) }}
+          // A target that is flex already keeps its own display, inline or not.
+          : { kind: 'add', label: 'Add flex', onClick: () => onStyle((index): Patch => (metricsAt(index).flex ? {} : { display: 'flex' })) }}
       >
-        {metrics.flex ? (
+        {allFlex ? (
           <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
             <div role="group" aria-label="Alignment" className="grid grid-cols-3 grid-rows-3 place-items-center rounded-md bg-field p-1" style={{ height: 64 }}>
               {Array.from({ length: 9 }, (_, index) => {
@@ -136,7 +197,7 @@ export function Inspector({ tree, target, text, metrics, frame, onStyle, onFrame
                     type="button"
                     aria-label={`Align ${['top', 'middle', 'bottom'][row]} ${['left', 'centre', 'right'][column]}`}
                     aria-pressed={on}
-                    onClick={() => onStyle(alignmentPatch(metrics.direction, column, row))}
+                    onClick={() => onStyle((target) => alignmentPatch(metricsAt(target).direction, column, row))}
                     className="grid size-5 cursor-pointer place-items-center rounded-[4px] border-0 bg-transparent p-0 hover:bg-icon-fill"
                   >
                     <span className={on ? 'h-2.5 w-1 rounded-full bg-busy' : 'size-1 rounded-full bg-dim'} />
@@ -147,67 +208,78 @@ export function Inspector({ tree, target, text, metrics, frame, onStyle, onFrame
             <div className="flex min-w-0 flex-col gap-2">
               <ChoiceRow
                 label="Direction"
-                value={metrics.direction}
+                value={same(metrics.map((each) => each.direction))}
                 options={[{ value: 'column', label: 'Vertical', icon: ArrowDown02Icon }, { value: 'row', label: 'Horizontal', icon: ArrowRight02Icon }]}
                 onChange={(direction) => onStyle({ 'flex-direction': direction })}
               />
-              <NumberField label="Gap" prefix="Gap" value={metrics.gap} min={0} onCommit={(value) => onStyle({ gap: px(value) })} />
+              <NumberField label="Gap" prefix="Gap" {...number((each) => each.gap)} min={0} onCommit={(value) => onStyle({ gap: px(value) })} />
             </div>
           </div>
         ) : undefined}
       </Section>
 
       <Section title="Radius">
-        <NumberField label="Corner radius" prefix="R" value={metrics.radius} min={0} onCommit={(value) => onStyle({ 'border-radius': value === 0 ? null : px(value) })} />
+        <NumberField label="Corner radius" prefix="R" {...number((each) => each.radius)} min={0} onCommit={(value) => onStyle({ 'border-radius': value === 0 ? null : px(value) })} />
       </Section>
 
-      <FillSection metrics={metrics} onStyle={onStyle} hasFill={hasFill} />
+      <FillSection metrics={metrics} onStyle={onStyle} />
 
       <Section
         title="Border"
-        action={metrics.borderWidth > 0
+        action={bordered
           ? { kind: 'remove', label: 'Remove border', onClick: () => onStyle({ border: null, 'border-width': null, 'border-style': null, 'border-color': null }) }
           : { kind: 'add', label: 'Add border', onClick: () => onStyle({ border: `1px solid ${NEW_COLOUR}` }) }}
       >
-        {metrics.borderWidth > 0 ? (
+        {bordered ? (
+          // Width and colour are set on their own, so a dashed line stays dashed and each layer keeps what was not typed.
+          // Of several, a layer without a border gets a solid one with the width, or the field would stay on Mixed.
           <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-2">
-            <NumberField label="Border width" value={metrics.borderWidth} min={0} suffix="px" onCommit={(value) => onStyle({ border: `${px(value)} solid ${readColor(metrics.borderColor)?.hex ?? NEW_COLOUR}` })} />
-            <ColorField label="Border" value={readColor(metrics.borderColor)?.hex ?? null} onCommit={(hex) => onStyle({ border: `${px(metrics.borderWidth)} solid ${hex}` })} />
+            <NumberField label="Border width" {...number((each) => each.borderWidth)} min={0} suffix="px" onCommit={(value) => onStyle((index) => ({
+              'border-width': px(value),
+              ...(metricsAt(index).borderWidth === 0 ? { 'border-style': 'solid' } : {}),
+            }))} />
+            <ColorField
+              label="Border"
+              value={same(metrics.map(borderHex))}
+              onCommit={(hex) => onStyle({ 'border-color': hex })}
+            />
           </div>
         ) : undefined}
       </Section>
 
       <Section title="Opacity">
-        <NumberField label="Opacity" value={metrics.opacity * 100} min={0} max={100} suffix="%" onCommit={(value) => onStyle({ opacity: value >= 100 ? null : String(Math.round(value) / 100) })} />
+        <NumberField label="Opacity" {...number((each) => each.opacity * 100)} min={0} max={100} suffix="%" onCommit={(value) => onStyle({ opacity: value >= 100 ? null : String(Math.round(value) / 100) })} />
       </Section>
 
-      {words.length > 0 || text !== null ? (
+      {holdsWords ? (
         <Section title="Text">
           {editableWords === null ? null : (
             <WordsField key={editableWords} value={wordsOf(tree, editableWords)} onCommit={(value) => onText(editableWords, value)} />
           )}
           <div className="grid grid-cols-2 gap-2">
-            <NumberField label="Font size" value={metrics.fontSize} min={1} suffix="px" onCommit={(value) => onStyle({ 'font-size': px(value) })} />
-            <Select
+            <NumberField label="Font size" {...number((each) => each.fontSize)} min={1} suffix="px" onCommit={(value) => onStyle({ 'font-size': px(value) })} />
+            <Select<(typeof WEIGHTS)[number]['value'] | ''>
               label="Font weight"
-              value={String(Math.round(metrics.fontWeight / 100) * 100) as (typeof WEIGHTS)[number]['value']}
+              value={WEIGHTS.find((option) => option.value === weight)?.value ?? ''}
               options={WEIGHTS}
-              placeholder={String(metrics.fontWeight)}
-              onChange={(weight) => onStyle({ 'font-weight': weight })}
+              placeholder={weight === null ? MIXED : String(first.fontWeight)}
+              onChange={(next) => {
+                if (next !== '') onStyle({ 'font-weight': next })
+              }}
               className="h-7"
             />
-            <NumberField label="Line height" prefix="LH" value={metrics.lineHeight} min={0} onCommit={(value) => onStyle({ 'line-height': px(value) })} />
-            <ColorField label="Text" value={readColor(metrics.color)?.hex ?? null} onCommit={(hex) => onStyle({ color: hex })} />
+            <NumberField label="Line height" prefix="LH" {...number((each) => each.lineHeight)} min={0} onCommit={(value) => onStyle({ 'line-height': px(value) })} />
+            <ColorField label="Text" value={same(metrics.map((each) => readColor(each.color)?.hex ?? null))} onCommit={(hex) => onStyle({ color: hex })} />
           </div>
           <ChoiceRow
             label="Text alignment"
-            value={metrics.textAlign === 'center' || metrics.textAlign === 'right' ? metrics.textAlign : 'left'}
+            value={align}
             options={[
               { value: 'left', label: 'Align left', icon: TextAlignLeftIcon },
               { value: 'center', label: 'Align centre', icon: TextAlignCenterIcon },
               { value: 'right', label: 'Align right', icon: TextAlignRightIcon },
             ]}
-            onChange={(align) => onStyle({ 'text-align': align })}
+            onChange={(next) => onStyle({ 'text-align': next })}
           />
         </Section>
       ) : null}
@@ -215,20 +287,23 @@ export function Inspector({ tree, target, text, metrics, frame, onStyle, onFrame
   )
 }
 
-function FillSection({ metrics, onStyle, hasFill }: { metrics: LayerMetrics; onStyle: (patch: Patch) => void; hasFill?: boolean }) {
-  const fill = readColor(metrics.background)
-  const shown = hasFill ?? (fill !== null && fill.alpha > 0)
+/** A border's colour as hex, null for a layer without a border or a colour outside sRGB. */
+const borderHex = (metrics: LayerMetrics) => (metrics.borderWidth > 0 ? readColor(metrics.borderColor)?.hex ?? null : null)
+
+function FillSection({ metrics, onStyle }: { metrics: readonly LayerMetrics[]; onStyle: (patch: Patch) => void }) {
+  const shown = metrics.some(hasFill)
+  const picture = metrics.some((each) => each.backgroundImage)
   return (
     <Section
       title="Fill"
-      action={shown || metrics.backgroundImage
+      action={shown || picture
         ? { kind: 'remove', label: 'Remove fill', onClick: () => onStyle({ background: null, 'background-color': null, 'background-image': null }) }
         : { kind: 'add', label: 'Add fill', onClick: () => onStyle({ 'background-color': NEW_COLOUR }) }}
     >
-      {shown || metrics.backgroundImage ? (
+      {shown || picture ? (
         <>
-          {metrics.backgroundImage ? <p className="m-0 text-label text-muted">Gradient or picture</p> : null}
-          <ColorField label="Fill" value={fill?.hex ?? null} onCommit={(hex) => onStyle({ 'background-color': hex })} />
+          {picture ? <p className="m-0 text-label text-muted">Gradient or picture</p> : null}
+          <ColorField label="Fill" value={same(metrics.map((each) => (hasFill(each) ? readColor(each.background)?.hex ?? null : null)))} onCommit={(hex) => onStyle({ 'background-color': hex })} />
         </>
       ) : undefined}
     </Section>

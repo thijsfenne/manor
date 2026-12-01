@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Draft } from './editorModel'
 import { createSaveQueue, type SaveState } from './saveQueue'
 
-const draft = (text: string): Draft => ({ style: '', tree: importHtml(`<p>${text}</p>`).tree })
+const draft = (text: string): Draft => ({ title: 'Home', width: 1280, height: 800, style: '', tree: importHtml(`<p>${text}</p>`).tree })
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())

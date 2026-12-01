@@ -141,7 +141,7 @@ export function browserRevealAction(
   return awaitingDestination || !knownChat ? 'reveal' : 'none'
 }
 
-/** A frame edited by hand, as the Canvas editor sends it. */
+/** A frame edited by hand, as the Design editor sends it. */
 export type CanvasHandEditRequest = Omit<Extract<ClientMessage, { type: 'save_canvas_frame' }>, 'type' | 'requestId'>
 
 export interface Manor {
@@ -177,7 +177,7 @@ export interface Manor {
   /** Chats whose first browser call still needs to reveal the panel when opened. */
   browserAttention: ReadonlySet<string>
   consumeBrowserAttention: (chatId: string) => void
-  /** Chats whose first canvas frame still needs to reveal the Canvas panel. */
+  /** Chats whose first canvas frame still needs to reveal the Design panel. */
   canvasAttention: ReadonlySet<string>
   consumeCanvasAttention: (chatId: string) => void
   /** What this host can hand a link to, if anything. Null on a VPS or a phone. */
@@ -411,9 +411,15 @@ export interface Manor {
   /** Asks for a chat's canvas frames; the answer lands in `workspace.canvasFrames`. */
   getCanvasFrames: (chatId: string) => boolean
   /** Asks for one frame's body; the answer lands in `workspace.canvasBodies`. */
-  getCanvasFrame: (chatId: string, frameId: string) => boolean
-  /** Undo or Redo of one frame in the Canvas panel; the moved list lands in `workspace.canvasFrames`. */
-  stepCanvasFrame: (chatId: string, frameId: string, direction: 'undo' | 'redo') => boolean
+  getCanvasFrame: (chatId: string | null, frameId: string) => boolean
+  /** Asks for every frame across all chats; the answer lands in `workspace.canvasOverview`. */
+  getCanvasOverview: () => boolean
+  /** Undo or Redo of one frame in the Design panel; the moved list lands in `workspace.canvasFrames`. */
+  stepCanvasFrame: (chatId: string | null, frameId: string, direction: 'undo' | 'redo') => boolean
+  /** Makes an empty frame in a chat, or in none; the answer arrives on `requestEvents` as `canvas_frame_created` or a notice with this id. */
+  createCanvasFrame: (chatId: string | null, requestId: string) => boolean
+  /** Takes a frame off the canvas; the lists after it no longer name it. */
+  removeCanvasFrame: (chatId: string | null, frameId: string) => boolean
   /** Stores the editor's frame as the user's revision; the answer arrives on `requestEvents` as `canvas_frame_saved` or a notice with this id. */
   saveCanvasFrame: (edit: CanvasHandEditRequest, requestId: string) => boolean
   /** Asks which icon a project's folders offer; the answer lands in `workspace.repoIcons`. */
@@ -888,8 +894,9 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         }
         // Sent to its creator just ahead of the ack, so the form that asked knows which
         // project it made by the time that ack closes it.
-        // The editor that saved learns its revision before the list that carries it arrives.
-        if (parsed.type === 'canvas_frame_saved') {
+        // The editor that saved learns its revision before the list that carries it arrives,
+        // and the window that made a frame learns its id the same way.
+        if (parsed.type === 'canvas_frame_saved' || parsed.type === 'canvas_frame_created') {
           if (parsed.requestId === undefined) return
           const response: RequestResponse = { ...parsed, requestId: parsed.requestId }
           for (const listener of requestListeners.current) listener(response)
@@ -1779,8 +1786,11 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const getRoutineRuns = useCallback((routineId: string) => commands.getRoutineRuns(routineId), [commands])
   const getDmFiles = useCallback((chatId: string) => commands.getDmFiles(chatId), [commands])
   const getCanvasFrames = useCallback((chatId: string) => commands.getCanvasFrames(chatId), [commands])
-  const getCanvasFrame = useCallback((chatId: string, frameId: string) => commands.getCanvasFrame(chatId, frameId), [commands])
-  const stepCanvasFrame = useCallback((chatId: string, frameId: string, direction: 'undo' | 'redo') => commands.stepCanvasFrame(chatId, frameId, direction), [commands])
+  const getCanvasFrame = useCallback((chatId: string | null, frameId: string) => commands.getCanvasFrame(chatId, frameId), [commands])
+  const getCanvasOverview = useCallback(() => commands.getCanvasOverview(), [commands])
+  const stepCanvasFrame = useCallback((chatId: string | null, frameId: string, direction: 'undo' | 'redo') => commands.stepCanvasFrame(chatId, frameId, direction), [commands])
+  const createCanvasFrame = useCallback((chatId: string | null, requestId: string) => commands.createCanvasFrame(chatId, requestId), [commands])
+  const removeCanvasFrame = useCallback((chatId: string | null, frameId: string) => commands.removeCanvasFrame(chatId, frameId), [commands])
   const saveCanvasFrame = useCallback((edit: CanvasHandEditRequest, requestId: string) => commands.saveCanvasFrame(edit, requestId), [commands])
   const findRepoIcon = useCallback((projectId: string) => commands.findRepoIcon(projectId), [commands])
   const markRoutineRunsRead = useCallback(
@@ -1924,7 +1934,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     getDmFiles,
     getCanvasFrames,
     getCanvasFrame,
+    getCanvasOverview,
     stepCanvasFrame,
+    createCanvasFrame,
+    removeCanvasFrame,
     saveCanvasFrame,
     findRepoIcon,
     markRoutineRunsRead,

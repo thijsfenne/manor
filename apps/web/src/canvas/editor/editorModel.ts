@@ -1,7 +1,8 @@
-import { readStyle, type CanvasLayerTree } from '@manor/canvas'
+import { readStyle, type CanvasLayerTree, type DrawnLayer } from '@manor/canvas'
+import { CANVAS_NEW_FRAME } from '@manor/contracts'
 
-/** What the editor changes: the frame's own style and its layers. */
-export type Draft = { style: string; tree: CanvasLayerTree }
+/** What the editor changes: the frame's name and size, its own style and its layers. */
+export type Draft = { title: string; width: number; height: number; style: string; tree: CanvasLayerTree }
 
 /** The editor's own undo stack. Drafts are immutable, so a step is a pointer, not a copy. */
 export type History = { past: readonly Draft[]; present: Draft; future: readonly Draft[] }
@@ -13,7 +14,8 @@ export const startHistory = (present: Draft): History => ({ past: [], present, f
 
 /** One step the user can take back. The same draft again is no step. */
 export function commit(history: History, next: Draft): History {
-  if (next.tree === history.present.tree && next.style === history.present.style) return history
+  const present = history.present
+  if (next.tree === present.tree && next.style === present.style && next.title === present.title && next.width === present.width && next.height === present.height) return history
   return { past: [...history.past, history.present].slice(-HISTORY_STEPS), present: next, future: [] }
 }
 
@@ -116,10 +118,10 @@ export function alignmentPatch(direction: 'row' | 'column', column: number, row:
 type Rect = { left: number; top: number; width: number; height: number }
 
 /**
- * Where a dragged layer lands among its siblings: before the first one in flow whose middle
+ * Where dragged layers land among their siblings: before the first one in flow whose middle
  * lies past the pointer along the parent's direction, else after the last. `others` are the
- * siblings without the dragged layer, in order; one that is positioned absolutely is not in
- * the flow and is passed over. `index` counts `others`, as `moveLayer` takes it, and `line`
+ * siblings without the dragged layers, in order; one that is positioned absolutely is not in
+ * the flow and is passed over. `index` counts `others`, as `moveLayers` takes it, and `line`
  * is where the drop mark goes, in the rects' own coordinates.
  */
 export function dropTarget(others: readonly { rect: Rect; inFlow: boolean }[], pointer: { x: number; y: number }, direction: 'row' | 'column', reverse = false) {
@@ -195,4 +197,128 @@ export function pinnedSize(declared: ReadonlyMap<string, string>, metrics: { wid
   if (metrics !== null && stretched('width', 'left', 'right')) patch.width = `${Math.round(metrics.width - metrics.extraX)}px`
   if (metrics !== null && stretched('height', 'top', 'bottom')) patch.height = `${Math.round(metrics.height - metrics.extraY)}px`
   return patch
+}
+
+/** A typed frame name as stored, or the previous one when the typed name is empty. */
+export function frameTitle(typed: string, previous: string) {
+  const title = typed.trim().slice(0, CANVAS_NEW_FRAME.titleChars).trim()
+  return title === '' ? previous : title
+}
+
+/** A typed frame side as stored: a whole number of pixels within what a frame may measure. */
+export const frameSide = (value: number) => Math.min(CANVAS_NEW_FRAME.maxSide, Math.max(1, Math.round(value)))
+
+/**
+ * The ids from `anchor` to `to` in the order the layer tree shows its rows, `to` last so it
+ * is the primary. An anchor the rows no longer show starts a new range at `to`.
+ */
+export function rangeSelection(rows: readonly string[], anchor: string | null, to: string) {
+  const from = anchor === null ? -1 : rows.indexOf(anchor)
+  const end = rows.indexOf(to)
+  if (from === -1 || end === -1) return [to]
+  return from <= end ? rows.slice(from, end + 1) : rows.slice(end, from + 1).reverse()
+}
+
+/** A selection with `id` taken out, or added as the primary. */
+export const toggleSelection = (selection: readonly string[], id: string) =>
+  selection.includes(id) ? selection.filter((held) => held !== id) : [...selection, id]
+
+/** The selected ids that no other selected id holds, so a group move shifts each layer once. */
+export function outermost(selection: readonly string[], parentOf: (id: string) => string | null) {
+  const picked = new Set(selection)
+  return selection.filter((id) => {
+    for (let above = parentOf(id); above !== null; above = parentOf(above)) if (picked.has(above)) return false
+    return true
+  })
+}
+
+export type Tool = 'select' | 'hand' | 'frame' | 'rectangle' | 'ellipse' | 'text'
+export type DrawTool = Exclude<Tool, 'select' | 'hand'>
+
+/** How far a press travels before it is a drag, in screen pixels. */
+export const DRAG_THRESHOLD = 4
+
+/** What a press without a drag places; text takes the size of its words. */
+const DEFAULT_SIZE: Record<DrawTool, { width: number; height: number } | null> = {
+  frame: { width: 320, height: 200 },
+  rectangle: { width: 120, height: 120 },
+  ellipse: { width: 120, height: 120 },
+  text: null,
+}
+
+/** A drawn box in its parent's pixels; a null size is left to the content. */
+export type DrawnBox = { left: number; top: number; width: number | null; height: number | null }
+
+/**
+ * A screen point in the pixels of the parent a layer is drawn into: from the parent's
+ * border box on screen, through the zoom, less its border, since an absolute child is
+ * placed from the padding box.
+ */
+export function pointInParent(point: { x: number; y: number }, parent: { left: number; top: number; clientLeft: number; clientTop: number }, zoom: number) {
+  return { x: (point.x - parent.left) / zoom - parent.clientLeft, y: (point.y - parent.top) / zoom - parent.clientTop }
+}
+
+/**
+ * The box a press and its release draw, both in the parent's pixels: corner to corner in any
+ * direction, or the tool's own size from the press when the pointer moved less than the drag
+ * threshold on screen. Dragged text keeps its width and lets its words set the height.
+ */
+export function drawnBox(tool: DrawTool, from: { x: number; y: number }, to: { x: number; y: number }, zoom: number): DrawnBox {
+  const dragged = Math.hypot(to.x - from.x, to.y - from.y) * zoom >= DRAG_THRESHOLD
+  if (!dragged) {
+    const size = DEFAULT_SIZE[tool]
+    return { left: Math.round(from.x), top: Math.round(from.y), width: size?.width ?? null, height: size?.height ?? null }
+  }
+  const left = Math.round(Math.min(from.x, to.x))
+  const top = Math.round(Math.min(from.y, to.y))
+  const width = Math.max(1, Math.round(Math.max(from.x, to.x)) - left)
+  const height = Math.max(1, Math.round(Math.max(from.y, to.y)) - top)
+  return { left, top, width, height: tool === 'text' ? null : height }
+}
+
+const DRAWN: Record<DrawTool, { name: string; style: Record<string, string>; text?: string }> = {
+  frame: { name: 'Frame', style: { 'background-color': 'white', overflow: 'hidden' } },
+  rectangle: { name: 'Rectangle', style: { 'background-color': 'gainsboro' } },
+  ellipse: { name: 'Ellipse', style: { 'background-color': 'gainsboro', 'border-radius': '50%' } },
+  text: { name: 'Text', style: { 'font-size': '16px', color: 'black' }, text: 'Text' },
+}
+
+/** The layer one tool draws in a box, as `insertLayer` takes it. Text without a width stays on one line. */
+export function drawnLayer(tool: DrawTool, box: DrawnBox): DrawnLayer {
+  const { name, style, text } = DRAWN[tool]
+  return {
+    name,
+    ...(text === undefined ? {} : { text }),
+    style: {
+      position: 'absolute',
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      ...(box.width === null ? {} : { width: `${box.width}px` }),
+      ...(box.height === null ? {} : { height: `${box.height}px` }),
+      ...(tool === 'text' && box.width === null ? { 'white-space': 'nowrap' } : {}),
+      ...style,
+    },
+  }
+}
+
+/** A layer under the press point, as the stage reads it from the page. */
+export type ParentCandidate = {
+  id: string
+  /** An element a drawn box may go into: not a text, a picture, a line or part of an SVG. */
+  holder: boolean
+  /** Its computed overflow clips what it holds. */
+  clips: boolean
+  /** It lays its children out as flex or grid. */
+  layout: boolean
+  elementChild: boolean
+  /** It holds words and nothing else. */
+  onlyText: boolean
+}
+
+/**
+ * The layer a box drawn at a point goes into: the innermost candidate that is a container,
+ * else null for the frame itself. `chain` runs from the layer under the point outwards.
+ */
+export function drawParent(chain: readonly ParentCandidate[]) {
+  return chain.find((layer) => layer.holder && !layer.onlyText && (layer.clips || layer.layout || layer.elementChild))?.id ?? null
 }

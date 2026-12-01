@@ -33,6 +33,7 @@ const KnowledgePanel = retryableLazy(() => import('../knowledge/KnowledgePanel')
 const ArtifactsView = retryableLazy(() => import('../artifacts/ArtifactsView').then((module) => module.ArtifactsView))
 const RemindersView = retryableLazy(() => import('../reminders/RemindersView').then((module) => module.RemindersView))
 const MailView = retryableLazy(() => import('../mail/MailView').then((module) => module.MailView))
+const DesignPage = retryableLazy(() => import('../../canvas/DesignPage').then((module) => module.DesignPage))
 
 /** Every rail destination that is not the chat stage. */
 export type DestinationViewId = Exclude<WorkspaceView, 'chat' | 'new-chat' | 'empty-chat'>
@@ -42,7 +43,7 @@ export const isDestinationView = (view: WorkspaceView): view is DestinationViewI
 
 /**
  * The stage when a rail door other than Agents or Sessions is open: Knowledge, the
- * Browser place, Reminders, Artifacts, Usage, Plugins and Scheduled tasks. Each is a
+ * Browser place, Reminders, Artifacts, Design, Usage, Plugins and Scheduled tasks. Each is a
  * page of its own; the chat stage beside them stays with `Workspace`.
  */
 export function DestinationView({
@@ -239,6 +240,9 @@ export function DestinationView({
         onStartChat={onStartChat}
       />
     )
+  }
+  if (view === 'design') {
+    return <DesignPage manor={manor} phone={phone} sidebarCollapsed={sidebarCollapsed} sidebarToggle={sidebarToggle} />
   }
   if (view === 'usage') {
     return (

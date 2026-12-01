@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicateLayer, moveLayer, parentOf, patchStyle, readStyle, sanitizeTree, setLayerStyle, siblingsOf } from './edit'
+import { duplicateLayer, insertLayer, moveLayers, parentOf, patchStyle, readStyle, sanitizeTree, setLayerStyle, siblingsOf } from './edit'
 import { importHtml } from './importHtml'
 import { layerTitle } from './layerName'
 import { parseLayerTree } from './parseLayerTree'
@@ -18,23 +18,49 @@ function childrenOf(tree: CanvasLayerTree, id: string) {
   return layer?.kind === 'element' ? layer.children : undefined
 }
 
-describe('moveLayer', () => {
+describe('moveLayers', () => {
   it('reorders a layer among its siblings and leaves every id as it was', () => {
     const tree = load(ROW)
     expect(childrenOf(tree, 'l1')).toEqual(['l2', 'l4', 'l6'])
-    const moved = moveLayer(tree, 'l2', 2)
+    const moved = moveLayers(tree, ['l2'], 2)
     expect(childrenOf(moved, 'l1')).toEqual(['l4', 'l6', 'l2'])
     expect(Object.keys(moved.layers).sort()).toEqual(Object.keys(tree.layers).sort())
-    expect(childrenOf(moveLayer(tree, 'l6', 0), 'l1')).toEqual(['l6', 'l2', 'l4'])
+    expect(childrenOf(moveLayers(tree, ['l6'], 0), 'l1')).toEqual(['l6', 'l2', 'l4'])
     expect(childrenOf(tree, 'l1')).toEqual(['l2', 'l4', 'l6'])
   })
 
   it('reorders roots, clamps the index, and keeps a tree that parses', () => {
     const tree = load(ROW)
-    expect(moveLayer(tree, 'l8', -4).roots).toEqual(['l8', 'l1'])
-    expect(moveLayer(tree, 'l1', 99).roots).toEqual(['l8', 'l1'])
-    expect(() => parseLayerTree(moveLayer(tree, 'l4', 1))).not.toThrow()
-    expect(() => moveLayer(tree, 'nope', 0)).toThrow('nope does not exist')
+    expect(moveLayers(tree, ['l8'], -4).roots).toEqual(['l8', 'l1'])
+    expect(moveLayers(tree, ['l1'], 99).roots).toEqual(['l8', 'l1'])
+    expect(() => parseLayerTree(moveLayers(tree, ['l4'], 1))).not.toThrow()
+    expect(() => moveLayers(tree, ['nope'], 0)).toThrow('nope does not exist')
+  })
+
+  it('moves several siblings together, in the order they had, to where the first one lands', () => {
+    const tree = load('<div><i>A</i><i>B</i><i>C</i><i>D</i></div><p>after</p>')
+    expect(childrenOf(tree, 'l1')).toEqual(['l2', 'l4', 'l6', 'l8'])
+    // Named last first, apart from each other: they land side by side as they stood.
+    expect(childrenOf(moveLayers(tree, ['l8', 'l2'], 1), 'l1')).toEqual(['l4', 'l2', 'l8', 'l6'])
+    expect(childrenOf(moveLayers(tree, ['l2', 'l4'], 2), 'l1')).toEqual(['l6', 'l8', 'l2', 'l4'])
+    // A layer that is not beside the first one, or is gone, stays out of it.
+    const mixed = moveLayers(tree, ['l6', 'l10', 'l3', 'gone'], 0)
+    expect(childrenOf(mixed, 'l1')).toEqual(['l6', 'l2', 'l4', 'l8'])
+    expect(mixed.roots).toEqual(tree.roots)
+    expect(childrenOf(mixed, 'l2')).toEqual(childrenOf(tree, 'l2'))
+  })
+
+  it('moves words that stand between elements along with them', () => {
+    const tree = load('<div style="display: flex"><span>A</span>Label<span>B</span></div>')
+    expect(childrenOf(tree, 'l1')).toEqual(['l2', 'l4', 'l5'])
+    expect(childrenOf(moveLayers(tree, ['l2', 'l4'], 1), 'l1')).toEqual(['l5', 'l2', 'l4'])
+  })
+
+  it('gives the same tree back when nothing changes place', () => {
+    const tree = load(ROW)
+    expect(moveLayers(tree, ['l2', 'l4'], 0)).toBe(tree)
+    expect(moveLayers(tree, ['l4'], 1)).toBe(tree)
+    expect(moveLayers(tree, [], 3)).toBe(tree)
   })
 })
 
@@ -123,5 +149,56 @@ describe('layerTitle', () => {
     expect(layerTitle(tree, 'l7')).toBe('Drawing')
     expect(layerTitle(tree, 'l8')).toBe('List')
     expect(layerTitle(tree, 'missing')).toBe('')
+  })
+})
+
+describe('insertLayer', () => {
+  const ids = () => {
+    let next = 0
+    return () => `n${(next += 1)}`
+  }
+  const BOX = { position: 'absolute', left: '10px', top: '20px', width: '100px', height: '50px', 'background-color': 'gainsboro' }
+
+  it('adds a drawn box on top of the roots or inside the container it was drawn in', () => {
+    const tree = load(ROW)
+    const top = insertLayer(tree, null, { style: BOX, name: 'Rectangle' }, ids())
+    expect(top.tree.roots).toEqual(['l1', 'l8', 'n1'])
+    expect(top.tree.layers.n1).toEqual({
+      id: 'n1', kind: 'element', tag: 'div', children: [],
+      attrs: { 'data-name': 'Rectangle', style: 'position: absolute; left: 10px; top: 20px; width: 100px; height: 50px; background-color: gainsboro' },
+    })
+    expect(top).toMatchObject({ id: 'n1', text: null, dropped: [] })
+    expect(layerTitle(top.tree, 'n1')).toBe('Rectangle')
+
+    const inside = insertLayer(tree, 'l1', { style: BOX }, ids())
+    expect(childrenOf(inside.tree, 'l1')).toEqual(['l2', 'l4', 'l6', 'n1'])
+    expect(inside.tree.roots).toEqual(tree.roots)
+    expect(parentOf(inside.tree, 'n1')).toBe('l1')
+    expect(childrenOf(tree, 'l1')).toEqual(['l2', 'l4', 'l6'])
+    expect(() => parseLayerTree(inside.tree)).not.toThrow()
+  })
+
+  it('gives a text box its own text layer', () => {
+    const drawn = insertLayer(load(ROW), 'l1', { style: { 'font-size': '16px' }, text: 'Text' }, ids())
+    expect(drawn).toMatchObject({ id: 'n1', text: 'n2' })
+    expect(drawn.tree.layers.n1).toMatchObject({ children: ['n2'], attrs: { style: 'font-size: 16px' } })
+    expect(drawn.tree.layers.n2).toEqual({ id: 'n2', kind: 'text', text: 'Text' })
+  })
+
+  it('keeps only what the allowlists keep and never reuses an id', () => {
+    const drawn = insertLayer(load(ROW), null, { style: { ...BOX, transition: 'all 1s', 'background-image': 'url(https://x.test/a.png)' } }, (() => {
+      const queue = ['l1', 'l2', 'fresh']
+      return () => queue.shift() ?? 'spare'
+    })())
+    expect(drawn.id).toBe('fresh')
+    expect(drawn.tree.layers.fresh).toMatchObject({ attrs: { style: 'position: absolute; left: 10px; top: 20px; width: 100px; height: 50px; background-color: gainsboro' } })
+    expect(drawn.dropped).toHaveLength(2)
+    expect(sanitizeTree(drawn.tree).tree).toEqual(drawn.tree)
+  })
+
+  it('refuses a text layer or a missing layer as the parent', () => {
+    const tree = load(ROW)
+    expect(() => insertLayer(tree, 'l3', { style: BOX })).toThrow('l3 is a text layer and holds no layers')
+    expect(() => insertLayer(tree, 'nope', { style: BOX })).toThrow('nope does not exist')
   })
 })

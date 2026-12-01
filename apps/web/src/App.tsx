@@ -42,7 +42,7 @@ import { BrowserWebviewHost } from './components/BrowserWebviewHost'
 import { lastCreatedProjectId } from './lastProject'
 import { navDestinationOf, sidebarPanelOf, type NavDestination } from './navDestination'
 import type { ScheduleKind } from './routines'
-import { chatOf, emptyThread, isHomeRoom, isProjectThread, roomOf, rowsOf, threadOf } from './state'
+import { chatOf, emptyThread, isHomeRoom, roomOf, rowsOf, threadOf } from './state'
 import { desktopBrowser, openWebsiteInBrowser } from './desktopBrowser'
 import { routeWebsiteLink } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
@@ -316,6 +316,7 @@ function Workspace({
     openReminders,
     openMail,
     openArtifacts,
+    openDesign,
     openBrowser,
     openUsage,
     setChatSettled,
@@ -381,6 +382,7 @@ function Workspace({
     else if (next === 'knowledge') openKnowledge()
     else if (next === 'reminders') openReminders()
     else if (next === 'artifacts') openArtifacts()
+    else if (next === 'design') openDesign()
     else if (next === 'browser') openBrowser()
     else if (next === 'routines') openRoutines()
     else if (next === 'mail') openMail()
@@ -677,7 +679,7 @@ function Workspace({
    */
   const canvasChatKey = [...occupiedChatIds].filter((chatId) => {
     const chat = chatOf(workspace, chatId)
-    return chat !== null && holdsCanvas(chat, isProjectThread(workspace, chatId))
+    return chat !== null && holdsCanvas(chat)
   }).join(' ')
   const getCanvasFrames = manor.getCanvasFrames
   useEffect(() => {
@@ -686,9 +688,9 @@ function Workspace({
   }, [canvasChatKey, status, getCanvasFrames])
 
   /**
-   * A chat's first frame opens its Canvas panel once, beside the pane that shows the chat.
+   * A chat's first frame opens its Design panel once, beside the pane that shows the chat.
    * Closed after that, it stays closed until another first frame. It waits for the list,
-   * which lands a moment after the notice and brings the door.
+   * which lands a moment after the notice, so the panel opens on the new frame.
    */
   const consumeCanvasAttention = manor.consumeCanvasAttention
   const canvasFrames = workspace.canvasFrames

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Files01Icon, Folder01Icon } from '@hugeicons/core-free-icons'
+import { Files01Icon, Folder01Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
 import type { Chat } from '@manor/contracts'
 import { chatRailItems, offersSideChat } from './RightRail'
 
@@ -59,19 +59,24 @@ describe('chatRailItems', () => {
       expect(has('project', { roomSession: true, hasSimulator: false })).toBe(false)
     })
   })
-  describe('the Canvas door', () => {
+  describe('the Design door', () => {
     const doors = (kind: Chat['kind'], extra: Partial<Parameters<typeof chatRailItems>[1]> = {}, routineId: string | null = null) =>
-      chatRailItems({ kind, routineId } as Chat, { ...options, hasSimulator: true, hasCanvas: true, ...extra }).map((item) => item.id)
-    it('comes with the first frame in a direct message', () => {
+      chatRailItems({ kind, routineId } as Chat, { ...options, hasSimulator: true, ...extra }).map((item) => item.id)
+    it('is always in a direct message, before any frame is drawn', () => {
       expect(doors('dm')).toContain('canvas')
-      expect(doors('dm', { hasCanvas: false })).not.toContain('canvas')
     })
     it('sits between Browser and Simulator in a Session, also one its project thread started', () => {
       expect(doors('project')).toEqual(['agents', 'side', 'files', 'knowledge', 'browser', 'canvas', 'simulator'])
       expect(doors('project', { roomSession: true })).toEqual(['agents', 'canvas', 'simulator'])
     })
-    it('is never in a project thread, a routine run, a group or on the phone', () => {
-      expect(doors('project', { projectThread: true })).not.toContain('canvas')
+    it('sits after Browser in a project thread', () => {
+      expect(doors('project', { projectThread: true })).toEqual(['files', 'browser', 'canvas', 'memory'])
+    })
+    it('is labelled Design and drawn as a paint board', () => {
+      const door = chatRailItems({ kind: 'dm', routineId: null } as Chat, options).find((item) => item.id === 'canvas')
+      expect(door).toEqual(expect.objectContaining({ label: 'Design', icon: PaintBoardIcon }))
+    })
+    it('is never in a routine run, a group or on the phone', () => {
       expect(doors('project', {}, 'routine')).not.toContain('canvas')
       expect(doors('group')).not.toContain('canvas')
       expect(doors('dm', { phone: true })).not.toContain('canvas')
@@ -88,7 +93,7 @@ describe('chatRailItems', () => {
     it('is false in a DM, whatever else its rail offers', () => {
       expect(offers('dm')).toBe(false)
       expect(offers('dm', { hasProject: false, hasVault: false, hasBrowser: false })).toBe(false)
-      expect(chatRailItems({ kind: 'dm' } as Chat, options).map((item) => item.id)).toEqual(['files', 'knowledge', 'browser', 'agent'])
+      expect(chatRailItems({ kind: 'dm' } as Chat, options).map((item) => item.id)).toEqual(['files', 'knowledge', 'browser', 'canvas', 'agent'])
     })
     it('gives a DM one door for its agent: memory and scheduled tasks are pages of Agent settings', () => {
       const dm = chatRailItems({ kind: 'dm' } as Chat, options).map((item) => item.label)

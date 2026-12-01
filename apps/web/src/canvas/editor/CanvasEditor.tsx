@@ -1,24 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Cancel01Icon, Cursor01Icon, FitToScreenIcon, Hold04Icon, MinusSignIcon, PlusSignIcon, RedoIcon, UndoIcon } from '@hugeicons/core-free-icons'
-import { duplicateLayer, parentOf, patchStyle, readStyle, removeLayer, setLayerStyle, setLayerText, type CanvasLayerTree } from '@manor/canvas'
-import type { CanvasFrameSummary } from '@manor/contracts'
+import { Cancel01Icon, FitToScreenIcon, Hold04Icon, MinusSignIcon, PlusSignIcon, RedoIcon, UndoIcon } from '@hugeicons/core-free-icons'
+import { duplicateLayer, insertLayer, parentOf, patchStyle, readStyle, removeLayer, setLayerStyle, setLayerText, type CanvasLayerTree } from '@manor/canvas'
 import { IconButton } from '../../components/ui/IconButton'
 import { desktopTitleBarIsInset } from '../../desktopBrowser'
 import { toast } from '../../notices'
-import { EditorStage, clampZoom, zoomAt, type Camera } from './EditorStage'
-import { commit, pinnedSize, redo, startHistory, undo, type Draft, type History } from './editorModel'
-import { Inspector } from './Inspector'
+import { EditorStage, clampZoom, zoomAt, type Camera, type DrawRequest, type Measured } from './EditorStage'
+import { commit, drawnLayer, outermost, pinnedSize, redo, startHistory, undo, toggleSelection, type Draft, type History, type Tool } from './editorModel'
+import { Inspector, type StylePatch } from './Inspector'
 import { LayerTree } from './LayerTree'
-import type { LayerMetrics } from './measure'
 import { createSaveQueue, type SaveState } from './saveQueue'
+import { BAR_TOOLS, Toolbar } from './Toolbar'
 
 const SAVE_LABEL: Record<SaveState, string> = { saved: 'Saved', saving: 'Saving…', unsaved: 'Edited', failed: 'Not saved' }
 
 interface CanvasEditorProps {
-  /** The frame as the panel lists it now; a revision this editor did not save means it changed meanwhile. */
-  frame: CanvasFrameSummary
-  /** The revision the editor opened on, with its style and checked tree. */
+  /** The revision the list names for this frame now; another one than the editor knows means it changed underneath. */
+  revision: number
+  /** The revision the editor opened on, with its name, size, style and checked tree. */
   opened: { revision: number } & Draft
   /** Stores a draft over `baseRevision` as part of one editor opening; resolves with the stored revision. */
   save: (draft: Draft, baseRevision: number, editId: string) => Promise<number>
@@ -33,17 +32,17 @@ interface CanvasEditorProps {
  * Undo; the stored frame catches up after a pause and on close, as one revision per opening,
  * so the panel's Undo and the agent's history stay a step per editing stretch.
  */
-export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasEditorProps) {
-  const [history, setHistory] = useState<History>(() => startHistory({ style: opened.style, tree: opened.tree }))
+export function CanvasEditor({ revision, opened, save, onClose, onReload }: CanvasEditorProps) {
+  const [history, setHistory] = useState<History>(() => startHistory({ title: opened.title, width: opened.width, height: opened.height, style: opened.style, tree: opened.tree }))
   const [preview, setPreview] = useState<Draft | null>(null)
   const [picked, setSelection] = useState<readonly string[]>([])
   const [hovered, setHovered] = useState<string | null>(null)
   const [editingText, setEditingText] = useState<string | null>(null)
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 })
   const [fitRequest, setFitRequest] = useState(0)
-  const [tool, setTool] = useState<'move' | 'hand'>('move')
+  const [tool, setTool] = useState<Tool>('select')
   const [spaceHeld, setSpaceHeld] = useState(false)
-  const [metrics, setMetrics] = useState<LayerMetrics | null>(null)
+  const [measured, setMeasured] = useState<Measured>({ frame: null, layers: new Map() })
   const [saveState, setSaveState] = useState<{ state: SaveState; reason?: string }>({ state: 'saved' })
   const [stale, setStale] = useState(false)
 
@@ -53,8 +52,20 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
   const selection = useMemo(() => picked.filter((id) => Object.hasOwn(tree.layers, id)), [picked, tree])
   const primary = selection.at(-1) ?? null
   const primaryLayer = primary === null ? undefined : tree.layers[primary]
-  // A selected text is styled through the element that holds it.
-  const target = primary === null ? null : primaryLayer?.kind === 'text' ? parentOf(tree, primary) : primary
+  /**
+   * The elements the inspector styles: the selected ones. A selected text is styled through
+   * the element that holds it, but only when no element is selected beside it.
+   */
+  const targets = useMemo(() => {
+    const elements = selection.filter((id) => tree.layers[id]?.kind === 'element')
+    if (elements.length > 0) return elements
+    return [...new Set(selection.flatMap((id) => parentOf(tree, id) ?? []))]
+  }, [selection, tree])
+  const targetMetrics = useMemo(() => {
+    if (targets.length === 0) return measured.frame === null ? null : [measured.frame]
+    const list = targets.flatMap((id) => measured.layers.get(id) ?? [])
+    return list.length === targets.length ? list : null
+  }, [targets, measured])
 
   /**
    * The revision this editor stands on. The answer to a save comes before the list that
@@ -62,8 +73,14 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
    */
   const mine = useRef<ReadonlySet<number>>(new Set([opened.revision]))
   useEffect(() => {
-    if (!mine.current.has(frame.revision)) setStale(true)
-  }, [frame.revision])
+    if (!mine.current.has(revision)) setStale(true)
+  }, [revision])
+
+  // A save that fails after the editor closed names the frame as it was last edited.
+  const latestTitle = useRef(present.title)
+  useEffect(() => {
+    latestTitle.current = present.title
+  }, [present.title])
 
   const mounted = useRef(true)
   const queue = useRef<ReturnType<typeof createSaveQueue> | null>(null)
@@ -80,7 +97,7 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
       },
       onState: (state, reason) => {
         // A save that fails after the editor closed has nowhere else to say so.
-        if (!mounted.current && state === 'failed') toast.error(`${frame.title}: ${reason ?? 'The edited frame was not saved.'}`)
+        if (!mounted.current && state === 'failed') toast.error(`${latestTitle.current}: ${reason ?? 'The edited frame was not saved.'}`)
         setSaveState(reason === undefined ? { state } : { state, reason })
       },
     })
@@ -106,23 +123,20 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
   /** One step of the editor's history, worked out from the frame as it is drawn now. */
   const apply = useCallback((next: Draft) => setHistory((current) => commit(current, next)), [])
 
-  /** Style changes for every selected element, or for the element holding the selected text. */
-  const styleSelected = useCallback((patch: Record<string, string | null>) => {
-    const ids = selection.length > 1
-      ? selection.filter((id) => tree.layers[id]?.kind === 'element')
-      : target === null ? [] : [target]
-    if (ids.length === 0) return
+  /** Style changes for every target, one patch for all or one worked out per target. */
+  const styleSelected = useCallback((patch: StylePatch) => {
+    if (targets.length === 0) return
     const dropped = new Set<string>()
     apply({
       ...present,
-      tree: ids.reduce((next, id) => {
-        const result = setLayerStyle(next, id, patch)
+      tree: targets.reduce((next, id, index) => {
+        const result = setLayerStyle(next, id, typeof patch === 'function' ? patch(index) : patch)
         for (const reason of result.dropped) dropped.add(reason)
         return result.tree
       }, present.tree),
     })
     for (const reason of dropped) toast.error(`Not available in a frame: ${reason}`)
-  }, [selection, target, tree, present, apply])
+  }, [targets, present, apply])
 
   const styleFrame = useCallback((patch: Record<string, string | null>) => {
     const result = patchStyle(present.style, patch)
@@ -130,11 +144,28 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
     for (const reason of result.dropped) toast.error(`Not available in a frame: ${reason}`)
   }, [present, apply])
 
+  /** Draws one layer as one step; the new layer is selected and the tool goes back to Select. Text is typed into at once. */
+  const drawLayer = useCallback(({ tool: drawn, parent, box, relative }: DrawRequest) => {
+    let result: ReturnType<typeof insertLayer>
+    try {
+      const holder = parent !== null && relative ? setLayerStyle(present.tree, parent, { position: 'relative' }).tree : present.tree
+      result = insertLayer(holder, parent, drawnLayer(drawn, box))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The layer could not be drawn.')
+      return
+    }
+    apply({ ...present, tree: result.tree })
+    for (const reason of result.dropped) toast.error(`Not available in a frame: ${reason}`)
+    setSelection([result.id])
+    setTool('select')
+    if (result.text !== null) setEditingText(result.id)
+  }, [present, apply])
+
   const selectLayer = useCallback((id: string | null, additive: boolean) => {
     setSelection((current) => {
       if (id === null) return additive ? current : []
       if (!additive) return current.length === 1 && current[0] === id ? current : [id]
-      return current.includes(id) ? current.filter((held) => held !== id) : [...current, id]
+      return toggleSelection(current, id)
     })
   }, [])
 
@@ -170,22 +201,24 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
   }, [selection, present, apply])
 
   const nudge = useCallback((dx: number, dy: number) => {
-    const moved = selection.filter((id) => {
+    // Of the layers that are placed freely, one inside another that moves rides along, so it is not moved a second time.
+    const moved = outermost(selection.filter((id) => {
       const layer = tree.layers[id]
       const position = layer?.kind === 'element' ? readStyle(layer.attrs.style ?? '').get('position') : undefined
       return position === 'absolute' || position === 'fixed'
-    })
+    }), (id) => parentOf(tree, id))
     if (moved.length === 0) return
     apply({
       ...present,
       tree: moved.reduce((next, id) => {
         const layer = next.layers[id]
         const declared = readStyle(layer?.kind === 'element' ? layer.attrs.style ?? '' : '')
-        const from = (side: 'left' | 'top') => (id === primary && metrics !== null ? metrics[side] : Number.parseFloat(declared.get(side) ?? '') || 0)
-        return setLayerStyle(next, id, { left: `${Math.round(from('left') + dx)}px`, top: `${Math.round(from('top') + dy)}px`, ...pinnedSize(declared, id === primary ? metrics : null) }).tree
+        const metrics = measured.layers.get(id) ?? null
+        const from = (side: 'left' | 'top') => (metrics !== null ? metrics[side] : Number.parseFloat(declared.get(side) ?? '') || 0)
+        return setLayerStyle(next, id, { left: `${Math.round(from('left') + dx)}px`, top: `${Math.round(from('top') + dy)}px`, ...pinnedSize(declared, metrics) }).tree
       }, present.tree),
     })
-  }, [selection, tree, primary, metrics, present, apply])
+  }, [selection, tree, measured, present, apply])
 
   const zoomBy = (factor: number) => {
     const stage = document.querySelector('[data-canvas-editor-stage]')?.getBoundingClientRect()
@@ -210,7 +243,9 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
       const command = event.metaKey || event.ctrlKey
       const key = event.key.toLowerCase()
       let handled = true
-      if (event.key === 'Escape') {
+      const barTool = BAR_TOOLS.find((item) => item.key.toLowerCase() === key)
+      if (event.key === 'Escape' && tool !== 'select') setTool('select')
+      else if (event.key === 'Escape') {
         if (selection.length === 0) close()
         else setSelection(primary === null ? [] : (() => {
           const parent = parentOf(tree, primary)
@@ -224,7 +259,7 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
         const step = event.shiftKey ? 10 : 1
         nudge(event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0, event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0)
       } else if (event.key === ' ') setSpaceHeld(true)
-      else if (!command && key === 'v') setTool('move')
+      else if (!command && !event.altKey && barTool !== undefined) setTool(barTool.tool)
       else if (!command && key === 'h') setTool('hand')
       else if (event.shiftKey && event.code === 'Digit1') setFitRequest((count) => count + 1)
       else if (event.shiftKey && event.code === 'Digit0') setCamera((current) => zoomAt(current, 1 / current.zoom, { x: 0, y: 0 }))
@@ -243,7 +278,7 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
       window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up, true)
     }
-  }, [editingText, selection, primary, tree, close, duplicateSelected, removeSelected, nudge])
+  }, [editingText, tool, selection, primary, tree, close, duplicateSelected, removeSelected, nudge])
 
   const textDone = useCallback((id: string, text: string | null) => {
     setEditingText(null)
@@ -276,6 +311,7 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
   }, [])
 
   const inset = useMemo(() => desktopTitleBarIsInset(), [])
+  const hand = tool === 'hand' || spaceHeld
 
   return createPortal(
     <div
@@ -284,18 +320,18 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
       data-canvas-editor=""
       role="dialog"
       aria-modal="true"
-      aria-label={`Edit ${frame.title}`}
+      aria-label={`Edit ${present.title}`}
       className="fixed inset-0 z-20 grid grid-rows-[38px_minmax(0,1fr)] bg-bg text-text outline-none"
     >
       <header
         className="drag-region flex min-w-0 items-center gap-2 border-b border-line pr-2"
         style={{ paddingLeft: inset ? 'calc(84px / var(--desktop-zoom, 1))' : 12 }}
       >
-        <span className="min-w-0 truncate text-label font-medium">{frame.title}</span>
+        <span className="min-w-0 truncate text-label font-medium">{present.title}</span>
+        <span className="shrink-0 text-meta text-dim tabular-nums">{present.width} × {present.height}</span>
         <span className={`shrink-0 text-meta ${saveState.state === 'failed' ? 'text-danger' : 'text-dim'}`} aria-live="polite">{SAVE_LABEL[saveState.state]}</span>
         <div className="ml-auto flex items-center gap-0.5">
-          <IconButton icon={Cursor01Icon} label="Move (V)" selected={tool === 'move' && !spaceHeld} onClick={() => setTool('move')} />
-          <IconButton icon={Hold04Icon} label="Hand (H, or hold Space)" selected={tool === 'hand' || spaceHeld} onClick={() => setTool('hand')} />
+          <IconButton icon={Hold04Icon} label="Hand (H, or hold Space)" selected={hand} onClick={() => setTool('hand')} />
           <span className="mx-1 h-4 w-px bg-line" />
           <IconButton icon={UndoIcon} label="Undo (⌘Z)" disabled={history.past.length === 0} onClick={() => setHistory(undo)} />
           <IconButton icon={RedoIcon} label="Redo (⇧⌘Z)" disabled={history.future.length === 0} onClick={() => setHistory(redo)} />
@@ -318,31 +354,31 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
       <div className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_272px]">
         <aside className="flex min-h-0 flex-col border-r border-line bg-surface" aria-label="Layers">
           <h2 className="m-0 flex h-9 shrink-0 items-center px-3 text-label font-medium text-muted">Layers</h2>
-          <LayerTree tree={tree} selection={selection} hovered={hovered} onSelect={selectLayer} onHover={setHovered} />
+          <LayerTree tree={tree} selection={selection} hovered={hovered} onSelect={setSelection} onHover={setHovered} />
         </aside>
         <div className="relative grid min-h-0 min-w-0">
           <EditorStage
-            title={frame.title}
-            width={frame.width}
-            height={frame.height}
             present={present}
             preview={preview}
             selection={selection}
             hovered={hovered}
-            hand={tool === 'hand' || spaceHeld}
+            hand={hand}
+            draw={hand || tool === 'select' ? null : tool}
+            onDraw={drawLayer}
             camera={camera}
             onCamera={setCamera}
             onSelect={selectLayer}
             onHover={setHovered}
             onPreview={setPreview}
             onCommit={(draft) => setHistory((current) => commit(current, draft))}
-            onMetrics={setMetrics}
-            measureId={target}
+            onMetrics={setMeasured}
+            measureIds={targets}
             editingText={editingText}
             onEditText={setEditingText}
             onTextDone={textDone}
             fitRequest={fitRequest}
           />
+          <Toolbar tool={hand ? null : tool} onTool={setTool} />
           {stale || saveState.state === 'failed' ? (
             <div role="alert" className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-line bg-raised py-1.5 pr-1.5 pl-3 text-label shadow-popover">
               <span className="text-muted">{saveState.state === 'failed' && saveState.reason !== undefined ? saveState.reason : 'This frame changed since you opened it.'}</span>
@@ -355,12 +391,13 @@ export function CanvasEditor({ frame, opened, save, onClose, onReload }: CanvasE
         <aside className="min-h-0 overflow-y-auto border-l border-line bg-surface" aria-label="Properties">
           <Inspector
             tree={tree}
-            target={target}
-            text={primaryLayer?.kind === 'text' ? primary : null}
-            metrics={metrics}
-            frame={{ width: frame.width, height: frame.height }}
+            targets={targets}
+            text={selection.length === 1 && primaryLayer?.kind === 'text' ? primary : null}
+            metrics={targetMetrics}
+            frame={{ title: present.title, width: present.width, height: present.height }}
             onStyle={styleSelected}
             onFrameStyle={styleFrame}
+            onFrame={(change) => apply({ ...present, ...change })}
             onText={(id, text) => apply({ ...present, tree: setLayerText(present.tree, id, text) })}
           />
         </aside>

@@ -8,6 +8,12 @@ const body = (chatId: string, id: string, revision = 1): ServerMessage =>
 const apply = (state: WorkspaceState, ...messages: ServerMessage[]) =>
   messages.reduce((next, message) => reduce(next, message, 5), state)
 
+const chat = (id: string): Chat => ({
+  id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
+  memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+  settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
+})
+
 describe('canvas frames in the workspace', () => {
   it('keeps the list per chat and the same state for an unchanged list', () => {
     const listed = apply(emptyWorkspace, { type: 'canvas_frames', chatId: 'dm', frames: [summary('a')] })
@@ -36,11 +42,6 @@ describe('canvas frames in the workspace', () => {
   })
 
   it('drops the canvas of a chat that left the directory and keeps the others', () => {
-    const chat = (id: string): Chat => ({
-      id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
-      memberIds: [], agentIds: [], title: id, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
-      settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
-    })
     const held = apply(emptyWorkspace,
       { type: 'canvas_frames', chatId: 'dm', frames: [summary('a')] },
       { type: 'canvas_frames', chatId: 'other', frames: [summary('c')] },
@@ -48,5 +49,25 @@ describe('canvas frames in the workspace', () => {
     const after = apply(held, { type: 'directory', projects: [], chats: [chat('other')], workHandoffs: [] })
     expect(Object.keys(after.canvasFrames)).toEqual(['other'])
     expect(Object.keys(after.canvasBodies)).toEqual(['c'])
+  })
+
+  it('holds the body of a frame without a chat once the overview lists it, across a directory', () => {
+    const loose = { ...summary('free'), chatId: null }
+    const before = apply(emptyWorkspace, { type: 'canvas_frame', chatId: null, frameId: 'free', frame: null })
+    expect(before).toBe(emptyWorkspace)
+    const held = apply(emptyWorkspace,
+      { type: 'canvas_overview', frames: [loose, { ...summary('a'), chatId: 'dm' }] },
+      { type: 'canvas_frame', chatId: null, frameId: 'free', frame: null },
+      body('dm', 'a'),
+      { type: 'directory', projects: [], chats: [chat('dm')], workHandoffs: [] })
+    expect(held.canvasOverview).toEqual([loose, { ...summary('a'), chatId: 'dm' }])
+    expect(held.canvasBodies).toEqual({ free: { chatId: null, frame: null }, a: { chatId: 'dm', frame: expect.anything() } })
+    expect(apply(held, { type: 'canvas_overview', frames: [loose, { ...summary('a'), chatId: 'dm' }] })).toBe(held)
+    expect(apply(held, { type: 'canvas_overview', frames: [loose, { ...summary('a'), chatId: null }] }).canvasOverview?.[1]?.chatId).toBeNull()
+    // A deleted chat takes its frames out of the list of every frame; the one without a chat stays.
+    const without = apply(held, { type: 'directory', projects: [], chats: [], workHandoffs: [] })
+    expect(without.canvasOverview).toEqual([loose])
+    expect(without.canvasBodies).toEqual({ free: { chatId: null, frame: null } })
+    expect(apply(held, { type: 'canvas_overview', frames: [] }).canvasBodies).toEqual({})
   })
 })

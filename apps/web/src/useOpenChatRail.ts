@@ -121,7 +121,6 @@ export function useOpenChatRail({
   const hasRoster = rosterAgents.length > 0
   const hasBrowser = browserBridge !== undefined
   const hasSimulator = workspace.houseSettings?.simulator === true
-  const hasCanvas = open !== null && (workspace.canvasFrames[open.id]?.length ?? 0) > 0
   const { hasHelpers, helpersRunning } = open === null ? { hasHelpers: false, helpersRunning: false } : chatHelperFlags(workspace, thread, open, subagentPath(open.id))
   const railItems: RailItem[] = useMemo(
     () => open === null
@@ -141,9 +140,8 @@ export function useOpenChatRail({
           hasHelpers,
           helpersRunning,
           hasSimulator,
-          hasCanvas,
         }),
-    [open, phone, hasProject, canBrowseFiles, hasVault, hasBrowser, hasRoster, hasRepo, projectThread, canSplit, roomSession, hasHelpers, helpersRunning, hasSimulator, hasCanvas],
+    [open, phone, hasProject, canBrowseFiles, hasVault, hasBrowser, hasRoster, hasRepo, projectThread, canSplit, roomSession, hasHelpers, helpersRunning, hasSimulator],
   )
   /** What this chat shows of what it remembers, see `offeredLayout`. */
   const activeLayout = offeredLayout(rightPanel.layout, offeredPanels(railItems, phone))

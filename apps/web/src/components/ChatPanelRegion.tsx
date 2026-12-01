@@ -578,6 +578,8 @@ export function ChatPanelRegion({
         connected={status === 'live'}
         onAsk={manor.getCanvasFrame}
         onStep={manor.stepCanvasFrame}
+        onCreate={manor.createCanvasFrame}
+        onRemove={manor.removeCanvasFrame}
         onSave={manor.saveCanvasFrame}
         requestEvents={manor.requestEvents}
         onPoint={(quote) => insertQuoteIntoDraft(open.id, { kind: 'layer', ...quote })}

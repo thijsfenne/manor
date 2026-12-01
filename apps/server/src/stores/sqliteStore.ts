@@ -1166,10 +1166,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     loadDocument: (chatId, documentId) => events.loadDocument(chatId, documentId),
     documentIds: (chatId) => events.documentIds(chatId),
     listCanvasFrames: (chatId) => canvas.list(chatId),
+    listAllCanvasFrames: () => canvas.listAll(),
     loadCanvasFrame: (chatId, frameId) => canvas.load(chatId, frameId),
     saveCanvasFrame(chatId, frame, by) {
       // A turn can outlive its chat; a save that lands after the delete would leave rows nothing removes.
-      if (!chats.has(chatId)) throw new Error(`unknown chat ${chatId}`)
+      if (chatId !== null && !chats.has(chatId)) throw new Error(`unknown chat ${chatId}`)
       canvas.save(chatId, frame, by)
       return undefined
     },
@@ -1639,7 +1640,7 @@ const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
-  'listCanvasFrames', 'loadCanvasFrame',
+  'listCanvasFrames', 'listAllCanvasFrames', 'loadCanvasFrame',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',

@@ -30,6 +30,7 @@ export type WorkspaceView =
   | 'reminders'
   | 'mail'
   | 'artifacts'
+  | 'design'
   | 'browser'
   | 'usage'
 

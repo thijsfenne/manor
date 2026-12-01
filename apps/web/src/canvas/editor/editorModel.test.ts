@@ -1,8 +1,11 @@
-import { importHtml } from '@manor/canvas'
+import { importHtml, insertLayer, parentOf, readStyle } from '@manor/canvas'
 import { describe, expect, it } from 'vitest'
-import { alignmentCell, alignmentPatch, commit, dropTarget, readColor, readSizeMode, redo, sizePatch, startHistory, typedHex, undo, type ParentLayout, pinnedSize } from './editorModel'
+import {
+  alignmentCell, alignmentPatch, commit, drawParent, drawnBox, drawnLayer, dropTarget, frameSide, frameTitle, outermost, pinnedSize, pointInParent,
+  rangeSelection, readColor, readSizeMode, redo, sizePatch, startHistory, toggleSelection, typedHex, undo, type ParentCandidate, type ParentLayout,
+} from './editorModel'
 
-const draft = (text: string) => ({ style: '', tree: importHtml(`<p>${text}</p>`).tree })
+const draft = (text: string) => ({ title: 'Home', width: 1280, height: 800, style: '', tree: importHtml(`<p>${text}</p>`).tree })
 
 describe('the editor history', () => {
   it('steps back and forth, and a new change drops what was undone', () => {
@@ -22,6 +25,105 @@ describe('the editor history', () => {
     const a = draft('a')
     const history = startHistory(a)
     expect(commit(history, { ...a })).toBe(history)
+  })
+
+  it('takes a change to any of the five fields as a step', () => {
+    const a = draft('a')
+    const history = startHistory(a)
+    for (const change of [{ title: 'Away' }, { width: 640 }, { height: 480 }, { style: 'background-color: red' }, { tree: draft('b').tree }]) {
+      expect(commit(history, { ...a, ...change }).past, JSON.stringify(Object.keys(change))).toEqual([a])
+    }
+  })
+})
+
+describe('the frame name and size', () => {
+  it('trims a name, keeps the previous one for an empty name, and cuts a long one', () => {
+    expect(frameTitle('  Landing  ', 'Home')).toBe('Landing')
+    expect(frameTitle('   ', 'Home')).toBe('Home')
+    expect(frameTitle('x'.repeat(200), 'Home')).toHaveLength(80)
+  })
+
+  it('keeps a side whole and within what a frame may measure', () => {
+    expect(frameSide(640.4)).toBe(640)
+    expect(frameSide(0)).toBe(1)
+    expect(frameSide(90_000)).toBe(8000)
+  })
+})
+
+describe('selection in the layer tree', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e']
+
+  it('selects the visible rows from the anchor to the pressed one, the pressed one last', () => {
+    expect(rangeSelection(rows, 'b', 'd')).toEqual(['b', 'c', 'd'])
+    expect(rangeSelection(rows, 'd', 'b')).toEqual(['d', 'c', 'b'])
+    expect(rangeSelection(rows, 'c', 'c')).toEqual(['c'])
+    expect(rangeSelection(rows, null, 'c')).toEqual(['c'])
+    // An anchor whose row is folded away or gone starts again at the pressed row.
+    expect(rangeSelection(rows, 'hidden', 'c')).toEqual(['c'])
+  })
+
+  it('toggles one row in or out', () => {
+    expect(toggleSelection(['a', 'b'], 'c')).toEqual(['a', 'b', 'c'])
+    expect(toggleSelection(['a', 'b', 'c'], 'b')).toEqual(['a', 'c'])
+  })
+
+  it('moves a layer once when its holder is selected too', () => {
+    const parents: Record<string, string | null> = { a: null, b: 'a', c: 'b', d: null }
+    expect(outermost(['c', 'a', 'd'], (id) => parents[id] ?? null)).toEqual(['a', 'd'])
+  })
+})
+
+describe('drawing a layer', () => {
+  it('takes the box from two points in any direction', () => {
+    expect(drawnBox('rectangle', { x: 10, y: 20 }, { x: 110, y: 70 }, 1)).toEqual({ left: 10, top: 20, width: 100, height: 50 })
+    expect(drawnBox('rectangle', { x: 110, y: 70 }, { x: 10.4, y: 19.6 }, 1)).toEqual({ left: 10, top: 20, width: 100, height: 50 })
+    expect(drawnBox('text', { x: 0, y: 0 }, { x: 200, y: 40 }, 1)).toEqual({ left: 0, top: 0, width: 200, height: null })
+  })
+
+  it('places the default size on a press that barely moved on screen', () => {
+    expect(drawnBox('frame', { x: 40, y: 30 }, { x: 41, y: 31 }, 1)).toEqual({ left: 40, top: 30, width: 320, height: 200 })
+    expect(drawnBox('ellipse', { x: 5, y: 5 }, { x: 5, y: 5 }, 1)).toEqual({ left: 5, top: 5, width: 120, height: 120 })
+    expect(drawnBox('text', { x: 5, y: 5 }, { x: 6, y: 5 }, 1)).toEqual({ left: 5, top: 5, width: null, height: null })
+    // Ten frame pixels at a tenth of the size is one screen pixel: still a press.
+    expect(drawnBox('rectangle', { x: 0, y: 0 }, { x: 10, y: 0 }, 0.1).width).toBe(120)
+  })
+
+  it('places a point inside its parent through the zoom and the parent border', () => {
+    expect(pointInParent({ x: 300, y: 250 }, { left: 100, top: 50, clientLeft: 2, clientTop: 4 }, 2)).toEqual({ x: 98, y: 96 })
+  })
+
+  it('writes the style each tool draws', () => {
+    expect(drawnLayer('ellipse', { left: 1, top: 2, width: 3, height: 4 })).toEqual({
+      name: 'Ellipse',
+      style: { position: 'absolute', left: '1px', top: '2px', width: '3px', height: '4px', 'background-color': 'gainsboro', 'border-radius': '50%' },
+    })
+    expect(drawnLayer('text', { left: 0, top: 0, width: null, height: null })).toMatchObject({ name: 'Text', text: 'Text', style: { 'white-space': 'nowrap', 'font-size': '16px' } })
+    expect(drawnLayer('text', { left: 0, top: 0, width: 90, height: null }).style).not.toHaveProperty('white-space')
+  })
+
+  const candidate = (id: string, traits: Partial<ParentCandidate> = {}): ParentCandidate => ({ id, holder: true, clips: false, layout: false, elementChild: false, onlyText: false, ...traits })
+
+  it('goes into the innermost container under the press, else into the frame', () => {
+    expect(drawParent([candidate('box'), candidate('card', { clips: true }), candidate('page', { elementChild: true })])).toBe('card')
+    expect(drawParent([candidate('label', { onlyText: true, layout: true }), candidate('row', { layout: true })])).toBe('row')
+    expect(drawParent([candidate('picture', { holder: false, elementChild: true })])).toBeNull()
+    expect(drawParent([candidate('box')])).toBeNull()
+    expect(drawParent([])).toBeNull()
+  })
+
+  it('lands in the chosen parent as its last child, with the drawn style', () => {
+    const { tree } = importHtml('<section style="display: flex"><p>Hello</p></section>')
+    const [section] = tree.roots
+    const paragraph = section === undefined ? undefined : tree.layers[section]
+    const label = paragraph?.kind === 'element' ? paragraph.children[0] : undefined
+    if (section === undefined || label === undefined) throw new Error('fixture')
+    const parent = drawParent([candidate(label, { onlyText: true }), candidate(section, { layout: true, elementChild: true })])
+    const drawn = insertLayer(tree, parent, drawnLayer('rectangle', drawnBox('rectangle', { x: 10, y: 10 }, { x: 10, y: 10 }, 1)))
+    expect(parentOf(drawn.tree, drawn.id)).toBe(section)
+    const layer = drawn.tree.layers[drawn.id]
+    expect(layer?.kind === 'element' && readStyle(layer.attrs.style ?? '').get('width')).toBe('120px')
+    expect(layer?.kind === 'element' && layer.attrs['data-name']).toBe('Rectangle')
+    expect(drawn.dropped).toEqual([])
   })
 })
 

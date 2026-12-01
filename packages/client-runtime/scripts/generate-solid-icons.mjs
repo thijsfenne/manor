@@ -18,9 +18,9 @@ import * as lineIcons from '@hugeicons/core-free-icons'
  * needs help. The output is committed, so nothing at build or run time depends on this.
  */
 const ICONS = [
-  'Archive02Icon', 'ArtboardIcon', 'BookOpen01Icon', 'Brain02Icon', 'BubbleChatQuestionIcon', 'CellsIcon',
+  'Archive02Icon', 'BookOpen01Icon', 'Brain02Icon', 'BubbleChatQuestionIcon', 'CellsIcon',
   'CheckListIcon', 'CheckmarkCircle02Icon', 'Clock01Icon', 'Files01Icon',
-  'FlashIcon', 'Folder01Icon', 'GitCompareIcon', 'Globe02Icon', 'Mail01Icon', 'PuzzleIcon', 'Search01Icon', 'Settings01Icon', 'SmartPhone01Icon', 'StarIcon', 'UserIcon',
+  'FlashIcon', 'Folder01Icon', 'GitCompareIcon', 'Globe02Icon', 'Mail01Icon', 'PaintBoardIcon', 'PuzzleIcon', 'Search01Icon', 'Settings01Icon', 'SmartPhone01Icon', 'StarIcon', 'UserIcon',
 ]
 
 /** Where the rule alone gives the wrong picture. Indexes are the line icon's elements. */
@@ -29,6 +29,14 @@ const RECIPES = {
   Brain02Icon: { append: { 0: 'V21.9948H4.22222Z' }, roles: { 1: 'cut' } },
   // Two pages that share the spine; without a gap the pair fills into one slab.
   BookOpen01Icon: { extraCuts: [{ d: 'M12 5.5V20.5', width: 1.1 }] },
+  // The two paint wells cut at the line weight leave a dot in a ring; cut whole, they read
+  // as holes like the third, smaller one.
+  PaintBoardIcon: {
+    extraCuts: [
+      { d: 'M10.625 8.5A1.125 1.125 0 1 1 8.375 8.5A1.125 1.125 0 1 1 10.625 8.5Z', width: 2.25 },
+      { d: 'M17.625 9.5A1.125 1.125 0 1 1 15.375 9.5A1.125 1.125 0 1 1 17.625 9.5Z', width: 2.25 },
+    ],
+  },
   // A lens filled to the rim reads as a blot. The ring stays, the lens fills inside it,
   // and a gap of one line weight runs evenly between them.
   Search01Icon: { extraCuts: [{ d: 'M17.5 11A6.5 6.5 0 1 1 4.5 11A6.5 6.5 0 1 1 17.5 11Z', width: 1.5 }] },

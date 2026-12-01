@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type RefObject } from 'react'
 import type { Chat } from '@manor/contracts'
-import { ArtboardIcon, Clock01Icon, BookOpen01Icon, BubbleChatQuestionIcon, Files01Icon, Folder01Icon, Globe02Icon, MoreVerticalIcon, SmartPhone01Icon } from '@hugeicons/core-free-icons'
+import { Clock01Icon, BookOpen01Icon, BubbleChatQuestionIcon, Files01Icon, Folder01Icon, Globe02Icon, MoreVerticalIcon, PaintBoardIcon, SmartPhone01Icon } from '@hugeicons/core-free-icons'
 import {
-  ArtboardIcon as ArtboardSolidIcon,
   Clock01Icon as Clock01SolidIcon,
   BookOpen01Icon as BookOpen01SolidIcon,
   BubbleChatQuestionIcon as BubbleChatQuestionSolidIcon,
@@ -10,6 +9,7 @@ import {
   Folder01Icon as Folder01SolidIcon,
   GitCompareIcon as GitCompareSolidIcon,
   Globe02Icon as Globe02SolidIcon,
+  PaintBoardIcon as PaintBoardSolidIcon,
   SmartPhone01Icon as SmartPhone01SolidIcon,
 } from '@manor/client-runtime/solid-icons'
 import { MAX_RIGHT_PANELS, layoutFull, layoutHas, type PanelLayout, type RightPanelId } from '../useRightPanel'
@@ -46,7 +46,7 @@ const ACTIVE_ICON: Record<RightPanelId, RailItem['icon']> = {
   knowledge: BookOpen01SolidIcon,
   browser: Globe02SolidIcon,
   simulator: SmartPhone01SolidIcon,
-  canvas: ArtboardSolidIcon,
+  canvas: PaintBoardSolidIcon,
   memory: Files01SolidIcon,
   diff: GitCompareSolidIcon,
 }
@@ -57,9 +57,9 @@ const ACTIVE_ICON: Record<RightPanelId, RailItem['icon']> = {
  */
 export const chatKindOffersSideChat = (kind: Chat['kind']) => kind !== 'dm'
 
-/** A direct message or a Session can hold a canvas; a project thread and a routine run cannot. */
-export const holdsCanvas = (chat: Chat, projectThread: boolean): boolean =>
-  chat.kind === 'dm' || (chat.kind === 'project' && chat.routineId === null && !projectThread)
+/** A direct message, a Session or a project thread can hold design frames; a routine run cannot. */
+export const holdsCanvas = (chat: Chat): boolean =>
+  chat.kind === 'dm' || (chat.kind === 'project' && chat.routineId === null)
 
 /** What one thread's rail can open. Pair chats have none. */
 export function chatRailItems(
@@ -89,8 +89,6 @@ export function chatRailItems(
     helpersRunning?: boolean
     /** The Settings toggle for the iOS Simulator is on (desktop and web, never the phone). */
     hasSimulator?: boolean
-    /** An agent has drawn at least one frame on this chat's canvas. */
-    hasCanvas?: boolean
   },
 ): RailItem[] {
   if (chat.kind === 'pair') return []
@@ -100,9 +98,9 @@ export function chatRailItems(
   const simulator: RailItem[] = options.hasSimulator === true && !options.phone && chat.kind === 'project' && options.projectThread !== true
     ? [{ id: 'simulator', label: 'Simulator', icon: SmartPhone01Icon }]
     : []
-  // The door comes with the first frame an agent draws.
-  const canvas: RailItem[] = options.hasCanvas === true && !options.phone && holdsCanvas(chat, options.projectThread === true)
-    ? [{ id: 'canvas', label: 'Canvas', icon: ArtboardIcon }]
+  // Always there where frames can be, also before the first one, so a frame can be made from it.
+  const canvas: RailItem[] = !options.phone && holdsCanvas(chat)
+    ? [{ id: 'canvas', label: 'Design', icon: PaintBoardIcon }]
     : []
   if (options.roomSession === true) {
     return [

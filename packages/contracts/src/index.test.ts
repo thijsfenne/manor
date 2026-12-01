@@ -413,6 +413,25 @@ test('a canvas step names one frame and undo or redo', async () => {
   assert.equal(ClientMessageSchema.safeParse({ ...step, chatId: 'c'.repeat(201) }).success, false)
 })
 
+test('a frame may belong to no chat: made, saved, removed and listed with a null chat', async () => {
+  const { ClientMessageSchema, ServerMessageSchema } = await import('./index.js')
+  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_frame', chatId: null, requestId: 'r1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'create_canvas_frame', requestId: 'r1' }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'remove_canvas_frame', chatId: null, frameId: 'frame1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_frame', chatId: null, frameId: 'frame1' }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ type: 'get_canvas_overview' }).success, true)
+  const save = { type: 'save_canvas_frame', chatId: null, frameId: 'frame1', editId: 'e1', baseRevision: 1, style: '', tree: { roots: [] } }
+  assert.equal(ClientMessageSchema.safeParse(save).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ ...save, title: 'Sketch', width: 800, height: 600 }).success, true)
+  assert.equal(ClientMessageSchema.safeParse({ ...save, title: '   ' }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ ...save, width: 8001 }).success, false)
+  assert.equal(ClientMessageSchema.safeParse({ ...save, height: 0 }).success, false)
+  const summary = { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, undo: false, redo: false }
+  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_overview', frames: [{ ...summary, chatId: null }, { ...summary, chatId: 'chat' }] }).success, true)
+  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_overview', frames: [summary] }).success, false)
+  assert.equal(ServerMessageSchema.safeParse({ type: 'canvas_frame_created', chatId: null, frameId: 'frame1', requestId: 'r1' }).success, true)
+})
+
 test('a canvas picture is asked of one window with the frame and answered within its caps', async () => {
   const { CANVAS_PICTURE_MAX_CHARS, ClientMessageSchema, ServerMessageSchema } = await import('./index.js')
   const frame = { id: 'frame1', title: 'Card', width: 400, height: 300, revision: 3, style: '', tree: { roots: [] } }

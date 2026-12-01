@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react'
-import { Cancel01Icon, PencilEdit02Icon, RedoIcon, UndoIcon } from '@hugeicons/core-free-icons'
-import { nameLayer, parseLayerTree, type CanvasLayerTree } from '@manor/canvas'
+import { ArrowLeft01Icon, Cancel01Icon, Delete02Icon, PencilEdit02Icon, PlusSignIcon, RedoIcon, UndoIcon } from '@hugeicons/core-free-icons'
+import { nameLayer } from '@manor/canvas'
 import type { CanvasFrame, CanvasFrameSummary, LayerQuote } from '@manor/contracts'
+import { ConfirmModal } from '../components/Confirm'
+import { Button } from '../components/ui/Button'
 import { IconButton } from '../components/ui/IconButton'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from '../components/ui/dockPanel'
+import { toast } from '../notices'
 import type { RequestEvents } from '../useRequest'
 import type { CanvasHandEditRequest } from '../useWorkspace'
 import { CanvasFrameView } from './CanvasFrameView'
-import { CanvasEditor } from './editor/CanvasEditor'
-import type { Draft } from './editor/editorModel'
+import { FrameEditorHost } from './FrameEditorHost'
+import { canvasRequest } from './canvasRequest'
+import { FramePreview, useFrameBodies, useFrameTree, type FrameBodies } from './frameBodies'
 
-/** How long a save waits for the server's answer before the editor says it was not stored. */
-const SAVE_TIMEOUT_MS = 15_000
+/** A frame named together with the chat it was picked in, so another chat in the same panel starts clean. */
+type Picked = { chatId: string; frameId: string }
 
-type Opened = { revision: number } & Draft
-
-/** One frame under its caption, scaled down to the column and never above its own size. */
-function CanvasFrameItem({ frame, held, available, pointedId, onPoint, onStep, onEdit, connected }: {
+/** One frame on its own, scaled down to the column and never above its own size. */
+function CanvasFrameDetail({ frame, held, available, pointedId, onPoint, onBack, onStep, onEdit, onRemove, connected }: {
   frame: CanvasFrameSummary
   /** The newest answer this client holds: a body that may be a revision behind, null for an unreadable frame, undefined before the first answer. */
   held: CanvasFrame | null | undefined
@@ -25,22 +27,15 @@ function CanvasFrameItem({ frame, held, available, pointedId, onPoint, onStep, o
   pointedId: string | null
   /** A press on a layer with the quote for it, or null for a press on no layer. */
   onPoint: (quote: LayerQuote | null) => void
+  onBack: () => void
   onStep: (direction: 'undo' | 'redo') => void
-  /** Opens the editor on the revision drawn here. */
-  onEdit: (opened: Opened) => void
-  /** Off the server a step cannot be sent, so Undo and Redo wait. */
+  onEdit: () => void
+  onRemove: () => void
+  /** Off the server nothing can be sent, so Undo, Redo, Edit and Remove wait. */
   connected: boolean
 }) {
   const titleId = useId()
-  // Parsed once per body received, which is once per listed revision.
-  const tree = useMemo(() => {
-    if (held === undefined) return undefined
-    try {
-      return held === null ? null : parseLayerTree(held.tree)
-    } catch {
-      return null
-    }
-  }, [held])
+  const tree = useFrameTree(held)
   const scale = available > 0 ? Math.min(1, available / frame.width) : 0
   const point = (layerId: string | null) => {
     // Between a new listing and its body the frame still shows the version before; a press then would quote that one.
@@ -49,30 +44,22 @@ function CanvasFrameItem({ frame, held, available, pointedId, onPoint, onStep, o
     onPoint(layerId === null || name === undefined ? null : { frameId: frame.id, layerId, frameTitle: frame.title.slice(0, 200), ...name })
   }
   return (
-    <li className="flex min-w-0 flex-col gap-1.5">
-      <div className="flex min-w-0 items-baseline gap-2">
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 items-center gap-2">
+        <IconButton icon={ArrowLeft01Icon} iconSize={14} size={24} label="All frames" className="-ml-1 shrink-0" onClick={onBack} />
         <span id={titleId} className="min-w-0 truncate text-label font-medium text-text">{frame.title}</span>
         <span className="shrink-0 text-label text-dim">{frame.width} × {frame.height}</span>
-        {/* The negative margin keeps the caption's height; Undo and Redo only once a frame has a second version. */}
-        <div className="-my-1 ml-auto flex shrink-0 gap-0.5 self-center">
+        <div className="ml-auto flex shrink-0 gap-0.5">
+          {/* Undo and Redo only once a frame has a second version. */}
           {frame.undo || frame.redo ? (
             <>
               <IconButton icon={UndoIcon} iconSize={14} size={24} label="Undo" aria-describedby={titleId} disabled={!connected || !frame.undo} onClick={() => onStep('undo')} />
               <IconButton icon={RedoIcon} iconSize={14} size={24} label="Redo" aria-describedby={titleId} disabled={!connected || !frame.redo} onClick={() => onStep('redo')} />
             </>
           ) : null}
-          <IconButton
-            icon={PencilEdit02Icon}
-            iconSize={14}
-            size={24}
-            label="Edit"
-            aria-describedby={titleId}
-            // Only the listed revision, drawn: editing one a step behind would be refused on the first save.
-            disabled={!connected || !held || !tree || held.revision !== frame.revision}
-            onClick={() => {
-              if (held && tree && held.revision === frame.revision) onEdit({ revision: held.revision, style: held.style, tree })
-            }}
-          />
+          {/* The editor opens once the listed revision's body is here; an unreadable frame has nothing to edit. */}
+          <IconButton icon={PencilEdit02Icon} iconSize={14} size={24} label="Edit" aria-describedby={titleId} disabled={!connected || held === null || tree === null} onClick={onEdit} />
+          <IconButton icon={Delete02Icon} iconSize={14} size={24} label="Remove frame" aria-describedby={titleId} disabled={!connected} onClick={onRemove} />
         </div>
       </div>
       {/* The agent's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme. */}
@@ -85,20 +72,25 @@ function CanvasFrameItem({ frame, held, available, pointedId, onPoint, onStep, o
           </div>
         )}
       </div>
-    </li>
+    </div>
   )
 }
 
 interface CanvasPanelProps {
   chatId: string
+  /** This chat's frames, oldest first, as the server lists them. */
   frames: readonly CanvasFrameSummary[]
   /** Every body this client holds, keyed by frame id. */
-  bodies: Readonly<Record<string, { chatId: string; frame: CanvasFrame | null }>>
+  bodies: FrameBodies
   connected: boolean
   /** Asks for one frame's body; the answer lands in `bodies`. */
-  onAsk: (chatId: string, frameId: string) => boolean
+  onAsk: (chatId: string | null, frameId: string) => boolean
   /** Undo or Redo of one frame. Nothing changes here until the pushed list moves the frame. */
-  onStep: (chatId: string, frameId: string, direction: 'undo' | 'redo') => void
+  onStep: (chatId: string | null, frameId: string, direction: 'undo' | 'redo') => void
+  /** Makes an empty frame in this chat; the new frame's id comes on `requestEvents` under the request id. */
+  onCreate: (chatId: string, requestId: string) => boolean
+  /** Removes one frame; the pushed list then leaves it out. */
+  onRemove: (chatId: string, frameId: string) => boolean
   /** A layer the user pressed, to be quoted in this chat's composer. */
   onPoint: (quote: LayerQuote) => void
   /** Stores a frame edited by hand; the answer comes on `requestEvents` under the request id. */
@@ -113,17 +105,15 @@ interface CanvasPanelProps {
 }
 
 /**
- * The design frames an agent drew in this chat, stacked in the order they were made. The
- * list is pushed after every canvas write and every Undo or Redo; a body is asked for once
- * per listed revision, and again after a reconnect, since an answer in flight then may never
- * arrive. One body is asked for at a time: a body can be a megabyte, and the server drops a
- * client whose unsent answers pile up.
+ * This chat's design frames, newest first, and one of them on its own once it is picked.
+ * The list is pushed after every canvas write and every Undo or Redo; the bodies of all
+ * the chat's frames are kept, one request at a time, see `useFrameBodies`.
  */
-export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, onPoint, onSave, requestEvents, width, overlay = false, revealed = true, resizing, resizeProps, onClose }: CanvasPanelProps) {
-  const column = useRef<HTMLUListElement>(null)
+export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, onCreate, onRemove, onPoint, onSave, requestEvents, width, overlay = false, revealed = true, resizing, resizeProps, onClose }: CanvasPanelProps) {
+  const body = useRef<HTMLDivElement>(null)
   const [available, setAvailable] = useState(0)
   useLayoutEffect(() => {
-    const element = column.current
+    const element = body.current
     if (!element) return
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setAvailable(entry.contentRect.width)
@@ -132,31 +122,17 @@ export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, 
     return () => observer.disconnect()
   }, [])
 
-  /**
-   * The listed summary each frame's last request was for. Every list that changes brings new
-   * summaries, so a frame that went back to a revision it was asked for before, after an
-   * Undo, is asked for again; a list that did not change asks nothing.
-   */
-  const asked = useRef(new Map<string, CanvasFrameSummary>())
-  /** The one request on its way, with the answer held when it left; a different one means it was answered. */
-  const waiting = useRef<{ frameId: string; before: (typeof bodies)[string] | undefined } | null>(null)
-  useEffect(() => {
-    if (!connected) {
-      asked.current.clear()
-      waiting.current = null
-      return
-    }
-    const sent = waiting.current
-    if (sent !== null && bodies[sent.frameId] === sent.before && frames.some((frame) => frame.id === sent.frameId)) return
-    waiting.current = null
-    for (const frame of frames) {
-      if (bodies[frame.id]?.frame?.revision === frame.revision || asked.current.get(frame.id) === frame) continue
-      if (!onAsk(chatId, frame.id)) return
-      asked.current.set(frame.id, frame)
-      waiting.current = { frameId: frame.id, before: bodies[frame.id] }
-      return
-    }
-  }, [chatId, frames, bodies, connected, onAsk])
+  const wanted = useMemo(() => frames.map((frame) => ({ chatId, frame })), [chatId, frames])
+  useFrameBodies(wanted, bodies, connected, onAsk)
+  const newestFirst = useMemo(() => [...frames].reverse(), [frames])
+
+  // A frame that leaves the list, removed here or elsewhere, takes the panel back to the list.
+  const [shown, setShown] = useState<Picked | null>(null)
+  const shownFrame = shown?.chatId === chatId ? frames.find((frame) => frame.id === shown.frameId) : undefined
+  const [editing, setEditing] = useState<Picked | null>(null)
+  const editedId = editing?.chatId === chatId ? editing.frameId : null
+  const closeEditor = useCallback(() => setEditing(null), [])
+  const [removing, setRemoving] = useState<Picked & { title: string } | null>(null)
 
   // Kept with its chat, so another chat in the same panel starts with nothing outlined.
   const [pointed, setPointed] = useState<{ chatId: string; frameId: string; layerId: string } | null>(null)
@@ -165,56 +141,31 @@ export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, 
     if (quote !== null) onPoint(quote)
   }
 
-  /**
-   * The frame open in the editor, kept with its chat. `opened` is null while the editor
-   * waits for the newest revision's body after Load latest; `session` remounts it then.
-   */
-  const [editing, setEditing] = useState<{ chatId: string; frameId: string; opened: Opened | null; session: number } | null>(null)
-  const editedFrame = editing?.chatId === chatId ? frames.find((frame) => frame.id === editing.frameId) : undefined
-  const editedBody = editedFrame === undefined ? undefined : bodies[editedFrame.id]?.frame
-  useEffect(() => {
-    if (editing === null || editing.opened !== null || editedFrame === undefined || editedBody?.revision !== editedFrame.revision) return
-    try {
-      const tree: CanvasLayerTree = parseLayerTree(editedBody.tree)
-      setEditing({ ...editing, opened: { revision: editedBody.revision, style: editedBody.style, tree } })
-    } catch {
-      setEditing(null)
-    }
-  }, [editing, editedFrame, editedBody])
+  // A new frame is shown here and opened in the editor at once, which waits until it is listed.
+  const [creating, setCreating] = useState(false)
+  const create = () => {
+    setCreating(true)
+    canvasRequest(
+      requestEvents,
+      (requestId) => onCreate(chatId, requestId),
+      (response) => (response.type === 'canvas_frame_created' ? response.frameId : undefined),
+      { unanswered: 'The server did not answer. The frame may not have been made.', offline: 'Not connected. No frame was made.' },
+    ).then((frameId) => {
+      setShown({ chatId, frameId })
+      setEditing({ chatId, frameId })
+    }, (error: unknown) => {
+      toast.error('Could not make a frame', error instanceof Error ? error.message : undefined)
+    }).finally(() => setCreating(false))
+  }
+  const canCreate = connected && !creating
 
-  const save = useCallback((frameId: string) => (draft: Draft, baseRevision: number, editId: string) => new Promise<number>((resolve, reject) => {
-    const requestId = crypto.randomUUID()
-    const settle = () => {
-      stop()
-      clearTimeout(timer)
-    }
-    const stop = requestEvents.subscribe((response) => {
-      if (response.requestId !== requestId) return undefined
-      settle()
-      if (response.type === 'canvas_frame_saved') resolve(response.revision)
-      else if (response.type === 'notice') {
-        reject(new Error(response.text))
-        // The editor shows the reason where the edit was made.
-        return true
-      }
-      return undefined
-    })
-    const timer = setTimeout(() => {
-      stop()
-      reject(new Error('The server did not answer. Your latest edits may not be saved.'))
-    }, SAVE_TIMEOUT_MS)
-    if (!onSave({ chatId, frameId, editId, baseRevision, style: draft.style, tree: draft.tree }, requestId)) {
-      settle()
-      reject(new Error('Not connected. Your latest edits were not saved.'))
-    }
-  }), [chatId, onSave, requestEvents])
-
-  // A frame drawn while the panel is open lands at the end of the column, so it is brought into view.
+  // A frame drawn while the panel is open lands at the top of the list, so it is brought into view.
+  const list = useRef<HTMLUListElement>(null)
   const seen = useRef({ chatId, frames })
   useEffect(() => {
     const last = frames.at(-1)
     const added = last !== undefined && seen.current.chatId === chatId && !seen.current.frames.some((frame) => frame.id === last.id)
-    if (added) column.current?.lastElementChild?.scrollIntoView({ block: 'nearest' })
+    if (added) list.current?.firstElementChild?.scrollIntoView({ block: 'nearest' })
     seen.current = { chatId, frames }
   }, [chatId, frames])
 
@@ -223,7 +174,7 @@ export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, 
       style={{ '--side-width': `${width}px` } as CSSProperties}
       data-open={overlay ? revealed : undefined}
       className={`grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] ${DOCK_PANEL_SHELL} ${dockPanelLayoutClass('w-[calc(var(--side-width)-8px)]', false, overlay)}`}
-      aria-label="Canvas"
+      aria-label="Design"
     >
       <div
         {...resizeProps}
@@ -235,37 +186,74 @@ export function CanvasPanel({ chatId, frames, bodies, connected, onAsk, onStep, 
           }`}
         />
       </div>
-      <div className="flex h-11 min-w-0 items-center justify-between gap-2 border-b border-line px-3.5 pr-2">
-        <h2 className="m-0 text-label font-medium text-muted">Canvas</h2>
-        <IconButton icon={Cancel01Icon} label="Hide canvas" onClick={onClose} />
+      <div className="flex h-11 min-w-0 items-center gap-1 border-b border-line px-3.5 pr-2">
+        <h2 className="m-0 mr-auto text-label font-medium text-muted">Design</h2>
+        <IconButton icon={PlusSignIcon} label="New frame" disabled={!canCreate} onClick={create} />
+        <IconButton icon={Cancel01Icon} label="Hide design" onClick={onClose} />
       </div>
-      <ul ref={column} className="m-0 flex min-h-0 list-none flex-col gap-5 overflow-y-auto p-3.5">
-        {frames.length === 0 ? (
-          <li className="text-dim">No frames on this canvas.</li>
-        ) : frames.map((frame) => (
-          <CanvasFrameItem
-            key={frame.id}
-            frame={frame}
-            held={bodies[frame.id]?.frame}
+      <div ref={body} className="min-h-0 overflow-y-auto p-3.5">
+        {shownFrame !== undefined ? (
+          <CanvasFrameDetail
+            key={shownFrame.id}
+            frame={shownFrame}
+            held={bodies[shownFrame.id]?.frame}
             available={available}
-            pointedId={pointed?.chatId === chatId && pointed.frameId === frame.id ? pointed.layerId : null}
+            pointedId={pointed?.chatId === chatId && pointed.frameId === shownFrame.id ? pointed.layerId : null}
             onPoint={pointAt}
-            onStep={(direction) => onStep(chatId, frame.id, direction)}
-            onEdit={(opened) => setEditing({ chatId, frameId: frame.id, opened, session: (editing?.session ?? 0) + 1 })}
+            onBack={() => setShown(null)}
+            onStep={(direction) => onStep(chatId, shownFrame.id, direction)}
+            onEdit={() => setEditing({ chatId, frameId: shownFrame.id })}
+            onRemove={() => setRemoving({ chatId, frameId: shownFrame.id, title: shownFrame.title })}
             connected={connected}
           />
-        ))}
-      </ul>
-      {editing?.opened && editedFrame !== undefined ? (
-        <CanvasEditor
-          key={editing.session}
-          frame={editedFrame}
-          opened={editing.opened}
-          save={save(editedFrame.id)}
-          onClose={() => setEditing(null)}
-          onReload={() => setEditing({ ...editing, opened: null, session: editing.session + 1 })}
+        ) : frames.length === 0 ? (
+          <div className="flex flex-col items-start gap-3">
+            <p className="m-0 text-dim">No frames yet.</p>
+            <Button size="small" disabled={!canCreate} onClick={create}>New frame</Button>
+          </div>
+        ) : (
+          <ul ref={list} className="m-0 flex list-none flex-col gap-1 p-0">
+            {newestFirst.map((frame) => (
+              <li key={frame.id} className="min-w-0">
+                <button
+                  type="button"
+                  className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent p-1.5 text-left [font:inherit] hover:bg-surface-2"
+                  onClick={() => setShown({ chatId, frameId: frame.id })}
+                >
+                  <FramePreview frame={frame} held={bodies[frame.id]?.frame} width={96} height={64} />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-label font-medium text-text">{frame.title}</span>
+                    <span className="text-label text-dim">{frame.width} × {frame.height}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {editedId === null ? null : (
+        <FrameEditorHost
+          key={editedId}
+          chatId={chatId}
+          frameId={editedId}
+          frame={frames.find((frame) => frame.id === editedId)}
+          held={bodies[editedId]?.frame}
+          onSave={onSave}
+          requestEvents={requestEvents}
+          onClose={closeEditor}
         />
-      ) : null}
+      )}
+      {removing === null ? null : (
+        <ConfirmModal
+          title={`Remove ${removing.title}?`}
+          confirmLabel="Remove"
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            setRemoving(null)
+            if (!onRemove(removing.chatId, removing.frameId)) toast.error('Not connected', 'The frame was not removed.')
+          }}
+        />
+      )}
     </aside>
   )
 }

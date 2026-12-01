@@ -76,7 +76,7 @@ describe('the canvas tools on a turn', () => {
     expect(attached).not.toContain('mcp_old_canvas')
   })
 
-  it('stay out of a side chat, a project thread turn and an unattended run', async () => {
+  it('are offered to a project thread turn, and stay out of a side chat and an unattended run', async () => {
     const h = await harness({ canvas: true })
     const side = await h.store.sideChatFor(h.chatId)
     await h.orchestrator.submitUserMessage(side.id, 'What does this mean?')
@@ -94,7 +94,7 @@ describe('the canvas tools on a turn', () => {
 
     // The routine fire declares no outcome under the mock, so it gets its one nudge turn as well.
     expect(h.seen.map((input) => input.threadId)).toEqual([side.id, thread.id, dm.id, dm.id])
-    expect(h.seen.some((_, index) => h.hasCanvas(index))).toBe(false)
-    expect(h.issued).toEqual([])
+    expect(h.seen.map((_, index) => h.hasCanvas(index))).toEqual([false, true, false, false])
+    expect(h.issued.map((entry) => entry.chatId)).toEqual([thread.id])
   })
 })

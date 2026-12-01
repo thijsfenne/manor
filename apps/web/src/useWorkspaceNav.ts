@@ -48,6 +48,7 @@ export function locationOf(
     case 'reminders':
     case 'mail':
     case 'artifacts':
+    case 'design':
     case 'browser':
     case 'usage':
       return { kind: activeView }
@@ -371,6 +372,12 @@ export function useWorkspaceNav({
     listMyMindObjects()
   }, [leaveStage, listMyMindObjects])
 
+  // The page asks for its own overview as it mounts.
+  const openDesign = useCallback(() => {
+    leaveStage()
+    setActiveView('design')
+  }, [leaveStage])
+
   // The view asks for its own report as it mounts, for the window it shows.
   const openUsage = useCallback(() => {
     leaveStage()
@@ -505,6 +512,9 @@ export function useWorkspaceNav({
         case 'artifacts':
           openArtifacts()
           return
+        case 'design':
+          openDesign()
+          return
         case 'browser':
           openBrowser()
           return
@@ -526,6 +536,7 @@ export function useWorkspaceNav({
       openReminders,
       openMail,
       openArtifacts,
+      openDesign,
       openBrowser,
       openUsage,
     ],
@@ -639,6 +650,7 @@ export function useWorkspaceNav({
     openReminders,
     openMail,
     openArtifacts,
+    openDesign,
     openBrowser,
     openUsage,
     setChatSettled,

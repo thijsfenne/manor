@@ -8,6 +8,7 @@ import {
   CheckListIcon,
   Globe02Icon,
   Mail01Icon,
+  PaintBoardIcon,
   PuzzleIcon,
 } from '@hugeicons/core-free-icons'
 import {
@@ -18,6 +19,7 @@ import {
   CheckListIcon as CheckListSolidIcon,
   Globe02Icon as Globe02SolidIcon,
   Mail01Icon as Mail01SolidIcon,
+  PaintBoardIcon as PaintBoardSolidIcon,
   PuzzleIcon as PuzzleSolidIcon,
 } from '@manor/client-runtime/solid-icons'
 import type { AgentConfig, ProviderConnection, ProviderUpdate, ProviderUsage } from '@manor/contracts'
@@ -54,6 +56,7 @@ const DOORS: RailDoor[] = [
   { id: 'knowledge', label: 'Knowledge', icon: BookOpen01Icon, activeIcon: BookOpen01SolidIcon },
   { id: 'reminders', label: 'Reminders', icon: CheckListIcon, activeIcon: CheckListSolidIcon },
   { id: 'artifacts', label: 'Artifacts', icon: Archive02Icon, activeIcon: Archive02SolidIcon },
+  { id: 'design', label: 'Design', icon: PaintBoardIcon, activeIcon: PaintBoardSolidIcon },
   { id: 'routines', label: 'Scheduled tasks', icon: Clock01Icon, activeIcon: Clock01SolidIcon },
   { id: 'plugins', label: 'Plugins', icon: PuzzleIcon, activeIcon: PuzzleSolidIcon },
 ]
@@ -170,7 +173,9 @@ function NavRailDoors({
       (door.id !== 'reminders' || hasReminders) &&
       (door.id !== 'artifacts' || hasArtifacts) &&
       (door.id !== 'browser' || hasBrowser) &&
-      (door.id !== 'mail' || hasMail),
+      (door.id !== 'mail' || hasMail) &&
+      // Design is a desktop page; the phone layout leaves its door out.
+      (door.id !== 'design' || !mobile),
   )
   const size = mobile ? 44 : 36
   const reduceMotion = useReducedMotion() ?? false

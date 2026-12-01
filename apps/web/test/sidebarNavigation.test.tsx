@@ -87,13 +87,17 @@ const renderRail = (extra: Partial<ComponentProps<typeof NavRail>> = {}) =>
   )
 
 describe('navigation rail', () => {
-  it('lists the eight destinations in order, Agents first and Sessions apart', () => {
+  it('lists the nine destinations in order, Agents first and Sessions apart', () => {
     const html = renderRail()
-    const order = ['Agents', 'Sessions', 'Browser', 'Knowledge', 'Reminders', 'Artifacts', 'Scheduled tasks', 'Plugins']
+    const order = ['Agents', 'Sessions', 'Browser', 'Knowledge', 'Reminders', 'Artifacts', 'Design', 'Scheduled tasks', 'Plugins']
       .map((label) => html.indexOf(`aria-label="${label}"`))
     expect(order.every((at) => at >= 0)).toBe(true)
     expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(html.split('aria-label="Agents"').length - 1).toBe(1)
+  })
+
+  it('leaves Design off the phone', () => {
+    expect(renderRail({ mobile: true })).not.toContain('aria-label="Design"')
   })
 
   it('marks exactly one door as the current place', () => {
@@ -188,10 +192,14 @@ describe('navigation destination', () => {
     expect(navDestinationOf('usage', null, 'chats')).toBeNull()
   })
 
+  it('lights Design while its page is open', () => {
+    expect(navDestinationOf('design', null, 'inbox')).toBe('design')
+  })
+
   it('gives a sidebar only to the destinations with a list', () => {
     const listed = ['work', 'chats', 'knowledge'] as const
     expect(listed.map((d) => sidebarPanelOf(d))).toEqual([...listed])
-    for (const d of ['artifacts', 'browser', 'plugins', 'routines'] as const) expect(sidebarPanelOf(d)).toBeNull()
+    for (const d of ['artifacts', 'design', 'browser', 'plugins', 'routines'] as const) expect(sidebarPanelOf(d)).toBeNull()
     expect(sidebarPanelOf(null)).toBeNull()
   })
 })
@@ -502,6 +510,14 @@ describe('workspace startup navigation', () => {
     renderInput()
     expect(nav.activeView).toBe(location.kind)
     expect(input[request]).toHaveBeenCalledTimes(1)
+    expect(input.openChatOnServer).not.toHaveBeenCalled()
+  })
+
+  it('restores the Design page after a reload', () => {
+    writeReloadLocation({ location: { kind: 'design' }, sidebarView: 'inbox' })
+    input = { ...input, hasDirectory: true, hasRoster: true }
+    renderInput()
+    expect(nav.activeView).toBe('design')
     expect(input.openChatOnServer).not.toHaveBeenCalled()
   })
 

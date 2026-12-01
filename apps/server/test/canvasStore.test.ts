@@ -171,4 +171,74 @@ describe('canvas frames in SQLite', () => {
     expect(await reopened.listCanvasFrames(chat.id)).toEqual([expect.objectContaining({ id: 'f1', title: 'Frame f1' })])
     expect((await reopened.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('kept')
   })
+
+  it('holds a frame without a chat apart from every chat, through a restart', async () => {
+    const { store, filename, chat } = await fixture()
+    await store.saveCanvasFrame(null, frame('loose', 'one'), by('t1'))
+    await store.saveCanvasFrame(chat.id, frame('f1', 'mine'), by('t1'))
+    expect((await store.listCanvasFrames(null)).map((summary) => summary.id)).toEqual(['loose'])
+    expect((await store.listCanvasFrames(chat.id)).map((summary) => summary.id)).toEqual(['f1'])
+    expect(await store.loadCanvasFrame(chat.id, 'loose')).toBeUndefined()
+    expect(await store.loadCanvasFrame(null, 'f1')).toBeUndefined()
+    await expect(store.saveCanvasFrame(chat.id, frame('loose', 'theirs'), by('t2'))).rejects.toThrow('Frame loose is not on this canvas.')
+    expect(await store.removeCanvasFrame(chat.id, 'loose')).toBe(false)
+
+    await store.saveCanvasFrame(null, frame('loose', 'two'), by('t2'))
+    expect(await store.stepCanvasFrame(chat.id, 'loose', 'undo')).toBe(false)
+    expect(await store.stepCanvasFrame(null, 'loose', 'undo')).toBe(true)
+    expect((await store.loadCanvasFrame(null, 'loose'))?.body).toBe('one')
+
+    await store.deleteChat(chat.id)
+    store.close()
+    const reopened = createSqliteStore({ filename })
+    opened.push(reopened)
+    expect(await reopened.listAllCanvasFrames()).toEqual([expect.objectContaining({ id: 'loose', chatId: null, undo: false, redo: true })])
+    expect(await reopened.removeCanvasFrame(null, 'loose')).toBe(true)
+    expect(await reopened.listAllCanvasFrames()).toEqual([])
+  })
+
+  it('lists every live frame with its chat, newest first', async () => {
+    const { store, chat } = await fixture()
+    await store.saveCanvasFrame(chat.id, frame('first'), by('t1'))
+    await store.saveCanvasFrame(null, frame('second'), by('t1'))
+    await store.saveCanvasFrame(chat.id, frame('third'), by('t1'))
+    await store.saveCanvasFrame(chat.id, frame('gone'), by('t1'))
+    await store.removeCanvasFrame(chat.id, 'gone')
+    expect((await store.listAllCanvasFrames()).map(({ id, chatId }) => ({ id, chatId }))).toEqual([
+      { id: 'third', chatId: chat.id }, { id: 'second', chatId: null }, { id: 'first', chatId: chat.id },
+    ])
+  })
+
+  it('holds more frames without a chat than one chat may, up to their own limit', async () => {
+    const { store } = await fixture()
+    for (let index = 0; index < 200; index += 1) await store.saveCanvasFrame(null, frame(`f${index}`), by('t1'))
+    expect(await store.listCanvasFrames(null)).toHaveLength(200)
+    await expect(store.saveCanvasFrame(null, frame('over'), by('t1'))).rejects.toThrow(/200/)
+    // A frame that is already there still saves, and a removed one frees its place.
+    await store.saveCanvasFrame(null, frame('f0', 'again'), by('t2'))
+    await store.removeCanvasFrame(null, 'f1')
+    await store.saveCanvasFrame(null, frame('over'), by('t1'))
+    expect(await store.listCanvasFrames(null)).toHaveLength(200)
+  })
+
+  it('keeps the frames of a store from before a frame could go without a chat', async () => {
+    const { store, filename, chat } = await fixture()
+    await store.saveCanvasFrame(chat.id, frame('f1', 'one'), by('t1'))
+    await store.saveCanvasFrame(chat.id, frame('f2', 'two'), by('t1'))
+    await store.saveCanvasFrame(chat.id, frame('f1', 'three'), by('t2'))
+    await store.stepCanvasFrame(chat.id, 'f1', 'undo')
+    // The table as migration 020 made it.
+    store.db.exec(`ALTER TABLE canvas_frames RENAME TO held;
+      CREATE TABLE canvas_frames (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, created_at TEXT NOT NULL, removed_at TEXT, head_seq INTEGER);
+      INSERT INTO canvas_frames SELECT id, chat_id, created_at, removed_at, head_seq FROM held ORDER BY rowid;
+      DROP TABLE held;
+      PRAGMA user_version = 20`)
+    store.close()
+    const migrated = createSqliteStore({ filename })
+    opened.push(migrated)
+    expect((await migrated.listCanvasFrames(chat.id)).map(({ id, redo }) => ({ id, redo }))).toEqual([{ id: 'f1', redo: true }, { id: 'f2', redo: false }])
+    expect((await migrated.loadCanvasFrame(chat.id, 'f1'))?.body).toBe('one')
+    await migrated.saveCanvasFrame(null, frame('loose'), by('t1'))
+    expect((await migrated.listAllCanvasFrames()).map((summary) => summary.id)).toEqual(['loose', 'f2', 'f1'])
+  })
 })

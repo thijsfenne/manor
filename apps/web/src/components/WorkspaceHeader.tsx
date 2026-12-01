@@ -7,6 +7,7 @@ import {
   DashboardSpeed02Icon,
   Mail01Icon,
   Note01Icon,
+  PaintBoardIcon,
   PuzzleIcon,
   SidebarLeftIcon,
 } from '@hugeicons/core-free-icons'
@@ -37,7 +38,7 @@ interface WorkspaceHeaderProps {
    * title, with no badge, since the badge would only repeat the name beside it.
    */
   projectThread?: boolean
-  section?: 'plugins' | 'routines' | 'knowledge' | 'reminders' | 'mail' | 'artifacts' | 'usage'
+  section?: 'plugins' | 'routines' | 'knowledge' | 'reminders' | 'mail' | 'artifacts' | 'design' | 'usage'
   /** A compact control that changes the named section, kept beside that section title. */
   accessory?: ReactNode
   /** Lets a feature-owned toolbar use the remaining header width. Compact switches stay content-sized. */
@@ -351,6 +352,8 @@ function Crumb({
           <Icon icon={Mail01Icon} size={17} className="flex-none text-muted" />
         ) : section === 'artifacts' ? (
           <Icon icon={Archive02Icon} size={17} className="flex-none text-muted" />
+        ) : section === 'design' ? (
+          <Icon icon={PaintBoardIcon} size={17} className="flex-none text-muted" />
         ) : section === 'usage' ? (
           // The same mark the sidebar row wears, so the two read as one place seen
           // from two distances rather than as two features.

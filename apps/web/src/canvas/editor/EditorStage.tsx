@@ -1,7 +1,10 @@
-import { moveLayer, readStyle, setLayerStyle, siblingsOf } from '@manor/canvas'
+import { layerTagKind, moveLayers, parentOf, readStyle, setLayerStyle, siblingsOf, type CanvasLayerTree } from '@manor/canvas'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createFrameRenderer } from '../frameRenderer'
-import { dropTarget, pinnedSize, readSizeMode, sizePatch, type Draft, type SizeMode } from './editorModel'
+import {
+  DRAG_THRESHOLD, drawParent, drawnBox, dropTarget, outermost, pinnedSize, pointInParent, readSizeMode, sizePatch,
+  type Draft, type DrawTool, type DrawnBox, type ParentCandidate, type SizeMode,
+} from './editorModel'
 import { inViewport, isAbsolute, parentLayout, readMetrics, screenBox, type Box, type LayerMetrics } from './measure'
 
 /** Where the world sits in the viewport: a frame pixel at (x, y) is drawn at (x * zoom + camera.x, y * zoom + camera.y). */
@@ -11,8 +14,6 @@ export const MIN_ZOOM = 0.05
 export const MAX_ZOOM = 8
 /** The room zoom to fit leaves around a frame, in screen pixels. */
 const FIT_PADDING = 56
-/** How far a press travels before it is a drag, in screen pixels. */
-const DRAG_THRESHOLD = 4
 const HANDLE = 8
 
 type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
@@ -33,21 +34,30 @@ export function zoomAt(camera: Camera, factor: number, point: { x: number; y: nu
   return { zoom, x: point.x - (point.x - camera.x) * ratio, y: point.y - (point.y - camera.y) * ratio }
 }
 
+/** What the stage measured for the inspector and the nudge: the frame itself and each element asked for. */
+export type Measured = { frame: LayerMetrics | null; layers: ReadonlyMap<string, LayerMetrics> }
+
+/** A box drawn on the frame: the tool, the parent it goes into (null for the frame), and whether that parent needs `position: relative` to hold it. */
+export type DrawRequest = { tool: DrawTool; parent: string | null; box: DrawnBox; relative: boolean }
+
+/** The parent a press draws into, with what places a point inside it. */
+type DrawTarget = { parent: string | null; relative: boolean; rect: { left: number; top: number; clientLeft: number; clientTop: number } }
+
 type Gesture =
   | { kind: 'pan'; x: number; y: number; camera: Camera }
-  | { kind: 'press'; id: string; x: number; y: number }
-  | { kind: 'move'; id: string; x: number; y: number; left: number; top: number; keep: Record<string, string | null> }
-  | { kind: 'reorder'; id: string; x: number; y: number; index: number | null }
+  /** `collapse` for a press on a layer of a selection of several: let go without a drag, it is selected alone. */
+  | { kind: 'press'; id: string; x: number; y: number; collapse: boolean }
+  | { kind: 'move'; x: number; y: number; layers: readonly { id: string; left: number; top: number; keep: Record<string, string | null> }[] }
+  | { kind: 'draw'; tool: DrawTool; x: number; y: number; target: DrawTarget }
+  /** `ids` take a new place together; `id` is the pressed one of them. */
+  | { kind: 'reorder'; id: string; ids: readonly string[]; x: number; y: number; index: number | null }
   | {
     kind: 'resize'; id: string; handle: Handle; x: number; y: number
     width: number; height: number; left: number; top: number; metrics: LayerMetrics
   }
 
 interface EditorStageProps {
-  title: string
-  width: number
-  height: number
-  /** The edited frame as it stands in the history. */
+  /** The edited frame as it stands in the history; its title and size are drawn too. */
   present: Draft
   /** What a drag or resize shows before it is let go; drawn instead of `present`. */
   preview: Draft | null
@@ -55,6 +65,9 @@ interface EditorStageProps {
   hovered: string | null
   /** The hand pans whatever is pressed; the space bar lends it for as long as it is held. */
   hand: boolean
+  /** The tool a press on the frame draws with, or null to select and move. */
+  draw: DrawTool | null
+  onDraw: (request: DrawRequest) => void
   camera: Camera
   onCamera: (change: (camera: Camera) => Camera) => void
   /** A press on a layer, or null for one on the frame or around it. `additive` with Shift. */
@@ -62,9 +75,9 @@ interface EditorStageProps {
   onHover: (id: string | null) => void
   onPreview: (draft: Draft | null) => void
   onCommit: (draft: Draft) => void
-  /** The element the inspector shows, measured after every change; null measures the frame itself. */
-  measureId: string | null
-  onMetrics: (metrics: LayerMetrics | null) => void
+  /** The elements the inspector shows, measured after every change with the frame itself. */
+  measureIds: readonly string[]
+  onMetrics: (measured: Measured) => void
   /** The element whose words are being typed into, or null. */
   editingText: string | null
   onEditText: (id: string) => void
@@ -78,11 +91,12 @@ interface EditorStageProps {
  * The editor's middle: one frame drawn at the camera's zoom, with the selection, its
  * handles and its size drawn above it in screen pixels, so they read the same at any zoom.
  * Nothing in the design acts: a press selects, a drag moves or reorders, a double click on
- * words types into them.
+ * words types into them. With a drawing tool a press on the frame draws a box instead.
  */
 export function EditorStage(props: EditorStageProps) {
-  const { title, width, height, present, preview, selection, hovered, hand, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureId, onMetrics, editingText, onEditText, onTextDone, fitRequest } = props
+  const { present, preview, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest } = props
   const shown = preview ?? present
+  const { title, width, height } = shown
   const viewportRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<ReturnType<typeof createFrameRenderer> | null>(null)
@@ -90,7 +104,9 @@ export function EditorStage(props: EditorStageProps) {
   /** The pointer the gesture belongs to; a second finger or pen neither starts nor ends it. */
   const gesturePointer = useRef<number | null>(null)
   const [panning, setPanning] = useState(false)
-  const [drop, setDrop] = useState<{ line: { x: number; y: number; length: number; vertical: boolean } | null; ghost: Box } | null>(null)
+  const [drop, setDrop] = useState<{ line: { x: number; y: number; length: number; vertical: boolean } | null; ghosts: readonly Box[] } | null>(null)
+  /** The box being drawn, in the viewport's pixels. */
+  const [drawing, setDrawing] = useState<Box | null>(null)
   const [overlay, setOverlay] = useState<{ selected: Box[]; hovered: Box | null; frame: Box | null; badge: string | null }>({ selected: [], hovered: null, frame: null, badge: null })
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 })
   /** Bumped to draw the stored layers again over what a called off text edit left in the page. */
@@ -136,18 +152,23 @@ export function EditorStage(props: EditorStageProps) {
       return box === null ? null : inViewport(box, origin)
     }
     const selected = selection.flatMap((id) => boxOf(id) ?? [])
-    const node = measureId === null ? host.shadowRoot?.lastElementChild : nodeOf(measureId)
-    const metrics = node instanceof Element ? readMetrics(node, camera.zoom) : null
+    const frameNode = host.shadowRoot?.lastElementChild
+    const layers = new Map<string, LayerMetrics>()
+    for (const id of measureIds) {
+      const node = nodeOf(id)
+      if (node instanceof Element) layers.set(id, readMetrics(node, camera.zoom))
+    }
+    const metrics = selection.length === 1 && primary !== null ? layers.get(primary) : undefined
     let badge: string | null = null
-    if (metrics !== null && primary !== null && measureId === primary) {
+    if (metrics !== undefined && primary !== null) {
       const layer = shown.tree.layers[primary]
       const style = layer?.kind === 'element' ? layer.attrs.style ?? '' : ''
       const label = (mode: SizeMode, size: number) => `${mode === 'fixed' ? '' : mode === 'fit' ? 'Fit ' : 'Fill '}${Math.round(size)}`
       badge = `${label(readSizeMode(style, 'width', metrics.parent, metrics.block), metrics.width)} × ${label(readSizeMode(style, 'height', metrics.parent, metrics.block), metrics.height)}`
     }
     setOverlay({ selected, hovered: hovered === null || selection.includes(hovered) ? null : boxOf(hovered), frame: inViewport(host.getBoundingClientRect(), origin), badge })
-    onMetrics(metrics)
-  }, [shown, selection, primary, measureId, hovered, camera, viewportSize, redraw, nodeOf, onMetrics])
+    onMetrics({ frame: frameNode instanceof Element ? readMetrics(frameNode, camera.zoom) : null, layers })
+  }, [shown, selection, primary, measureIds, hovered, camera, viewportSize, redraw, nodeOf, onMetrics])
 
   // Wheel pans, Cmd or Ctrl with the wheel zooms at the pointer; a trackpad pinch arrives as Ctrl with the wheel.
   useEffect(() => {
@@ -178,6 +199,13 @@ export function EditorStage(props: EditorStageProps) {
       if (done) return
       done = true
       element.removeAttribute('contenteditable')
+      // Typing past the edge of a layer that clips scrolls it to keep the caret in view. A frame
+      // stands still, so every layer around the words goes back to where it is drawn.
+      // The stage is in that line too: it moves by its camera and never by a scroll of its own.
+      for (let node: Element | null = element; node !== null; node = node.parentElement ?? hostOf(node)) {
+        node.scrollTo(0, 0)
+        if (node === viewportRef.current) break
+      }
       // Drawn again from the stored layers, so nothing the browser typed into the page outlives the edit.
       setRedraw((count) => count + 1)
       onTextDone(editingText, text)
@@ -194,7 +222,7 @@ export function EditorStage(props: EditorStageProps) {
     }
     const blur = () => finish(element.textContent ?? '')
     element.setAttribute('contenteditable', 'plaintext-only')
-    element.focus()
+    element.focus({ preventScroll: true })
     const range = document.createRange()
     range.selectNodeContents(element)
     const selected = window.getSelection()
@@ -251,9 +279,44 @@ export function EditorStage(props: EditorStageProps) {
       return
     }
     if (event.button !== 0) return
+    if (draw !== null) {
+      const target = drawTarget(event.clientX, event.clientY)
+      gesture.current = target === null ? null : { kind: 'draw', tool: draw, x: event.clientX, y: event.clientY, target }
+      return
+    }
     const id = layerAt(event.nativeEvent)
-    onSelect(id, event.shiftKey)
-    gesture.current = id === null || event.shiftKey ? null : { kind: 'press', id, x: event.clientX, y: event.clientY }
+    // A press on a layer of a selection of several keeps them all, so a drag moves the lot.
+    const collapse = id !== null && !event.shiftKey && selection.length > 1 && selection.includes(id)
+    if (!collapse) onSelect(id, event.shiftKey)
+    gesture.current = id === null || event.shiftKey ? null : { kind: 'press', id, x: event.clientX, y: event.clientY, collapse }
+  }
+
+  /**
+   * Where a press at a screen point draws: into the innermost container under it, else into
+   * the frame, or nowhere for a press beside the frame. A root layer is placed from the frame
+   * host, unless the frame's own style positions the element that holds the roots.
+   */
+  function drawTarget(x: number, y: number): DrawTarget | null {
+    const host = hostRef.current
+    if (host === null) return null
+    const frameBox = host.getBoundingClientRect()
+    if (x < frameBox.left || x > frameBox.right || y < frameBox.top || y > frameBox.bottom) return null
+    const tree = present.tree
+    const chain: ParentCandidate[] = []
+    for (let id = layerAtPoint(x, y); id !== null; id = parentOf(tree, id)) {
+      const candidate = parentCandidate(tree, id, nodeOf(id))
+      if (candidate !== null) chain.push(candidate)
+    }
+    const parent = drawParent(chain)
+    const roots = host.shadowRoot?.lastElementChild
+    const node = parent === null ? (roots instanceof HTMLElement && getComputedStyle(roots).position !== 'static' ? roots : host) : nodeOf(parent)
+    if (!(node instanceof HTMLElement)) return null
+    const box = node.getBoundingClientRect()
+    return {
+      parent,
+      relative: parent !== null && getComputedStyle(node).position === 'static',
+      rect: { left: box.left, top: box.top, clientLeft: node.clientLeft, clientTop: node.clientTop },
+    }
   }
 
   function pointerMove(event: ReactPointerEvent<HTMLDivElement>) {
@@ -269,33 +332,69 @@ export function EditorStage(props: EditorStageProps) {
       onCamera(() => ({ ...current.camera, x: current.camera.x + dx, y: current.camera.y + dy }))
       return
     }
+    if (current.kind === 'draw') {
+      const origin = viewportRef.current?.getBoundingClientRect()
+      if (origin === undefined) return
+      setDrawing(Math.hypot(dx, dy) < DRAG_THRESHOLD ? null : {
+        left: Math.min(current.x, event.clientX) - origin.left,
+        top: Math.min(current.y, event.clientY) - origin.top,
+        width: Math.abs(dx),
+        height: Math.abs(dy),
+      })
+      return
+    }
     if (current.kind === 'press') {
       if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return
       const node = nodeOf(current.id)
       if (!(node instanceof Element)) return
       if (isAbsolute(node)) {
-        const metrics = readMetrics(node, camera.zoom)
-        const layer = present.tree.layers[current.id]
-        const keep = pinnedSize(readStyle(layer?.kind === 'element' ? layer.attrs.style ?? '' : ''), metrics)
-        gesture.current = { kind: 'move', id: current.id, x: current.x, y: current.y, left: metrics.left, top: metrics.top, keep }
+        // Of several, every one positioned absolutely moves, and one inside another that moves rides along.
+        const free = selection.filter((id) => {
+          const held = nodeOf(id)
+          return held instanceof Element && isAbsolute(held)
+        })
+        const ids = current.collapse ? outermost(free, (id) => parentOf(present.tree, id)) : [current.id]
+        const layers = ids.flatMap((id) => {
+          const moved = nodeOf(id)
+          if (!(moved instanceof Element)) return []
+          const metrics = readMetrics(moved, camera.zoom)
+          const layer = present.tree.layers[id]
+          return [{ id, left: metrics.left, top: metrics.top, keep: pinnedSize(readStyle(layer?.kind === 'element' ? layer.attrs.style ?? '' : ''), metrics) }]
+        })
+        gesture.current = { kind: 'move', x: current.x, y: current.y, layers }
       } else {
-        gesture.current = { kind: 'reorder', id: current.id, x: current.x, y: current.y, index: null }
+        // A layer its parent's layout places takes a new place among its siblings. Of several, the
+        // selected ones beside it that the layout places too go along, words included; the rest
+        // stay where they are. The pressed one leads, so the others are found from it.
+        const beside = new Set(siblingsOf(present.tree, current.id))
+        const along = current.collapse
+          ? selection.filter((id) => {
+            const held = nodeOf(id)
+            return id !== current.id && beside.has(id) && held !== undefined && !(held instanceof Element && isAbsolute(held))
+          })
+          : []
+        const ids = [current.id, ...along]
+        gesture.current = { kind: 'reorder', id: current.id, ids, x: current.x, y: current.y, index: null }
       }
       pointerMove(event)
       return
     }
     if (current.kind === 'move') {
-      const left = Math.round(current.left + dx / camera.zoom)
-      const top = Math.round(current.top + dy / camera.zoom)
-      onPreview({ ...present, tree: setLayerStyle(present.tree, current.id, { left: `${left}px`, top: `${top}px`, ...current.keep }).tree })
+      if (current.layers.length === 0) return
+      const shift = (from: number, by: number) => `${Math.round(from + by / camera.zoom)}px`
+      const tree = current.layers.reduce<CanvasLayerTree>(
+        (next, layer) => setLayerStyle(next, layer.id, { left: shift(layer.left, dx), top: shift(layer.top, dy), ...layer.keep }).tree,
+        present.tree,
+      )
+      onPreview({ ...present, tree })
       return
     }
     if (current.kind === 'reorder') {
       const origin = viewportRef.current?.getBoundingClientRect()
       const node = nodeOf(current.id)
-      const own = screenBox(node)
-      if (origin === undefined || !(node instanceof Element) || own === null) return
-      const others = siblingsOf(present.tree, current.id).filter((id) => id !== current.id).map((id) => {
+      if (origin === undefined || !(node instanceof Element)) return
+      const moving = new Set(current.ids)
+      const others = siblingsOf(present.tree, current.id).filter((id) => !moving.has(id)).map((id) => {
         const sibling = nodeOf(id)
         const box = screenBox(sibling)
         return { rect: box === null ? { left: 0, top: 0, width: 0, height: 0 } : inViewport(box, origin), inFlow: box !== null && !(sibling instanceof Element && isAbsolute(sibling)) }
@@ -303,9 +402,14 @@ export function EditorStage(props: EditorStageProps) {
       const parent = parentLayout(node.parentElement)
       const direction = parent.flex ? parent.direction : getComputedStyle(node).display.startsWith('inline') ? 'row' : 'column'
       const target = dropTarget(others, pointIn(event), direction, parent.flex && getComputedStyle(node.parentElement ?? node).flexDirection.endsWith('reverse'))
-      const box = inViewport(own, origin)
+      const ghosts = current.ids.flatMap((id) => {
+        const own = screenBox(nodeOf(id))
+        if (own === null) return []
+        const box = inViewport(own, origin)
+        return [{ ...box, left: box.left + dx, top: box.top + dy }]
+      })
       gesture.current = { ...current, index: target.index }
-      setDrop({ line: target.line, ghost: { ...box, left: box.left + dx, top: box.top + dy } })
+      setDrop({ line: target.line, ghosts })
       return
     }
     // Resize: the border box follows the pointer; what CSS stores is that less padding and border on a content box.
@@ -335,17 +439,25 @@ export function EditorStage(props: EditorStageProps) {
     if (current === null) return
     if (!commit) {
       setDrop(null)
+      setDrawing(null)
       onPreview(null)
       return
     }
-    if (current.kind === 'move' || current.kind === 'resize') {
+    if (current.kind === 'press') {
+      if (current.collapse) onSelect(current.id, false)
+    } else if (current.kind === 'draw') {
+      setDrawing(null)
+      const { target } = current
+      const from = pointInParent({ x: current.x, y: current.y }, target.rect, camera.zoom)
+      const to = pointInParent({ x: event.clientX, y: event.clientY }, target.rect, camera.zoom)
+      onDraw({ tool: current.tool, parent: target.parent, relative: target.relative, box: drawnBox(current.tool, from, to, camera.zoom) })
+    } else if (current.kind === 'move' || current.kind === 'resize') {
       if (preview !== null) onCommit(preview)
       onPreview(null)
     } else if (current.kind === 'reorder') {
       setDrop(null)
-      if (current.index !== null && current.index !== siblingsOf(present.tree, current.id).indexOf(current.id)) {
-        onCommit({ ...present, tree: moveLayer(present.tree, current.id, current.index) })
-      }
+      const tree = current.index === null ? present.tree : moveLayers(present.tree, current.ids, current.index)
+      if (tree !== present.tree) onCommit({ ...present, tree })
     }
   }
 
@@ -369,7 +481,7 @@ export function EditorStage(props: EditorStageProps) {
   }
 
   const { selected, frame, badge } = overlay
-  const single = selection.length === 1 && editingText === null && primary !== null && shown.tree.layers[primary]?.kind === 'element' ? selected[0] : undefined
+  const single = selection.length === 1 && draw === null && editingText === null && primary !== null && shown.tree.layers[primary]?.kind === 'element' ? selected[0] : undefined
   const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`
 
   return (
@@ -390,10 +502,13 @@ export function EditorStage(props: EditorStageProps) {
         <div ref={hostRef} className="ring-1 ring-line" style={{ width, height }} />
       </div>
       {/* Above the design, so the hand's cursor wins over the frame's own. */}
-      {hand ? <div aria-hidden="true" className="absolute inset-0" /> : null}
+      {hand ? <div aria-hidden="true" className="absolute inset-0" /> : draw !== null ? <div aria-hidden="true" className="absolute inset-0 cursor-crosshair" /> : null}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         {frame === null ? null : (
-          <div className="absolute truncate text-label text-muted" style={{ left: frame.left, top: frame.top - 22, maxWidth: Math.max(80, frame.width) }}>{title}</div>
+          <div className="absolute flex gap-2 text-label whitespace-nowrap" style={{ left: frame.left, top: frame.top - 22, maxWidth: Math.max(80, frame.width) }}>
+            <span className="min-w-0 truncate text-muted">{title}</span>
+            <span className="shrink-0 text-dim tabular-nums">{width} × {height}</span>
+          </div>
         )}
         {overlay.hovered === null || gesture.current !== null ? null : (
           <div data-editor-hover="" className="absolute outline-1 outline-busy" style={boxStyle(overlay.hovered)} />
@@ -401,9 +516,12 @@ export function EditorStage(props: EditorStageProps) {
         {selected.map((box, index) => (
           <div key={index} data-editor-selection="" className="absolute outline-1 outline-busy" style={boxStyle(box)} />
         ))}
+        {drawing === null ? null : <div data-editor-drawing="" className="absolute bg-busy/10 outline-1 outline-busy" style={boxStyle(drawing)} />}
         {drop === null ? null : (
           <>
-            <div className="absolute bg-busy/10 outline-1 outline-busy/60 outline-dashed" style={boxStyle(drop.ghost)} />
+            {drop.ghosts.map((ghost, place) => (
+              <div key={place} className="absolute bg-busy/10 outline-1 outline-busy/60 outline-dashed" style={boxStyle(ghost)} />
+            ))}
             {drop.line === null ? null : (
               <div
                 data-editor-drop=""
@@ -440,6 +558,42 @@ export function EditorStage(props: EditorStageProps) {
       </div>
     </div>
   )
+}
+
+/** Tags a drawn box never goes into: a picture, a line, a break and the parts of a table that hold only rows and cells. */
+const NO_CHILDREN = new Set(['img', 'br', 'hr', 'table', 'thead', 'tbody', 'tfoot', 'tr'])
+
+/**
+ * Whether an element holds a layer that is positioned from further out. Drawing into a static
+ * box makes it the place its children are positioned from, which would move such a layer, so
+ * a box like that takes no drawn layer and the next one out is tried.
+ */
+function anchorsOutside(node: Element) {
+  return Array.from(node.querySelectorAll('*')).some((inner) =>
+    inner instanceof HTMLElement && getComputedStyle(inner).position === 'absolute' && inner.offsetParent !== null && !node.contains(inner.offsetParent))
+}
+
+/** A layer on the way from the press point outwards, read from the page; null for one that is not drawn. */
+function parentCandidate(tree: CanvasLayerTree, id: string, node: Node | undefined): ParentCandidate | null {
+  const layer = tree.layers[id]
+  if (layer === undefined || !(node instanceof Element)) return null
+  if (layer.kind === 'text') return { id, holder: false, clips: false, layout: false, elementChild: false, onlyText: false }
+  const style = getComputedStyle(node)
+  const kinds = layer.children.map((child) => tree.layers[child]?.kind)
+  return {
+    id,
+    holder: layerTagKind(layer.tag) === 'html' && !NO_CHILDREN.has(layer.tag) && !(style.position === 'static' && anchorsOutside(node)),
+    clips: style.overflowX !== 'visible' || style.overflowY !== 'visible',
+    layout: /(^|-)(flex|grid)$/.test(style.display),
+    elementChild: kinds.includes('element'),
+    onlyText: kinds.length > 0 && kinds.every((kind) => kind === 'text'),
+  }
+}
+
+/** The element a shadow tree hangs from, for a node at the top of one. */
+function hostOf(node: Element) {
+  const root = node.getRootNode()
+  return root instanceof ShadowRoot ? root.host : null
 }
 
 const boxStyle = (box: Box) => ({ left: box.left, top: box.top, width: box.width, height: box.height })

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight01Icon, Image01Icon, LayoutTwoColumnIcon, LayoutTwoRowIcon, SquareIcon, TextIcon } from '@hugeicons/core-free-icons'
 import { layerTitle, readStyle, type CanvasLayer, type CanvasLayerTree } from '@manor/canvas'
 import { Icon } from '../../components/Icon'
+import { rangeSelection, toggleSelection } from './editorModel'
 
 /** Levels open when the editor opens; deeper ones open as the selection reaches them. */
 const OPEN_DEPTH = 2
@@ -25,13 +26,16 @@ interface LayerTreeProps {
   tree: CanvasLayerTree
   selection: readonly string[]
   hovered: string | null
-  onSelect: (id: string, additive: boolean) => void
+  /** The whole new selection, the primary last. */
+  onSelect: (ids: readonly string[]) => void
   onHover: (id: string | null) => void
 }
 
 /**
  * Every layer of the frame, nested as it is drawn. Hovering a row outlines the layer on the
  * canvas and a click selects it; a selection made on the canvas opens the rows down to it.
+ * Shift+click selects the rows from the anchor to the pressed one, Cmd+click (Ctrl elsewhere)
+ * adds or removes one row; a plain click and Cmd+click set the anchor.
  */
 export function LayerTree({ tree, selection, hovered, onSelect, onHover }: LayerTreeProps) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set())
@@ -83,13 +87,25 @@ export function LayerTree({ tree, selection, hovered, onSelect, onHover }: Layer
 
   const list = useRef<HTMLDivElement>(null)
   const primary = selection.at(-1)
+  const anchor = useRef<string | null>(null)
+
+  const press = (id: string, event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    if (event.shiftKey) {
+      // A selection made on the canvas has no anchor here; its primary stands in.
+      const from = anchor.current !== null && selection.includes(anchor.current) ? anchor.current : primary ?? null
+      onSelect(rangeSelection(rows.map((row) => row.id), from, id))
+      return
+    }
+    anchor.current = id
+    onSelect(event.metaKey || event.ctrlKey ? toggleSelection(selection, id) : [id])
+  }
   useEffect(() => {
     if (primary === undefined) return
     list.current?.querySelector(`[data-layer-row="${CSS.escape(primary)}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [primary, rows])
 
   return (
-    <div ref={list} role="tree" aria-label="Layers" aria-multiselectable="true" className="flex min-h-0 flex-col overflow-y-auto px-1.5 py-1.5" onPointerLeave={() => onHover(null)}>
+    <div ref={list} role="tree" aria-label="Layers" aria-multiselectable="true" className="flex min-h-0 flex-col overflow-y-auto px-1.5 py-1.5 select-none" onPointerLeave={() => onHover(null)}>
       {rows.map((row) => {
         const isOpen = row.parent && !closed.has(row.id) && (row.depth < OPEN_DEPTH || opened.has(row.id))
         const selected = selection.includes(row.id)
@@ -103,7 +119,7 @@ export function LayerTree({ tree, selection, hovered, onSelect, onHover }: Layer
             {...(row.parent ? { 'aria-expanded': isOpen } : {})}
             data-layer-row={row.id}
             onPointerEnter={() => onHover(row.id)}
-            onClick={(event) => onSelect(row.id, event.shiftKey)}
+            onClick={(event) => press(row.id, event)}
             className={`flex h-7 shrink-0 cursor-default items-center gap-1 rounded-md pr-2 text-label ${
               selected ? 'bg-user-bg text-text' : hovered === row.id ? 'bg-tree-hover text-text' : 'text-muted'
             }`}

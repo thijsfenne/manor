@@ -63,7 +63,7 @@ import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
 import { RoutineModule } from './routineModule.js'
-import { canvasFrameFor, canvasFramesFor, saveHandEdit, stepCanvasFrame, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
+import { canvasFrameFor, canvasFramesFor, canvasOverviewFor, createHandFrame, removeHandFrame, saveHandEdit, stepCanvasFrame, useCanvasTool, type CanvasAnnounce, type CanvasPictureOf, type CanvasToolContext, type CanvasToolName } from './canvasTool.js'
 import type {
   RoutineToolContext,
   RoutineToolName,
@@ -1038,9 +1038,15 @@ export class ManorService {
     return this.withReplyLanguage(context, await useCanvasTool(this.options.store, context, tool, input, { announce, ...(picture === undefined ? {} : { picture }) }))
   }
 
-  /** Every client hears a chat's frames after a canvas tool call or a step in the panel. */
-  private canvasAnnounce(chatId: string): CanvasAnnounce {
-    return ({ frames, first }) => this.options.broadcast({ type: 'canvas_frames', chatId, frames, ...(first ? { first: true as const } : {}) })
+  /**
+   * Every client hears a chat's frames after a canvas tool call or a change made by hand, and
+   * the Design door's list of every frame after it. A frame of no chat is only in that list.
+   */
+  private canvasAnnounce(chatId: string | null): CanvasAnnounce {
+    return ({ frames, first, all }) => {
+      if (chatId !== null) this.options.broadcast({ type: 'canvas_frames', chatId, frames, ...(first ? { first: true as const } : {}) })
+      this.options.broadcast({ type: 'canvas_overview', frames: all })
+    }
   }
 
   /** The only broker seam for a Chat persona's bounded Work write. */
@@ -1259,6 +1265,26 @@ export class ManorService {
       case 'get_canvas_frame':
         reply({ type: 'canvas_frame', chatId: message.chatId, frameId: message.frameId, frame: await canvasFrameFor(store, message.chatId, message.frameId), ...(requestId === undefined ? {} : { requestId }) })
         return
+      case 'get_canvas_overview':
+        reply({ type: 'canvas_overview', frames: await canvasOverviewFor(store), ...(requestId === undefined ? {} : { requestId }) })
+        return
+      // The answer goes ahead of the lists, so the panel that asked knows which frame to open.
+      case 'create_canvas_frame':
+        try {
+          const { chatId } = message
+          await createHandFrame(store, chatId, {
+            announce: this.canvasAnnounce(chatId),
+            created: (frameId) => reply({ type: 'canvas_frame_created', chatId, frameId, ...(requestId === undefined ? {} : { requestId }) }),
+          })
+        } catch (error: unknown) {
+          reply({ type: 'notice', kind: 'error', text: error instanceof Error ? error.message : 'The frame could not be made.' })
+        }
+        return
+      // A frame that was already gone is acknowledged too: the lists say so either way.
+      case 'remove_canvas_frame':
+        await removeHandFrame(store, message.chatId, message.frameId, this.canvasAnnounce(message.chatId))
+        ack()
+        return
       // A step that moved nothing is acknowledged and not announced: it changed nothing for the clients to learn.
       case 'step_canvas_frame':
         await stepCanvasFrame(store, message.chatId, message.frameId, message.direction, this.canvasAnnounce(message.chatId))
@@ -1267,8 +1293,8 @@ export class ManorService {
       // The answer goes ahead of the list, so the editor knows the listed revision is its own.
       case 'save_canvas_frame':
         try {
-          const { chatId, frameId, editId, baseRevision, style, tree } = message
-          await saveHandEdit(store, { chatId, frameId, editId, baseRevision, style, tree }, {
+          const { chatId, frameId, editId, baseRevision, style, tree, title, width, height } = message
+          await saveHandEdit(store, { chatId, frameId, editId, baseRevision, style, tree, title, width, height }, {
             announce: this.canvasAnnounce(chatId),
             saved: (revision) => reply({ type: 'canvas_frame_saved', chatId, frameId, revision, ...(requestId === undefined ? {} : { requestId }) }),
           })

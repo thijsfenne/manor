@@ -18,15 +18,19 @@ export function Section({ title, action, children }: { title: string; action?: {
   )
 }
 
+/** What a field shows when the selected layers hold different values; a typed value goes to all of them. */
+export const MIXED = 'Mixed'
+
 export const fieldBox = 'flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-transparent bg-field px-2 text-label text-text focus-within:border-field-focus'
 
 const round = (value: number) => (Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1))
 
 /**
  * A number the user types or steps with the arrow keys, Shift for ten. A typed value counts
- * on Enter or when the field loses focus; Escape puts the shown value back.
+ * on Enter or when the field loses focus; Escape puts the shown value back. `mixed` shows
+ * Mixed for layers that differ; the arrows then wait for a typed value.
  */
-export function NumberField({ label, prefix, value, onCommit, min, max, suffix, disabled = false }: {
+export function NumberField({ label, prefix, value, onCommit, min, max, suffix, disabled = false, mixed = false }: {
   label: string
   /** A letter or icon inside the field, before the number. */
   prefix?: ReactNode
@@ -36,8 +40,9 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
   max?: number
   suffix?: string
   disabled?: boolean
+  mixed?: boolean
 }) {
-  const shown = value === null ? '' : round(value)
+  const shown = value === null || mixed ? '' : round(value)
   const [text, setText] = useState(shown)
   const [focused, setFocused] = useState(false)
   useEffect(() => {
@@ -63,8 +68,10 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
       event.currentTarget.blur()
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault()
+      const typed = typedNumber(text)
+      if (typed === null && mixed) return
       const step = (event.shiftKey ? 10 : 1) * (event.key === 'ArrowUp' ? 1 : -1)
-      const next = clamp((typedNumber(text) ?? value ?? 0) + step)
+      const next = clamp((typed ?? value ?? 0) + step)
       setText(round(next))
       onCommit(next)
     }
@@ -76,6 +83,7 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
         aria-label={label}
         disabled={disabled}
         value={text}
+        {...(mixed ? { placeholder: MIXED } : {})}
         inputMode="decimal"
         onChange={(event) => setText(event.target.value)}
         onFocus={(event) => {
@@ -92,6 +100,47 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
         className="w-full min-w-0 border-0 bg-transparent p-0 text-label text-text tabular-nums outline-none"
       />
       {suffix === undefined ? null : <span className="shrink-0 text-meta text-dim">{suffix}</span>}
+    </label>
+  )
+}
+
+/** A line of text, such as a name. It counts on Enter or when the field loses focus; Escape puts the shown value back. */
+export function TextField({ label, prefix, value, maxLength, onCommit }: { label: string; prefix?: ReactNode; value: string; maxLength?: number; onCommit: (value: string) => void }) {
+  const [text, setText] = useState(value)
+  const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    if (!focused) setText(value)
+  }, [value, focused])
+  const cancelled = useRef(false)
+  return (
+    <label className={fieldBox}>
+      {prefix === undefined ? null : <span className="shrink-0 text-meta text-dim">{prefix}</span>}
+      <input
+        aria-label={label}
+        value={text}
+        spellCheck={false}
+        {...(maxLength === undefined ? {} : { maxLength })}
+        onChange={(event) => setText(event.target.value)}
+        onFocus={(event) => {
+          setFocused(true)
+          event.target.select()
+        }}
+        onBlur={() => {
+          setFocused(false)
+          if (!cancelled.current && text !== value) onCommit(text)
+          else setText(value)
+          cancelled.current = false
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur()
+          else if (event.key === 'Escape') {
+            event.stopPropagation()
+            cancelled.current = true
+            event.currentTarget.blur()
+          }
+        }}
+        className="w-full min-w-0 border-0 bg-transparent p-0 text-label text-text outline-none"
+      />
     </label>
   )
 }
@@ -137,7 +186,7 @@ export function ColorField({ label, value, onCommit }: { label: string; value: s
       <input
         aria-label={label}
         value={text}
-        placeholder="Mixed"
+        placeholder={MIXED}
         spellCheck={false}
         onChange={(event) => setText(event.target.value)}
         onFocus={(event) => {

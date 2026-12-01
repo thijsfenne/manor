@@ -6,7 +6,7 @@ import { CANVAS_TOOL_NAMES, type CanvasToolName } from '../canvasTool.js'
  * Every driver sends the tool text on every turn, so each rule is said once, on the tool
  * where it changes what the model does.
  */
-const VIEW = 'The user sees the frames in the Canvas panel; look at yours with view_frame before you call a design done.'
+const VIEW = 'The user sees the frames in the Design panel; look at yours with view_frame before you call a design done.'
 const FRAME_RULES = [
   'A frame is static HTML with inline styles only: no scripts, no style blocks, no external pictures or fonts.',
   'Use the canvas when the user will keep shaping a layout with you; when the result is finished, deliver it as a file.',
