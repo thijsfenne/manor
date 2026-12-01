@@ -106,7 +106,7 @@ export function StripTab({
     // 90px, only once the strip runs out of room. Hover and the active state never
     // change it: the room the close mark needs is taken inside the tab.
     className: `group relative flex ${slim ? 'h-[30px]' : 'h-8'} items-center rounded-button ${pinned ? 'w-9 flex-none justify-center' : 'w-[200px] min-w-[90px] px-2'} ${
-      active ? 'bg-surface-2 text-text' : 'text-muted hover:bg-surface-2/60'
+      active ? 'bg-tab-active text-text' : 'bg-tab text-muted hover:bg-tab-active/70 hover:text-text'
     }`,
   }
   const openMenuKey = (event: KeyboardEvent) => { if (event.shiftKey && event.key === 'F10' && hasMenu) { event.preventDefault(); openMenu() } }

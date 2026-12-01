@@ -172,6 +172,12 @@
      goes a step down, deep enough that a rail door's fill reads against the grey. */
   --color-frame-fill: var(--color-user-bg);
 
+  /* A strip tab (Browser, Knowledge, Files): `tab` at rest, `tab-active` for the open one.
+     Text laid over whatever the strip sits on (the stage, a side panel, the top bar), so
+     the strip and its open tab read in every theme and mode without a fill per place. */
+  --color-tab: color-mix(in srgb, var(--color-text) 5%, transparent);
+  --color-tab-active: color-mix(in srgb, var(--color-text) 12%, transparent);
+
   /* A chip that is on, against `user-bg` for one that is off. Two fills rather than a
      border and a fill: thirty outlined pills read as a grid to scan, where two solid
      steps read as a state you can see from across the dialog. Dark lifts the picked
@@ -547,19 +553,19 @@
   --color-composer: #ffffff;
   --color-composer-line: rgb(0 0 0 / 18%);
   /* The stage is white, so the tray and the Changed files card go one grey down from it
-     (1.10:1), and the sidebar a clear step further (1.13:1) so it parts from the stage.
-     The frame a step below the sidebar (1.08:1), so the inset's corner still reads; its
-     fills deeper again (1.14:1). */
+     (1.10:1). The sidebar sits closer to the stage than that (1.07:1): a step you still
+     see, not a grey panel beside the chat. The frame stays well below both (1.16:1 under
+     the sidebar), so the inset's corner reads; its fills deeper again (1.14:1). */
   --color-composer-tray: #f3f4f6;
-  --color-sidebar: #f0f1f3;
+  --color-sidebar: #f7f8f9;
   --color-frame: #e6e8ec;
   --color-frame-fill: #d6dae0;
   --color-user-bg: #e8eaee;
-  /* The hover (1.06:1) and picked (1.10:1) fills on the sidebar's grey step; picked
-     stays light enough that dim and status text keep 4.5:1 on a selected row. Their own
-     names because inside `.sidebar-surface` user-bg itself moves. */
-  --color-side-hover: #e9eaed;
-  --color-side-picked: #e5e6e8;
+  /* The hover (1.07:1) and picked (1.10:1) fills on the sidebar's step; picked stays
+     light enough that dim and status text keep 4.5:1 on a selected row. Their own names
+     because inside `.sidebar-surface` user-bg itself moves. */
+  --color-side-hover: #eff0f1;
+  --color-side-picked: #ecedee;
   --color-field: #f5f6f8;
   /* Lighter than dark's 55%: on a pale field the same share reads as a dark outline. */
   --color-field-focus: color-mix(in srgb, var(--color-dim) 35%, transparent);

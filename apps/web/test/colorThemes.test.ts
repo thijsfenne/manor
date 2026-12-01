@@ -58,16 +58,18 @@ describe('colour themes', () => {
       })
     }
 
-    it(`${theme} light sets its sidebar a clear step below the stage, its text still readable`, () => {
+    it(`${theme} light sets its sidebar a small step below the stage, its text still readable`, () => {
       const p = COLOR_THEMES[theme].light
-      expect(luminance(p.sidebar)).toBeLessThan(luminance(p.tray))
       expect(luminance(p.tray)).toBeLessThanOrEqual(luminance(p.surface))
-      expect(contrast(p.surface, p.sidebar)).toBeGreaterThanOrEqual(1.12)
+      // Close to the chat, yet still a step you see, and below it.
+      expect(luminance(p.sidebar)).toBeLessThan(luminance(p.surface))
+      expect(contrast(p.surface, p.sidebar)).toBeGreaterThanOrEqual(1.05)
+      expect(contrast(p.surface, p.sidebar)).toBeLessThanOrEqual(1.09)
       // A selected sidebar row, on the fill the page really gets.
       const picked = sideFill(theme, 'side-picked')
       const misses = (['muted', 'dim', 'ok', 'warn', 'danger', 'busy'] as const).filter((role) => !(contrast(p[role], picked) >= 4.5))
       expect(misses).toEqual([])
-      // Hover, and the active tab of a side panel, read at least as clearly as in Manor.
+      // Hover on a sidebar row reads at least as clearly as in Manor.
       const hover = sideFill(theme, 'side-hover')
       expect(contrast(hover, p.sidebar)).toBeGreaterThanOrEqual(contrast(sideFill('manor', 'side-hover'), COLOR_THEMES.manor.light.sidebar) - 0.002)
       expect(luminance(picked)).toBeLessThan(luminance(hover))
