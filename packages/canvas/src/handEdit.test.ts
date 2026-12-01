@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { duplicateLayer, insertLayer, moveLayers, parentOf, patchStyle, readStyle, sanitizeTree, setLayerStyle, siblingsOf } from './edit'
+import { duplicateLayer, insertLayer, moveLayers, moveLayersInto, parentOf, patchStyle, readStyle, sanitizeTree, setLayerStyle, siblingsOf } from './edit'
 import { importHtml } from './importHtml'
 import { layerTitle } from './layerName'
 import { parseLayerTree } from './parseLayerTree'
@@ -17,6 +17,47 @@ function childrenOf(tree: CanvasLayerTree, id: string) {
   const layer = tree.layers[id]
   return layer?.kind === 'element' ? layer.children : undefined
 }
+
+describe('moveLayersInto', () => {
+  it('moves a layer into another parent at an index that counts the others', () => {
+    const tree = load(ROW)
+    const moved = moveLayersInto(tree, ['l4'], 'l8', 0)
+    expect(childrenOf(moved, 'l1')).toEqual(['l2', 'l6'])
+    expect(childrenOf(moved, 'l8')).toEqual(['l4', 'l9'])
+    expect(() => parseLayerTree(moved)).not.toThrow()
+    expect(childrenOf(tree, 'l1')).toEqual(['l2', 'l4', 'l6'])
+  })
+
+  it('moves layers from several parents to the roots in the order the list shows them', () => {
+    const tree = load(ROW)
+    const moved = moveLayersInto(tree, ['l9', 'l2'], null, 1)
+    expect(moved.roots).toEqual(['l1', 'l2', 'l9', 'l8'])
+    expect(childrenOf(moved, 'l1')).toEqual(['l4', 'l6'])
+    expect(childrenOf(moved, 'l8')).toEqual([])
+    expect(() => parseLayerTree(moved)).not.toThrow()
+  })
+
+  it('reorders within the same parent and gives the same tree back when nothing moves', () => {
+    const tree = load(ROW)
+    expect(childrenOf(moveLayersInto(tree, ['l2'], 'l1', 2), 'l1')).toEqual(['l4', 'l6', 'l2'])
+    expect(moveLayersInto(tree, ['l4'], 'l1', 1)).toBe(tree)
+  })
+
+  it('takes a layer together with one inside it as the outer one alone', () => {
+    const moved = moveLayersInto(load(ROW), ['l4', 'l1'], 'l8', 0)
+    expect(childrenOf(moved, 'l8')).toEqual(['l1', 'l9'])
+    expect(childrenOf(moved, 'l1')).toEqual(['l2', 'l4', 'l6'])
+    expect(() => parseLayerTree(moved)).not.toThrow()
+  })
+
+  it('refuses a layer inside itself or into a text layer', () => {
+    const tree = load(ROW)
+    expect(() => moveLayersInto(tree, ['l1'], 'l2', 0)).toThrow('inside itself')
+    expect(() => moveLayersInto(tree, ['l1'], 'l1', 0)).toThrow('inside itself')
+    expect(() => moveLayersInto(tree, ['l2'], 'l3', 0)).toThrow('text layer')
+    expect(() => moveLayersInto(tree, ['nope'], null, 0)).toThrow('nope does not exist')
+  })
+})
 
 describe('moveLayers', () => {
   it('reorders a layer among its siblings and leaves every id as it was', () => {

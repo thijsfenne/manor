@@ -1,4 +1,4 @@
-import { designBounds, parseDesignBody, type CanvasDesignFrame, type CanvasFrame } from '@manor/canvas'
+import { designBounds, parseDesignBody, type CanvasDesignBody, type CanvasFrame } from '@manor/canvas'
 import type { CanvasDesign, CanvasDesignSummary } from '@manor/contracts'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { createFrameRenderer } from './frameRenderer'
@@ -45,12 +45,12 @@ export function useDesignBodies(wanted: readonly CanvasDesignSummary[], bodies: 
   }, [wanted, bodies, connected, onAsk])
 }
 
-/** A held body's frames, checked once per body received: undefined before the first answer, null for one that does not read. */
-export function useDesignFrames(held: CanvasDesign | null | undefined): readonly CanvasDesignFrame[] | null | undefined {
+/** A held body, checked once per body received: undefined before the first answer, null for one that does not read. */
+export function useDesignBody(held: CanvasDesign | null | undefined): CanvasDesignBody | null | undefined {
   return useMemo(() => {
     if (held === undefined) return undefined
     try {
-      return held === null ? null : parseDesignBody(held).frames
+      return held === null ? null : parseDesignBody(held)
     } catch {
       return null
     }
@@ -86,13 +86,16 @@ export function DesignPreview({ design, held, width, height }: {
   width: number
   height: number
 }) {
-  const frames = useDesignFrames(held)
+  const body = useDesignBody(held)
+  const frames = body?.frames
+  const background = body?.background
   const bounds = designBounds(design.frames)
   const margin = Math.round(Math.min(width, height) * 0.12)
   const scale = bounds === null ? 1 : Math.min(1, (width - 2 * margin) / bounds.width, (height - 2 * margin) / bounds.height)
   return (
-    // The agent's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme.
-    <div aria-hidden="true" className="pointer-events-none grid w-full shrink-0 place-items-center overflow-hidden bg-surface-2" style={{ height }}>
+    // The agent's colours stay as drawn; the surface and hairline keep a white or a dark frame visible in either theme,
+    // unless the user gave the design a canvas colour of its own.
+    <div aria-hidden="true" className="pointer-events-none grid w-full shrink-0 place-items-center overflow-hidden bg-surface-2" style={{ height, ...(background === undefined ? {} : { backgroundColor: background }) }}>
       {bounds === null ? null : (
         <div className="relative" style={{ width: bounds.width * scale, height: bounds.height * scale }}>
           {design.frames.map((place) => {
@@ -100,7 +103,7 @@ export function DesignPreview({ design, held, width, height }: {
             return (
               <div
                 key={place.id}
-                className="absolute overflow-hidden ring-1 ring-line"
+                className="absolute overflow-hidden bg-surface-2 ring-1 ring-line"
                 style={{ left: (place.x - bounds.x) * scale, top: (place.y - bounds.y) * scale, width: place.width * scale, height: place.height * scale }}
               >
                 {body === undefined ? null : (

@@ -8,7 +8,8 @@ export type Draft = { title: string; width: number; height: number; style: strin
 export type EditorFrame = Draft & { id: string; x: number; y: number }
 
 /** What the editor stores: every frame of the design. */
-export type DesignDraft = { frames: readonly EditorFrame[] }
+/** A design as the editor holds it; `background` is the canvas colour behind the frames, absent for the app's own. */
+export type DesignDraft = { frames: readonly EditorFrame[]; background?: string | undefined }
 
 /** The editor's own undo stack. Drafts are immutable, so a step is a pointer, not a copy. */
 export type History = { past: readonly DesignDraft[]; present: DesignDraft; future: readonly DesignDraft[] }
@@ -18,9 +19,9 @@ const HISTORY_STEPS = 200
 
 export const startHistory = (present: DesignDraft): History => ({ past: [], present, future: [] })
 
-/** One step the user can take back. The same frames again are no step. */
+/** One step the user can take back. The same frames on the same canvas colour again are no step. */
 export function commit(history: History, next: DesignDraft): History {
-  if (next.frames === history.present.frames) return history
+  if (next.frames === history.present.frames && next.background === history.present.background) return history
   return { past: [...history.past, history.present].slice(-HISTORY_STEPS), present: next, future: [] }
 }
 
@@ -31,7 +32,7 @@ export function withFrame(design: DesignDraft, id: string, next: Draft): DesignD
   if (frame === undefined) return design
   if (next.tree === frame.tree && next.style === frame.style && next.title === frame.title && next.width === frame.width && next.height === frame.height) return design
   const { title, width, height, style, tree } = next
-  return { frames: design.frames.map((held, at) => (at === index ? { ...frame, title, width, height, style, tree } : held)) }
+  return { ...design, frames: design.frames.map((held, at) => (at === index ? { ...frame, title, width, height, style, tree } : held)) }
 }
 
 const ID_LETTERS = 'abcdefghijklmnopqrstuvwxyz'
@@ -207,12 +208,6 @@ export function typedHex(text: string) {
   return null
 }
 
-/** A typed number, or null when the field holds none. */
-export function typedNumber(text: string) {
-  const value = Number.parseFloat(text.trim())
-  return Number.isFinite(value) ? value : null
-}
-
 /**
  * A layer held by opposite insets is as wide or tall as they leave it; moving it by its left
  * and top alone keeps that size by writing it down. Null metrics read only what is declared.
@@ -257,14 +252,7 @@ export function rangeSelection(rows: readonly string[], anchor: string | null, t
 export const toggleSelection = (selection: readonly string[], id: string) =>
   selection.includes(id) ? selection.filter((held) => held !== id) : [...selection, id]
 
-/** The selected ids that no other selected id holds, so a group move shifts each layer once. */
-export function outermost(selection: readonly string[], parentOf: (id: string) => string | null) {
-  const picked = new Set(selection)
-  return selection.filter((id) => {
-    for (let above = parentOf(id); above !== null; above = parentOf(above)) if (picked.has(above)) return false
-    return true
-  })
-}
+export { outermost } from '@manor/canvas'
 
 /**
  * How auto layout lays out layers as they stand on screen: a row when they spread wider

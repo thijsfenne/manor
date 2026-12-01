@@ -76,6 +76,22 @@ describe('hand edits on the canvas', () => {
     expect(JSON.parse(listed?.frames ?? '[]')).toHaveLength(2)
   })
 
+  it('stores the canvas colour with a hand edit, keeps it through an agent edit and drops it when taken away', async () => {
+    const { open, store, designId, use } = await harness()
+    const { revision, frame, tree } = await open()
+    const base = await saveHandEdit(store, { designId, editId: 'e1', baseRevision: revision, frames: [frame], background: '#123ABC' })
+    expect(JSON.parse((await store.loadCanvasDesign(designId))?.body ?? '{}').background).toBe('#123abc')
+    await use('read_canvas', { designId }, 'turn_2')
+    await use('edit_layers', { designId, edits: [{ layerId: firstText(tree), text: 'Agent' }] }, 'turn_2')
+    expect(JSON.parse((await store.loadCanvasDesign(designId))?.body ?? '{}').background).toBe('#123abc')
+    const after = await open()
+    expect(after.revision).not.toBe(base)
+    await saveHandEdit(store, { designId, editId: 'e2', baseRevision: after.revision, frames: [after.frame] })
+    expect(JSON.parse((await store.loadCanvasDesign(designId))?.body ?? '{}')).not.toHaveProperty('background')
+    await expect(saveHandEdit(store, { designId, editId: 'e3', baseRevision: (await open()).revision, frames: [after.frame], background: 'url(x)' }))
+      .rejects.toThrow('not a #rrggbb colour')
+  })
+
   it('refuses a save on a revision the editor did not see', async () => {
     const { open, save, use, designId } = await harness()
     const opened = await open()

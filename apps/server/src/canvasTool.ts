@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import {
   CANVAS_DESIGN_LIMITS, CANVAS_LIMITS, framePlaces, importHtml, nextFramePlace, outlineLayers, parseDesignBody, parseFramePlace, parseLayerTree,
-  removeLayer, sanitizeStyle, sanitizeTree, setLayerStyle, setLayerText, type CanvasDesignFrame, type CanvasFramePlace, type CanvasLayerTree,
+  removeLayer, sanitizeStyle, sanitizeTree, setLayerStyle, setLayerText, type CanvasDesignBody, type CanvasDesignFrame, type CanvasFramePlace, type CanvasLayerTree,
 } from '@manor/canvas'
 import {
   CANVAS_NAME_CHARS, CANVAS_NEW_FRAME, HOME_PROJECT_ID,
@@ -159,7 +159,7 @@ export async function canvasOverviewFor(store: Store): Promise<{ designs: Canvas
 export async function canvasDesignFor(store: Store, designId: string): Promise<CanvasDesign | null> {
   try {
     const { id, title, revision, body } = await loadDesign(store, null, designId)
-    return { id, title, revision, frames: body.frames.map((frame) => ({ ...frame })) }
+    return { id, title, revision, frames: body.frames.map((frame) => ({ ...frame })), ...(body.background === undefined ? {} : { background: body.background }) }
   } catch {
     return null
   }
@@ -257,9 +257,9 @@ const userNotes = (design: { redo: boolean; agentId: string }) => ({
   ...(design.agentId === HAND_EDIT_AUTHOR ? { edited: HAND_EDITED } : {}),
 })
 
-/** Stores a design's frames as its newest revision, checked against the design limits first. */
-async function saveFrames(store: Store, designId: string, frames: readonly CanvasDesignFrame[], by: { turnId: string; agentId: string }, place?: { chatId: string | null; folderId: string | null; title: string }) {
-  const body = parseDesignBody({ frames })
+/** Stores a design as its newest revision, checked against the design limits first. */
+async function saveDesign(store: Store, designId: string, design: CanvasDesignBody, by: { turnId: string; agentId: string }, place?: { chatId: string | null; folderId: string | null; title: string }) {
+  const body = parseDesignBody(design)
   await store.saveCanvasDesign({ id: designId, frames: JSON.stringify(framePlaces(body)), body: JSON.stringify(body) }, by, place)
 }
 
@@ -310,7 +310,7 @@ export async function createHandDesign(store: Store, chatId: string | null, fold
     const { title, width, height } = CANVAS_NEW_FRAME
     const folder = folderId === undefined ? await defaultFolder(store, chatId) : folderId === null ? null : await knownFolder(store, folderId)
     const frame = { id: newCanvasId(), title: 'Frame 1', x: 0, y: 0, width, height, style: NEW_FRAME_STYLE, tree: { roots: [], layers: {} } }
-    await saveFrames(store, designId, [frame], { turnId: `edit:${newEditId()}`, agentId: HAND_EDIT_AUTHOR }, { chatId, folderId: folder, title })
+    await saveDesign(store, designId, { frames: [frame] }, { turnId: `edit:${newEditId()}`, agentId: HAND_EDIT_AUTHOR }, { chatId, folderId: folder, title })
     created?.(designId)
     // Never `first`: the user made it where they already look, so no window owes them a reveal.
     await announceChange(store, chatId, announce)
@@ -360,7 +360,7 @@ export async function changeCanvasPlaces(
 }
 
 /** One save from the canvas editor, as the client sent it: every frame with its place, style and layers. */
-export type CanvasHandEdit = { designId: string; editId: string; baseRevision: number; frames: readonly unknown[] }
+export type CanvasHandEdit = { designId: string; editId: string; baseRevision: number; frames: readonly unknown[]; background?: string | undefined }
 
 /** A frame's typed name as stored, or the default when it is empty. */
 const frameName = (title: string) => title.trim().slice(0, CANVAS_NEW_FRAME.titleChars).trim() || 'Frame'
@@ -381,14 +381,15 @@ export async function saveHandEdit(store: Store, edit: CanvasHandEdit, { announc
     if (held.revision !== edit.baseRevision) throw new Error('This design changed since you opened it. Your latest edits were not saved.')
     let frames: CanvasDesignFrame[]
     try {
-      // saveFrames checks the cleaned frames again: the allowlists can rewrite a style past what a stored tree may hold.
-      frames = parseDesignBody({ frames: edit.frames }).frames.map((frame) => ({
+      // saveDesign checks the cleaned frames again: the allowlists can rewrite a style past what a stored tree may hold.
+      const parsed = parseDesignBody({ frames: edit.frames, background: edit.background })
+      frames = parsed.frames.map((frame) => ({
         ...frame,
         title: frameName(frame.title),
         style: sanitizeStyle(frame.style).style,
         tree: sanitizeTree(frame.tree).tree,
       }))
-      await saveFrames(store, designId, frames, { turnId: `edit:${edit.editId}`, agentId: HAND_EDIT_AUTHOR })
+      await saveDesign(store, designId, { ...parsed, frames }, { turnId: `edit:${edit.editId}`, agentId: HAND_EDIT_AUTHOR })
     } catch (error) {
       throw new Error(`The edited design was not saved: ${error instanceof Error ? error.message : String(error)}`)
     }
@@ -498,7 +499,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
       const designId = newCanvasId()
       const frame = { ...drawn, id: newCanvasId(), x: fields.x ?? 0, y: fields.y ?? 0 }
       const folderId = fields.folderId === undefined ? await defaultFolder(store, chatId) : await knownFolder(store, fields.folderId)
-      await saveFrames(store, designId, [frame], by, { chatId, folderId, title: fields.design ?? title })
+      await saveDesign(store, designId, { frames: [frame] }, by, { chatId, folderId, title: fields.design ?? title })
       return {
         result: { designId, frameId: frame.id, title, width, height, x: frame.x, y: frame.y, ...outlineOf(tree), dropped: imported.dropped },
         changed: { chatId, created: true },
@@ -510,7 +511,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
     const old = replaced === undefined ? undefined : frameOf(design, replaced)
     const place = old ?? nextFramePlace(frames)
     const frame = { ...drawn, id: old?.id ?? newCanvasId(), x: fields.x ?? place.x, y: fields.y ?? place.y }
-    await saveFrames(store, named, old === undefined ? [...frames, frame] : frames.map((held) => (held.id === old.id ? frame : held)), by)
+    await saveDesign(store, named, { ...design.body, frames: old === undefined ? [...frames, frame] : frames.map((held) => (held.id === old.id ? frame : held)) }, by)
     return {
       result: { designId: named, frameId: frame.id, title, width, height, x: frame.x, y: frame.y, ...outlineOf(tree), dropped: imported.dropped },
       changed: { chatId: design.chatId, created: false },
@@ -545,7 +546,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
       throw new Error(`The edited frame was not saved: ${error instanceof Error ? error.message : String(error)}`)
     }
     const next = design.body.frames.map((held) => (held.id === frame.id ? { ...held, tree } : held))
-    await saveFrames(store, designId, next, by)
+    await saveDesign(store, designId, { ...design.body, frames: next }, by)
     return { result: { designId, frameId: frame.id, layers: Object.keys(tree.layers).length, dropped }, changed: { chatId: design.chatId, created: false } }
   }
 
@@ -555,7 +556,7 @@ async function runCanvasTool(store: Store, context: CanvasToolContext, tool: Exc
   const changed = { chatId: design.chatId, created: false }
   if (frameId !== undefined && design.body.frames.length > 1) {
     const frame = frameOf(design, frameId)
-    await saveFrames(store, designId, design.body.frames.filter((held) => held.id !== frame.id), by)
+    await saveDesign(store, designId, { ...design.body, frames: design.body.frames.filter((held) => held.id !== frame.id) }, by)
     return { result: { removed: 'frame', designId, frameId }, changed }
   }
   if (frameId !== undefined) frameOf(design, frameId)

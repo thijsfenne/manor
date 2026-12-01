@@ -25,7 +25,13 @@ export type CanvasFramePlace = { id: string; title: string; x: number; y: number
 
 export type CanvasDesignFrame = CanvasFramePlace & { style: string; tree: CanvasLayerTree }
 
-export type CanvasDesignBody = { frames: readonly CanvasDesignFrame[] }
+/** A design's canvas colour behind its frames, `#rrggbb`; a design without one shows the app's own canvas. */
+export const DESIGN_BACKGROUND = /^#[0-9a-f]{6}$/i
+
+/** The canvas colour Add canvas colour starts on: a light grey that sets white frames apart. */
+export const NEW_DESIGN_BACKGROUND = '#f5f5f5'
+
+export type CanvasDesignBody = { frames: readonly CanvasDesignFrame[]; background?: string }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -64,7 +70,9 @@ export function parseDesignBody(value: unknown): CanvasDesignBody {
     if (typeof style !== 'string' || style.length > CANVAS_DESIGN_LIMITS.frameStyleChars) throw new Error(`Frame ${place.id} has no style.`)
     return { ...place, style, tree: parseLayerTree(tree) }
   })
-  const body = { frames }
+  const { background } = value
+  if (background != null && (typeof background !== 'string' || !DESIGN_BACKGROUND.test(background))) throw new Error('The design background is not a #rrggbb colour.')
+  const body: CanvasDesignBody = typeof background === 'string' ? { frames, background: background.toLowerCase() } : { frames }
   if (new TextEncoder().encode(JSON.stringify(body)).length > CANVAS_DESIGN_LIMITS.designBytes) throw new Error(`The design is larger than ${CANVAS_DESIGN_LIMITS.designBytes} bytes.`)
   return body
 }

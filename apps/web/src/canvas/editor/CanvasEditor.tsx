@@ -19,6 +19,7 @@ export function SessionStage({ session }: { session: EditorSession }) {
     <EditorStage
       present={s.present}
       preview={s.preview}
+      background={s.background}
       others={s.others}
       frameSelected={s.frameSelected}
       onSelectFrame={s.selectFrame}
@@ -44,6 +45,8 @@ export function SessionStage({ session }: { session: EditorSession }) {
       fitRequest={s.fit}
       viewport={s.viewport}
       measurer={s.measurer}
+      placer={s.placer}
+      inert={s.inert}
     />
   )
 }
@@ -172,7 +175,6 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
       </header>
       <div className="grid min-h-0 grid-cols-[240px_minmax(0,1fr)_272px]">
         <aside className="flex min-h-0 flex-col border-r border-line bg-surface" aria-label="Layers">
-          <h2 className="m-0 flex h-9 shrink-0 items-center px-3 text-label font-medium text-muted">Layers</h2>
           <LayerTree
             frames={s.design.frames}
             activeId={s.present.id}
@@ -184,6 +186,8 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
             onHover={s.setHovered}
             onRenameFrame={s.renameFrame}
             onRenameLayer={s.renameLayer}
+            onToggle={s.toggleLayers}
+            onDrop={s.dropLayers}
           />
         </aside>
         <div className="relative grid min-h-0 min-w-0">
@@ -207,6 +211,7 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
             text={s.selection.length === 1 && s.primaryLayer?.kind === 'text' ? s.primary : null}
             metrics={s.targetMetrics}
             frame={{ title: s.present.title, width: s.present.width, height: s.present.height }}
+            frameSelected={s.frameSelected}
             onStyle={s.styleSelected}
             onFrameStyle={s.styleFrame}
             onPreviewStyle={s.previewSelected}
@@ -215,7 +220,17 @@ export function CanvasEditor({ session, closeLabel, onClose, onReload }: {
             onText={s.setText}
             onAutoLayout={s.autoLayout}
             onRemoveAutoLayout={s.removeAutoLayout}
+            onAlign={s.align}
+            onDistribute={s.distribute}
+            onIgnoreAutoLayout={s.ignoreAutoLayout}
             onExport={(scale) => exportFramePng(s.present, scale)}
+            nothingSelected={s.selection.length === 0 && !s.frameSelected}
+            background={s.background}
+            onBackground={s.setBackground}
+            onPreviewBackground={s.previewBackground}
+            onExportAll={async (scale) => {
+              for (const frame of s.design.frames) await exportFramePng(frame, scale)
+            }}
           />
         </aside>
       </div>

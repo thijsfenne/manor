@@ -1309,8 +1309,8 @@ export class ManorService {
       // The answer goes ahead of the list, so the editor knows the listed revision is its own.
       case 'save_canvas_design':
         try {
-          const { designId, editId, baseRevision, frames } = message
-          await saveHandEdit(store, { designId, editId, baseRevision, frames }, {
+          const { designId, editId, baseRevision, frames, background } = message
+          await saveHandEdit(store, { designId, editId, baseRevision, frames, background }, {
             announce: this.canvasAnnounce,
             saved: (revision) => reply({ type: 'canvas_design_saved', designId, revision, ...(requestId === undefined ? {} : { requestId }) }),
           })

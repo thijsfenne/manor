@@ -28,6 +28,14 @@ describe('the editor history', () => {
     expect(commit(history, { ...a })).toBe(history)
   })
 
+  it('takes a new canvas colour on the same frames as a step, and keeps it through a frame change', () => {
+    const a = design('a')
+    const coloured = commit(startHistory(a), { ...a, background: '#123456' })
+    expect(coloured.present.background).toBe('#123456')
+    expect(undo(coloured).present).toBe(a)
+    expect(withFrame(coloured.present, 'home', draft('b')).background).toBe('#123456')
+  })
+
   it('puts one frame in, and keeps the design when none of the five fields changed', () => {
     const a = { frames: [...design('a').frames, { ...draft('b'), id: 'other', x: 1360, y: 0 }] }
     const [home] = a.frames

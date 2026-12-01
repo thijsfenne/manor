@@ -12,7 +12,7 @@ const BAR_GROUPS = [
     { tool: 'hand', label: 'Hand', key: 'H', icon: Hold04Icon },
   ],
   [
-    { tool: 'frame', label: 'Frame', key: 'F', icon: FrameIcon },
+    { tool: 'frame', label: 'Frame', key: 'A', icon: FrameIcon },
     { tool: 'rectangle', label: 'Rectangle', key: 'R', icon: SquareIcon },
     { tool: 'ellipse', label: 'Ellipse', key: 'O', icon: CircleIcon },
     { tool: 'text', label: 'Text', key: 'T', icon: TextIcon },

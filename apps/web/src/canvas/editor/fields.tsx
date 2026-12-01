@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { MinusSignIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { IconButton } from '../../components/ui/IconButton'
-import { typedHex, typedNumber } from './editorModel'
+import { typedHex } from './editorModel'
+import { isRelative, parseFieldInput } from './fieldMath'
 
 /** One group of the inspector under its name, with an add or remove control beside the name. */
 export function Section({ title, action, children }: { title: string; action?: { kind: 'add' | 'remove'; label: string; onClick: () => void }; children?: ReactNode }) {
@@ -25,17 +26,48 @@ export const fieldBox = 'flex h-7 min-w-0 items-center gap-1.5 rounded-md border
 
 const round = (value: number) => (Math.abs(value - Math.round(value)) < 0.05 ? String(Math.round(value)) : value.toFixed(1))
 
+/** How a change from a number field reaches the layers; see `onEdit` on NumberField. */
+export type FieldEditPhase = 'commit' | 'preview' | 'cancel'
+
+/** One horizontal drag on a field's prefix, with what it captured as it began. */
+type Scrub = {
+  pointerId: number
+  startX: number
+  lastX: number
+  /** The value the drag counts from, for the live text and for a field without `onEdit`. */
+  start: number
+  /** Movement weighted by Shift and Alt; null until the pointer passes the click threshold. */
+  moved: number | null
+  delta: number
+  previewed: boolean
+  onEdit: ((to: (current: number) => number, phase: FieldEditPhase) => void) | undefined
+  clamp: (number: number) => number
+}
+
+/** Pixels a press on the prefix may travel and still count as a click that focuses the input. */
+const scrubThreshold = 2
+
 /**
  * A number the user types or steps with the arrow keys, Shift for ten. A typed value counts
- * on Enter or when the field loses focus; Escape puts the shown value back. `mixed` shows
- * Mixed for layers that differ; the arrows then wait for a typed value.
+ * on Enter or when the field loses focus; Escape puts the shown value back. Typing takes
+ * arithmetic, and `+10`, `*2`, `/2` or `50%` change the current value (see `parseFieldInput`).
+ * Dragging the prefix sideways changes the value one per pixel, Shift for ten, Alt for a tenth.
+ * `mixed` shows Mixed for layers that differ.
+ *
+ * With `onEdit` every change arrives as a function from a layer's own value to its new one, so
+ * relative entries, the arrows and dragging also work on Mixed. A drag sends `preview` on each
+ * move and one `commit` as it ends, or `cancel` when it ends where it began. Without `onEdit`
+ * the field calls `onCommit` with one value, once per change, and a relative entry on Mixed is
+ * put back.
  */
-export function NumberField({ label, prefix, value, onCommit, min, max, suffix, placeholder, disabled = false, mixed = false }: {
+export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, suffix, placeholder, disabled = false, mixed = false }: {
   label: string
-  /** A letter or icon inside the field, before the number. */
+  /** A letter or icon inside the field, before the number. Dragging it sideways changes the value. */
   prefix?: ReactNode
   value: number | null
   onCommit: (value: number) => void
+  /** Takes every change instead of `onCommit`, as the new value for a given current one. */
+  onEdit?: (to: (current: number) => number, phase: FieldEditPhase) => void
   min?: number
   max?: number
   suffix?: string
@@ -52,14 +84,24 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
   }, [shown, focused])
   /** Set by Escape, so the blur that follows puts the shown value back instead of taking the typed one. */
   const cancelled = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
+  const scrub = useRef<Scrub | null>(null)
+  // A field that goes away mid drag, as a new selection takes it, leaves no preview behind.
+  useEffect(() => () => {
+    if (scrub.current?.previewed === true) scrub.current.onEdit?.((current) => current, 'cancel')
+  }, [])
   const clamp = (number: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, number))
+  /** Applies a typed or stepped change; false when it cannot reach the layers, a relative change on Mixed without `onEdit`. */
+  const edit = (to: (current: number) => number, relative: boolean) => {
+    if (onEdit !== undefined) onEdit((current) => clamp(to(current)), 'commit')
+    else if (mixed && relative) return false
+    else onCommit(clamp(to(value ?? 0)))
+    return true
+  }
   const commit = (raw: string) => {
-    const number = typedNumber(raw)
-    if (number === null || round(clamp(number)) === shown) {
-      setText(shown)
-      return
-    }
-    onCommit(clamp(number))
+    const to = parseFieldInput(raw)
+    const relative = isRelative(raw)
+    if (to === null || (!relative && round(clamp(to(value ?? 0))) === shown) || !edit(to, relative)) setText(shown)
   }
   const key = (event: KeyboardEvent<HTMLInputElement>) => {
     // The blur that follows takes the value, or puts it back after Escape.
@@ -70,18 +112,81 @@ export function NumberField({ label, prefix, value, onCommit, min, max, suffix, 
       event.currentTarget.blur()
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault()
-      const typed = typedNumber(text)
-      if (typed === null && mixed) return
       const step = (event.shiftKey ? 10 : 1) * (event.key === 'ArrowUp' ? 1 : -1)
-      const next = clamp((typed ?? value ?? 0) + step)
-      setText(round(next))
-      onCommit(next)
+      // An edited entry steps from what it says; otherwise each layer steps from its own value.
+      const typed = text === shown ? null : parseFieldInput(text)
+      const to = typed === null ? (current: number) => current + step : (current: number) => typed(current) + step
+      if (!edit(to, mixed && (typed === null || isRelative(text)))) return
+      setText(mixed ? '' : round(clamp(to(value ?? 0))))
     }
   }
+  const endScrub = (pointerId: number, finished: boolean) => {
+    const gesture = scrub.current
+    if (gesture === null || gesture.pointerId !== pointerId) return
+    scrub.current = null
+    if (gesture.moved === null) {
+      if (finished) input.current?.focus()
+      return
+    }
+    const { delta, clamp: clampStart } = gesture
+    if (finished && delta !== 0) {
+      if (gesture.onEdit !== undefined) gesture.onEdit((current) => clampStart(current + delta), 'commit')
+      else onCommit(clampStart(gesture.start + delta))
+    } else if (gesture.previewed) gesture.onEdit?.((current) => current, 'cancel')
+    // A focused input keeps its own text, so it shows where the drag ended; otherwise the field
+    // follows `value` again, which the commit above may already have moved.
+    setText(focused && !mixed && finished ? round(clampStart(gesture.start + delta)) : shown)
+  }
+  const scrubs = prefix !== undefined && !disabled && (!mixed || onEdit !== undefined)
   return (
     <label className={`${fieldBox} ${disabled ? 'opacity-50' : ''}`}>
-      {prefix === undefined ? null : <span className="shrink-0 text-meta text-dim">{prefix}</span>}
+      {prefix === undefined ? null : (
+        <span
+          className={`shrink-0 text-meta text-dim ${scrubs ? 'cursor-ew-resize touch-none select-none' : ''}`}
+          onPointerDown={(event) => {
+            if (!scrubs || event.button !== 0 || scrub.current !== null) return
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
+            scrub.current = { pointerId: event.pointerId, startX: event.clientX, lastX: event.clientX, start: value ?? 0, moved: null, delta: 0, previewed: false, onEdit, clamp }
+          }}
+          onPointerMove={(event) => {
+            const gesture = scrub.current
+            if (gesture === null || gesture.pointerId !== event.pointerId) return
+            if (gesture.moved === null) {
+              if (Math.abs(event.clientX - gesture.startX) < scrubThreshold) return
+              gesture.moved = 0
+              gesture.lastX = gesture.startX
+            }
+            const fine = event.altKey
+            gesture.moved += (event.clientX - gesture.lastX) * (event.shiftKey ? 10 : 1) * (fine ? 0.1 : 1)
+            gesture.lastX = event.clientX
+            const delta = fine ? Math.round(gesture.moved * 10) / 10 : Math.round(gesture.moved)
+            if (delta === gesture.delta && gesture.previewed) return
+            gesture.delta = delta
+            if (!mixed) setText(round(gesture.clamp(gesture.start + delta)))
+            if (gesture.onEdit !== undefined) {
+              const { clamp: clampStart } = gesture
+              gesture.onEdit((current) => clampStart(current + delta), 'preview')
+              gesture.previewed = true
+            }
+          }}
+          onPointerUp={(event) => endScrub(event.pointerId, true)}
+          onPointerCancel={(event) => endScrub(event.pointerId, false)}
+          onLostPointerCapture={(event) => endScrub(event.pointerId, false)}
+          // A drag keeps focus where it is and selects no text; a press without a drag focuses
+          // the input as it ends, so the label's own click, which follows every drag, is cancelled.
+          onMouseDown={(event) => {
+            if (scrubs) event.preventDefault()
+          }}
+          onClick={(event) => {
+            if (scrubs) event.preventDefault()
+          }}
+        >
+          {prefix}
+        </span>
+      )}
       <input
+        ref={input}
         aria-label={label}
         disabled={disabled}
         value={text}

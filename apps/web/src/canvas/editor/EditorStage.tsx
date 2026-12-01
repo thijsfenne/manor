@@ -1,5 +1,6 @@
-import { CANVAS_DESIGN_LIMITS, designBounds, insertLayer, layerTagKind, moveLayers, parentOf, readStyle, setLayerStyle, siblingsOf, type CanvasLayerTree } from '@manor/canvas'
+import { CANVAS_DESIGN_LIMITS, designBounds, insertLayer, layerTagKind, layerTitle, moveLayers, parentOf, readStyle, setLayerStyle, siblingsOf, type CanvasLayerTree } from '@manor/canvas'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
+import { ContextMenu, type ContextMenuItem } from '../../components/ui/ContextMenu'
 import { FrameHost } from '../frameBodies'
 import { createFrameRenderer } from '../frameRenderer'
 import {
@@ -43,6 +44,18 @@ export type Measured = { frame: LayerMetrics | null; layers: ReadonlyMap<string,
 /** Reads layers from the page on demand: each one's metrics and its box in the viewport. A layer that is not drawn is left out. */
 export type Measurer = (ids: readonly string[]) => ReadonlyMap<string, { metrics: LayerMetrics; box: Box }>
 
+/**
+ * Where layers would stand, in frame pixels from the place an absolutely positioned child of
+ * `parent` (null for the roots) is placed from, if they kept their place on screen; read
+ * from the page, with each layer's metrics. A layer that is not drawn is left out. `anchor`
+ * is the size of that place, inside its border.
+ */
+export type Placer = (ids: readonly string[], parent: string | null) => {
+  /** The parent's padding box, in the coordinates `left` and `top` are given in. */
+  parent: Box
+  layers: ReadonlyMap<string, { left: number; top: number; metrics: LayerMetrics }>
+}
+
 /** What a move or a resize snaps to, read once when it starts: in the viewport's pixels. */
 type SnapTargets = { rects: readonly Rect[]; neighbours: readonly Rect[]; container: Rect | null }
 
@@ -66,8 +79,11 @@ type Gesture =
   /** A selected frame dragged by its name or its empty ground; `from` is where it stood, in canvas pixels. */
   | { kind: 'frameMove'; x: number; y: number; id: string; from: FrameBox; snap: readonly Rect[] }
   | { kind: 'frameResize'; x: number; y: number; handle: Handle; from: FrameBox }
-  /** A box dragged over empty ground selects what it touches; `inside` when it started on the active frame. `base` is what Shift keeps. */
-  | { kind: 'marquee'; x: number; y: number; inside: boolean; base: readonly string[] }
+  /**
+   * A box dragged over empty ground selects what it touches; `inside` when it started on the active frame. `base` is what Shift keeps.
+   * `deep`, with Cmd held, takes the innermost layers it touches instead of the frame's top layers.
+   */
+  | { kind: 'marquee'; x: number; y: number; inside: boolean; base: readonly string[]; deep: boolean }
   /** `ids` take a new place together; `id` is the pressed one of them. */
   | { kind: 'reorder'; id: string; ids: readonly string[]; x: number; y: number; index: number | null }
   | {
@@ -81,6 +97,8 @@ interface EditorStageProps {
   present: EditorFrame
   /** What a drag, a resize or a draw shows before it is let go; drawn instead of `present`. */
   preview: Draft | null
+  /** The design's canvas colour behind the frames; undefined shows the app's own canvas. */
+  background?: string | undefined
   /** The design's other frames, drawn where they stand; a press on one selects it. */
   others: readonly EditorFrame[]
   /** The active frame itself is selected: it shows handles and its size, and a drag on its empty ground moves it. */
@@ -121,6 +139,10 @@ interface EditorStageProps {
   viewport: MutableRefObject<{ width: number; height: number }>
   /** Filled in by the stage: reads layers from the page for commands such as group and auto layout. */
   measurer: MutableRefObject<Measurer | null>
+  /** Filled in by the stage: where layers would stand in another parent, for a move in the layers list. */
+  placer: MutableRefObject<Placer | null>
+  /** Layers the canvas passes over, hidden or locked by themselves or through a layer that holds them. */
+  inert: ReadonlySet<string>
 }
 
 /**
@@ -131,7 +153,7 @@ interface EditorStageProps {
  * words types into them. With a drawing tool a press on the frame draws a box instead.
  */
 export function EditorStage(props: EditorStageProps) {
-  const { present, preview, others, frameSelected, onSelectFrame, onPlaceFrame, onSelectMany, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest, viewport, measurer } = props
+  const { present, preview, background, others, frameSelected, onSelectFrame, onPlaceFrame, onSelectMany, onAddFrame, selection, hovered, hand, draw, onDraw, camera, onCamera, onSelect, onHover, onPreview, onCommit, measureIds, onMetrics, editingText, onEditText, onTextDone, fitRequest, viewport, measurer, placer, inert } = props
   const shown = preview ?? present
   const { width, height } = shown
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -156,6 +178,8 @@ export function EditorStage(props: EditorStageProps) {
   const [redraw, setRedraw] = useState(0)
   /** What a move or a resize snapped to, and the distances around the moved box. */
   const [guides, setGuides] = useState<{ lines: readonly Guide[]; gaps: readonly Gap[] } | null>(null)
+  /** The layers under a right click, offered to select, at the pointer. */
+  const [menu, setMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null)
 
   const nodeOf = useCallback((id: string) => rendererRef.current?.nodeOf(id), [])
 
@@ -227,6 +251,41 @@ export function EditorStage(props: EditorStageProps) {
       measurer.current = null
     }
   }, [measurer, nodeOf, camera.zoom])
+
+  useEffect(() => {
+    placer.current = (ids, parent) => {
+      const placed = new Map<string, { left: number; top: number; metrics: LayerMetrics }>()
+      const anchor = anchorOf(parent === null ? null : nodeOf(parent), hostRef.current)
+      if (anchor === null) return { parent: { left: 0, top: 0, width: 0, height: 0 }, layers: placed }
+      const from = anchor.getBoundingClientRect()
+      const holder = parent === null ? anchor : nodeOf(parent)
+      const held = holder instanceof Element ? holder : anchor
+      const around = held.getBoundingClientRect()
+      for (const id of ids) {
+        const node = nodeOf(id)
+        if (!(node instanceof Element)) continue
+        const box = node.getBoundingClientRect()
+        const style = getComputedStyle(node)
+        placed.set(id, {
+          left: Math.round((box.left - from.left) / camera.zoom - anchor.clientLeft - (Number.parseFloat(style.marginLeft) || 0)),
+          top: Math.round((box.top - from.top) / camera.zoom - anchor.clientTop - (Number.parseFloat(style.marginTop) || 0)),
+          metrics: readMetrics(node, camera.zoom),
+        })
+      }
+      return {
+        parent: {
+          left: (around.left - from.left) / camera.zoom - anchor.clientLeft + held.clientLeft,
+          top: (around.top - from.top) / camera.zoom - anchor.clientTop + held.clientTop,
+          width: held.clientWidth,
+          height: held.clientHeight,
+        },
+        layers: placed,
+      }
+    }
+    return () => {
+      placer.current = null
+    }
+  }, [placer, nodeOf, camera.zoom])
 
   // Measured after the frame is drawn, which the layout effect above did first.
   useLayoutEffect(() => {
@@ -324,12 +383,41 @@ export function EditorStage(props: EditorStageProps) {
     }
   }, [editingText, nodeOf, onTextDone])
 
-  /** The layer a pointer event is over: the innermost element that draws one. */
-  function layerAt(event: Event) {
+  /**
+   * The layers under a screen point that the canvas may pick, from the frame's top layer down
+   * to the innermost element: hidden and locked layers are passed over, so a press goes
+   * through them to what lies beneath.
+   */
+  function chainAt(x: number, y: number) {
     const renderer = rendererRef.current
-    if (renderer === null) return null
-    const ids = event.composedPath().flatMap((target) => renderer.layerIdOf(target) ?? [])
-    return ids.find((id) => renderer.nodeOf(id) instanceof Element) ?? null
+    const hit = hostRef.current?.shadowRoot?.elementsFromPoint(x, y) ?? []
+    for (const node of hit) {
+      const id = renderer?.layerIdOf(node) ?? null
+      if (id === null || inert.has(id) || !(renderer?.nodeOf(id) instanceof Element)) continue
+      const chain = [id]
+      for (let above = parentOf(present.tree, id); above !== null; above = parentOf(present.tree, above)) chain.unshift(above)
+      return chain
+    }
+    return []
+  }
+
+  /**
+   * The layer a press at a point selects. With Cmd (Ctrl elsewhere) the innermost one; else
+   * the frame's top layer under the point, or, once a layer inside another is selected, the
+   * layer at that same depth, so a click among siblings stays among them and a click inside
+   * a selected layer keeps it.
+   */
+  function pickAt(x: number, y: number, deep: boolean) {
+    const chain = chainAt(x, y)
+    if (chain.length === 0) return null
+    if (deep) return chain.at(-1) ?? null
+    let depth = 0
+    for (const id of selection) {
+      const parent = Object.hasOwn(present.tree.layers, id) ? parentOf(present.tree, id) : undefined
+      const at = parent === null ? 0 : parent === undefined ? -1 : chain.indexOf(parent) + 1
+      if (at > depth && at < chain.length) depth = at
+    }
+    return chain[depth] ?? null
   }
 
   const pointIn = (event: { clientX: number; clientY: number }) => {
@@ -435,7 +523,7 @@ export function EditorStage(props: EditorStageProps) {
       const other = otherFrameAt(event.clientX, event.clientY)
       if (other !== undefined) startFrameMove(event, other)
       else if (draw === 'frame') gesture.current = { kind: 'frame', x: event.clientX, y: event.clientY }
-      else gesture.current = { kind: 'marquee', x: event.clientX, y: event.clientY, inside: false, base }
+      else gesture.current = { kind: 'marquee', x: event.clientX, y: event.clientY, inside: false, base, deep: event.metaKey || event.ctrlKey }
       reached.current = { frame: null, marquee: false }
       return
     }
@@ -444,12 +532,13 @@ export function EditorStage(props: EditorStageProps) {
       gesture.current = target === null ? null : { kind: 'draw', tool: draw, x: event.clientX, y: event.clientY, target }
       return
     }
-    const id = layerAt(event.nativeEvent)
+    const deep = event.metaKey || event.ctrlKey
+    const id = pickAt(event.clientX, event.clientY, deep)
     // The frame's own ground: a selected frame moves, else a drag selects with a box and a click selects the frame.
     if (id === null) {
       reached.current = { frame: null, marquee: false }
-      if (frameSelected && !event.shiftKey) startFrameMove(event, present)
-      else gesture.current = { kind: 'marquee', x: event.clientX, y: event.clientY, inside: true, base }
+      if (frameSelected && !event.shiftKey && !deep) startFrameMove(event, present)
+      else gesture.current = { kind: 'marquee', x: event.clientX, y: event.clientY, inside: true, base, deep }
       return
     }
     // A press on a layer of a selection of several keeps them all, so a drag moves the lot.
@@ -507,7 +596,7 @@ export function EditorStage(props: EditorStageProps) {
     if (gesturePointer.current !== null && event.pointerId !== gesturePointer.current) return
     const current = gesture.current
     if (current === null) {
-      if (!hand && event.buttons === 0) onHover(layerAt(event.nativeEvent))
+      if (!hand && event.buttons === 0) onHover(pickAt(event.clientX, event.clientY, event.metaKey || event.ctrlKey))
       return
     }
     const dx = event.clientX - current.x
@@ -550,8 +639,11 @@ export function EditorStage(props: EditorStageProps) {
       const [mx, my] = [dx / camera.zoom, dy / camera.zoom]
       // A west or north side stops at the canvas's reach, where the frame's place would no longer save.
       const { reach } = CANVAS_DESIGN_LIMITS
-      const width = handle.includes('e') ? frameSide(from.width + mx) : handle.includes('w') ? Math.min(frameSide(from.width - mx), from.x + from.width + reach) : from.width
-      const height = handle.includes('s') ? frameSide(from.height + my) : handle.includes('n') ? Math.min(frameSide(from.height - my), from.y + from.height + reach) : from.height
+      const pulledWidth = handle.includes('e') ? frameSide(from.width + mx) : handle.includes('w') ? Math.min(frameSide(from.width - mx), from.x + from.width + reach) : from.width
+      const pulledHeight = handle.includes('s') ? frameSide(from.height + my) : handle.includes('n') ? Math.min(frameSide(from.height - my), from.y + from.height + reach) : from.height
+      // Shift keeps the frame's shape, as it does for a layer.
+      const [keptWidth, keptHeight] = keptRatio(pulledWidth, pulledHeight, from, handle, event.shiftKey)
+      const [width, height] = [frameSide(keptWidth), frameSide(keptHeight)]
       const box = { x: handle.includes('w') ? from.x + from.width - width : from.x, y: handle.includes('n') ? from.y + from.height - height : from.y, width, height }
       reached.current = { ...reached.current, frame: box }
       setPlacing({ id: present.id, x: box.x, y: box.y })
@@ -564,11 +656,13 @@ export function EditorStage(props: EditorStageProps) {
       reached.current = { ...reached.current, marquee: true }
       const box = { left: Math.min(current.x, event.clientX) - origin.left, top: Math.min(current.y, event.clientY) - origin.top, width: Math.abs(dx), height: Math.abs(dy) }
       setMarquee(box)
-      // The active frame's top layers it touches; beside every frame, else the frame it touches.
-      const hits = present.tree.roots.filter((id) => {
-        const layer = screenBox(nodeOf(id))
-        return layer !== null && touches(inViewport(layer, origin), box)
-      })
+      // The active frame's top layers it touches, or with Cmd the innermost; beside every frame, else the frame it touches.
+      const touched = (id: string) => {
+        const node = nodeOf(id)
+        const layer = node instanceof Element && !inert.has(id) ? node.getBoundingClientRect() : null
+        return layer !== null && layer.width + layer.height > 0 && touches(inViewport(layer, origin), box)
+      }
+      const hits = current.deep ? innermost(present.tree, touched) : present.tree.roots.filter(touched)
       if (hits.length === 0 && !current.inside) {
         const view = (frame: FrameBox) => ({ left: frame.x * camera.zoom + camera.x, top: frame.y * camera.zoom + camera.y, width: frame.width * camera.zoom, height: frame.height * camera.zoom })
         const frame = [present, ...others].find((each) => touches(view(each), box))
@@ -600,7 +694,7 @@ export function EditorStage(props: EditorStageProps) {
         // Of several, every one positioned absolutely moves, and one inside another that moves rides along.
         const free = selection.filter((id) => {
           const held = nodeOf(id)
-          return held instanceof Element && isAbsolute(held)
+          return held instanceof Element && isAbsolute(held) && !inert.has(id)
         })
         const ids = current.collapse ? outermost(free, (id) => parentOf(present.tree, id)) : [current.id]
         const layers = ids.flatMap((id) => {
@@ -625,7 +719,7 @@ export function EditorStage(props: EditorStageProps) {
         const along = current.collapse
           ? selection.filter((id) => {
             const held = nodeOf(id)
-            return id !== current.id && beside.has(id) && held !== undefined && !(held instanceof Element && isAbsolute(held))
+            return id !== current.id && beside.has(id) && held !== undefined && !inert.has(id) && !(held instanceof Element && isAbsolute(held))
           })
           : []
         const ids = [current.id, ...along]
@@ -691,11 +785,16 @@ export function EditorStage(props: EditorStageProps) {
     const edges = { x: east ? 'right' as const : west && metrics.absolute ? 'left' as const : null, y: south ? 'bottom' as const : north && metrics.absolute ? 'top' as const : null }
     const snapped = snapping(event) ? snapResize(dragged, edges, current.snap.rects) : { rect: dragged, guides: [] }
     setGuides({ lines: snapped.guides, gaps: gapsAround(snapped.rect, current.snap.neighbours, current.snap.container, camera.zoom) })
-    const width = Math.max(1, (east || west ? snapped.rect.width : box.width) / camera.zoom)
-    const height = Math.max(1, (north || south ? snapped.rect.height : box.height) / camera.zoom)
+    const [width, height] = keptRatio(
+      Math.max(1, (east || west ? snapped.rect.width : box.width) / camera.zoom),
+      Math.max(1, (north || south ? snapped.rect.height : box.height) / camera.zoom),
+      { width: box.width / camera.zoom, height: box.height / camera.zoom },
+      handle,
+      event.shiftKey,
+    )
     const patch: Record<string, string | null> = {}
-    if (east || west) Object.assign(patch, sizePatch('fixed', 'width', metrics.parent, width - metrics.extraX))
-    if (north || south) Object.assign(patch, sizePatch('fixed', 'height', metrics.parent, height - metrics.extraY))
+    if (east || west || event.shiftKey) Object.assign(patch, sizePatch('fixed', 'width', metrics.parent, width - metrics.extraX))
+    if (north || south || event.shiftKey) Object.assign(patch, sizePatch('fixed', 'height', metrics.parent, height - metrics.extraY))
     if (metrics.absolute && west) Object.assign(patch, { left: `${Math.round(current.left + current.width - width)}px`, right: null })
     if (metrics.absolute && north) Object.assign(patch, { top: `${Math.round(current.top + current.height - height)}px`, bottom: null })
     onPreview({ ...present, tree: setLayerStyle(present.tree, current.id, patch).tree })
@@ -769,12 +868,44 @@ export function EditorStage(props: EditorStageProps) {
     return null
   }
 
+  /**
+   * A double click goes one level deeper into the layer the click selected: the layer under
+   * the point inside it is selected, and a layer of words alone is typed into.
+   */
   function doubleClick(event: ReactMouseEvent) {
-    const id = layerAtPoint(event.clientX, event.clientY)
-    const layer = id === null ? undefined : shown.tree.layers[id]
-    if (id === null || layer?.kind !== 'element' || layer.children.length === 0) return
+    if (draw !== null || hand) return
+    const chain = chainAt(event.clientX, event.clientY)
+    const at = primary === null ? -1 : chain.indexOf(primary)
+    const id = at === -1 ? pickAt(event.clientX, event.clientY, false) : chain[at]
+    const layer = id === null || id === undefined ? undefined : shown.tree.layers[id]
+    if (id === null || id === undefined || layer?.kind !== 'element') return
     // Only an element that holds words alone: typing over nested markup would flatten it.
-    if (layer.children.every((child) => shown.tree.layers[child]?.kind === 'text')) onEditText(id)
+    if (layer.children.length > 0 && layer.children.every((child) => shown.tree.layers[child]?.kind === 'text')) {
+      onEditText(id)
+      return
+    }
+    const deeper = chain[chain.indexOf(id) + 1]
+    if (deeper !== undefined) onSelect(deeper, false)
+  }
+
+  /** A right click lists the layers under the pointer, innermost first, and the frame, to select one. */
+  function contextMenu(event: ReactMouseEvent) {
+    event.preventDefault()
+    if (hand || draw !== null || !inActiveFrame(event.clientX, event.clientY)) return
+    const renderer = rendererRef.current
+    const ids: string[] = []
+    for (const node of hostRef.current?.shadowRoot?.elementsFromPoint(event.clientX, event.clientY) ?? []) {
+      const id = renderer?.layerIdOf(node) ?? null
+      if (id === null || inert.has(id) || ids.includes(id) || !(renderer?.nodeOf(id) instanceof Element)) continue
+      for (let above: string | null = id; above !== null && !ids.includes(above); above = parentOf(present.tree, above)) ids.push(above)
+    }
+    const items: ContextMenuItem[] = ids.map((id) => ({
+      label: layerTitle(present.tree, id),
+      checked: selection.length === 1 && selection[0] === id,
+      onSelect: () => onSelectMany(present.id, [id]),
+    }))
+    items.push({ label: present.title, checked: frameSelected, separatorBefore: items.length > 0, onSelect: () => onSelectFrame(present.id) })
+    setMenu({ x: event.clientX, y: event.clientY, items })
   }
 
   const { selected, badge } = overlay
@@ -785,13 +916,14 @@ export function EditorStage(props: EditorStageProps) {
   const frameBox = frameSelected && draw === null && editingText === null
     ? { left: at.x * camera.zoom + camera.x, top: at.y * camera.zoom + camera.y, width: width * camera.zoom, height: height * camera.zoom }
     : undefined
-  const single = selection.length === 1 && draw === null && editingText === null && primary !== null && shown.tree.layers[primary]?.kind === 'element' ? selected[0] : undefined
+  const single = selection.length === 1 && draw === null && editingText === null && primary !== null && !inert.has(primary) && shown.tree.layers[primary]?.kind === 'element' ? selected[0] : undefined
   const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`
 
   return (
     <div
       ref={viewportRef}
       className={`relative min-h-0 min-w-0 touch-none overflow-hidden bg-stage outline-none select-none ${hand ? (panning ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
+      style={background === undefined ? undefined : { backgroundColor: background }}
       onPointerDown={pointerDown}
       onPointerMove={pointerMove}
       onPointerUp={(event) => endGesture(event, true)}
@@ -799,17 +931,19 @@ export function EditorStage(props: EditorStageProps) {
       onLostPointerCapture={(event) => endGesture(event, false)}
       onPointerLeave={() => onHover(null)}
       onDoubleClick={doubleClick}
+      onContextMenu={contextMenu}
       data-canvas-editor-stage=""
       tabIndex={-1}
     >
       <div className="absolute top-0 left-0 origin-top-left" style={{ transform }}>
         {/* The agent's colours stay as drawn; the hairline keeps a frame the colour of the stage visible. */}
         {others.map((frame) => (
-          <div key={frame.id} data-editor-frame={frame.id} className="absolute ring-1 ring-line" style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}>
+          // Frames keep the app's canvas under them, so a canvas colour never shows through a frame without a fill.
+          <div key={frame.id} data-editor-frame={frame.id} className="absolute bg-stage ring-1 ring-line" style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}>
             <FrameHost frame={frame} />
           </div>
         ))}
-        <div ref={hostRef} data-editor-frame={present.id} data-editor-active="" className="absolute ring-1 ring-line" style={{ left: at.x, top: at.y, width, height }} />
+        <div ref={hostRef} data-editor-frame={present.id} data-editor-active="" className="absolute bg-stage ring-1 ring-line" style={{ left: at.x, top: at.y, width, height }} />
       </div>
       {/* Above the design, so the hand's cursor wins over the frame's own. */}
       {hand ? <div aria-hidden="true" className="absolute inset-0" /> : draw !== null ? <div aria-hidden="true" className="absolute inset-0 cursor-crosshair" /> : null}
@@ -819,7 +953,12 @@ export function EditorStage(props: EditorStageProps) {
             key={frame.id}
             data-frame-label={frame.id}
             className={`absolute truncate text-label whitespace-nowrap ${hand ? '' : 'pointer-events-auto cursor-default'} ${active && frameBox !== undefined ? 'text-busy' : active ? 'text-text' : 'text-muted'}`}
-            style={{ left: frame.x * camera.zoom + camera.x, top: frame.y * camera.zoom + camera.y - 22, maxWidth: Math.max(80, frame.width * camera.zoom) }}
+            style={{
+              left: frame.x * camera.zoom + camera.x,
+              top: frame.y * camera.zoom + camera.y - 22,
+              maxWidth: Math.max(80, frame.width * camera.zoom),
+              ...(background === undefined ? {} : { color: labelOn(background, active) }),
+            }}
           >
             {frame.title}
           </div>
@@ -909,6 +1048,7 @@ export function EditorStage(props: EditorStageProps) {
           </>
         )}
       </div>
+      {menu === null ? null : <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
     </div>
   )
 }
@@ -976,6 +1116,65 @@ function parentCandidate(tree: CanvasLayerTree, id: string, node: Node | undefin
     elementChild: kinds.includes('element'),
     onlyText: kinds.length > 0 && kinds.every((kind) => kind === 'text'),
   }
+}
+
+/**
+ * A frame name's colour over a canvas colour the user picked, the selected frame's too, since
+ * the selection colour may be the canvas colour: that colour mixed toward black or white,
+ * whichever stands further from it, firmer for the active frame.
+ */
+export function labelOn(background: string, active: boolean) {
+  const value = Number.parseInt(background.slice(1), 16)
+  const linear = (channel: number) => {
+    const c = channel / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * linear(value >> 16) + 0.7152 * linear((value >> 8) & 255) + 0.0722 * linear(value & 255)
+  // Below this luminance white contrasts more than black does.
+  return `color-mix(in srgb, ${background}, ${luminance < 0.179 ? 'white' : 'black'} ${active ? 95 : 75}%)`
+}
+
+/**
+ * The size a resize reaches; with Shift held, the size keeps the proportion it started with:
+ * a side handle carries the other side along, a corner follows the side dragged furthest.
+ */
+export function keptRatio(width: number, height: number, from: { width: number; height: number }, handle: string, keep: boolean): [number, number] {
+  if (!keep || from.width <= 0 || from.height <= 0) return [width, height]
+  const ratio = from.width / from.height
+  const byWidth = handle === 'e' || handle === 'w' || (handle.length === 2 && Math.abs(width / from.width - 1) >= Math.abs(height / from.height - 1))
+  return byWidth ? [width, Math.max(1, width / ratio)] : [Math.max(1, height * ratio), height]
+}
+
+/** The innermost layers that `touched` takes: those it takes of which it takes no layer inside. */
+function innermost(tree: CanvasLayerTree, touched: (id: string) => boolean) {
+  const found: string[] = []
+  const visit = (ids: readonly string[]): boolean => {
+    let any = false
+    for (const id of ids) {
+      const layer = tree.layers[id]
+      if (layer?.kind !== 'element') continue
+      if (visit(layer.children)) any = true
+      else if (touched(id)) {
+        found.push(id)
+        any = true
+      }
+    }
+    return any
+  }
+  visit(tree.roots)
+  return found
+}
+
+/**
+ * The element an absolutely positioned child of `node` is placed from: the nearest positioned
+ * one from `node` out, the frame host at the latest. A null `node` stands for the roots,
+ * which the frame's own body holds.
+ */
+function anchorOf(node: Node | undefined | null, host: HTMLElement | null) {
+  if (host === null) return null
+  let at: Element | null = node instanceof Element ? node : host.shadowRoot?.lastElementChild ?? host
+  for (; at !== null && at !== host; at = at.parentElement ?? hostOf(at)) if (getComputedStyle(at).position !== 'static') return at
+  return host
 }
 
 /** The element a shadow tree hangs from, for a node at the top of one. */

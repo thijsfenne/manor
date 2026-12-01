@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  CANVAS_DESIGN_LIMITS, duplicateLayer, groupLayers, insertLayer, moveLayers, parentOf, patchStyle, readStyle, removeLayer, renameLayer, setLayerStyle, setLayerText,
+  CANVAS_DESIGN_LIMITS, duplicateLayer, groupLayers, insertLayer, moveLayers, moveLayersInto, parentOf, patchStyle, readStyle, removeLayer, renameLayer, setLayerStyle, setLayerText,
   siblingsOf, ungroupLayer, type CanvasLayerTree,
 } from '@manor/canvas'
 import { toast } from '../../notices'
-import { zoomAt, type Camera, type DrawRequest, type Measured, type Measurer } from './EditorStage'
+import { alignBoxes, distributeBoxes, type AlignTo } from './arrange'
+import { zoomAt, type Camera, type DrawRequest, type Measured, type Measurer, type Placer } from './EditorStage'
 import {
-  arrangement, commit, drawnLayer, frameTitle, newFrame, outermost, pinnedSize, redo as redoStep, startHistory, toggleSelection, undo as undoStep, withFrame,
+  arrangement, commit, drawnLayer, frameTitle, newFrame, outermost, pinnedSize, redo as redoStep, sizePatch, startHistory, toggleSelection, undo as undoStep, withFrame,
   type DesignDraft, type Draft, type EditorFrame, type History, type Tool,
 } from './editorModel'
 import type { StylePatch } from './Inspector'
+import { keepHidden, layerStates, toggleLayers } from './layerState'
 import { createSaveQueue, type SaveState } from './saveQueue'
 import type { EditorCommand } from './shortcuts'
 
@@ -20,6 +22,9 @@ export type FitRequest = { id: number; to: 'all' | 'selection' }
 
 /** Declarations that place a layer freely; auto layout takes them away from the layers it arranges. */
 const FREE_PLACE = { position: null, left: null, top: null, right: null, bottom: null, inset: null } as const
+
+/** A layer placed freely is sized as if its parent were not flex. */
+const NOT_FLEX = { flex: false, direction: 'column', alignItems: 'normal' } as const
 
 interface SessionOptions {
   /** The design's name as its list names it; a rename goes through `onRename` and comes back here. */
@@ -47,7 +52,7 @@ interface SessionOptions {
  * the Undo steps and the one revision this opening stores.
  */
 export function useEditorSession({ title, onRename, revision, opened, save, stepRevision }: SessionOptions) {
-  const [history, setHistory] = useState<History>(() => startHistory({ frames: opened.frames }))
+  const [history, setHistory] = useState<History>(() => startHistory({ frames: opened.frames, background: opened.background }))
   const [activeId, setActiveId] = useState(() => opened.frames[0]?.id ?? '')
   /** What a drag, a draw or a colour picker shows before it is let go, for the frame it was made on. */
   const [previewOf, setPreviewOf] = useState<{ base: Draft; draft: Draft } | null>(null)
@@ -68,6 +73,8 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
   const measurer = useRef<Measurer | null>(null)
   /** Set by the stage: the size of the viewport, for zooming around its middle. */
   const viewport = useRef({ width: 0, height: 0 })
+  /** Set by the stage: where layers would stand in another parent. */
+  const placer = useRef<Placer | null>(null)
 
   const design = history.present
   // An Undo can take away the frame drawn last; the first one stands in for it. A design always holds one.
@@ -78,6 +85,16 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
   // good: an Undo back to that frame must not bring a picked colour back.
   if (previewOf !== null && previewOf.base !== present) setPreviewOf(null)
   const preview = previewOf?.base === present ? previewOf.draft : null
+  /** The canvas colour a picker drag shows before it is let go, for the design it was made on. */
+  const [backgroundPreviewOf, setBackgroundPreviewOf] = useState<{ base: DesignDraft; color: string } | null>(null)
+  if (backgroundPreviewOf !== null && backgroundPreviewOf.base !== design) setBackgroundPreviewOf(null)
+  const background = backgroundPreviewOf?.base === design ? backgroundPreviewOf.color : design.background
+  const previewBackground = useCallback((color: string | null) => setBackgroundPreviewOf(color === null ? null : { base: design, color }), [design])
+  /** The canvas colour behind the frames as one step; null gives the app's own canvas back. */
+  const setBackground = useCallback((color: string | null) => setHistory((current) => {
+    const next = color ?? undefined
+    return current.present.background === next ? current : commit(current, { ...current.present, background: next })
+  }), [])
   const setPreview = useCallback((draft: Draft | null) => setPreviewOf(draft === null ? null : { base: present, draft }), [present])
   // Undo can take away a layer that is selected; what is gone is no longer selected.
   const selection = useMemo(() => picked.filter((id) => Object.hasOwn(tree.layers, id)), [picked, tree])
@@ -99,6 +116,11 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
     return list.length === targets.length ? list : null
   }, [targets, measured])
   const touched = history.past.length > 0 || history.future.length > 0
+  /** The active frame's layers the canvas passes over: hidden or locked, by themselves or a layer around them. */
+  const inert = useMemo(() => {
+    const { hidden, locked } = layerStates(tree)
+    return new Set([...hidden, ...locked])
+  }, [tree])
 
   /**
    * The revisions this session stands on. The answer to a save comes before the list that
@@ -158,7 +180,7 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
   const styledTree = useCallback((patch: StylePatch) => {
     const dropped = new Set<string>()
     const next = targets.reduce((held, id, index) => {
-      const result = setLayerStyle(held, id, typeof patch === 'function' ? patch(index) : patch)
+      const result = setLayerStyle(held, id, keepHidden(held, id, typeof patch === 'function' ? patch(index) : patch))
       for (const reason of result.dropped) dropped.add(reason)
       return result.tree
     }, present.tree)
@@ -179,22 +201,23 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
     for (const reason of result.dropped) toast.error(`Not available in a frame: ${reason}`)
   }, [present, apply])
 
-  // A picker drag shows on the canvas at every step; what the allowlists leave out is said once, on the store.
-  const previewSelected = useCallback((patch: StylePatch) => {
-    if (targets.length > 0) setPreview({ ...present, tree: styledTree(patch).tree })
+  // A picker or a field drag shows on the canvas at every step, and null takes it away; what the allowlists leave out is said once, on the store.
+  const previewSelected = useCallback((patch: StylePatch | null) => {
+    if (patch === null) setPreview(null)
+    else if (targets.length > 0) setPreview({ ...present, tree: styledTree(patch).tree })
   }, [targets, present, styledTree, setPreview])
   const previewFrame = useCallback((patch: Record<string, string | null>) => {
     setPreview({ ...present, style: patchStyle(present.style, patch).style })
   }, [present, setPreview])
 
-  const setFrame = useCallback((change: { title: string } | { width: number } | { height: number }) => apply({ ...present, ...change }), [present, apply])
+  const setFrame = useCallback((change: { title: string } | { width: number } | { height: number } | { width: number; height: number }) => apply({ ...present, ...change }), [present, apply])
 
   /** One step on any frame of the design, active or not. */
   const changeFrame = useCallback((id: string, change: (frame: EditorFrame) => EditorFrame) => setHistory((current) => {
     const frame = current.present.frames.find((each) => each.id === id)
     if (frame === undefined) return current
     const next = change(frame)
-    return next === frame ? current : commit(current, { frames: current.present.frames.map((each) => (each === frame ? next : each)) })
+    return next === frame ? current : commit(current, { ...current.present, frames: current.present.frames.map((each) => (each === frame ? next : each)) })
   }), [])
   /** A frame's new name; an empty one keeps the old. */
   const renameFrame = useCallback((id: string, name: string) => {
@@ -218,6 +241,43 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
     ))
   }, [changeFrame, activeFrame])
   const setText = useCallback((id: string, text: string) => apply({ ...present, tree: setLayerText(present.tree, id, text) }), [present, apply])
+
+  /** Hides or shows, locks or unlocks layers of any frame as one step, as the eye, the padlock and their keys do. */
+  const toggleLayersIn = useCallback((frameId: string, ids: readonly string[], kind: 'hidden' | 'locked') => {
+    changeFrame(frameId, (frame) => {
+      const next = toggleLayers(frame.tree, ids.filter((id) => Object.hasOwn(frame.tree.layers, id)), kind)
+      return next === frame.tree ? frame : { ...frame, tree: next }
+    })
+  }, [changeFrame])
+
+  /**
+   * Layers dragged in the layers list to a new parent or place, as one step. A layer in its
+   * parent's flow stays in the flow of the new one; a layer placed freely keeps its place on
+   * screen, worked out from the place its new parent puts it.
+   */
+  const dropLayers = useCallback((frameId: string, ids: readonly string[], parent: string | null, index: number) => {
+    const frame = design.frames.find((each) => each.id === frameId)
+    if (frame === undefined) return
+    const moved = outermost(ids.filter((id) => Object.hasOwn(frame.tree.layers, id)), (id) => parentOf(frame.tree, id))
+    let next: CanvasLayerTree
+    try {
+      next = moveLayersInto(frame.tree, moved, parent, index)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'The layers could not be moved.')
+      return
+    }
+    if (next === frame.tree) return
+    // Only the active frame is drawn where its layers can be read; another frame's layers move as they are.
+    const placed = frameId === activeFrame ? placer.current?.(moved, parent).layers : undefined
+    for (const id of moved) {
+      const at = placed?.get(id)
+      const layer = next.layers[id]
+      if (at === undefined || layer?.kind !== 'element' || !at.metrics.absolute) continue
+      if (parent === parentOf(frame.tree, id)) continue
+      next = setLayerStyle(next, id, { left: `${at.left}px`, top: `${at.top}px`, ...pinnedSize(readStyle(layer.attrs.style ?? ''), at.metrics) }).tree
+    }
+    changeFrame(frameId, (held) => (held === frame ? { ...held, tree: next } : held))
+  }, [design, activeFrame, changeFrame])
 
   /** Makes another frame the active one; the selection belonged to the frame before. */
   const activate = useCallback((id: string) => {
@@ -248,7 +308,7 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
       return
     }
     const frame = newFrame(design, box)
-    setHistory((current) => commit(current, { frames: [...current.present.frames, frame] }))
+    setHistory((current) => commit(current, { ...current.present, frames: [...current.present.frames, frame] }))
     activate(frame.id)
     setTool('select')
   }, [design, activate])
@@ -310,7 +370,7 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
     const moved = outermost(selection.filter((id) => {
       const layer = tree.layers[id]
       const position = layer?.kind === 'element' ? readStyle(layer.attrs.style ?? '').get('position') : undefined
-      return position === 'absolute' || position === 'fixed'
+      return (position === 'absolute' || position === 'fixed') && !inert.has(id)
     }), (id) => parentOf(tree, id))
     if (moved.length === 0) return
     applyTree(moved.reduce((next, id) => {
@@ -320,7 +380,7 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
       const from = (side: 'left' | 'top') => (metrics !== null ? metrics[side] : Number.parseFloat(declared.get(side) ?? '') || 0)
       return setLayerStyle(next, id, { left: `${Math.round(from('left') + dx)}px`, top: `${Math.round(from('top') + dy)}px`, ...pinnedSize(declared, metrics) }).tree
     }, present.tree))
-  }, [selection, tree, measured, present, applyTree])
+  }, [selection, tree, measured, present, applyTree, inert])
 
   /** The selected elements, outermost only, with what the page measures of each; null when one cannot be measured. */
   const measureSelected = useCallback(() => {
@@ -403,7 +463,7 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
         const read = measurer.current?.(kids)
         if (read === undefined || kids.some((kid) => !read.has(kid))) return
         const laid = arrangement(kids.map((kid) => ({ id: kid, box: read.get(kid)!.box })), zoom)
-        let next = setLayerStyle(tree, only, { display: 'flex', 'flex-direction': laid.direction, gap: `${laid.gap}px`, 'align-items': 'flex-start' }).tree
+        let next = setLayerStyle(tree, only, keepHidden(tree, only, { display: 'flex', 'flex-direction': laid.direction, gap: `${laid.gap}px`, 'align-items': 'flex-start' })).tree
         for (const kid of kids) if (read.get(kid)!.metrics.absolute) next = setLayerStyle(next, kid, FREE_PLACE).tree
         laid.order.forEach((kid, index) => {
           next = moveLayers(next, [kid], index)
@@ -442,7 +502,116 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
     styleSelected({ display: null, 'flex-direction': null, gap: null, 'justify-content': null, 'align-items': null, 'flex-wrap': null })
   }, [targets, styleSelected])
 
-  const selectAll = useCallback(() => setSelection(primary === null ? tree.roots : siblingsOf(tree, primary)), [primary, tree])
+  /**
+   * The selection's elements placed freely, outermost only, each measured; one layer aligns
+   * to the place it is positioned from, several to each other. Null after saying why when a
+   * selected layer sits in its parent's flow, which places it instead.
+   */
+  const freeSelected = useCallback(() => {
+    const measuredHeld = measureSelected()
+    // Hidden and locked layers stay where they are, as they do under the pointer.
+    const held = measuredHeld === null ? null : { ...measuredHeld, ids: measuredHeld.ids.filter((id) => !inert.has(id)) }
+    if (held === null || held.ids.length === 0) return null
+    if (held.ids.some((id) => !held.read.get(id)!.metrics.absolute)) {
+      toast.error('Align and distribute move layers placed freely; auto layout places the others.')
+      return null
+    }
+    return held
+  }, [measureSelected, inert])
+
+  /** Moves each layer by its distance in frame pixels, as one step. */
+  const moveBy = useCallback((held: NonNullable<ReturnType<typeof freeSelected>>, moves: readonly { dx: number; dy: number }[]) => {
+    applyTree(held.ids.reduce((next, id, index) => {
+      const { metrics } = held.read.get(id)!
+      const { dx, dy } = moves[index] ?? { dx: 0, dy: 0 }
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return next
+      const layer = next.layers[id]
+      const declared = readStyle(layer?.kind === 'element' ? layer.attrs.style ?? '' : '')
+      return setLayerStyle(next, id, { left: `${Math.round(metrics.left + dx)}px`, top: `${Math.round(metrics.top + dy)}px`, ...pinnedSize(declared, metrics) }).tree
+    }, present.tree))
+  }, [present, applyTree])
+
+  const align = useCallback((to: AlignTo) => {
+    const held = freeSelected()
+    if (held === null) return
+    const zoom = camera.zoom
+    const [only] = held.ids
+    if (held.ids.length === 1 && only !== undefined) {
+      const placed = placer.current?.([only], parentOf(tree, only))
+      const at = placed?.layers.get(only)
+      if (placed === undefined || at === undefined) return
+      const box = { left: at.left, top: at.top, width: at.metrics.width, height: at.metrics.height }
+      moveBy(held, alignBoxes([box], to, placed.parent))
+      return
+    }
+    const boxes = held.ids.map((id) => {
+      const { box } = held.read.get(id)!
+      return { left: box.left / zoom, top: box.top / zoom, width: box.width / zoom, height: box.height / zoom }
+    })
+    moveBy(held, alignBoxes(boxes, to))
+  }, [freeSelected, camera.zoom, tree, moveBy])
+
+  const distribute = useCallback((axis: 'horizontal' | 'vertical') => {
+    const held = freeSelected()
+    if (held === null || held.ids.length < 3) return
+    const zoom = camera.zoom
+    moveBy(held, distributeBoxes(held.ids.map((id) => {
+      const { box } = held.read.get(id)!
+      return { left: box.left / zoom, top: box.top / zoom, width: box.width / zoom, height: box.height / zoom }
+    }), axis))
+  }, [freeSelected, camera.zoom, moveBy])
+
+  /**
+   * Takes the selected layers out of their auto layout parent's flow, placed freely where they
+   * stand, or puts them back in it: the explicit way between the two. Taken out, a layer keeps
+   * its size on screen.
+   */
+  const ignoreAutoLayout = useCallback((ignore: boolean) => {
+    const held = measureSelected()
+    if (held === null || held.ids.length === 0) return
+    let next = present.tree
+    for (const id of held.ids) {
+      const { metrics } = held.read.get(id)!
+      if (ignore === metrics.absolute) continue
+      if (!ignore) {
+        next = setLayerStyle(next, id, FREE_PLACE).tree
+        continue
+      }
+      const at = placer.current?.([id], parentOf(tree, id)).layers.get(id)
+      if (at === undefined) continue
+      next = setLayerStyle(next, id, {
+        position: 'absolute', left: `${at.left}px`, top: `${at.top}px`, right: null, bottom: null, inset: null,
+        ...sizePatch('fixed', 'width', NOT_FLEX, metrics.width - metrics.extraX),
+        ...sizePatch('fixed', 'height', NOT_FLEX, metrics.height - metrics.extraY),
+        flex: null, 'flex-grow': null, 'flex-shrink': null, 'flex-basis': null, 'align-self': null,
+      }).tree
+    }
+    applyTree(next)
+  }, [measureSelected, present, tree, applyTree])
+
+  /** The next or previous layer beside the selected one, round the ends; words alone are passed over. */
+  const selectSibling = useCallback((step: 1 | -1) => {
+    if (primary === null) return
+    const siblings = siblingsOf(tree, primary).filter((id) => id === primary || (tree.layers[id]?.kind === 'element' && !inert.has(id)))
+    const at = siblings.indexOf(primary)
+    const next = siblings[(at + step + siblings.length) % siblings.length]
+    if (next !== undefined) setSelection([next])
+  }, [primary, tree, inert])
+
+  /** One step of the font size, or of the weight by a hundred, for every target, as the text keys give it. */
+  const stepFont = useCallback((kind: 'fontSize' | 'fontWeight', step: 1 | -1) => {
+    const metrics = targetMetrics
+    if (targets.length === 0 || metrics === null) return
+    styleSelected((index): Record<string, string | null> => {
+      const each = metrics[index]
+      if (each === undefined) return {}
+      return kind === 'fontSize'
+        ? { 'font-size': `${Math.max(1, Math.round(each.fontSize) + step)}px` }
+        : { 'font-weight': String(Math.min(900, Math.max(100, Math.round(each.fontWeight / 100) * 100 + step * 100))) }
+    })
+  }, [targets, targetMetrics, styleSelected])
+
+  const selectAll = useCallback(() => setSelection((primary === null ? tree.roots : siblingsOf(tree, primary)).filter((id) => !inert.has(id))), [primary, tree, inert])
   /** The layer holding the selected one; from a layer at the top, the frame itself. */
   const selectParent = useCallback(() => {
     const parent = primary === null ? null : parentOf(tree, primary)
@@ -453,9 +622,9 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
   const selectChildren = useCallback(() => {
     if (primary === null || primaryLayer?.kind !== 'element' || primaryLayer.children.length === 0) return
     const kids = primaryLayer.children.filter((kid) => tree.layers[kid]?.kind === 'element')
-    if (kids.length > 0) setSelection(kids)
-    else setEditingText(primary)
-  }, [primary, primaryLayer, tree])
+    if (kids.length > 0) setSelection(kids.filter((kid) => !inert.has(kid)))
+    else if (!inert.has(primary)) setEditingText(primary)
+  }, [primary, primaryLayer, tree, inert])
 
   /** One step up or down the drawing order among siblings, or all the way; later siblings draw on top. */
   const reorder = useCallback((kind: 'forward' | 'backward' | 'front' | 'back') => {
@@ -536,20 +705,29 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
       case 'zoomFit': return requestFit('all')
       case 'zoomSelection': return requestFit(selection.length > 0 ? 'selection' : 'all')
       case 'shortcuts': return setShowShortcuts((open) => !open)
+      case 'toggleHidden': return toggleLayersIn(activeFrame, selection, 'hidden')
+      case 'toggleLocked': return toggleLayersIn(activeFrame, selection, 'locked')
+      case 'nextSibling': return selectSibling(1)
+      case 'previousSibling': return selectSibling(-1)
+      case 'align': return align(command.to)
+      case 'fontSize': case 'fontWeight': return stepFont(command.kind, command.step)
     }
-  }, [nudge, undo, redo, duplicateSelected, removeSelected, group, ungroup, autoLayout, removeAutoLayout, selectAll, selectParent, selectChildren, showShortcuts, tool, selection, frameSelected, reorder, zoomBy, zoomTo100, requestFit])
+  }, [
+    nudge, undo, redo, duplicateSelected, removeSelected, group, ungroup, autoLayout, removeAutoLayout, selectAll, selectParent, selectChildren, showShortcuts, tool, selection,
+    frameSelected, reorder, zoomBy, zoomTo100, requestFit, toggleLayersIn, activeFrame, selectSibling, align, stepFont,
+  ])
 
   return {
-    title, onRename, design, present, others, tree, preview, setPreview,
+    title, onRename, design, present, others, tree, preview, setPreview, background, setBackground, previewBackground,
     selection, setSelection, selectLayer, selectIn, frameSelected, selectFrame, primary, primaryLayer, targets, targetMetrics,
     hovered, setHovered, editingText, setEditingText, textDone,
-    camera, setCamera, fit, requestFit, zoomBy, zoomTo100, viewport, measurer, measured, setMeasured,
+    camera, setCamera, fit, requestFit, zoomBy, zoomTo100, viewport, measurer, placer, measured, setMeasured, inert,
     tool, setTool, spaceHeld, setSpaceHeld, hand: tool === 'hand' || spaceHeld,
     saveState, stale, touched, flush: () => saves.flush(),
     showShortcuts, setShowShortcuts,
     apply, activate, addFrame, drawLayer, styleSelected, styleFrame, previewSelected, previewFrame, setFrame, setText,
-    renameFrame, renameLayer: renameLayerIn, placeFrame,
-    autoLayout, removeAutoLayout, undo, redo, canUndo, canRedo, run,
+    renameFrame, renameLayer: renameLayerIn, placeFrame, toggleLayers: toggleLayersIn, dropLayers,
+    autoLayout, removeAutoLayout, align, distribute, ignoreAutoLayout, undo, redo, canUndo, canRedo, run,
   }
 }
 

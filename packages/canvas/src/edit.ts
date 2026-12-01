@@ -157,6 +157,64 @@ export function moveLayers(tree: CanvasLayerTree, ids: readonly string[], index:
   return order.every((id, place) => id === siblings[place]) ? tree : withSiblings(tree, first, order)
 }
 
+/**
+ * A new tree in which the layers `ids` stand together in element `parent` (null for the
+ * roots) at `index`, in the order the tree shows them; the index counts the parent's
+ * children without them, so it is where the first one lands. A layer may come from any
+ * parent. Only the tree changes: a style that placed a layer in its old parent stays as it
+ * is, so the caller works out a new place for a layer positioned absolutely. Throws when a
+ * layer would go inside itself, into a text layer, or deeper than the limit. The same tree
+ * comes back when nothing changes place.
+ */
+/** The selected ids that no other selected id holds, so a group move shifts each layer once. */
+export function outermost(selection: readonly string[], parentOf: (id: string) => string | null) {
+  const picked = new Set(selection)
+  return selection.filter((id) => {
+    for (let above = parentOf(id); above !== null; above = parentOf(above)) if (picked.has(above)) return false
+    return true
+  })
+}
+
+export function moveLayersInto(tree: CanvasLayerTree, ids: readonly string[], parent: string | null, index: number) {
+  for (const id of ids) findLayer(tree, id)
+  // A layer inside another that moves goes along with it, so it is not moved on its own.
+  const picked = new Set(outermost(ids, (id) => parentOf(tree, id)))
+  const holder = parent === null ? null : findLayer(tree, parent)
+  if (holder !== null && holder.kind !== 'element') throw new Error(`Layer ${parent} is a text layer and holds no layers.`)
+  let depth = 0
+  for (let above = parent; above !== null; above = parentOf(tree, above)) {
+    if (picked.has(above)) throw new Error('A layer cannot go inside itself.')
+    depth += 1
+  }
+  if (depth + Math.max(...[...picked].map((id) => heightOf(tree, id))) > CANVAS_LIMITS.depth) {
+    throw new Error(`A frame is nested at most ${CANVAS_LIMITS.depth} levels deep.`)
+  }
+  // In the order the layers list shows them, which is the order they keep in their new parent.
+  const order: string[] = []
+  const visit = (list: readonly string[]) => {
+    for (const id of list) {
+      if (picked.has(id)) order.push(id)
+      const layer = tree.layers[id]
+      if (layer?.kind === 'element' && !picked.has(id)) visit(layer.children)
+    }
+  }
+  visit(tree.roots)
+  const before = holder === null ? tree.roots : holder.children
+  const kept = before.filter((id) => !picked.has(id))
+  const at = Math.max(0, Math.min(kept.length, Math.round(index)))
+  const after = [...kept.slice(0, at), ...order, ...kept.slice(at)]
+  if (after.length === before.length && after.every((id, place) => id === before[place])) return tree
+  const layers: Record<string, CanvasLayer> = { ...tree.layers }
+  for (const layer of Object.values(tree.layers)) {
+    if (layer.kind === 'element' && layer.id !== parent && layer.children.some((child) => picked.has(child))) {
+      layers[layer.id] = { ...layer, children: layer.children.filter((child) => !picked.has(child)) }
+    }
+  }
+  if (holder !== null) layers[holder.id] = { ...holder, children: after }
+  const roots = holder === null ? after : tree.roots.filter((id) => !picked.has(id))
+  return { roots, layers }
+}
+
 /** An id no layer has, claimed in `taken` at once, so a layer made in the same edit never gets it too. */
 function claimId(taken: Set<string>, newId: () => string) {
   for (let attempt = 0; attempt < 10; attempt += 1) {

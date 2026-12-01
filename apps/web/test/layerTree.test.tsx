@@ -20,7 +20,7 @@ const frames = [{ id: 'f1', title: 'First frame', tree: cv }, { id: 'f2', title:
 function render(extra: Partial<ComponentProps<typeof LayerTree>> = {}) {
   const props = {
     frames, activeId: 'f1', selection: [], frameSelected: false, hovered: null,
-    onSelect: vi.fn(), onSelectFrame: vi.fn(), onHover: vi.fn(), onRenameFrame: vi.fn(), onRenameLayer: vi.fn(),
+    onSelect: vi.fn(), onSelectFrame: vi.fn(), onHover: vi.fn(), onRenameFrame: vi.fn(), onRenameLayer: vi.fn(), onToggle: vi.fn(), onDrop: vi.fn(),
     ...extra,
   }
   act(() => {

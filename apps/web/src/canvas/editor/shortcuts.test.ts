@@ -10,7 +10,7 @@ const shift = { shiftKey: true }
 const cmdShift = { metaKey: true, shiftKey: true }
 
 describe('the editor shortcuts', () => {
-  it.each([['v', 'select'], ['h', 'hand'], ['f', 'frame'], ['r', 'rectangle'], ['o', 'ellipse'], ['t', 'text']])('picks the tool of %s, only on its own', (key, tool) => {
+  it.each([['v', 'select'], ['h', 'hand'], ['a', 'frame'], ['f', 'frame'], ['r', 'rectangle'], ['o', 'ellipse'], ['t', 'text']])('picks the tool of %s, only on its own', (key, tool) => {
     expect(press(key)).toEqual({ kind: 'tool', tool })
     expect(press(key.toUpperCase())).toEqual({ kind: 'tool', tool })
     for (const held of [cmd, { ctrlKey: true }, shift, { altKey: true }]) expect(press(key, held)?.kind).not.toBe('tool')
@@ -30,10 +30,26 @@ describe('the editor shortcuts', () => {
     ['=', cmd, 'zoomIn'], ['-', cmd, 'zoomOut'], ['0', cmd, 'zoom100'], ['0', { ...cmd, code: 'Digit0' }, 'zoom100'],
     [')', { ...shift, code: 'Digit0' }, 'zoom100'], ['!', { ...shift, code: 'Digit1' }, 'zoomFit'], ['@', { ...shift, code: 'Digit2' }, 'zoomSelection'],
     ['?', shift, 'shortcuts'],
+    ['H', cmdShift, 'toggleHidden'], ['L', cmdShift, 'toggleLocked'], ['h', { ctrlKey: true, shiftKey: true }, 'toggleHidden'],
+    ['Tab', {}, 'nextSibling'], ['Tab', shift, 'previousSibling'],
   ]
 
   it.each(bindings)('reads %s with %o as %s', (key, held, kind) => {
     expect(press(key, held)).toEqual({ kind })
+  })
+
+  // With Alt a Mac types another character, so the physical key decides.
+  it.each([['KeyA', 'left'], ['KeyH', 'hcenter'], ['KeyD', 'right'], ['KeyW', 'top'], ['KeyV', 'vcenter'], ['KeyS', 'bottom']])('aligns with Alt and %s', (code, to) => {
+    expect(press('å', { code, altKey: true })).toEqual({ kind: 'align', to })
+    expect(press('x', { code, altKey: true, metaKey: true })?.kind).not.toBe('align')
+  })
+
+  it('steps the font size with Cmd Shift < and >, and the weight with Cmd Alt', () => {
+    expect(press('>', { ...cmdShift, code: 'Period' })).toEqual({ kind: 'fontSize', step: 1 })
+    expect(press('<', { ...cmdShift, code: 'Comma' })).toEqual({ kind: 'fontSize', step: -1 })
+    expect(press('≥', { ...cmd, altKey: true, code: 'Period' })).toEqual({ kind: 'fontWeight', step: 1 })
+    expect(press('≤', { ...cmd, altKey: true, shiftKey: true, code: 'Comma' })).toEqual({ kind: 'fontWeight', step: -1 })
+    expect(press('.', { ...cmd, code: 'Period' })).toBeNull()
   })
 
   it.each([['ArrowLeft', -1, 0], ['ArrowRight', 1, 0], ['ArrowUp', 0, -1], ['ArrowDown', 0, 1]])('nudges with %s, ten times as far with Shift', (key, x, y) => {
@@ -53,7 +69,7 @@ describe('the editor shortcuts', () => {
   })
 
   it('lists each set of keys once', () => {
-    expect(SHORTCUT_GROUPS.map((group) => group.title)).toEqual(['Tools', 'Edit', 'Arrange', 'Selection', 'View'])
+    expect(SHORTCUT_GROUPS.map((group) => group.title)).toEqual(['Tools', 'Edit', 'Text', 'Arrange', 'Selection', 'View'])
     const items = SHORTCUT_GROUPS.flatMap((group) => group.items)
     expect(new Set(items.map((item) => item.label)).size).toBe(items.length)
     expect(new Set(items.map((item) => item.keys.join(' '))).size).toBe(items.length)

@@ -34,8 +34,13 @@ export type LayerMetrics = {
   justify: string
   align: string
   gap: number
+  /** Lays its layers out in more than one line when they do not fit. */
+  wrap: boolean
+  /** Left and top padding, which the two field padding shows for both sides of its axis. */
   paddingX: number
   paddingY: number
+  paddingRight: number
+  paddingBottom: number
   radius: number
   background: string
   backgroundImage: boolean
@@ -55,6 +60,10 @@ export type LayerMetrics = {
   letterSpacing: number
   color: string
   textAlign: string
+  /** The computed `text-transform`, `text-decoration-line` and `white-space`. */
+  textTransform: string
+  decoration: string
+  whiteSpace: string
   parent: ParentLayout
   /** Lays out as a block, so it fills a parent that is not flex. */
   block: boolean
@@ -98,8 +107,11 @@ export function readMetrics(element: Element, scale: number): LayerMetrics {
     justify: style.justifyContent,
     align: style.alignItems,
     gap: px(style.rowGap === 'normal' ? style.columnGap : style.rowGap),
+    wrap: style.flexWrap.startsWith('wrap'),
     paddingX: px(style.paddingLeft),
     paddingY: px(style.paddingTop),
+    paddingRight: px(style.paddingRight),
+    paddingBottom: px(style.paddingBottom),
     radius: px(style.borderTopLeftRadius),
     background: style.backgroundColor,
     backgroundImage: style.backgroundImage !== 'none',
@@ -115,6 +127,9 @@ export function readMetrics(element: Element, scale: number): LayerMetrics {
     letterSpacing: readLetterSpacing(style.letterSpacing),
     color: style.color,
     textAlign: style.textAlign,
+    textTransform: style.textTransform,
+    decoration: style.textDecorationLine,
+    whiteSpace: style.whiteSpace,
     parent: parentLayout(element.parentElement),
     block: !style.display.startsWith('inline'),
     extraX: contentBox ? px(style.paddingLeft) + px(style.paddingRight) + px(style.borderLeftWidth) + px(style.borderRightWidth) : 0,

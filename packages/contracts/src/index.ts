@@ -2048,6 +2048,8 @@ export const CanvasDesignSchema = z.object({
   title: z.string(),
   revision: z.number().int().positive(),
   frames: z.array(CanvasFramePlaceSchema.extend({ style: z.string(), tree: z.unknown() })).max(CANVAS_DESIGN_MAX_FRAMES),
+  /** The canvas colour behind the frames, checked by `parseDesignBody`; absent for the app's own canvas. */
+  background: z.string().max(7).optional(),
 })
 export type CanvasDesign = z.infer<typeof CanvasDesignSchema>
 
@@ -4779,6 +4781,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     editId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/),
     baseRevision: z.number().int().positive(),
     frames: z.array(z.unknown()).min(1).max(CANVAS_DESIGN_MAX_FRAMES),
+    /** The canvas colour behind the frames; absent for the app's own canvas. */
+    background: z.string().max(7).optional(),
     ...optionalRequestId,
   }),
   /** The icon the project's linked folders offer for the icon picker, answered as `repo_icon`. */

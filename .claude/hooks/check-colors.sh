@@ -21,6 +21,8 @@
 #                                    tokens at runtime, and drawn on each theme's card
 #   - playground/CanvasPlayground.tsx  the sample design it draws in a frame; a design
 #                                    brings its own colours, the page around it uses tokens
+#   - packages/canvas/src/design.ts  the canvas colour a design starts with once the user
+#                                    adds one; stored in the design, not drawn by the app
 
 set -uo pipefail
 
@@ -47,6 +49,7 @@ case "$file" in
   */apps/mobile/src/theme.ts) exit 0 ;;
   */apps/web/src/colorThemes.ts) exit 0 ;;
   */apps/web/src/playground/CanvasPlayground.tsx) exit 0 ;;
+  */packages/canvas/src/design.ts) exit 0 ;;
   */apps/web/test/*.test.ts|*/apps/web/test/*.test.tsx) exit 0 ;;
   *.tsx|*.ts|*.jsx|*.js) ;;
   *) exit 0 ;;

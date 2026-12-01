@@ -13,7 +13,7 @@ import type { EditorSession } from './useEditorSession'
  * to let go of.
  */
 export function useEditorKeys(session: EditorSession, root: RefObject<HTMLElement | null>, { modal, onEscapeEmpty }: { modal: boolean; onEscapeEmpty: () => void }) {
-  const { editingText, run, setSpaceHeld } = session
+  const { editingText, run, setSpaceHeld, primary } = session
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (editingText !== null) return
@@ -31,6 +31,10 @@ export function useEditorKeys(session: EditorSession, root: RefObject<HTMLElemen
       }
       const command = commandFor(event)
       if (command === null) return
+      // Tab moves between siblings only from the canvas with a layer selected; from a control, or
+      // with nothing selected (Escape lets go), it moves the focus on.
+      const fromCanvas = target === root.current || target === document.body || (target instanceof Element && target.closest('[data-canvas-editor-stage]') !== null)
+      if ((command.kind === 'nextSibling' || command.kind === 'previousSibling') && (!fromCanvas || primary === null)) return
       run(command, onEscapeEmpty)
       event.preventDefault()
       event.stopPropagation()
@@ -48,7 +52,7 @@ export function useEditorKeys(session: EditorSession, root: RefObject<HTMLElemen
       window.removeEventListener('keyup', up, true)
       window.removeEventListener('blur', blur)
     }
-  }, [editingText, run, setSpaceHeld, root, modal, onEscapeEmpty])
+  }, [editingText, run, setSpaceHeld, primary, root, modal, onEscapeEmpty])
 
   // The desktop shell keeps Cmd+=, Cmd+- and Cmd+0 for the app's own zoom unless the page
   // claims them: the full screen editor for as long as it is open, the panel while it has the focus.

@@ -10,7 +10,14 @@ describe('a design body', () => {
     expect(framePlaces(body)).toEqual([{ id: 'a', title: 'a', x: 0, y: 0, width: 100, height: 50 }])
   })
 
+  it('keeps a canvas colour as #rrggbb in lower case, and a missing or null one as none', () => {
+    expect(parseDesignBody({ frames: [frame('a')], background: '#AABBCC' })).toEqual({ frames: [frame('a')], background: '#aabbcc' })
+    expect(parseDesignBody({ frames: [frame('a')], background: null })).toEqual({ frames: [frame('a')] })
+  })
+
   it.each([
+    ['a canvas colour that is not #rrggbb', { frames: [frame('a')], background: 'red; color: blue' }, 'not a #rrggbb colour'],
+    ['a canvas colour that is not text', { frames: [frame('a')], background: 0xffffff }, 'not a #rrggbb colour'],
     ['no frames', { frames: [] }, 'at least one frame'],
     ['two frames with one id', { frames: [frame('a'), frame('a', 200)] }, 'share the id a'],
     ['a frame off the canvas', { frames: [frame('a', CANVAS_DESIGN_LIMITS.reach + 1)] }, 'outside the canvas'],

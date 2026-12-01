@@ -61,7 +61,7 @@ export function DesignEditorHost({ designId, design, held, onSave, onRename, req
     if (held !== null && held.revision !== design.revision) return
     try {
       if (held === null) throw new Error('unreadable')
-      setState({ opened: { revision: held.revision, frames: parseDesignBody(held).frames }, session: state.session })
+      setState({ opened: { revision: held.revision, ...parseDesignBody(held) }, session: state.session })
     } catch {
       toast.error(`${design.title} could not be opened.`)
       onClose()
@@ -70,7 +70,7 @@ export function DesignEditorHost({ designId, design, held, onSave, onRename, req
 
   const save = useCallback((draft: DesignDraft, baseRevision: number, editId: string) => canvasRequest(
     requestEvents,
-    (requestId) => onSave({ designId, editId, baseRevision, frames: [...draft.frames] }, requestId),
+    (requestId) => onSave({ designId, editId, baseRevision, frames: [...draft.frames], ...(draft.background === undefined ? {} : { background: draft.background }) }, requestId),
     (response) => (response.type === 'canvas_design_saved' ? response.revision : undefined),
     { unanswered: 'The server did not answer. Your latest edits may not be saved.', offline: 'Not connected. Your latest edits were not saved.' },
   ), [designId, onSave, requestEvents])
