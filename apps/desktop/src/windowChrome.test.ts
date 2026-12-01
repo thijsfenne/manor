@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it } from 'vitest'
-import { bindPageFullscreen, isZoomShortcut, nextZoomLevel, trafficLightPositionForZoom, TRAFFIC_LIGHT_X } from './windowChrome'
+import { describe, expect, it, vi } from 'vitest'
+import { bindPageFullscreen, bindWindowChrome, isZoomShortcut, nextZoomLevel, trafficLightPositionForZoom, TRAFFIC_LIGHT_X } from './windowChrome'
 
 describe('trafficLightPositionForZoom', () => {
   it('leaves X at 18 and keeps the lights on the zoomed top bar\'s centre line', () => {
@@ -37,6 +37,32 @@ describe('nextZoomLevel', () => {
   it('stops at the chrome clamp rather than shrinking the page to nothing', () => {
     expect(nextZoomLevel(-3, '-')).toBe(-3)
     expect(nextZoomLevel(3, '=')).toBe(3)
+  })
+})
+
+describe('bindWindowChrome zoom keys', () => {
+  const press = (held: boolean, key: string) => {
+    const webContents = Object.assign(new EventEmitter(), { getZoomFactor: () => 1, getZoomLevel: () => 0, setZoomLevel: vi.fn() })
+    const window = Object.assign(new EventEmitter(), { webContents, isDestroyed: () => false, isFullScreen: () => false, setWindowButtonPosition: vi.fn() })
+    const handed: string[] = []
+    bindWindowChrome(window as unknown as Parameters<typeof bindWindowChrome>[0], () => {}, () => {}, (taken) => {
+      if (held) handed.push(taken)
+      return held
+    })
+    const event = { preventDefault: vi.fn() }
+    webContents.emit('before-input-event', event, { type: 'keyDown', key, meta: true, control: false })
+    return { event, handed, setZoomLevel: webContents.setZoomLevel }
+  }
+
+  it('zooms the app while the page holds nothing', () => {
+    expect(press(false, '=').setZoomLevel).toHaveBeenCalledWith(0.5)
+  })
+
+  it.each([['+', '='], ['=', '='], ['-', '-'], ['NumpadSubtract', '-'], ['NumpadAdd', '='], ['0', '0']])('hands %s to a page that holds the keys, as %s', (key, character) => {
+    const { event, handed, setZoomLevel } = press(true, key)
+    expect(handed).toEqual([character])
+    expect(setZoomLevel).not.toHaveBeenCalled()
+    expect(event.preventDefault).toHaveBeenCalledOnce()
   })
 })
 

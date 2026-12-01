@@ -227,5 +227,6 @@ const host: DesktopHostBridge = {
   onZoomFactor,
   onFullscreen,
   claimCloseTab: (claim) => ipcRenderer.send('manor:close-tab-claim', claim),
+  claimZoomKeys: (claim) => ipcRenderer.send('manor:zoom-keys-claim', claim),
 }
 contextBridge.exposeInMainWorld('manorDesktop', host)

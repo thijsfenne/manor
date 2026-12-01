@@ -6683,4 +6683,9 @@ export interface DesktopHostBridge {
    * window: main replays it as a keydown on `window`.
    */
   claimCloseTab?: (claim: boolean) => void
+  /**
+   * While true, Cmd with =, - or 0 in the Manor window is the page's own zoom instead of the
+   * app's: main replays it as a keydown on `window`.
+   */
+  claimZoomKeys?: (claim: boolean) => void
 }

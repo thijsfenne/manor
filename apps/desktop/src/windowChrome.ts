@@ -33,6 +33,11 @@ export function isZoomShortcut(input: Pick<Input, 'type' | 'key' | 'meta' | 'con
   return input.type === 'keyDown' && (input.meta || input.control) && ZOOM_KEYS.has(input.key)
 }
 
+/** A zoom key as the one character the page is handed: in, out or reset. */
+export function zoomKeyCharacter(key: string): '=' | '-' | '0' {
+  return key === '0' ? '0' : ZOOM_OUT.has(key) ? '-' : '='
+}
+
 export function nextZoomLevel(current: number, key: string): number {
   if (key === '0') return 0
   const step = ZOOM_OUT.has(key) ? -ZOOM_STEP : ZOOM_STEP
@@ -44,11 +49,15 @@ export function nextZoomLevel(current: number, key: string): number {
  * The shell applies the zoom itself: listening after Chromium's default handler
  * raced, so the lights stayed at y=21 and the icons slid under them. X is left
  * alone; the renderer holds the icons at the same window-point X.
+ *
+ * `handToPage` answers true when the page holds the zoom keys (a picture it zooms
+ * itself) and has been sent this one; the app's zoom then stays where it is.
  */
 export function bindWindowChrome(
   window: BrowserWindow,
   onZoom: (zoom: number) => void,
   onFullscreen: (fullscreen: boolean) => void,
+  handToPage: (key: '=' | '-' | '0') => boolean,
 ): void {
   const sync = () => {
     if (window.isDestroyed()) return
@@ -65,6 +74,7 @@ export function bindWindowChrome(
   window.webContents.on('before-input-event', (event, input) => {
     if (!isZoomShortcut(input)) return
     event.preventDefault()
+    if (handToPage(zoomKeyCharacter(input.key))) return
     window.webContents.setZoomLevel(nextZoomLevel(window.webContents.getZoomLevel(), input.key))
     sync()
   })

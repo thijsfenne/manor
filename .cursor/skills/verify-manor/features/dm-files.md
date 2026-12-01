@@ -9,6 +9,7 @@ A DM's Agent settings panel has a Library row. It opens a library of every file 
 - `hover` shows the row's age and an `Actions for <name>` button, and a card above the row with a preview, the type, the name, and who it is from and when.
 - `menu` holds `Open`, `Download` and `Show in chat`. Show in chat scrolls the DM to the message and flashes it.
 - `viewer` is the dialog `<name>, <n> of <total>`: `Download`, `Close`, `Previous file`, `Next file`, the name with its position below the file, and a strip of every file in the filter.
+- `zoom` is pictures only: pinch or Cmd+scroll around the pointer, Cmd+= / Cmd+- / Cmd+0, double click between fit and 100% (200% for a picture already at its own size), drag or scroll to pan. Past fit a `Zoom <n>%, back to fit` button shows bottom right. Another file or a reopen starts at fit. The same viewer opens from a Mail attachment card.
 - `empty` reads `No files yet` in a DM without files.
 
 ## How to get to it (user POV)
@@ -25,6 +26,7 @@ Preconditions: a fresh spike (`launch --fresh`) and the sample files, `node .cur
 - **Filter.** `click --role tab --name Media --exact` leaves pictures and the video; `Files` leaves the rest.
 - **Hover and menu.** `hover --role button --name moodboard.png --exact` shows the card, then `click --role button --name "Actions for moodboard.png"` opens the menu. `click --role menuitem --name "Show in chat"` scrolls the transcript.
 - **Viewer.** `click --role button --name moodboard.png --exact`, expect dialog `moodboard.png, <n> of <total>`. `press --key ArrowRight` steps, `press --key Escape` closes. Open `invoice-kitchen.pdf` for two drawn pages, `budget-overview.html` for the sandboxed page, `walkthrough.mp4` for the player.
+- **Zoom.** With `moodboard.png` open, `press --key Meta+Equal` shows the `back to fit` button, `press --key Meta+0` removes it; `click --role img --name moodboard.png --exact --within-name "moodboard.png, <n> of <total>" --count 2` double clicks. `wheel` sends no modifiers, so pinch and Cmd+scroll need a Playwright script that holds `Control` or `Meta`. In the desktop shell the three keys reach the page only while a picture is open (`claimZoomKeys`).
 - **Keys inside a page.** With `budget-overview.html` open, `click --frame "Preview of budget-overview.html>budget-overview.html" --role heading --name "Budget overview"` puts focus in the page; `press --key ArrowLeft` still steps and `press --key Escape` still closes.
 - **Empty.** Send Sage one message, open her Agent settings and `Library`.
 - **Dark.** `scheme --value dark` and repeat the screenshots; `scheme --value light` to go back.

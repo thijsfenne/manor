@@ -19,7 +19,7 @@ import {
 } from 'electron'
 import { BrowserAdblock } from './browserAdblock'
 import { ADBLOCK_PRELOAD_PATH, buildAdblockEngine, loadAdblockEngine } from './browserAdblockRuntime'
-import { BROWSER_PREVIEW_CHANNEL, BROWSER_STATE_CHANNEL, GUEST_UNHANDLED_KEY_CHANNEL } from './browserChannels'
+import { BROWSER_PREVIEW_CHANNEL, BROWSER_STATE_CHANNEL, GUEST_UNHANDLED_KEY_CHANNEL, HOUSE_KEY_CHANNEL } from './browserChannels'
 import { browserKeyForwarding } from './browserKeyForwarding'
 import { BrowserBookmarksStore } from './browserBookmarks'
 import { BrowserHistoryStore } from './browserHistory'
@@ -70,6 +70,7 @@ let browserProfileTransition = Promise.resolve()
 let browserChromeFocused = false
 /** Set by the renderer while Knowledge shows tabs, so ⌘W closes a tab rather than the window. */
 let closeTabClaimed = false
+let zoomKeysClaimed = false
 /** The release build's own Cua daemon, running only beside the bundled server. */
 let embeddedDriver: EmbeddedDriver | null = null
 const BROWSER_PROFILE_UNAVAILABLE = 'MANOR_BROWSER_PROFILE_UNAVAILABLE'
@@ -346,10 +347,17 @@ async function createWindow(): Promise<void> {
     (fullscreen) => {
       if (!window.isDestroyed()) window.webContents.send(FULLSCREEN_CHANNEL, fullscreen)
     },
+    (key) => {
+      if (zoomKeysClaimed) window.webContents.send(HOUSE_KEY_CHANNEL, key)
+      return zoomKeysClaimed
+    },
   )
   window.webContents.on('render-process-gone', () => { void browserManager?.stopPreview() })
   window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) void browserManager?.stopPreview()
+    if (!mainFrame || inPlace) return
+    // A reloaded page never lets go of its claim; without this the app could no longer be zoomed.
+    zoomKeysClaimed = false
+    void browserManager?.stopPreview()
   })
   window.once('ready-to-show', () => window.show())
   window.on('close', () => {
@@ -362,6 +370,7 @@ async function createWindow(): Promise<void> {
     mainWindow = null
     browserChromeFocused = false
     closeTabClaimed = false
+    zoomKeysClaimed = false
   })
 
   await loadRenderer(window, rendererUrl)
@@ -386,6 +395,9 @@ function installAppMenu(): void {
 }
 
 function registerBrowserIpc(): void {
+  ipcMain.on('manor:zoom-keys-claim', (event, claim: unknown) => {
+    if (event.sender === mainWindow?.webContents && typeof claim === 'boolean') zoomKeysClaimed = claim
+  })
   ipcMain.on('manor:close-tab-claim', (event, claim: unknown) => {
     if (event.sender === mainWindow?.webContents && typeof claim === 'boolean') closeTabClaimed = claim
   })

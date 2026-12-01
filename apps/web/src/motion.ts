@@ -220,6 +220,12 @@ export const VIEWER_STEP: Transition = { duration: 0.26, ease: EASE_TRAVEL, opac
 export const VIEWER_STEP_TRAVEL = 16
 
 /**
+ * The viewer's picture jumping to a new zoom: a key, a double click, back to fit. One timing for
+ * the move and the scale, so the spot being zoomed on holds still the whole way.
+ */
+export const PICTURE_ZOOM: Transition = { duration: 0.24, ease: EASE_OUT }
+
+/**
  * A large modal arriving and leaving: the same rise and scale the CSS `.modal-card-in`
  * plays, with a way out, for a modal that stays open long enough to be closed with care
  * (Settings). The scrim fades on the opacity timing alone.

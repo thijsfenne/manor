@@ -13,6 +13,7 @@ import { FileMark } from '../fileMark'
 import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
 import { FileThumb } from './FileThumb'
+import { ViewerImage } from './ViewerImage'
 import { MiddleCut } from '../MiddleCut'
 
 export interface FileViewerProps {
@@ -182,10 +183,10 @@ export function FileViewer({ files, index, onIndex, onClose, markThumbs = false 
         {file === undefined ? null : <FileBody key={file.id} file={file} onDownload={() => void download(file)} onOpenInApp={openInApp === undefined || !opensInApp(file) ? undefined : () => void openInApp(file)} onPageKey={(key) => (key === 'Escape' ? onClose() : step(key === 'ArrowLeft' ? -1 : 1))} />}
         {count > 1 ? (
           <>
-            <button type="button" data-step aria-label="Previous file" title="Previous" disabled={at === 0} className={`${roundButton} absolute top-1/2 left-5 -translate-y-1/2`} onClick={() => step(-1)}>
+            <button type="button" data-step aria-label="Previous file" title="Previous" disabled={at === 0} className={`${roundButton} absolute top-1/2 left-5 -translate-y-1/2 backdrop-blur-md backdrop-brightness-50`} onClick={() => step(-1)}>
               <Icon icon={ArrowLeft01Icon} size={16} />
             </button>
-            <button type="button" data-step aria-label="Next file" title="Next" disabled={at === count - 1} className={`${roundButton} absolute top-1/2 right-5 -translate-y-1/2`} onClick={() => step(1)}>
+            <button type="button" data-step aria-label="Next file" title="Next" disabled={at === count - 1} className={`${roundButton} absolute top-1/2 right-5 -translate-y-1/2 backdrop-blur-md backdrop-brightness-50`} onClick={() => step(1)}>
               <Icon icon={ArrowRight01Icon} size={16} />
             </button>
           </>
@@ -230,26 +231,10 @@ export function FileViewer({ files, index, onIndex, onClose, markThumbs = false 
  */
 function FileBody({ file, onDownload, onOpenInApp, onPageKey }: { file: DmFile; onDownload: () => void; onOpenInApp: (() => void) | undefined; onPageKey: (key: PageKey) => void }) {
   const [failed, setFailed] = useState(false)
-  const [shown, setShown] = useState(false)
   const src = file.src
   if (src === undefined || failed) return <FileCard file={file} onDownload={onDownload} onOpenInApp={onOpenInApp} />
   if (file.page === true) return <PageFrame src={src} name={file.name} onKey={onPageKey} />
-  if (file.kind === 'image') {
-    return (
-      <Centered>
-        {shown ? null : <Loading />}
-        {/* Capped by the stage, never upscaled: a small picture blown up reads worse. */}
-        <img
-          src={src}
-          alt={file.name}
-          draggable={false}
-          className={`max-h-full max-w-full rounded-lg object-contain ${shown ? '' : 'opacity-0'}`}
-          onLoad={() => setShown(true)}
-          onError={() => setFailed(true)}
-        />
-      </Centered>
-    )
-  }
+  if (file.kind === 'image') return <ViewerImage src={src} alt={file.name} loading={<Loading />} onFail={setFailed} />
   if (file.kind === 'video') {
     return (
       <Centered>
