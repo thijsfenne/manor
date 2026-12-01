@@ -631,6 +631,11 @@ export interface Store {
    * searched. The SQLite store reads a full-text index its triggers keep in step.
    */
   searchMessages(query: string, options: { chatIds: readonly string[]; perChat: number; limit: number }): Promise<SearchMessageHit[]>
+  /**
+   * Find in thread: the ids of `chatId`'s messages that match `query` the way
+   * `searchMessages` does, oldest first. Only the newest `limit` when there are more.
+   */
+  findInChat(chatId: string, query: string, limit: number): Promise<string[]>
   /** Every routine in the house, newest first. One short list for one user. */
   listRoutines(): Promise<Routine[]>
   /**

@@ -1,6 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Transcript } from '../src/components/Transcript'
+import { createRef } from 'react'
+import { Transcript, type TranscriptFind } from '../src/components/Transcript'
 import type { Row } from '../src/state'
 
 const rows: Row[] = Array.from({ length: 100 }, (_, index) => ({
@@ -59,5 +60,38 @@ describe('staying at the bottom', () => {
     scroller.scrollTop = 500
     scroll()
     expect(jumpShown()).toBe(true)
+  })
+})
+
+describe('jumping to a find match', () => {
+  it('renders only a page around an old match, pages down from there, and returns to the newest page', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    const said: Row[] = Array.from({ length: 200 }, (_, index) => ({
+      kind: 'event', key: `e-${index}`, event: { id: `e-${index}`, ts: index, type: 'user_message', text: `Message ${index}.`, mentions: [] },
+    }))
+    const find = createRef<TranscriptFind>() as { current: TranscriptFind | null }
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    const scroller = { scrollHeight: 1_000, clientHeight: 400, scrollTop: 600, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, bottom: 400 }), contains: () => false }
+    act(() => {
+      view = create(<Transcript rows={said} agents={[]} skills={[]} hasSnapshot findRef={find} />, { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) })
+    })
+    const has = (index: number) => rendered().includes(`Message ${index}.`)
+    const button = (label: string) => view.root.findAllByType('button').find((node) => node.props.children === label)
+    expect(has(170) && !has(169)).toBe(true)
+
+    expect(find.current?.show('missing', ['message'])).toBe(false)
+    let shown = false
+    act(() => { shown = find.current!.show('e-20', ['message']) })
+    expect(shown).toBe(true)
+    // A page either side of the match, and none of the history between it and the newest page.
+    expect([has(0), has(20), has(50)]).toEqual([true, true, true])
+    expect([has(51), has(120), has(199)]).toEqual([false, false, false])
+
+    act(() => button('Load later messages')!.props.onClick())
+    expect([has(80), has(81)]).toEqual([true, false])
+
+    act(() => view.root.findAll((node) => node.props['data-jump-latest'] !== undefined)[0]!.props.onClick())
+    expect([has(199), has(170), has(169), has(20)]).toEqual([true, true, false, false])
+    expect(button('Load later messages')).toBeUndefined()
   })
 })

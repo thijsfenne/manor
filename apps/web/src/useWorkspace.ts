@@ -182,6 +182,8 @@ export interface Manor {
   undoNoticeWrite: (chatId: string, writeId: string) => boolean
   /** One palette query; the answer arrives on `requestEvents` as `search_results` with this id. */
   search: (query: string, requestId: string) => boolean
+  /** One find-in-thread query; the answer arrives on `requestEvents` as `chat_find_results` with this id. */
+  findInChat: (chatId: string, query: string, requestId: string) => boolean
   /** Direct replies for request-scoped UI lifecycles; broadcasts remain workspace state. */
   requestEvents: RequestEvents
   /**
@@ -889,8 +891,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       onMessage: (parsed) => {
         browserCursors.receive(parsed)
         workAcceptance.current.receive(parsed)
-        // The palette's answer goes to the palette that asked; workspace state never holds it.
-        if (parsed.type === 'search_results') {
+        // The palette's and find bar's answers go to whoever asked; workspace state never holds them.
+        if (parsed.type === 'search_results' || parsed.type === 'chat_find_results') {
           for (const listener of requestListeners.current) listener(parsed)
           return
         }
@@ -1513,6 +1515,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     (query: string, requestId: string) => send({ type: 'search', query, requestId }),
     [send],
   )
+  const findInChat = useCallback(
+    (chatId: string, query: string, requestId: string) => send({ type: 'find_in_chat', chatId, query, requestId }),
+    [send],
+  )
   const loadReminders = useCallback(() => send({ type: 'reminders_load' }), [send])
   const loadCompletedReminders = useCallback(
     (offset: number) => send({ type: 'reminders_load_completed', offset }),
@@ -1862,6 +1868,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     setReaction,
     undoNoticeWrite,
     search,
+    findInChat,
     browserActivity,
     browserUse,
     browserAttention,

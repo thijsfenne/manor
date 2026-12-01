@@ -8,6 +8,7 @@ export type RequestResponse =
   | (Extract<ServerMessage, { type: 'agent_notes' }> & { requestId: string })
   | (Extract<ServerMessage, { type: 'notice' }> & { requestId: string })
   | Extract<ServerMessage, { type: 'search_results' }>
+  | Extract<ServerMessage, { type: 'chat_find_results' }>
   | (Extract<ServerMessage, { type: 'project_created' }> & { requestId: string })
   | (Extract<ServerMessage, { type: 'canvas_design_saved' }> & { requestId: string })
   | (Extract<ServerMessage, { type: 'canvas_design_created' }> & { requestId: string })

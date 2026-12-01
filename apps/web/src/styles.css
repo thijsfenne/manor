@@ -1235,6 +1235,12 @@ pre,
   0%, 100% { box-shadow: 0 0 0 6px transparent, inset 0 0 0 100vmax transparent; }
   15%, 65% { box-shadow: 0 0 0 6px var(--color-find), inset 0 0 0 100vmax var(--color-find); }
 }
+/* Find in thread's matched words in the message it landed on (FIND_HIGHLIGHT in
+   Transcript.tsx), kept until the bar closes or steps on. */
+::highlight(thread-find) {
+  background-color: var(--color-find);
+  color: var(--color-text);
+}
 
 /*
  * In `base`, not unlayered, which is the whole point: an unlayered rule outranks every

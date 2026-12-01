@@ -4472,6 +4472,8 @@ export type ReminderWrite = z.infer<typeof ReminderWriteSchema>
 
 /** Long enough for a pasted sentence, short enough that one keystroke stays one cheap query. */
 export const SEARCH_QUERY_MAX = 200
+/** The most matches find in thread counts in one chat. */
+export const FIND_IN_CHAT_LIMIT = 1000
 
 /**
  * One message whose words matched. `phrase` says the query's words stood together in
@@ -4867,6 +4869,9 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // ship to the client whole. Chat titles and reminders are matched on the client from
   // lists it already holds. Reply-only, answered with `search_results`.
   z.object({ type: z.literal('search'), requestId: RequestIdSchema, query: z.string().min(1).max(SEARCH_QUERY_MAX) }),
+  // Find in thread: every message in one chat matching the query, the same word-prefix
+  // match as `search`. Reply-only, answered with `chat_find_results`.
+  z.object({ type: z.literal('find_in_chat'), requestId: RequestIdSchema, chatId: z.string(), query: z.string().min(1).max(SEARCH_QUERY_MAX) }),
   // Apple Reminders on the Mac host. A load answers the asker with `reminders_state`;
   // every write is followed by a broadcast of the fresh state, so an open door in
   // another window never shows a reminder that is already gone.
@@ -5818,6 +5823,15 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     query: z.string(),
     messages: z.array(SearchMessageHitSchema),
     notes: z.array(SearchNoteHitSchema),
+  }),
+  // The answer to one `find_in_chat`, to the asker only: matching event ids oldest first,
+  // the newest `FIND_IN_CHAT_LIMIT` when there are more.
+  z.object({
+    type: z.literal('chat_find_results'),
+    requestId: z.string(),
+    chatId: z.string(),
+    query: z.string(),
+    eventIds: z.array(z.string()),
   }),
   // Every open reminder with its lists, answered to `reminders_load` and broadcast
   // after each write. `source: 'eventkit'` is the plain fallback: no sections,

@@ -1559,6 +1559,9 @@ export class ManorService {
       case 'search':
         await this.searchModule.handle(message, reply)
         return
+      case 'find_in_chat':
+        await this.searchModule.find(message, reply)
+        return
       case 'reminders_load':
       case 'reminders_load_completed':
       case 'reminders_write':

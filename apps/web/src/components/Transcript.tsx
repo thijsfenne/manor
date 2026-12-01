@@ -1,13 +1,13 @@
 import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import { dateDividers, joinsBubbleAbove } from '@manor/client-runtime/date-dividers'
 import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
-import { historyStart, olderHistoryKey } from '@manor/client-runtime/history-window'
+import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
-import { isLostConnectionNote, isModelOnlyMessage, type AgentConfig, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
+import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
 import { turnChangedFiles } from '../changedFiles'
 import { useLiveThread } from '../liveThread'
 import {
@@ -104,6 +104,26 @@ const BOTTOM_SLACK_PX = 48
 const JUMP_DURATION_MS = 200
 /** How long a message found from the palette stays marked; matches `search-hit` in styles.css. */
 const SEARCH_HIT_MS = 1500
+/** The CSS highlight find in thread marks its words with; styled as `::highlight(thread-find)` in styles.css. */
+const FIND_HIGHLIGHT = 'thread-find'
+
+/** Which transcript's find marks are up: the highlight registry is one per page, so only its owner takes them down. */
+let findMarksOwner: object | null = null
+/** A message's own element by event id: a quote source, or a reply inside a turn's trace. */
+const messageElement = (scroller: HTMLElement | null | undefined, eventId: string) =>
+  scroller?.querySelector<HTMLElement>(`[data-quote-event-id="${CSS.escape(eventId)}"], [data-message-ids~="${CSS.escape(eventId)}"]`) ?? null
+
+/** What a chat's find bar asks of its transcript, through `findRef`. */
+export interface TranscriptFind {
+  /**
+   * Scrolls to the message and marks `words` in it. A message outside the rendered page
+   * opens a page around it, not the history between it and the newest messages. False
+   * when this thread draws no row for the message.
+   */
+  show(eventId: string, words: readonly string[]): boolean
+  /** Takes the marks away. */
+  clear(): void
+}
 /** A message only the model reads, with nothing Manor says under it: its row would draw nothing. */
 const isUnseenUserRow = (row: Extract<Row, { kind: 'event' }>): boolean =>
   row.event.type === 'user_message' && row.event.source === undefined && row.confirmTasks === undefined &&
@@ -245,6 +265,8 @@ interface TranscriptProps {
    */
   revealEvent?: TranscriptReveal | null
   onEventRevealed?: (id: number) => void
+  /** Filled with what the chat's find bar steers this transcript by. */
+  findRef?: MutableRefObject<TranscriptFind | null>
   /**
    * Hears which open Session cards show in the visible part of the thread, by row key,
    * whenever that changes. The bar above the composer leaves those out.
@@ -311,6 +333,7 @@ export function Transcript({
   revealRef,
   revealEvent,
   onEventRevealed,
+  findRef,
   onWorkCardsInView,
   answerChange,
 }: TranscriptProps) {
@@ -329,6 +352,8 @@ export function Transcript({
     heldRef.current = held
   }, [held])
   const [firstKey, setFirstKey] = useState<string>()
+  /** The last rendered row while a jump holds the page away from the newest rows; undefined follows the thread. */
+  const [lastKey, setLastKey] = useState<string>()
   const arrivals = useRef<RowArrivals>({ ready: false, known: new Set() })
   useEffect(() => {
     if (!hasSnapshot) return
@@ -376,7 +401,12 @@ export function Transcript({
   // A project thread keeps a finished turn's actions quiet until hover or focus.
   const inThread = threadProject !== undefined
   const start = historyStart(visibleRows, firstKey)
-  const pageRows = visibleRows.slice(start)
+  const bounded = historyEnd(visibleRows, lastKey)
+  // A first row that went away puts the start back at the newest page; the end then follows it there.
+  const end = bounded > start ? bounded : visibleRows.length
+  /** The page ends before the newest row: the reader jumped back, and the bottom is not the latest. */
+  const detached = end < visibleRows.length
+  const pageRows = visibleRows.slice(start, end)
   const dateLabels = dateDividers(pageRows, bubbleReplies ? 'gaps' : showDates ? 'days' : 'off')
   // The same speaker again stands at the bubble gap, as one reply's beats do.
   const joined = pageRows.map((row, index) => joinsBubbleAbove(row, pageRows[index - 1], dateLabels[index], bubbleReplies))
@@ -404,6 +434,10 @@ export function Transcript({
     if (element) prependAnchor.current = { element, top: element.getBoundingClientRect().top }
     setPinned(false)
     setFirstKey(olderHistoryKey(visibleRows, start))
+  }
+  /** The page below a jumped-to page; appended rows leave the scroll position where it is. */
+  const loadNewer = () => {
+    if (detached) setLastKey(newerHistoryKey(visibleRows, end))
   }
 
   const setPinned = (next: boolean) => {
@@ -497,10 +531,13 @@ export function Transcript({
     const endMovedAway = follow && atBottomRef.current && scroller.scrollTop >= lastScrollTop.current
     lastScrollTop.current = scroller.scrollTop
     if (distance > BOTTOM_SLACK_PX && endMovedAway && !heldRef.current) scroller.scrollTop = scroller.scrollHeight
-    else setPinned(distance <= BOTTOM_SLACK_PX)
+    // The bottom of a jumped-to page is not the latest, so it never pins.
+    else setPinned(distance <= BOTTOM_SLACK_PX && !detached)
     // A screen ahead of the reader, so a fast scroll up finds the older page already
-    // there instead of stopping dead at the top while it mounts.
+    // there instead of stopping dead at the top while it mounts. The same downwards
+    // on a jumped-to page.
     if (scroller.scrollTop < Math.max(160, scroller.clientHeight) && !atBottomRef.current) loadOlder()
+    if (distance < Math.max(160, scroller.clientHeight)) loadNewer()
     setQuoteAction(null)
     scheduleWorkCards()
     planDock.measure()
@@ -585,11 +622,13 @@ export function Transcript({
   // can centre instead of sitting at the top under the header, and the scroll does
   // not fire `loadOlder` mid-flight. Unpinning keeps the bottom follow from undoing it.
   const showThenReveal = (index: number, reveal: () => void) => {
-    if (index < 0 || index >= start) {
+    if (index < 0 || (index >= start && index < end)) {
       reveal()
       return
     }
     setPinned(false)
+    // Below a jumped-to page the page runs on to the newest row again, from a page above the target.
+    if (index >= end) setLastKey(undefined)
     setFirstKey(olderHistoryKey(visibleRows, index))
     requestAnimationFrame(() => requestAnimationFrame(reveal))
   }
@@ -694,7 +733,7 @@ export function Transcript({
       // A row picked by key lands on its card, the way the decision bar's reveal does.
       const target = eventId === undefined
         ? row?.querySelector<HTMLElement>('[data-reveal-target]') ?? row
-        : scroller?.querySelector<HTMLElement>(`[data-quote-event-id="${CSS.escape(eventId)}"], [data-message-ids~="${CSS.escape(eventId)}"]`) ?? row
+        : messageElement(scroller, eventId) ?? row
       if (scroller === null || scroller === undefined || target === undefined || target === null) return
       setPinned(false)
       // Landed at once, like following a link: the chat just opened, and a smooth run
@@ -709,9 +748,91 @@ export function Transcript({
     onEventRevealed?.(id)
   })
 
+  /** This transcript, as the owner of the find marks it set. */
+  const [findMarks] = useState(() => ({}))
+  /** The latest jump; a reveal still waiting for its frames lands only while it is the latest, so Escape stops it. */
+  const shownFind = useRef(0)
+  const clearFind = () => {
+    shownFind.current += 1
+    if (findMarksOwner !== findMarks) return
+    findMarksOwner = null
+    if (typeof CSS !== 'undefined') CSS.highlights?.delete(FIND_HIGHLIGHT)
+  }
+  /** Marks every place a find word starts a word inside `target`; the first mark, if any. */
+  const markFind = (target: HTMLElement, words: readonly string[]): Range | undefined => {
+    const ranges: Range[] = []
+    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      for (const [from, to] of searchMatches(node.textContent ?? '', words)) {
+        const range = document.createRange()
+        range.setStart(node, from)
+        range.setEnd(node, to)
+        ranges.push(range)
+      }
+    }
+    // Older engines without CSS highlights still land on the message and wash it.
+    if (typeof Highlight !== 'undefined' && CSS.highlights !== undefined) {
+      CSS.highlights.set(FIND_HIGHLIGHT, new Highlight(...ranges))
+      findMarksOwner = findMarks
+    }
+    return ranges[0]
+  }
+  const showFind = (eventId: string, words: readonly string[]): boolean => {
+    const index = visibleRows.findIndex((row) => rowHasQuoteSource(row, eventId))
+    if (index < 0) return false
+    const unfolding = unfoldAt(index, (item) => rowHasQuoteSource(item, eventId))
+    const shown = ++shownFind.current
+    const reveal = () => {
+      const scroller = scrollerRef.current
+      const rowKey = visibleRows[index]?.key ?? ''
+      const target = messageElement(scroller, eventId) ?? scroller?.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowKey)}"]`)
+      if (shownFind.current !== shown || scroller === null || scroller === undefined || target === null || target === undefined) return
+      setPinned(false)
+      const first = markFind(target, words)
+      // The matched word centres, so a hit deep in a long report is the line in view.
+      if (first === undefined) scrollWithin(scroller, target, { block: target.offsetHeight > scroller.clientHeight ? 'start' : 'center' })
+      else {
+        const box = scroller.getBoundingClientRect()
+        const word = first.getBoundingClientRect()
+        scroller.scrollTop += word.top + word.height / 2 - (box.top + box.height / 2)
+      }
+      flashTarget(target)
+    }
+    const settle = () => requestAnimationFrame(() => requestAnimationFrame(reveal))
+    if (index >= start && index < end) {
+      if (unfolding) settle()
+      else reveal()
+      return true
+    }
+    // Only a page around the match renders; the rows between it and the newest page stay unmounted.
+    const around = historyAround(visibleRows, index)
+    setPinned(false)
+    setFirstKey(around.firstKey)
+    setLastKey(around.lastKey)
+    settle()
+    return true
+  }
+  useEffect(() => {
+    if (findRef === undefined) return
+    findRef.current = { show: showFind, clear: clearFind }
+    return () => { findRef.current = null }
+  })
+  useEffect(() => clearFind, [])
+
   const jumpToLatest = () => {
     const scroller = scrollerRef.current
     if (!scroller) return
+    // From a jumped-to page the newest page replaces it, landed at once: there is
+    // nothing rendered in between to travel through.
+    if (detached) {
+      setLastKey(undefined)
+      setFirstKey(undefined)
+      requestAnimationFrame(() => {
+        scroller.scrollTop = scroller.scrollHeight
+        setPinned(true)
+      })
+      return
+    }
     const reduceMotion =
       typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
     if (reduceMotion) {
@@ -903,7 +1024,12 @@ export function Transcript({
               )
             })
           )}
-          {working === undefined || workingPersona === undefined ? null : (
+          {detached ? (
+            <button type="button" className="self-center text-[12px] text-dim hover:text-text" onClick={loadNewer}>
+              Load later messages
+            </button>
+          ) : null}
+          {working === undefined || workingPersona === undefined || detached ? null : (
             <DmWorkingIndicator working={working} persona={workingPersona} agents={agents} />
           )}
         </div>

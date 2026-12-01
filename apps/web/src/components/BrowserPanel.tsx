@@ -586,6 +586,7 @@ export function BrowserPanel({
   return (
     <aside
       ref={panelRef}
+      data-browser-panel=""
       style={stage ? undefined : { '--browser-width': `${width}px` } as CSSProperties}
       data-open={overlay ? revealed : undefined}
       className={`grid min-h-0 grid-rows-[auto_minmax(0,1fr)] ease-arrive ${stage

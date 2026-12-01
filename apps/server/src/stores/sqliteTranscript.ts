@@ -215,6 +215,18 @@ export class SqliteTranscript {
       }
     })
   }
+  /** One chat's matching event ids, oldest first: the newest `limit` of them, put back in order. */
+  findInChat(chatId: string, query: string, limit: number): string[] {
+    const expressions = messageSearchExpressions(query)
+    if (expressions === null) return []
+    return this.db.prepare(`
+      SELECT event_id FROM (
+        SELECT events.seq, events.event_id FROM message_search JOIN events ON events.seq = message_search.rowid
+        WHERE message_search MATCH :match AND message_search.chat_id = :chat
+        ORDER BY events.seq DESC LIMIT :limit
+      ) ORDER BY seq
+    `).all({ match: expressions.match, chat: chatId, limit }).map((row) => String(row.event_id))
+  }
   saveDocument(chatId: string, documentId: string, bytes: Uint8Array): void {
     this.db.prepare('INSERT OR REPLACE INTO documents(chat_id, document_id, bytes) VALUES (?, ?, ?)').run(chatId, documentId, bytes)
   }

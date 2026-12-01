@@ -117,6 +117,34 @@ describe('message search', () => {
   })
 })
 
+describe('find in thread', () => {
+  it('returns one chat\'s matching message ids oldest first, any case, without tool rows or wording for the model', async () => {
+    const { store, chats } = await storeWithChats(2)
+    const [chat, other] = chats as [typeof chats[0], typeof chats[0]]
+    const first = await store.appendEvent(chat.id, say('The Budget for March'))
+    await store.appendEvent(chat.id, { type: 'tool_use', agentId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'Bash', command: 'echo budget' })
+    await store.appendEvent(chat.id, { type: 'user_message', text: '', instruction: '[Manor] budget instruction', mentions: [] })
+    const second = await store.appendEvent(chat.id, reply('BUDGETS look fine'))
+    await store.appendEvent(chat.id, say('nothing here'))
+    const third = await store.appendEvent(chat.id, say('final budget sent'))
+    await store.appendEvent(other.id, say('budget in another chat'))
+
+    expect(await store.findInChat(chat.id, 'budget', 1000)).toEqual([first.id, second.id, third.id])
+    expect(await store.findInChat(chat.id, 'BUDGET MARCH', 1000)).toEqual([first.id])
+    // Over the cap, the newest matches stay, still oldest first.
+    expect(await store.findInChat(chat.id, 'budget', 2)).toEqual([second.id, third.id])
+    expect(await store.findInChat(chat.id, '"', 1000)).toEqual([])
+  })
+
+  it('answers the asker with the chat and the query it asked for', async () => {
+    const { store, chats } = await storeWithChats(1)
+    const hit = await store.appendEvent(chats[0]!.id, say('the garden plan'))
+    const replies: ServerMessage[] = []
+    await new SearchModule({ store }).find({ type: 'find_in_chat', requestId: 'r1', chatId: chats[0]!.id, query: 'garden' }, (message) => replies.push(message))
+    expect(replies).toEqual([{ type: 'chat_find_results', requestId: 'r1', chatId: chats[0]!.id, query: 'garden', eventIds: [hit.id] }])
+  })
+})
+
 describe('search module', () => {
   it('answers with message hits from listed chats and note hits, titles before bodies', async () => {
     const { store, chats } = await storeWithChats(1)

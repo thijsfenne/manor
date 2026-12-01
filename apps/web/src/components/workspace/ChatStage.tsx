@@ -570,6 +570,7 @@ export function StageChatPane({
     onOpenDiff={openSessionDiff}
     askSessionRepo={manor.askSessionRepo}
     requestEvents={manor.requestEvents}
+    findInChat={manor.findInChat}
     onOpenAgentRelay={openChat}
     onOpenReport={(sessionId) => {
       // Focus mode hides a turn's work, where a report written before goal_reached sits.

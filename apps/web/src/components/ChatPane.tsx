@@ -65,7 +65,8 @@ import { ComposerAutoRow } from './NewChatModeControl'
 import type { RequestEvents } from '../useRequest'
 import type { WorkResultActions } from './WorkResultBody'
 import { SingleRuntimeControl, defaultSingleRuntime } from './SingleRuntimeControl'
-import { LiveTranscript, type TranscriptReveal } from './Transcript'
+import { LiveTranscript, type TranscriptFind, type TranscriptReveal } from './Transcript'
+import { ThreadFindBar } from './ThreadFindBar'
 import { NotesActionsContext, type NotesActions } from './NotesLine'
 import { WorkDecisionDock, type SessionReadiness } from './WorkDecisionDock'
 import { RightRail, type RailItem } from './RightRail'
@@ -78,6 +79,20 @@ const NO_AGENTS: AgentConfig[] = []
 const NO_IDS: string[] = []
 /** What covers a chat's own transcript and composer while a subagent lies over them. */
 const COVERED = { inert: '' } as const
+
+/** The chat pane the pointer or focus was in last; it takes ⌘F while focus sits on no pane. */
+let lastUsedPane: Element | null = null
+/**
+ * The one pane ⌘F finds in: the pane holding focus, else of the focused panes that show,
+ * the last used one, else the first. Both halves of a project room count as focused, so
+ * the props alone cannot pick one; a pane hidden by full screen has no layout box.
+ */
+function findPane(): Element | null {
+  const holding = document.activeElement?.closest('[data-chat-pane]')
+  if (holding != null) return holding
+  const shown = [...document.querySelectorAll('[data-chat-pane][data-focused="true"]')].filter((pane) => pane.getClientRects().length > 0)
+  return lastUsedPane !== null && shown.includes(lastUsedPane) ? lastUsedPane : shown[0] ?? null
+}
 const NO_OVERRIDE: ChatOverride = {}
 
 /**
@@ -126,6 +141,8 @@ interface ChatPaneProps {
   /** Reads a Session's Changes, which says what Confirm would leave out of its Ready result. */
   askSessionRepo?: (chatId: string) => void
   requestEvents: RequestEvents
+  /** Find in thread's server search; the answer arrives on `requestEvents`. */
+  findInChat: (chatId: string, query: string, requestId: string) => boolean
   onOpenAgentRelay: (chatId: string) => void
   /** Opens a Session at its lead's report, from a result card in this chat. */
   onOpenReport?: (chatId: string) => void
@@ -233,6 +250,7 @@ export function ChatPane({
   onOpenDiff,
   askSessionRepo,
   requestEvents,
+  findInChat,
   onOpenAgentRelay,
   onOpenReport,
   onOpenProjectThread,
@@ -277,6 +295,34 @@ export function ChatPane({
   const stageRef = useRef<HTMLDivElement>(null)
   const revealRowRef = useRef<((rowKey: string, focus?: string) => void) | null>(null)
   const revealRow = (rowKey: string, focus?: string) => revealRowRef.current?.(rowKey, focus)
+  const findRef = useRef<TranscriptFind | null>(null)
+  /** The open find bar; `summon` counts ⌘F presses so a repeat refocuses its field. */
+  const [find, setFind] = useState<{ summon: number } | null>(null)
+  const paneRef = useRef<HTMLDivElement>(null)
+  // ⌘F finds in the pane on screen, or the focused one of a split. Focus in the Browser
+  // leaves it to the Browser's own find (the desktop shell routes it there first), and an
+  // open dialog or a subagent view over the chat keeps it too.
+  useEffect(() => {
+    const pane = paneRef.current
+    if (phone || (split && !focused) || pane === null) return
+    const used = () => { lastUsedPane = pane }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.shiftKey || event.metaKey === event.ctrlKey || event.key.toLowerCase() !== 'f') return
+      if (findPane() !== pane || pane.querySelector('main[inert]') !== null) return
+      if (document.activeElement?.closest('[data-browser-panel], [role="dialog"]') != null) return
+      event.preventDefault()
+      setFind((current) => ({ summon: (current?.summon ?? 0) + 1 }))
+    }
+    pane.addEventListener('pointerdown', used)
+    pane.addEventListener('focusin', used)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      pane.removeEventListener('pointerdown', used)
+      pane.removeEventListener('focusin', used)
+      window.removeEventListener('keydown', onKey)
+      if (lastUsedPane === pane) lastUsedPane = null
+    }
+  }, [phone, split, focused])
   // The open Session cards the thread shows right now, which the bar leaves out. Null
   // until this chat's transcript has measured, so the bar never flashes rows it will drop.
   const [cardsInView, setCardsInView] = useState<{ chatId: string; keys: ReadonlySet<string> } | null>(null)
@@ -570,6 +616,8 @@ export function ChatPane({
         open={onOpenFile ?? (() => {})}
       >
       <div
+        ref={paneRef}
+        data-chat-pane=""
         className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto]"
         onPointerDown={onFocus}
         onFocusCapture={onFocus}
@@ -648,6 +696,19 @@ export function ChatPane({
           </div>
         ) : null}
 
+        {find === null || covered ? null : (
+          <div className="pointer-events-none absolute top-3 right-4 z-[6] flex justify-end [@media(max-width:600px)]:top-[54px]">
+            <ThreadFindBar
+              chatId={chat.id}
+              connected={status === 'live'}
+              findInChat={findInChat}
+              requestEvents={requestEvents}
+              transcript={findRef}
+              summon={find.summon}
+              onClose={() => setFind(null)}
+            />
+          </div>
+        )}
         {split && !focused ? <div aria-hidden="true" className="split-focus-overlay" /> : null}
         <main className={`col-start-1 row-span-2 row-start-1 flex min-h-0 min-w-0 justify-center bg-bg ${covered ? 'invisible' : ''}`} {...coveredAttrs}>
           <NotesActionsContext.Provider value={notesActions}>
@@ -687,6 +748,7 @@ export function ChatPane({
             connected={status === 'live'}
             draftActions={outboundActions}
             revealRef={revealRowRef}
+            findRef={findRef}
             {...(revealEvent === undefined ? {} : { revealEvent })}
             {...(onEventRevealed === undefined ? {} : { onEventRevealed })}
             {...(answerChange === undefined ? {} : { answerChange })}

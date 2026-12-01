@@ -1366,6 +1366,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     usageRuns: () => events.usageRuns(),
     searchMessages: (query, options) => events.searchMessages(query, options),
+    findInChat: (chatId, query, limit) => events.findInChat(chatId, query, limit),
     // Newest first, the way the database orders the list the Routines view draws.
     listRoutines: () => [...routines.values()].sort((a, b) => b.createdAt - a.createdAt).map((routine) => ({ ...routine })),
     saveRoutine(draft) {
@@ -1658,6 +1659,6 @@ const READS = new Set<keyof SyncStore>([
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
-  'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'listRoutines', 'listRuns', 'getSubagentPolicy',
+  'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',
 ])

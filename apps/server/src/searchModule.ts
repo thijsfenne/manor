@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import {
+  FIND_IN_CHAT_LIMIT,
   searchExcerpt,
   searchMatchKind,
   searchWords,
@@ -13,6 +14,7 @@ import { isDirectoryChat } from './projectModule.js'
 import { listVaultFiles, readVaultFile, type Vault } from './vault.js'
 
 type SearchMessage = Extract<ClientMessage, { type: 'search' }>
+type FindMessage = Extract<ClientMessage, { type: 'find_in_chat' }>
 
 /**
  * At most two hits from one chat, so one long Session cannot fill the palette, and
@@ -41,7 +43,7 @@ export class SearchModule {
   /** Bodies by path, reread only when the file's modification time moves. */
   private bodies = new Map<string, { modifiedAt: number; body: string }>()
 
-  constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages'>; vault?: Vault; now?: () => number }) {}
+  constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages' | 'findInChat'>; vault?: Vault; now?: () => number }) {}
 
   async handle(message: SearchMessage, reply: (message: ServerMessage) => void): Promise<void> {
     const [chats, notes] = await Promise.all([this.options.store.listChats(), this.searchNotes(message.query)])
@@ -51,6 +53,12 @@ export class SearchModule {
       limit: MESSAGE_HIT_LIMIT,
     })
     reply({ type: 'search_results', requestId: message.requestId, query: message.query, messages, notes })
+  }
+
+  /** Find in thread: one chat's matches from the same index, for the chat's own find bar. */
+  async find(message: FindMessage, reply: (message: ServerMessage) => void): Promise<void> {
+    const eventIds = await this.options.store.findInChat(message.chatId, message.query, FIND_IN_CHAT_LIMIT)
+    reply({ type: 'chat_find_results', requestId: message.requestId, chatId: message.chatId, query: message.query, eventIds })
   }
 
   /**
