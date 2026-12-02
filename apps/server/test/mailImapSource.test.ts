@@ -23,6 +23,8 @@ interface FakeMessage {
   body: string
   /** Bodies by part number, for a message with more than one text part. */
   parts?: Record<string, string>
+  /** Raw header lines, handed back when a fetch asks for header fields. */
+  headers?: string
 }
 
 const plain = { type: 'text/plain', parameters: { charset: 'utf-8' } }
@@ -45,6 +47,8 @@ function fakeServer(options: { gmail: boolean; messages: FakeMessage[]; move?: b
     return options.messages.filter((message) => message.folder === selected).map((message) => ({ message, uid: message.allUid }))
   }
   const byUids = (range: string) => {
+    const open = /^(\d+):\*$/.exec(range)
+    if (open !== null) return inSelected().filter((entry) => entry.uid >= Number(open[1]))
     const uids = range.split(',').map(Number)
     return inSelected().filter((entry) => uids.includes(entry.uid))
   }
@@ -62,6 +66,9 @@ function fakeServer(options: { gmail: boolean; messages: FakeMessage[]; move?: b
       return options.gmail
         ? [{ path: 'INBOX' }, { path: all, specialUse: '\\All' }]
         : [{ path: 'INBOX' }, { path: 'Archive', specialUse: '\\Archive' }]
+    },
+    async status(path: string) {
+      return { path, uidValidity: 7n, uidNext: Math.max(0, ...inbox().map((message) => message.inboxUid!)) + 1 }
     },
     async getMailboxLock(path: string) {
       selected = path
@@ -90,6 +97,7 @@ function fakeServer(options: { gmail: boolean; messages: FakeMessage[]; move?: b
           // The server took each message in an hour after its sender dated it.
           ...(query['internalDate'] === true ? { internalDate: new Date(message.date.getTime() + 3_600_000) } : {}),
           ...(query['bodyStructure'] === true ? { bodyStructure: message.structure } : {}),
+          ...(query['headers'] !== undefined && message.headers !== undefined ? { headers: Buffer.from(message.headers) } : {}),
         }
       }
     },
@@ -172,6 +180,20 @@ describe('MailImapSource against a recording client', () => {
     expect(inbox.messages[0]).toMatchObject({ gmailThreadId: '1790000000000000077', from: sam, subject: 'Plans' })
     expect(inbox.messages[0]!.receivedAt).toBe(inbox.messages[0]!.at + 3_600_000)
     expect(calls.map((call) => call.method)).toEqual(['connect', 'getMailboxLock', 'fetch', 'logout'])
+  })
+
+  it('asks the Inbox for STATUS alone, then reads only the new mails\' headers by uid, never a flag', async () => {
+    const { client, calls, messages } = gmailMailbox()
+    messages[2]!.headers = 'List-Unsubscribe: <mailto:leave@shop.example>\r\nList-Id: Deals\r\n <deals.shop.example>\r\n'
+    const source = new MailImapSource({ account: 'You@Home.example', createClient: () => client })
+    expect(await source.inboxStatus()).toEqual({ uidValidity: '7', uidNext: 3 })
+    expect(calls.map((call) => call.method)).toEqual(['connect', 'status', 'logout'])
+    calls.length = 0
+    const arrivals = await source.arrivals({ afterUid: 1 }, 200)
+    expect(arrivals.messages.map((message) => [message.uid, message.key, message.bulk])).toEqual([[2, 'e3', { listUnsubscribe: true, listId: true }]])
+    expect(calls.map((call) => call.method)).toEqual(['connect', 'getMailboxLock', 'fetch', 'logout'])
+    expect(calls[2]!.args[0]).toBe('2:*')
+    expect(calls.some((call) => FORBIDDEN.test(call.method))).toBe(false)
   })
 
   it('reads a whole thread from all mail with peek-only downloads of the text part', async () => {

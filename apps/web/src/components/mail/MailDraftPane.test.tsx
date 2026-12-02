@@ -110,6 +110,15 @@ describe('MailDraftPane', () => {
     expect(labelled('Reply text').props.readOnly).toBe(false)
   })
 
+  it('opens on the draft the mail watch already wrote without asking for another', () => {
+    act(() => view.unmount())
+    calls.start = []
+    reply = { ...reply, body: 'Thursday at 15:00 still works for me.' }
+    act(() => { view = create(pane()) })
+    expect(calls.start).toEqual([])
+    expect(text()).toBe('Thursday at 15:00 still works for me.')
+  })
+
   it('keeps an edit until a new version is asked for, and sends that version along', () => {
     show({ draft: draft('done', 'First version.') })
     act(() => labelled('Reply text').props.onChange({ target: { value: 'My own words.' } }))

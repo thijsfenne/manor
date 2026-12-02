@@ -117,8 +117,63 @@ export const MailThreadSchema = z.object({
     cc: z.string().max(MAIL_RECIPIENTS_MAX),
     subject: z.string().max(1_000),
   }),
+  /**
+   * A reply the mail watch wrote ahead for this thread. Reply opens with it as the body;
+   * it is never sent by itself. Absent when none waits.
+   */
+  draft: z.string().max(MAIL_DRAFT_BODY_MAX).optional(),
 })
 export type MailThread = z.infer<typeof MailThreadSchema>
+
+/** One sender rule: a whole address, or a domain written `@example.com` or `example.com`. */
+const MailSenderRuleSchema = z.string().trim().toLowerCase().min(3).max(320)
+  .refine((value) => /^@?[^\s@]+(\.[^\s@]+)+$/.test(value) || /^[^\s@]+@[^\s@]+$/.test(value), 'Give an address or a domain.')
+/** `HH:MM`, 24-hour. */
+const MailWatchTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Give a time as HH:MM.')
+
+/**
+ * The mail watch in Settings → Mail. Off, Mail behaves as it did before the watch: it
+ * checks the mailbox only when the Mail view looks, labels daily and on demand, and no
+ * mail starts a turn. On, the server that runs routines checks the Inbox every minute,
+ * records each new mail once, and inside the window filters it, labels it, drafts a reply
+ * for Needs attention and has `reportAgentId` tell the user in its DM.
+ */
+/** The longest "What is important" description. */
+export const MAIL_WATCH_DESCRIPTION_MAX = 2_000
+/** The description a new install starts with; the user edits it in Settings → Mail. */
+export const MAIL_WATCH_DESCRIPTION_DEFAULT = 'Job applications and recruiters, invoices and payments, deliveries, appointments, real people waiting for a reply, government and healthcare, and alerts that something is going wrong.'
+
+export const MailWatchSettingsSchema = z.object({
+  on: z.boolean().default(false),
+  /** ISO weekdays the window is open, 1 is Monday. */
+  days: z.array(z.number().int().min(1).max(7)).max(7).default([1, 2, 3, 4, 5]),
+  /** The window opens at `from` and closes at `until` (not included), in `timezone`. */
+  from: MailWatchTimeSchema.default('08:00'),
+  until: MailWatchTimeSchema.default('19:00'),
+  timezone: z.string().trim().min(1).max(64)
+    .refine((value) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: value })
+        return true
+      } catch {
+        return false
+      }
+    }, 'Give a time zone such as Europe/Amsterdam.')
+    .default('Europe/Amsterdam'),
+  /** Mail from these always passes, whatever its headers or label. */
+  important: z.array(MailSenderRuleSchema).max(200).default([]),
+  /** Mail from these is noise: filtered before any model sees it. */
+  blocked: z.array(MailSenderRuleSchema).max(500).default([]),
+  /**
+   * What is important, in the user's own words: the main definition triage labels by and
+   * the report turn reads, while the watch is on. The report agent may replace it with
+   * `update_mail_filter`; the sender lists above stay the exceptions.
+   */
+  description: z.string().trim().max(MAIL_WATCH_DESCRIPTION_MAX).default(MAIL_WATCH_DESCRIPTION_DEFAULT),
+  /** The agent that reports passed mail in its DM; null labels and drafts without a report. */
+  reportAgentId: z.string().min(1).max(120).nullable().default(null),
+})
+export type MailWatchSettings = z.infer<typeof MailWatchSettingsSchema>
 
 export const MailTriageStateSchema = z.object({
   /** When the last triage run finished, or null when none has. */

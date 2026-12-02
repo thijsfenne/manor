@@ -8,7 +8,7 @@ export const INTERACTION_TOOL_NAMES = [
   'delegate_task', 'task_result', 'task_cancel', 'subagent_capabilities',
   'deliver_file', 'react', 'goal_reached', 'review_passed',
   'update_project_file', 'update_notes', 'answer_session_question', 'report_to_project', 'send_to_session', 'set_session_status',
-  'write_instructions', 'offer_instructions_line',
+  'write_instructions', 'offer_instructions_line', 'update_mail_filter',
 ] as const
 export const SUBAGENT_TOOLS = ['delegate_task', 'task_result', 'task_cancel', 'subagent_capabilities'] as const
 
@@ -78,6 +78,8 @@ export function interactionMcpAttachment(
     allowInstructions?: boolean
     /** A memory-off persona's attended turn offers a lasting rule as a line for its instructions. */
     allowInstructionsOffer?: boolean
+    /** The user's own turn in the DM of the agent that reports new mail reads and replaces the filter's description. */
+    allowMailFilter?: boolean
     relayMode?: 'async' | 'sync' | 'handoff'
   } = {},
 ): AttachedMcpServer {
@@ -110,6 +112,7 @@ export function interactionMcpAttachment(
     ...(runtime.allowSessionStatus === true ? ['set_session_status'] : []),
     ...(runtime.allowInstructions === true ? ['write_instructions'] : []),
     ...(runtime.allowInstructionsOffer === true ? ['offer_instructions_line'] : []),
+    ...(runtime.allowMailFilter === true ? ['update_mail_filter'] : []),
   ]
   return {
     server: {
@@ -161,6 +164,7 @@ export function interactionMcpAttachment(
         ...(runtime.allowSessionStatus === true ? ['Keep this Session\'s status line in notes.md with set_session_status.'] : []),
         ...(runtime.allowInstructions === true ? ['Write your own instructions once, after the interview, with write_instructions.'] : []),
         ...(runtime.allowInstructionsOffer === true ? ['Offer a lasting rule you cannot keep as a line for your instructions with offer_instructions_line.'] : []),
+        ...(runtime.allowMailFilter === true ? ['Read and replace what the user counts as important mail with update_mail_filter.'] : []),
       ].join(' '),
       writes: false,
       effectPolicy: 'trusted',

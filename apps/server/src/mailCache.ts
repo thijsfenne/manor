@@ -22,8 +22,9 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof
  * disposable, so there are no migrations: a file on another version is emptied and the
  * next poll refills it. Version 2 only added each message's HTML part to the thread
  * JSON, so a version 1 file loses its bodies and keeps its labels, links and claims.
+ * Version 3 only added the `drafts` table, which an older file gains in place.
  */
-export const MAIL_CACHE_SCHEMA_VERSION = 2
+export const MAIL_CACHE_SCHEMA_VERSION = 3
 
 /**
  * Bumped when the triage rules change what a label means. In a cache labelled under older
@@ -32,6 +33,9 @@ export const MAIL_CACHE_SCHEMA_VERSION = 2
  * of Other; version 3 sent review requests and the marketing after a purchase there.
  */
 export const MAIL_TRIAGE_RULES_VERSION = 3
+
+/** Replies the mail watch wrote ahead, one per thread, until new mail or a sent reply makes them stale. */
+const DRAFTS_TABLE = 'CREATE TABLE IF NOT EXISTS drafts (thread_id TEXT PRIMARY KEY, text TEXT NOT NULL, at INTEGER NOT NULL);'
 
 const SCHEMA = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -61,6 +65,7 @@ CREATE TABLE send_claims (
   at INTEGER NOT NULL
 );
 CREATE INDEX send_claims_thread ON send_claims (thread_id, at);
+${DRAFTS_TABLE}
 `
 
 /** Who gave a label: the triage run's agent, or the user. A user's label is never overwritten by the agent. */
@@ -153,9 +158,10 @@ function openOnSchema(file: string): SqliteDatabase {
     // would be replayed into the fresh one.
     db.exec('PRAGMA busy_timeout = 5000')
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-    if (version === 1) {
+    if (version === 1 || version === 2) {
       transaction(db, () => {
-        db.exec('DELETE FROM bodies')
+        if (version === 1) db.exec('DELETE FROM bodies')
+        db.exec(DRAFTS_TABLE)
         db.exec(`PRAGMA user_version = ${MAIL_CACHE_SCHEMA_VERSION}`)
       })
     } else if (version !== MAIL_CACHE_SCHEMA_VERSION) {
@@ -217,7 +223,7 @@ export class MailCache {
   /** Every row of every table, gone; the file stays. */
   private empty(): void {
     transaction(this.db, () => {
-      for (const table of ['meta', 'messages', 'bodies', 'labels', 'links', 'opened', 'archives', 'send_claims']) this.db.exec(`DELETE FROM ${table}`)
+      for (const table of ['meta', 'messages', 'bodies', 'labels', 'links', 'opened', 'archives', 'send_claims', 'drafts']) this.db.exec(`DELETE FROM ${table}`)
     })
   }
 
@@ -278,6 +284,7 @@ export class MailCache {
       // A thread put back by Undo also gets a new uid, but the server took its mail in before
       // the label was set. The server's own time decides; a sender's date can be anything.
       const outdated = this.db.prepare('DELETE FROM labels WHERE thread_id = ? AND at < ?')
+      const staleDraft = this.db.prepare('DELETE FROM drafts WHERE thread_id = ? AND at < ?')
       const listed = inbox.messages.filter((message) => !skip.has(message.threadId)).slice(-MAIL_INBOX_WINDOW)
       this.db.exec('CREATE TEMP TABLE IF NOT EXISTS listed (uid INTEGER PRIMARY KEY); DELETE FROM listed;')
       const remember = this.db.prepare('INSERT OR IGNORE INTO listed (uid) VALUES (?)')
@@ -287,13 +294,17 @@ export class MailCache {
           message_id = excluded.message_id, subject = excluded.subject, from_json = excluded.from_json,
           to_json = excluded.to_json, cc_json = excluded.cc_json, at = excluded.at, seen = excluded.seen`)
       for (const message of listed) {
-        if (knownUid !== undefined && message.uid > knownUid) outdated.run(message.threadId, message.receivedAt ?? message.at)
+        if (knownUid !== undefined && message.uid > knownUid) {
+          outdated.run(message.threadId, message.receivedAt ?? message.at)
+          staleDraft.run(message.threadId, message.receivedAt ?? message.at)
+        }
         remember.run(message.uid)
         upsert.run(rowOf(message))
       }
       this.db.exec(`DELETE FROM messages WHERE uid NOT IN (SELECT uid FROM listed);
         DELETE FROM bodies WHERE thread_id NOT IN (SELECT thread_id FROM messages);
         DELETE FROM opened WHERE thread_id NOT IN (SELECT thread_id FROM messages);
+        DELETE FROM drafts WHERE thread_id NOT IN (SELECT thread_id FROM messages);
         DELETE FROM listed;`)
       this.setMeta('uidValidity', inbox.uidValidity)
       this.setMeta('syncedAt', String(at))
@@ -414,6 +425,21 @@ export class MailCache {
     const label = MailLabelSchema.safeParse(row?.label)
     if (row === undefined || !label.success) return undefined
     return { label: label.data, ...(typeof row.reason === 'string' ? { reason: row.reason } : {}), by: row.set_by === 'user' ? 'user' : 'agent' }
+  }
+
+  /** A reply the watch wrote ahead for the thread; replaces an older one. */
+  storeDraft(threadId: string, text: string, at: number): void {
+    this.db.prepare('INSERT INTO drafts (thread_id, text, at) VALUES (?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET text = excluded.text, at = excluded.at')
+      .run(threadId, text, at)
+  }
+
+  draft(threadId: string): string | undefined {
+    const row = this.db.prepare('SELECT text FROM drafts WHERE thread_id = ?').get(threadId)
+    return row === undefined ? undefined : String(row.text)
+  }
+
+  dropDraft(threadId: string): void {
+    this.db.prepare('DELETE FROM drafts WHERE thread_id = ?').run(threadId)
   }
 
   /** The threads whose label the agent gave under older triage rules; a new label from the agent replaces it. */

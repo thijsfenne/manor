@@ -204,6 +204,8 @@ export interface TurnRequest {
   readonly expiry?: { at: number; note: string }
   /** How the terminal state asks clients to announce this routine turn. */
   readonly notice?: 'alert' | 'silent'
+  /** A routine fire whose prompt others wrote: connector writes are refused, as in a consultation. */
+  readonly readOnly?: true
   readonly allowWorkHandoff: boolean
   /** The turn fails unless it created the explicitly requested Work. */
   readonly requireWorkHandoff: boolean
@@ -1284,7 +1286,7 @@ export class TurnRunner {
     const unattended = room?.kind === 'run' || room?.kind === 'pair' || quietRoutine || returnTurn || relayHandoff === true
     const canApprove = !unattended
     // Another agent's message may inform what the receiver tells the user, never a connector write.
-    const readOnly = room?.kind === 'pair' || relayHandoff === true
+    const readOnly = room?.kind === 'pair' || relayHandoff === true || turn.readOnly === true
     const registeredMcp = this.options.guardMcp?.(resolvedMcp, {
       chatId,
       agentId: acting.id,
@@ -1342,6 +1344,8 @@ export class TurnRunner {
       allowDeliver: !quietRoutine && !aside && room?.kind !== 'pair',
       // Offered on every DM turn so the prompt prefix holds; the call refuses a turn the user's message did not start.
       allowReact: room?.kind === 'dm',
+      // Only the user's own message: never a reaction notice, a wake, a nudge or a routine.
+      mayEditMailFilter: turn.reactTarget !== undefined,
       allowGoal,
       allowReview: turn.goal !== undefined && agent.id === CODE_REVIEWER_ID,
       allowProjectFiles: threadTurn,

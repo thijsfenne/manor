@@ -44,6 +44,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '020_canvas_frames.sql' },
   { file: '021_canvas_frames_without_chat.sql' },
   { file: '022_canvas_designs.sql' },
+  { file: '023_trigger_events.sql' },
 ]
 
 /** The `user_version` the last migration sets. */

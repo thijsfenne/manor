@@ -60,6 +60,8 @@ import { readMailThread } from './mcp/mailMcp.js'
 import { createMockOutboundSendPort, createOutboundSendPort } from './outboundSend.js'
 import { readMailCalendar } from './mailDraft.js'
 import { MailFixtureSource } from './mailFixtureSource.js'
+import { MAIL_WATCH_INTERVAL_MS } from './mailWatch.js'
+import { MailFilterRequestSchema } from './mailFilterTool.js'
 import { mailImapSourceFromEnv } from './mailImapSource.js'
 import { InvalidUserInputCapabilityError, UserInputCapabilities } from './interactionCapability.js'
 import { closeTerminalTurn } from './agentRelayLifecycle.js'
@@ -957,6 +959,11 @@ async function main(): Promise<void> {
       console.warn(`[manor] could not prefetch the Composio catalogue: ${error instanceof Error ? error.message : 'unknown error'}`))
   }
 
+  // `update_mail_filter` is offered on every DM turn of the agent that reports new mail, so
+  // the prompt prefix holds; only a turn the user's own message started may call it. Never a
+  // routine fire, a wake or the report turn itself, whose input is mail written by others.
+  const mailFilterAgent = (agentId: string, permissions?: { allowReact?: boolean }) =>
+    permissions?.allowReact === true && service.mailFilter.agentId() === agentId
   service = new ManorService({
     diagnostics,
     store,
@@ -1011,6 +1018,7 @@ async function main(): Promise<void> {
         ...(permissions?.mayAnswer === true ? { mayAnswer: true as const } : {}),
         ...(permissions?.allowInstructions === true ? { mayWriteInstructions: true as const } : {}),
         ...(permissions?.allowInstructionsOffer === true ? { mayOfferInstructions: true as const } : {}),
+        ...(allowAsk && permissions?.mayEditMailFilter === true && mailFilterAgent(agent.id, permissions) ? { mayEditMailFilter: true as const } : {}),
         ...(permissions?.allowRelay === true && permissions.relay !== undefined
           ? { relay: permissions.relay }
           : {}),
@@ -1034,6 +1042,7 @@ async function main(): Promise<void> {
         allowSessionStatus: permissions?.allowSessionStatus ?? false,
         allowInstructions: permissions?.allowInstructions ?? false,
         allowInstructionsOffer: permissions?.allowInstructionsOffer ?? false,
+        allowMailFilter: mailFilterAgent(agent.id, permissions),
         relayMode: permissions?.relay?.handoff === true ? 'handoff' : permissions?.relay?.depth === 0 ? 'async' : 'sync',
         relayBrokerUrl: agentRelayBrokerUrl,
         subagentBrokerUrl,
@@ -1401,6 +1410,16 @@ async function main(): Promise<void> {
     mailTriageTicking.unref?.()
   }
 
+  // The mail watch checks the Inbox every minute on the same server; with its switch off
+  // (the default) a tick reads only the setting.
+  let mailWatchTicking: NodeJS.Timeout | undefined
+  if (routines.on) {
+    const tickWatch = () => void service.tickMailWatch()
+    tickWatch()
+    mailWatchTicking = setInterval(tickWatch, MAIL_WATCH_INTERVAL_MS)
+    mailWatchTicking.unref?.()
+  }
+
   let compressing: NodeJS.Timeout | undefined
   if (compressMemory !== undefined) {
     const compress = () => void compressMemory()
@@ -1527,6 +1546,10 @@ async function main(): Promise<void> {
       void handleEffectApprovalRequest(request, response, effects, effectCapabilities, connectCards)
       return
     }
+    if (forceMock && request.url === '/internal/mock-mail' && mailSource instanceof MailFixtureSource) {
+      void handleMockMailRequest(request, response, mailSource, () => service.tickMailWatch())
+      return
+    }
     if (forceMock && request.url === '/internal/mock-connect') {
       void handleMockConnectRequest(request, response, connectCards, userInputCapabilities)
       return
@@ -1639,6 +1662,7 @@ async function main(): Promise<void> {
     clearInterval(settling)
     if (routineTicking !== undefined) clearInterval(routineTicking)
     if (mailTriageTicking !== undefined) clearInterval(mailTriageTicking)
+    if (mailWatchTicking !== undefined) clearInterval(mailWatchTicking)
     if (compressing !== undefined) clearInterval(compressing)
     usage.stop()
     providerUpdates.stop()
@@ -2060,6 +2084,43 @@ async function handleMockConnectRequest(
     json(response, 200, { outcome: await connectCards.request(context, connect) })
   } catch (error: unknown) {
     json(response, 503, { error: error instanceof Error ? error.message : 'Mock connect failed.' })
+  }
+}
+
+/**
+ * The mock server's way to make mail arrive: one fixture message lands in the Inbox and
+ * the mail watch checks at once, so a verify run need not wait for the minute tick. Body:
+ * `{ subject, text, from: { address, name? }, newsletter? }`.
+ */
+async function handleMockMailRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  source: MailFixtureSource,
+  tick: () => Promise<void>,
+): Promise<void> {
+  if (request.method !== 'POST' || !isLoopback(request.socket.remoteAddress)) {
+    json(response, 404, { error: 'Not found.' })
+    return
+  }
+  try {
+    const body = await readJsonBody(request)
+    if (!isRecord(body) || typeof body.subject !== 'string' || typeof body.text !== 'string' || !isRecord(body.from)
+      || typeof body.from.address !== 'string') throw new Error('Invalid mock mail request.')
+    // A first check sets the watch's starting point, so the mail below counts as new.
+    await tick()
+    const at = Date.now()
+    const uid = source.deliver({
+      threadId: `mock-${at}`,
+      subject: body.subject,
+      from: { name: typeof body.from.name === 'string' ? body.from.name : '', address: body.from.address },
+      text: body.text,
+      at,
+      ...(body.newsletter === true ? { bulk: { listUnsubscribe: true, listId: false } } : {}),
+    })
+    await tick()
+    json(response, 200, { uid })
+  } catch (error: unknown) {
+    json(response, 400, { error: error instanceof Error ? error.message : 'Mock mail failed.' })
   }
 }
 
@@ -2500,6 +2561,7 @@ const ProjectThreadRequestSchema = z.discriminatedUnion('action', [
     action: z.literal('status'),
     status: z.string().trim().min(1).max(SESSION_STATUS_MAX),
   }),
+  MailFilterRequestSchema,
 ])
 
 /** A new agent's `write_instructions`, the interview's one write. */
@@ -2550,7 +2612,9 @@ async function handleProjectThreadRequest(
       return
     }
     const input = parsed.data
-    const note = input.action === 'write'
+    const note = input.action === 'mail_filter'
+      ? await service.mailFilter.call(context, input.description)
+      : input.action === 'write'
       ? await service.writeMemory(context, {
         action: input.lineAction,
         ...(input.file === undefined ? {} : { file: input.file }),

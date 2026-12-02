@@ -24,11 +24,16 @@ import {
   textNode,
 } from './mcp/mailMcp.js'
 import {
+  bulkHeaders,
   MailAttachmentsTooLarge,
   normalAddress,
   singleMessageThreadId,
   type MailArchiveReceipt,
+  type MailArrival,
+  type MailArrivalQuery,
+  type MailArrivals,
   type MailEnvelope,
+  type MailInboxStatus,
   type MailInbox,
   type MailSource,
   type MailThreadRef,
@@ -43,7 +48,7 @@ import type { OutboundAttachment } from './outboundSend.js'
  */
 export type MailImapClient = Pick<
   ImapFlow,
-  'connect' | 'logout' | 'list' | 'getMailboxLock' | 'search' | 'fetch' | 'download' | 'messageMove' | 'messageCopy'
+  'connect' | 'logout' | 'list' | 'getMailboxLock' | 'search' | 'fetch' | 'download' | 'messageMove' | 'messageCopy' | 'status'
 > & {
   readonly mailbox: ImapFlow['mailbox']
   readonly capabilities: ImapFlow['capabilities']
@@ -115,6 +120,28 @@ const messageTime = (message: FetchMessageObject) => timeOf(message.envelope?.da
 
 const uidList = (found: number[] | false) => (Array.isArray(found) ? [...found].sort((left, right) => left - right) : [])
 
+/** The headers the watch's rules read; nothing else of a new message is fetched. */
+const BULK_HEADERS = ['list-unsubscribe', 'list-id', 'precedence']
+
+function envelopeOf(message: FetchMessageObject, uidValidity: string, gmail: boolean): MailEnvelope {
+  const envelope = message.envelope
+  const gmailThreadId = gmail ? message.threadId : undefined
+  const receivedAt = timeOf(message.internalDate)
+  return {
+    uid: message.uid,
+    threadId: gmailThreadId ?? singleMessageThreadId(uidValidity, message.uid),
+    ...(gmailThreadId === undefined ? {} : { gmailThreadId }),
+    ...(envelope?.messageId === undefined ? {} : { messageId: envelope.messageId }),
+    subject: envelope?.subject ?? '(no subject)',
+    from: address(envelope?.from?.[0]),
+    to: addresses(envelope?.to),
+    cc: addresses(envelope?.cc),
+    at: messageTime(message),
+    ...(receivedAt === undefined ? {} : { receivedAt }),
+    seen: message.flags?.has('\\Seen') ?? false,
+  }
+}
+
 /**
  * The real mailbox, over IMAP with the connector's app password. Reads headers, the
  * text part and the HTML part, and attachment bytes only for a forward the user sends
@@ -165,22 +192,45 @@ export class MailImapSource implements MailSource {
       for await (const message of client.fetch(
         `${Math.max(1, exists - limit + 1)}:*`,
         { uid: true, envelope: true, flags: true, internalDate: true, ...(gmail ? { threadId: true } : {}) },
+      )) messages.push(envelopeOf(message, uidValidity, gmail))
+      return { uidValidity, messages: messages.sort((left, right) => left.uid - right.uid).slice(-limit) }
+    }))
+  }
+
+  /** STATUS on a fresh connection that has opened no mailbox: one command, no message read. */
+  inboxStatus(): Promise<MailInboxStatus> {
+    return this.withClient(async (client) => {
+      const status = await client.status(INBOX, { uidNext: true, uidValidity: true })
+      if (status.uidNext === undefined || status.uidValidity === undefined) throw new Error('The mail server did not say where the Inbox stands.')
+      return { uidValidity: String(status.uidValidity), uidNext: status.uidNext }
+    })
+  }
+
+  arrivals(query: MailArrivalQuery, limit: number): Promise<MailArrivals> {
+    return this.withClient((client) => this.withInbox(client, async (uidValidity) => {
+      const gmail = isGmail(client)
+      let range: string
+      if ('afterUid' in query) range = `${query.afterUid + 1}:*`
+      else {
+        // SINCE matches by date only; the time is checked on what comes back.
+        const found = uidList(await client.search({ since: new Date(query.since) }, { uid: true }))
+        if (found.length === 0) return { uidValidity, messages: [] }
+        range = found.join(',')
+      }
+      const messages: MailArrival[] = []
+      for await (const message of client.fetch(
+        range,
+        { uid: true, envelope: true, flags: true, internalDate: true, headers: BULK_HEADERS, ...(gmail ? { threadId: true } : {}) },
+        { uid: true },
       )) {
-        const envelope = message.envelope
-        const gmailThreadId = gmail ? message.threadId : undefined
-        const receivedAt = timeOf(message.internalDate)
+        const envelope = envelopeOf(message, uidValidity, gmail)
+        // `<n>:*` answers the newest message even when nothing is above n.
+        if ('afterUid' in query && envelope.uid <= query.afterUid) continue
+        if ('since' in query && (envelope.receivedAt ?? envelope.at) < query.since) continue
         messages.push({
-          uid: message.uid,
-          threadId: gmailThreadId ?? singleMessageThreadId(uidValidity, message.uid),
-          ...(gmailThreadId === undefined ? {} : { gmailThreadId }),
-          ...(envelope?.messageId === undefined ? {} : { messageId: envelope.messageId }),
-          subject: envelope?.subject ?? '(no subject)',
-          from: address(envelope?.from?.[0]),
-          to: addresses(envelope?.to),
-          cc: addresses(envelope?.cc),
-          at: messageTime(message),
-          ...(receivedAt === undefined ? {} : { receivedAt }),
-          seen: message.flags?.has('\\Seen') ?? false,
+          ...envelope,
+          key: (firstId(message.emailId, envelope.messageId) ?? `${uidValidity}:${envelope.uid}`).slice(0, 200),
+          bulk: bulkHeaders(message.headers?.toString('utf8') ?? ''),
         })
       }
       return { uidValidity, messages: messages.sort((left, right) => left.uid - right.uid).slice(-limit) }

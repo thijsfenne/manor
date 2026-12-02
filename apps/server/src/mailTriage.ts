@@ -59,6 +59,10 @@ interface MailTriageOptions {
   toolHost?: MailToolHost
   account: () => string
   now: () => number
+  /** The user's "What is important" from the mail watch, the main definition of a label; empty while it is off. */
+  important?: () => string
+  /** The mail watch's rules: list mail and blocked senders are labelled Other before a batch is chosen. */
+  screen?: () => Promise<void>
 }
 
 /**
@@ -104,16 +108,19 @@ export class MailTriage {
     if (mailTriageDue(this.options.now(), cache.meta().triageLastRunAt)) await this.run()
   }
 
-  /** One run, unless this process or another server on the same cache file is already running one. */
-  async run(): Promise<void> {
+  /**
+   * One run, unless this process or another server on the same cache file is already
+   * running one. Answers whether this call ran it.
+   */
+  async run(options: { screened?: boolean } = {}): Promise<boolean> {
     const { module } = this.options
     const { cache } = module
-    if (cache === undefined || this.running || !this.claim(cache)) return
+    if (cache === undefined || this.running || !this.claim(cache)) return false
     this.running = true
     let error: string | undefined
     try {
       await module.setTriageRunning(true)
-      error = await this.label()
+      error = await this.label(options.screened === true)
     } catch (failure: unknown) {
       error = reason(failure, 'The triage run failed.')
     } finally {
@@ -123,6 +130,7 @@ export class MailTriage {
       this.running = false
     }
     await module.recordTriageRun(error)
+    return true
   }
 
   /** The claim lives in the cache file, which every server on the data folder shares. */
@@ -147,12 +155,13 @@ export class MailTriage {
    * Polls once, then labels batch after batch, one turn each, until no unsorted thread
    * is left. Answers why it stopped early, or undefined.
    */
-  private async label(): Promise<string | undefined> {
+  private async label(screened: boolean): Promise<string | undefined> {
     const { module, runtime, toolHost } = this.options
     if (runtime === undefined || toolHost === undefined) return 'Labelling mail is not available on this Manor.'
     const agent = mailDefaultAgent(runtime)
     if (agent === undefined) return 'There is no default agent to label mail.'
     await module.refresh()
+    if (!screened) await this.options.screen?.()
     // A thread the model skips waits for the next run, so it never crowds out an older one.
     const offered = new Set<string>()
     for (let batch = 0; batch < MAIL_TRIAGE_BATCHES; batch += 1) {
@@ -183,7 +192,7 @@ export class MailTriage {
       try {
         const threadId = `${MAIL_TRIAGE_THREAD_PREFIX}${randomUUID()}`
         const cwd = await runtime.ensureScratchDir(threadId)
-        const input = mailTriageTurnInput(agent, threadId, cwd, mailTriagePrompt(entries, this.options.account()), attached)
+        const input = mailTriageTurnInput(agent, threadId, cwd, mailTriagePrompt(entries, this.options.account(), this.options.important?.() ?? ''), attached)
         const handle = runtime.resolveDriver(input.agent).startTurn(input)
         let timedOut = false
         const timer = setTimeout(() => {

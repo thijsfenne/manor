@@ -152,64 +152,94 @@ export class MailDrafts {
       })
     }
     try {
-      const { runtime } = this.options
-      if (runtime === undefined) throw new Error('Drafting a reply is not available on this Manor.')
-      const agent = mailDefaultAgent(runtime)
-      if (agent === undefined) throw new Error('There is no default agent to write the draft.')
-      // Memory follows the agent's own switch, read before the turn agent clears it.
-      const [thread, calendar, memory] = await Promise.all([
-        this.options.thread(message.threadId),
-        draftCalendar(runtime.calendar),
-        draftMemory(agent, runtime.memoryTarget),
-      ])
-      const threadId = `${MAIL_DRAFT_THREAD_PREFIX}${randomUUID()}`
-      const cwd = await runtime.ensureScratchDir(threadId)
-      if (run.stopped) return
       const instruction = message.instruction?.trim() ?? ''
-      const prompt = mailDraftPrompt(
-        thread,
-        this.options.account(),
+      const { text, failure } = await this.write(
+        message.threadId,
         instruction === '' ? undefined : { instruction, current: message.current ?? '' },
-        { now: Date.now(), ...(calendar === undefined ? {} : { calendar }), memory },
+        run,
+        (streamed) => frame('streaming', streamed),
       )
-      const input = mailDraftTurnInput(mailDraftAgent(agent, runtime.draftModel?.()), threadId, cwd, prompt)
-      run.handle = runtime.resolveDriver(input.agent).startTurn(input)
-      // The newest assistant message is the draft; a turn rarely has more than one.
-      let messageId: string | undefined
-      let streamed = ''
-      let said = ''
-      let result = ''
-      let failure: string | undefined
-      const handle = run.handle
-      const timer = setTimeout(() => {
-        failure ??= `${agent.name} took too long.`
-        handle.stop()
-      }, MAIL_DRAFT_TURN_MS)
-      try {
-        for await (const event of handle.events) {
-          if (event.type === 'delta') {
-            if (event.messageId !== messageId) streamed = ''
-            messageId = event.messageId
-            streamed += event.text
-            frame('streaming', streamed.trimStart())
-          } else if (event.type === 'message') {
-            said = event.text
-            frame('streaming', said.trimStart())
-          } else if (event.type === 'result') result = event.text
-          else if (event.type === 'error') failure ??= event.message
-        }
-      } finally {
-        clearTimeout(timer)
-      }
-      const text = (result || said || streamed).trim()
       if (failure !== undefined) frame('error', text, failure)
-      else if (text === '') frame('error', '', `${agent.name} wrote no draft.`)
       else frame('done', text)
     } catch (error: unknown) {
       frame('error', '', reason(error, 'The draft could not be written.'))
     } finally {
       if (this.running.get(socket) === run) this.running.delete(socket)
     }
+  }
+
+  /**
+   * A draft nobody watches, for the mail watch: the same turn as `start` without a socket.
+   * Answers the text, and throws with the reason when there is none.
+   */
+  async compose(threadId: string): Promise<string> {
+    const { text, failure } = await this.write(threadId, undefined, { stopped: false }, () => undefined)
+    if (failure !== undefined) throw new Error(failure)
+    return text
+  }
+
+  /**
+   * One draft turn: reads the thread, calendar and standing files, runs the default agent
+   * without tools and hands each streamed text to `onText`. Answers the final text, and
+   * `failure` when the turn failed, timed out or wrote nothing.
+   */
+  private async write(
+    threadId: string,
+    revision: { instruction: string; current: string } | undefined,
+    run: { handle?: TurnHandle; stopped: boolean },
+    onText: (text: string) => void,
+  ): Promise<{ text: string; failure?: string }> {
+    const { runtime } = this.options
+    if (runtime === undefined) throw new Error('Drafting a reply is not available on this Manor.')
+    const agent = mailDefaultAgent(runtime)
+    if (agent === undefined) throw new Error('There is no default agent to write the draft.')
+    // Memory follows the agent's own switch, read before the turn agent clears it.
+    const [thread, calendar, memory] = await Promise.all([
+      this.options.thread(threadId),
+      draftCalendar(runtime.calendar),
+      draftMemory(agent, runtime.memoryTarget),
+    ])
+    const turnThreadId = `${MAIL_DRAFT_THREAD_PREFIX}${randomUUID()}`
+    const cwd = await runtime.ensureScratchDir(turnThreadId)
+    if (run.stopped) return { text: '', failure: 'The draft was stopped.' }
+    const prompt = mailDraftPrompt(
+      thread,
+      this.options.account(),
+      revision,
+      { now: Date.now(), ...(calendar === undefined ? {} : { calendar }), memory },
+    )
+    const input = mailDraftTurnInput(mailDraftAgent(agent, runtime.draftModel?.()), turnThreadId, cwd, prompt)
+    run.handle = runtime.resolveDriver(input.agent).startTurn(input)
+    // The newest assistant message is the draft; a turn rarely has more than one.
+    let messageId: string | undefined
+    let streamed = ''
+    let said = ''
+    let result = ''
+    let failure: string | undefined
+    const handle = run.handle
+    const timer = setTimeout(() => {
+      failure ??= `${agent.name} took too long.`
+      handle.stop()
+    }, MAIL_DRAFT_TURN_MS)
+    try {
+      for await (const event of handle.events) {
+        if (event.type === 'delta') {
+          if (event.messageId !== messageId) streamed = ''
+          messageId = event.messageId
+          streamed += event.text
+          onText(streamed.trimStart())
+        } else if (event.type === 'message') {
+          said = event.text
+          onText(said.trimStart())
+        } else if (event.type === 'result') result = event.text
+        else if (event.type === 'error') failure ??= event.message
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+    const text = (result || said || streamed).trim()
+    if (failure === undefined && text === '') failure = `${agent.name} wrote no draft.`
+    return { text, ...(failure === undefined ? {} : { failure }) }
   }
 
   /** The client's Stop. Only the socket that started a draft can stop it. */

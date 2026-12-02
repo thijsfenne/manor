@@ -2,6 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   MAIL_ATTACHMENT_PATH,
+  MAIL_DRAFT_BODY_MAX,
   MAIL_FORWARD_ATTACHMENTS_MAX_KB,
   MAIL_INBOX_WINDOW,
   MAIL_RECIPIENTS_MAX,
@@ -42,6 +43,10 @@ interface MailModuleOptions {
   toolHost?: MailToolHost
   /** Signs attachment links; a fresh key per process, so a restart hands out new links. */
   linkKey?: Buffer
+  /** The user's "What is important" while the mail watch is on, for triage; empty while it is off. */
+  important?: () => string
+  /** The mail watch's rules, run before each triage batch is chosen so noise never reaches the model. */
+  screen?: () => Promise<void>
 }
 
 const SNIPPET_CHARS = 220
@@ -125,10 +130,14 @@ export function mailReplyFor(messages: readonly MailMessage[], account: string, 
  * The Mail door's protocol. It owns the mailbox source and the disposable cache: the
  * cache answers at once, a poll on focus brings it up to date, and the only mailbox
  * write is the user's Archive and its Undo, and the only send is the user's Send.
- * Mail that arrives never starts an agent turn by itself: only a reply draft the user
- * asked for and the triage run (scheduled, the user's click, or the open Mail view
- * finding new mail on its poll) do, through `MailDrafts` and `MailTriage`, neither of
- * which can reach Archive or Send.
+ * With the mail watch off (Settings → Mail, the default), mail that arrives never starts
+ * an agent turn by itself: only a reply draft the user asked for and the triage run
+ * (scheduled, the user's click, or the open Mail view finding new mail on its poll) do.
+ * With it on, `MailWatch` on the server that runs routines notices new Inbox mail within
+ * a minute and, inside the user's window, starts the same triage run, a draft for Needs
+ * attention and one report turn in the chosen agent's DM. Drafts and triage go through
+ * `MailDrafts` and `MailTriage`, neither of which can reach Archive or Send, and the
+ * watch is handed neither.
  *
  * Source calls that change what the Inbox holds (polls, archive, restore) run one at a
  * time, so a poll that listed the Inbox before an archive can never land after it.
@@ -166,6 +175,8 @@ export class MailModule {
       ...(options.toolHost === undefined ? {} : { toolHost: options.toolHost }),
       account,
       now: () => this.now(),
+      ...(options.important === undefined ? {} : { important: options.important }),
+      ...(options.screen === undefined ? {} : { screen: options.screen }),
     })
     this.sender = source === undefined || options.send === undefined ? undefined : new MailSender({
       cache: () => this.cacheHandle,
@@ -239,6 +250,11 @@ export class MailModule {
         ...(meta.triageError === undefined ? {} : { error: meta.triageError }),
       },
     }
+  }
+
+  /** Whether the last poll failed, so the cache may miss what the Inbox holds. */
+  pollFailed(): boolean {
+    return this.pollError !== undefined
   }
 
   async broadcastState(): Promise<void> {
@@ -363,6 +379,25 @@ export class MailModule {
     await this.triage.tick().catch((error: unknown) => console.warn(`[manor] the mail triage run failed: ${reason(error, 'unknown error')}`))
   }
 
+  /**
+   * The mail watch's triage run: the same run as a click, minus the second check, since
+   * the watch screened the moment before. Answers whether this call ran it.
+   */
+  runTriage(): Promise<boolean> {
+    return this.triage.run({ screened: true })
+  }
+
+  /** The label a thread holds now, or undefined. */
+  label(threadId: string): MailLabel | undefined {
+    return this.cache?.label(threadId)?.label
+  }
+
+  /** A reply the watch writes ahead and keeps for Reply to open with. Throws with the reason. */
+  async composeDraft(threadId: string): Promise<void> {
+    const text = await this.drafts.compose(threadId)
+    this.cache?.storeDraft(threadId, text.slice(0, MAIL_DRAFT_BODY_MAX), this.now())
+  }
+
   /** A socket went away: its running draft stops, since nobody is left to read it. */
   closeSocket(socket: object): void {
     this.drafts.closeSocket(socket)
@@ -388,7 +423,9 @@ export class MailModule {
         return
       case 'mail_open': {
         try {
-          const thread = this.withAttachmentLinks(await this.openThread(message.threadId))
+          const opened = this.withAttachmentLinks(await this.openThread(message.threadId))
+          const draft = this.cache?.draft(message.threadId)
+          const thread = draft === undefined ? opened : { ...opened, draft }
           reply({ type: 'mail_thread', requestId: message.requestId, threadId: message.threadId, result: { status: 'ready', thread } })
           await this.broadcastState()
         } catch (error: unknown) {
@@ -430,12 +467,16 @@ export class MailModule {
         if (this.sender === undefined) return result(message.requestId, false, 'Sending from Mail is not available on this Manor.')
         const outcome = await this.sender.send(message)
         result(message.requestId, outcome.ok, outcome.ok ? undefined : outcome.message)
-        // A confirmed send may have moved the thread's label from reply to wait.
-        if (outcome.ok) await this.broadcastState()
+        // A confirmed send may have moved the thread's label from reply to wait; a draft written ahead is spent.
+        if (outcome.ok) {
+          this.cache?.dropDraft(message.threadId)
+          await this.broadcastState()
+        }
         return
       }
       case 'mail_triage_run':
-        return this.triage.run()
+        await this.triage.run()
+        return
       case 'mail_draft_start':
         return this.drafts.start(socket, message, reply)
       case 'mail_draft_stop':

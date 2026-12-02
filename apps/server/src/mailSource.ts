@@ -16,6 +16,17 @@ export interface MailSource {
   /** The newest `limit` messages of the Inbox, headers and flags only. */
   listInbox(limit: number): Promise<MailInbox>
   /**
+   * The Inbox's UIDVALIDITY and UIDNEXT, without opening it or reading a message: the
+   * mail watch's check each minute, which reads nothing more while UIDNEXT stands still.
+   */
+  inboxStatus(): Promise<MailInboxStatus>
+  /**
+   * The newest `limit` Inbox messages that are new to the watch: above `afterUid` in the
+   * current numbering, or taken in by the server since `since` (ms) after a renumbering.
+   * Headers only, oldest first. Mail moved out of the Inbox meanwhile is not there.
+   */
+  arrivals(query: MailArrivalQuery, limit: number): Promise<MailArrivals>
+  /**
    * Every message of one thread, oldest first, including the account's own replies. Each
    * carries its plain text, and its HTML part when that came whole and within the caps.
    */
@@ -49,6 +60,44 @@ export interface MailInbox {
   uidValidity: string
   /** Oldest first, at most the asked limit. */
   messages: MailEnvelope[]
+}
+
+export interface MailInboxStatus {
+  uidValidity: string
+  uidNext: number
+}
+
+export type MailArrivalQuery = { afterUid: number } | { since: number }
+
+/** The headers that mark list and bulk mail, read for the watch's rules. */
+export interface MailBulkHeaders {
+  listUnsubscribe: boolean
+  listId: boolean
+  /** `Precedence`, lowercased, when the message has one. */
+  precedence?: string
+}
+
+export interface MailArrival extends MailEnvelope {
+  /** Gmail's X-GM-MSGID, else the RFC Message-ID, else `<uidValidity>:<uid>`: the watch records each key once. */
+  key: string
+  bulk: MailBulkHeaders
+}
+
+export interface MailArrivals {
+  uidValidity: string
+  messages: MailArrival[]
+}
+
+/** Reads the bulk markers out of raw header lines, as a server hands them back for HEADER.FIELDS. */
+export function bulkHeaders(raw: string): MailBulkHeaders {
+  const unfolded = raw.replace(/\r?\n[ \t]+/g, ' ')
+  const field = (name: string) => new RegExp(`^${name}:[ \\t]*(.*)$`, 'im').exec(unfolded)?.[1]?.trim()
+  const precedence = field('precedence')?.toLowerCase()
+  return {
+    listUnsubscribe: field('list-unsubscribe') !== undefined,
+    listId: field('list-id') !== undefined,
+    ...(precedence === undefined || precedence === '' ? {} : { precedence }),
+  }
 }
 
 export interface MailEnvelope {

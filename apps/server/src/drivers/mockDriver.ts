@@ -19,6 +19,7 @@ import { REACTION_QUIET_MARKER } from '../reactions.js'
 import { MAIL_DRAFT_THREAD_PREFIX, MAIL_REVISION_MARK, MAIL_TRIAGE_THREAD_PREFIX, untrustedMailPayload } from '../mailPrompt.js'
 import { MAIL_TRIAGE_MCP_NAME, MAIL_TRIAGE_TOOL } from '../mcp/mailTriageServer.js'
 import { STALL_CONTINUE_NUDGE } from '../stalledTurn.js'
+import { MAIL_WATCH_ROUTINE_ID } from '../mailWatch.js'
 
 const MOCK_COMPACT_MS = 1_500
 
@@ -370,6 +371,19 @@ function catchUpText(input: TurnInput): string {
   return input.catchUp
     .map((event) => (event.type === 'user_message' ? modelTextOf(event) : event.type === 'agent_message' ? event.text : ''))
     .join('\n')
+}
+
+/**
+ * The mail watch's report turn: one line per mail from the prompt's payload, the way a
+ * model would tell the user, ending on the publish marker. Undefined for any other turn.
+ */
+function mailReportReply(input: TurnInput): string | undefined {
+  const message = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
+  if (message?.type !== 'user_message' || message.source !== 'routine' || message.routineId !== MAIL_WATCH_ROUTINE_ID) return undefined
+  const payload = untrustedMailPayload(message.text)
+  const mails = Array.isArray(payload) ? payload.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null) : []
+  if (mails.length === 0) return undefined
+  return mails.map((mail) => `New mail from ${String(mail.from)}: "${String(mail.subject)}", in ${String(mail.tab)}.${mail.replyDraft === 'ready' ? ' A reply draft waits under Reply in Mail.' : ''}`).join('\n')
 }
 
 interface MockConsultation {
@@ -1696,6 +1710,19 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             sessionId: sessionIdFor(input),
           })
           queue.push({ type: 'background_stopped', titles: ['Watch the build log'] })
+          queue.close()
+          return
+        }
+        const mailReport = mailReportReply(input)
+        if (mailReport !== undefined) {
+          queue.push({ type: 'message', messageId, text: mailReport })
+          queue.push({
+            type: 'result',
+            text: `${mailReport}\n\n${DM_ROUTINE_PUBLISH_MARKER}`,
+            usage: { inputTokens: 120, outputTokens: 8, costUsd: 0.0012 },
+            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            sessionId: sessionIdFor(input),
+          })
           queue.close()
           return
         }

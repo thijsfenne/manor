@@ -225,7 +225,16 @@ export function SettingsHost({
           />
         )
       case 'mail':
-        return <MailPage settings={workspace.houseSettings} agents={workspace.agents} onSave={manor.saveHouseSettings} />
+        return (
+          <MailPage
+            settings={workspace.houseSettings}
+            agents={workspace.agents}
+            requestEvents={manor.requestEvents}
+            onSave={manor.saveHouseSettings}
+            onDirtyChange={settings.reportDirty}
+            {...common}
+          />
+        )
       case 'permissions':
         return <PermissionsPage bridge={desktopPermissions()} />
       case 'storage':

@@ -16,7 +16,7 @@ export * from './userMessage.js'
 export * from './chatCommands.js'
 export * from './reactions.js'
 export * from './mail.js'
-import { MailClientMessageSchemas, MailServerMessageSchemas } from './mail.js'
+import { MailClientMessageSchemas, MailServerMessageSchemas, MailWatchSettingsSchema } from './mail.js'
 import { MessageReactionSchema, ReactionEmojiSchema, ReactionPromptSchema } from './reactions.js'
 import { ConnectRequestEventSchema, ConnectStatusEventSchema, OpenConnectCardMessageSchema } from './connectCard.js'
 export * from './composioApps.js'
@@ -2592,11 +2592,14 @@ export const isProjectThreadFile = (file: string): file is ProjectThreadFile =>
 /** A memory card beside the thread's two files: a flat Markdown file in the same folder. */
 export const PROJECT_CARD_FILE = /^[a-z0-9][a-z0-9_-]*\.md$/
 
+/** The `file` of a write to the mail filter's "What is important", which is a setting rather than a file. */
+export const MAIL_FILTER_WRITE_FILE = 'the mail filter'
+
 // A write to a project thread's own file, a dated line on (or a new) memory card in its
-// folder, or a line in an agent's own notes. `restore` is Manor undoing a write by someone
+// folder, a line in an agent's own notes, or the mail filter's description. `restore` is Manor undoing a write by someone
 // else. `by` names the writer for display only; nothing matches on it.
 export const ProjectFileWriteSchema = z.object({
-  file: z.union([ProjectThreadFileSchema, z.string().max(200).regex(PROJECT_CARD_FILE)]),
+  file: z.union([ProjectThreadFileSchema, z.string().max(200).regex(PROJECT_CARD_FILE), z.literal(MAIL_FILTER_WRITE_FILE)]),
   action: z.enum(['add', 'replace', 'remove', 'restore', 'create']),
   line: z.string().max(2_000).optional(),
   old: z.string().max(2_000).optional(),
@@ -3269,6 +3272,8 @@ export const HouseSettingsSchema = z.object({
    */
   mailDraftModel: z.string().trim().min(1).max(120).nullable().default(null),
   mailDraftEffort: EffortSchema.nullable().default(null),
+  /** The mail watch: off by default, and then Mail behaves exactly as before it existed. */
+  mailWatch: MailWatchSettingsSchema.prefault({}),
   /**
    * Models turned off in Settings, Models. They leave every picker, Auto skips them and
    * subagents may not run them; a chat or agent already on one keeps it. Stored as the

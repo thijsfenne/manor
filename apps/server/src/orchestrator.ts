@@ -186,6 +186,8 @@ export interface OrchestratorOptions {
       allowDeliver: boolean
       /** A DM turn: `react`, which only the turn the user's own message started may use. */
       allowReact?: boolean
+      /** A DM turn the user's own message started: only it may change the mail filter. */
+      mayEditMailFilter?: boolean
       /** A turn with the user present; absent means off. */
       allowSecret?: boolean
       /** Where a secret command runs; absent where this turn has no shell. */
@@ -367,6 +369,8 @@ export interface RoutineOrigin {
   expiry?: { at: number; note: string }
   /** `alert` past the short-turn floor (one-time, notify on); `silent` for notify off. */
   notice?: 'alert' | 'silent'
+  /** The prompt carries text written by others, such as new mail: connectors may read, never write. */
+  readOnly?: true
 }
 
 /**
@@ -2480,6 +2484,7 @@ export class Orchestrator {
         ...(origin?.source === 'routine' && origin.literal !== undefined ? { literal: origin.literal } : {}),
         ...(origin?.source === 'routine' && origin.expiry !== undefined ? { expiry: origin.expiry } : {}),
         ...(origin?.source === 'routine' && origin.notice !== undefined ? { notice: origin.notice } : {}),
+        ...(origin?.source === 'routine' && origin.readOnly === true ? { readOnly: true as const } : {}),
         allowWorkHandoff,
         requireWorkHandoff: allowWorkHandoff && requiresWorkHandoff,
         reviewHop: next.reviewHop === true,

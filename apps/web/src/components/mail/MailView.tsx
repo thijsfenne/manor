@@ -115,7 +115,7 @@ export function MailView({ mail, agents, projects, chats, chatDoor, status, comm
 
   // Reply and Forward share the one pane of a thread, so neither replaces the other while it is open.
   const openReply = () => {
-    if (thread !== null && replying === null) openMailReply(thread.threadId, { to: thread.reply.to, cc: thread.reply.cc, body: '' })
+    if (thread !== null && replying === null) openMailReply(thread.threadId, { to: thread.reply.to, cc: thread.reply.cc, body: thread.draft ?? '' })
   }
   const openForward = () => {
     const newest = thread?.messages.at(-1)

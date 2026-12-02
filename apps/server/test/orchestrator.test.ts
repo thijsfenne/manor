@@ -467,6 +467,32 @@ describe('Orchestrator', () => {
     expect(builtInMcp.mock.calls.map((call) => [call[3], call[5]])).toEqual([[true, true], [true, false]])
   })
 
+  it('lets only a turn the user started change the mail filter, and keeps a read-only routine read-only', async () => {
+    const mayEdit: (boolean | undefined)[] = []
+    const readOnly: (boolean | undefined)[] = []
+    const { orchestrator, store } = await harness(createMockDriver({ deltaDelayMs: 0 }), {
+      interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) => {
+        mayEdit.push(permissions?.mayEditMailFilter)
+        return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk })
+      },
+      guardMcp: (attached, context) => {
+        readOnly.push(context.readOnly)
+        return [...attached]
+      },
+    })
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    await orchestrator.submitUserMessage(dm.id, 'Invoices matter too.')
+    await orchestrator.runExclusive(dm.id, async () => {})
+    await orchestrator.submitUserMessage(dm.id, 'Background work ended.', [], { source: 'background_wake', agentId: 'sage' })
+    await orchestrator.runExclusive(dm.id, async () => {})
+    await orchestrator.submitUserMessage(dm.id, 'A new mail passed the filter.', [], {
+      source: 'routine', routineId: 'mail-watch', routineName: 'New mail', targetAgentId: 'sage', previousRunAt: null, readOnly: true,
+    })
+    await orchestrator.runExclusive(dm.id, async () => {})
+    expect(mayEdit.slice(0, 3)).toEqual([true, false, false])
+    expect(readOnly.slice(0, 3)).toEqual([false, false, true])
+  })
+
   it('uses the preparation fallback when native steering requests a new browser target', async () => {
     const gate = gated()
     const steer = vi.fn(async () => 'accepted' as const)

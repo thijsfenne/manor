@@ -112,7 +112,8 @@ export function MailDraftPane({ thread, agent, reply, drafts, onChange, onClose,
   const started = useRef(false)
   useEffect(() => {
     // Only for a reply that never had a draft, once also where React runs a mount's effects twice.
-    if (started.current || forward || reply.draftId !== undefined) return
+    // A reply that opens on the draft the mail watch wrote already has one.
+    if (started.current || forward || reply.draftId !== undefined || reply.body !== '') return
     started.current = true
     onStart()
   }, [])

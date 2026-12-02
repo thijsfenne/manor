@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_HOUSE_SETTINGS, type AgentConfig, type Effort, type HouseSettings } from '@manor/contracts'
+import { DEFAULT_HOUSE_SETTINGS, MAIL_WATCH_DESCRIPTION_DEFAULT, type AgentConfig, type Effort, type HouseSettings } from '@manor/contracts'
 import { MailPage } from './MailPage'
 
 // The shared picker needs a browser; the page is tested through the props it hands it.
@@ -12,12 +12,27 @@ vi.mock('../SideRuntimeMenu', () => ({
   },
 }))
 
+vi.mock('../ui/Select', () => ({ Select: () => null }))
+
 const cos = { id: 'chief', name: 'Avery', driver: 'claude', model: 'claude-opus-5-5', effort: 'high', isCos: true } as unknown as AgentConfig
 
 let view: ReactTestRenderer
 let saved: HouseSettings[]
 const show = (settings: HouseSettings, agents: AgentConfig[] = [cos]) =>
-  act(() => { view = create(<MailPage settings={settings} agents={agents} onSave={(next) => { saved.push(next) }} />) })
+  act(() => { view = create(
+  <MailPage
+    settings={settings}
+    agents={agents}
+    notice={null}
+    requestEvents={{ subscribe: () => () => undefined }}
+    onSave={(next) => {
+      saved.push(next)
+      return true
+    }}
+    onDismissNotice={() => undefined}
+    onDirtyChange={() => undefined}
+  />,
+) })
 
 beforeEach(() => {
   saved = []
@@ -47,5 +62,17 @@ describe('Settings, Mail', () => {
   it('disables the control without a default agent', () => {
     show(DEFAULT_HOUSE_SETTINGS, [])
     expect(menu.props!.disabled).toBe(true)
+  })
+
+  it('opens the mail watch with "What is important" prefilled above the sender lists, and saves an edit', () => {
+    show(DEFAULT_HOUSE_SETTINGS)
+    const fields = view.root.findAllByType('textarea')
+    expect(fields[0]!.props.value).toBe(MAIL_WATCH_DESCRIPTION_DEFAULT)
+    expect(fields).toHaveLength(3)
+    act(() => fields[0]!.props.onChange({ target: { value: 'Only mail from my daughter\'s school.' } }))
+    act(() => fields[2]!.props.onChange({ target: { value: 'deals@shop.example\n\n' } }))
+    const save = view.root.findAll((node) => node.type === 'button' && node.props.children === 'Save')[0]!
+    act(() => save.props.onClick())
+    expect(saved.map(({ mailWatch }) => [mailWatch.on, mailWatch.description, mailWatch.blocked])).toEqual([[false, 'Only mail from my daughter\'s school.', ['deals@shop.example']]])
   })
 })

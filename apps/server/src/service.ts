@@ -35,6 +35,7 @@ import {
   type UserInputQuestion,
   type PreferenceSource,
   type ProjectRepoIcon,
+  MAIL_FILTER_WRITE_FILE,
 } from '@manor/contracts'
 import { AgentModule } from './agentModule.js'
 import { AgentNotesWriter, type AgentNotesInput } from './agentNotes.js'
@@ -81,6 +82,8 @@ import type { RemindersSource } from './reminders.js'
 import type { OpenLoopsSync } from './openLoopsSync.js'
 import { RemindersModule } from './remindersModule.js'
 import { MailModule } from './mailModule.js'
+import { MAIL_WATCH_ROUTINE_ID, MailWatch } from './mailWatch.js'
+import { MailFilterWriter } from './mailFilterTool.js'
 import type { MailAgentRuntime } from './mailDraft.js'
 import type { MailSource } from './mailSource.js'
 import type { MailToolHost } from './mailTriage.js'
@@ -153,6 +156,8 @@ export interface ManorServiceOptions {
       allowDeliver: boolean
       /** A DM turn: `react`, which only the turn the user's own message started may use. */
       allowReact?: boolean
+      /** A DM turn the user's own message started: only it may change the mail filter. */
+      mayEditMailFilter?: boolean
       /** A turn with the user present; absent means off. */
       allowSecret?: boolean
       /** Where a secret command runs; absent where this turn has no shell. */
@@ -353,6 +358,7 @@ export class ManorService {
   private readonly myMindModule: MyMindModule
   private readonly remindersModule: RemindersModule
   private readonly mailModule: MailModule
+  private readonly mailWatch: MailWatch | undefined
   private readonly connectionModule: ConnectionModule
   private readonly projectModule: ProjectModule
   private readonly agentModule: AgentModule
@@ -365,6 +371,8 @@ export class ManorService {
   readonly projectThreads: ProjectThreads
   /** `update_notes`: an agent's own notes, one line at a time. */
   readonly agentNotes: AgentNotesWriter
+  /** `update_mail_filter`: the mail filter's description, for the agent that reports new mail. */
+  readonly mailFilter: MailFilterWriter
   /** Undo requests in flight by write id, so a second click cannot apply the same reverse twice. */
   private readonly undoingWrites = new Set<string>()
 
@@ -550,6 +558,17 @@ export class ManorService {
       emit: options.broadcast,
       isActiveTurn: (chatId, agentId, turnId) => this.orchestrator.isActiveTurn(chatId, agentId, turnId),
     })
+    this.mailFilter = new MailFilterWriter({
+      store: options.store,
+      settings: () => this.settings,
+      saved: (settings) => {
+        this.settings = settings
+        this.options.broadcast(this.houseSettings())
+      },
+      agents: options.agents,
+      emit: options.broadcast,
+      isActiveTurn: (chatId, agentId, turnId) => this.orchestrator.isActiveTurn(chatId, agentId, turnId),
+    })
     this.sessionModule = new SessionModule({
       store: options.store,
       orchestrator: this.orchestrator,
@@ -617,6 +636,16 @@ export class ManorService {
       },
       ...(options.mailSend === undefined ? {} : { send: options.mailSend }),
       ...(options.mailToolHost === undefined ? {} : { toolHost: options.mailToolHost }),
+      important: () => (this.settings.mailWatch.on ? this.settings.mailWatch.description : ''),
+      screen: () => this.mailWatch?.screenForTriage() ?? Promise.resolve(),
+    })
+    // Handed the mail door's labels, triage and drafts, never its Send or Archive.
+    this.mailWatch = options.mailSource === undefined ? undefined : new MailWatch({
+      store: options.store,
+      source: options.mailSource,
+      mail: this.mailModule,
+      settings: () => this.settings.mailWatch,
+      report: (agentId, text) => this.reportMail(agentId, text),
     })
     this.hostModule = new HostModule({
       reminders: options.reminders !== undefined,
@@ -770,9 +799,11 @@ export class ManorService {
         reply({ type: 'notice', kind: 'error', text: 'There is no memory write to undo here.' })
         return
       }
-      const refusal = write.agentId === undefined
-        ? await this.projectThreads.undoWrite(message.chatId, write)
-        : await this.agentNotes.undoWrite(write)
+      const refusal = write.file === MAIL_FILTER_WRITE_FILE
+        ? await this.mailFilter.undoWrite(write)
+        : write.agentId === undefined
+          ? await this.projectThreads.undoWrite(message.chatId, write)
+          : await this.agentNotes.undoWrite(write)
       if (refusal !== undefined) {
         reply({ type: 'notice', kind: 'info', text: refusal })
         return
@@ -986,6 +1017,34 @@ export class ManorService {
   /** The Mail door's daily triage, on the server that runs routines; runs only when today's is owed. */
   tickMailTriage(): Promise<void> {
     return this.mailModule.tickTriage()
+  }
+
+  /** The mail watch's check, every minute on the server that runs routines; nothing while it is off. */
+  tickMailWatch(): Promise<void> {
+    return this.mailWatch?.tick() ?? Promise.resolve()
+  }
+
+  /**
+   * The mail watch's report: one unattended turn of the picked agent in its own DM,
+   * through the routine seam, so it runs with a DM routine's limits (no questions, no
+   * approvals, a one-way hand-off to another agent) and a push once it has spoken.
+   */
+  private async reportMail(agentId: string, text: string): Promise<void> {
+    const agent = this.options.agents().find((candidate) => candidate.id === agentId)
+    if (agent === undefined) throw new Error('The agent picked to report new mail no longer exists.')
+    const dm = await this.options.store.createChat({ kind: 'dm', memberIds: [agent.id], title: agent.name })
+    await this.broadcastDirectory()
+    const startedAt = Date.now()
+    await this.orchestrator.submitUserMessage(dm.id, text, [], {
+      source: 'routine',
+      routineId: MAIL_WATCH_ROUTINE_ID,
+      routineName: 'New mail',
+      targetAgentId: agent.id,
+      previousRunAt: null,
+      notice: 'alert',
+      readOnly: true,
+    })
+    this.chatModule.announceFinished(dm.id, startedAt, true)
   }
 
   /** `socket` is the reply function the socket's messages were handled with; its mail draft stops. */

@@ -1,5 +1,5 @@
 import type { MailAddress, MailMessage } from '@manor/contracts'
-import { MailAttachmentsTooLarge, type MailArchiveReceipt, type MailEnvelope, type MailInbox, type MailSource, type MailThreadRef } from './mailSource.js'
+import { MailAttachmentsTooLarge, type MailArchiveReceipt, type MailArrivalQuery, type MailArrivals, type MailBulkHeaders, type MailEnvelope, type MailInbox, type MailInboxStatus, type MailSource, type MailThreadRef } from './mailSource.js'
 import type { OutboundAttachment } from './outboundSend.js'
 
 interface FixtureMessage {
@@ -20,6 +20,8 @@ interface FixtureMessage {
   /** The sender's own HTML part, for the client's mail view. */
   html?: string
   attachments: FixtureAttachment[]
+  /** List and bulk headers; absent reads as a personal mail. */
+  bulk?: MailBulkHeaders
 }
 
 /** `file` gives real bytes and their declared type; without it the fixture makes up a line of text. */
@@ -326,6 +328,25 @@ export class MailFixtureSource implements MailSource {
     return { uidValidity: this.uidValidity, messages: inbox.map((message) => this.envelope(message)) }
   }
 
+  async inboxStatus(): Promise<MailInboxStatus> {
+    return { uidValidity: this.uidValidity, uidNext: Math.max(0, ...this.messages.map((message) => message.uid)) + 1 }
+  }
+
+  async arrivals(query: MailArrivalQuery, limit: number): Promise<MailArrivals> {
+    const fresh = this.messages
+      .filter((message) => message.inbox && ('afterUid' in query ? message.uid > query.afterUid : (message.receivedAt ?? message.at) >= query.since))
+      .sort((left, right) => left.uid - right.uid)
+      .slice(-limit)
+    return {
+      uidValidity: this.uidValidity,
+      messages: fresh.map((message) => ({
+        ...this.envelope(message),
+        key: message.messageId,
+        bulk: message.bulk ?? { listUnsubscribe: false, listId: false },
+      })),
+    }
+  }
+
   async readThread(thread: MailThreadRef): Promise<MailMessage[]> {
     return this.messages
       .filter((message) => message.threadId === thread.threadId)
@@ -385,8 +406,17 @@ export class MailFixtureSource implements MailSource {
     for (const message of this.messages) message.uid += offset
   }
 
-  /** For tests: a message that arrived after the first poll. */
-  deliver(fields: { threadId: string; subject: string; from: MailAddress; text: string; at: number; receivedAt?: number }): number {
+  /** For tests and the mock server: a message that arrived after the first poll. `messageId` defaults to one per uid. */
+  deliver(fields: {
+    threadId: string
+    subject: string
+    from: MailAddress
+    text: string
+    at: number
+    receivedAt?: number
+    messageId?: string
+    bulk?: MailBulkHeaders
+  }): number {
     const uid = Math.max(...this.messages.map((message) => message.uid)) + 1
     this.messages.push({ uid, messageId: `<m${uid}@fixture.example>`, to: [ACCOUNT], cc: [], seen: false, inbox: true, attachments: [], ...fields })
     return uid

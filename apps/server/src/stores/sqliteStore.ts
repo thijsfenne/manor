@@ -6,6 +6,7 @@ import { completionFor, confirmTasks } from '@manor/client-runtime/confirm-tasks
 import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
 import { SqliteCanvas } from './sqliteCanvas.js'
+import { SqliteTriggers } from './sqliteTriggers.js'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type AgentConfig, type AgentDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
 import { agents as seedAgents } from '../agents.js'
 import { keptRepoIcon } from '../repoIcons.js'
@@ -90,6 +91,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   const unsettledAt = new SqliteRecords<number>(db, 'unsettledAt')
   const events = new SqliteTranscript(db)
   const canvas = new SqliteCanvas(db)
+  const triggers = new SqliteTriggers(db)
   /** One Manor-owned rolling summary per chat. */
   const summaries = new SqliteRecords<ChatSummary>(db, 'summaries')
   /** `chatId::agentId::driver` → the CLI session and the canon through which it was seeded. */
@@ -1166,6 +1168,13 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     loadDocument: (chatId, documentId) => events.loadDocument(chatId, documentId),
     documentIds: (chatId) => events.documentIds(chatId),
+    recordTriggerEvents: (drafts) => triggers.record(drafts),
+    listTriggerEvents: (source, options) => triggers.list(source, options?.open === true),
+    holdTriggerEvents: (source) => triggers.hold(source),
+    claimTriggerEvents: (source, now, staleBefore) => triggers.claim(source, now, staleBefore),
+    settleTriggerEvent: (id, outcome) => triggers.settle(id, outcome),
+    getTriggerCursor: (source) => triggers.cursor(source),
+    setTriggerCursor: (source, value) => triggers.setCursor(source, value),
     listCanvasDesigns: (chatId) => canvas.list(chatId),
     listAllCanvasDesigns: () => canvas.listAll(),
     loadCanvasDesign: (designId) => canvas.load(designId),
@@ -1662,4 +1671,5 @@ const READS = new Set<keyof SyncStore>([
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',
+  'listTriggerEvents', 'getTriggerCursor',
 ])

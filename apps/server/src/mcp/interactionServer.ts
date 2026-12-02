@@ -20,6 +20,7 @@ import {
   GOAL_POINT_MAX,
   MAX_GOAL_EVIDENCE,
   SESSION_STATUS_MAX,
+  MAIL_WATCH_DESCRIPTION_MAX,
   OutboundDraftContentSchema,
   UserInputQuestionsSchema,
 } from '@manor/contracts'
@@ -480,6 +481,19 @@ const notesTool = {
   },
 } as const
 
+// The mail filter's description, for the agent that reports new mail, in a turn the user started.
+const mailFilterTool = {
+  name: 'update_mail_filter',
+  description: 'Read or replace "What is important", the user\'s own description of which mail matters to them. Manor\'s mail triage labels new mail by it (Needs attention, Waiting, FYI or noise) and you report what passes it. Call it without description to read the current text. Change it only when the user says a kind of mail is missing or too noisy: pass the whole new text, the current one with their change worked in, never only the change. It changes nothing else: not the switch, the work window, the sender lists, nor any mail. Each change shows in the chat with Undo.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      description: { type: 'string', minLength: 1, maxLength: MAIL_WATCH_DESCRIPTION_MAX, description: 'The whole new description in plain language. Leave it out to read the current one.' },
+    },
+    additionalProperties: false,
+  },
+} as const
+
 // A thread-started Session's one notes.md line, keyed by its handoff id.
 const sessionStatusTool = {
   name: 'set_session_status',
@@ -564,7 +578,7 @@ const sessionForwardTool = {
   },
 } as const
 
-const PROJECT_TOOL_ACTIONS = { update_project_file: 'write', update_notes: 'write', answer_session_question: 'answer', report_to_project: 'report', send_to_session: 'forward', set_session_status: 'status' } as const
+const PROJECT_TOOL_ACTIONS = { update_project_file: 'write', update_notes: 'write', answer_session_question: 'answer', report_to_project: 'report', send_to_session: 'forward', set_session_status: 'status', update_mail_filter: 'mail_filter' } as const
 const isProjectTool = (name: string): name is keyof typeof PROJECT_TOOL_ACTIONS => Object.hasOwn(PROJECT_TOOL_ACTIONS, name)
 
 async function projectThreadCall(projectUrl: string, capability: string, tool: keyof typeof PROJECT_TOOL_ACTIONS, arguments_: JsonRecord): Promise<string> {
@@ -789,7 +803,7 @@ export function interactionMcpServer(argv: readonly string[]): McpToolServer {
     tools: [
       askTool(askMode), secretTool(askMode), draftTool, relayTool(relayMode), ...(catalog === undefined ? [] : subagentTools(catalog)),
       deliverTool, reactTool, goalTool, reviewTool, projectFileTool, notesTool, sessionAnswerTool, projectReportTool, sessionForwardTool, sessionStatusTool,
-      instructionsTool, instructionsOfferTool,
+      instructionsTool, instructionsOfferTool, mailFilterTool,
     ].filter((tool) => enabled.has(tool.name)),
     failureMessage: 'The Manor tool failed.',
     concurrent: (name) => name === 'message_agent' || (SUBAGENT_TOOLS as readonly string[]).includes(name),

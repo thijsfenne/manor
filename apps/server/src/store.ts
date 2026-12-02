@@ -72,6 +72,25 @@ export function scrubPersistedEvent<T extends DraftEvent | ThreadEvent>(event: T
   return scrub(event) as T
 }
 export type WorkHandoffNote = Extract<DraftEvent, { type: 'system_note' }>
+
+/** Where a trigger event stands; see migration 023. */
+export type TriggerEventStatus = 'pending' | 'held' | 'processing' | 'filtered' | 'dispatched' | 'failed'
+
+/** One outside happening as the source recorded it. `summary` is the source's own JSON, headers only. */
+export interface TriggerEventDraft {
+  source: string
+  sourceKey: string
+  receivedAt: number
+  summary: string
+}
+
+export interface TriggerEvent extends TriggerEventDraft {
+  id: string
+  status: TriggerEventStatus
+  filterReason: string | null
+  label: string | null
+  runAt: number | null
+}
 /**
  * A design's current revision. `revision` is that revision's `seq`: it changes whenever what
  * the design shows changes, and goes down after an undo. `undo` and `redo` say whether an
@@ -491,6 +510,25 @@ export interface Store {
   loadDocument(chatId: string, documentId: string): Promise<Uint8Array | undefined>
   /** The ids of every original this chat still holds, read without their bytes. */
   documentIds(chatId: string): Promise<ReadonlySet<string>>
+  /**
+   * Records new trigger events as `pending`; one already recorded for the same source and
+   * key is left as it is. Answers the events that were new.
+   */
+  recordTriggerEvents(drafts: readonly TriggerEventDraft[]): Promise<TriggerEvent[]>
+  /** A source's events, oldest first; `open` keeps only the `pending` and `held` ones. */
+  listTriggerEvents(source: string, options?: { open?: boolean }): Promise<TriggerEvent[]>
+  /** Moves every `pending` event of the source to `held`, for a window that is closed. */
+  holdTriggerEvents(source: string): Promise<number>
+  /**
+   * Takes the source's `pending` and `held` events, and `processing` ones taken before
+   * `staleBefore`, into `processing` at `now` and answers them. One write, so of two
+   * servers only one gets each event.
+   */
+  claimTriggerEvents(source: string, now: number, staleBefore: number): Promise<TriggerEvent[]>
+  /** Ends a `processing` event, or puts it back (`pending`) for the next check. */
+  settleTriggerEvent(id: string, outcome: { status: 'pending' | 'filtered' | 'dispatched' | 'failed'; filterReason?: string; label?: string }): Promise<void>
+  getTriggerCursor(source: string): Promise<string | undefined>
+  setTriggerCursor(source: string, value: string): Promise<void>
   /** The live designs made in a chat, oldest first, as their current revision. */
   listCanvasDesigns(chatId: string): Promise<CanvasDesignRow[]>
   /** Every live design, with and without a chat or folder, the one changed last first. */

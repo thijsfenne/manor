@@ -23,6 +23,8 @@ export interface UserInputContext {
   mayWriteInstructions?: true
   /** Only a memory-off persona's attended turn: `offer_instructions_line`, a suggestion the user may take. */
   mayOfferInstructions?: true
+  /** Only a turn the user started in the DM of the agent that reports new mail: `update_mail_filter`. */
+  mayEditMailFilter?: true
   relay?: RelayTurnContext
 }
 
@@ -76,6 +78,7 @@ export class UserInputCapabilities {
       ...(capability.mayForward === true ? { mayForward: true as const } : {}),
       ...(capability.mayAnswer === true ? { mayAnswer: true as const } : {}),
       ...(capability.commandCwd === undefined ? {} : { commandCwd: capability.commandCwd }),
+      ...(capability.mayEditMailFilter === true ? { mayEditMailFilter: true as const } : {}),
       ...(capability.relay === undefined ? {} : { relay: { ...capability.relay } }),
     }
   }
