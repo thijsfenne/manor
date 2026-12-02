@@ -90,9 +90,8 @@ describe('blobatar shapes', () => {
     expect(blobShapeOf('Smith', 'rhombus')?.id).toBe(_layout('Smith', {}).shape)
   })
 
-  it('lifts the one silhouette that draws high, and nothing else', () => {
-    expect(BLOB_SHAPES.filter((shape) => shape.lift !== undefined).map((shape) => shape.id)).toEqual([
-      'triangle',
-    ])
+  // The triangle is drawn centred now, so no silhouette needs to drop down to a name.
+  it('draws every silhouette centred, so none needs a lift', () => {
+    expect(BLOB_SHAPES.filter((shape) => shape.lift !== undefined)).toEqual([])
   })
 })

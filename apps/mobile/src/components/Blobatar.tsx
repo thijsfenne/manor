@@ -164,7 +164,7 @@ export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, fi
     )
   }
 
-  // The triangle draws its ink high in its viewBox; the lift levels it with a name.
+  // A silhouette that draws its ink high in its viewBox gets a lift to level it with a name.
   const lift = worn?.lift === undefined ? 0 : (worn.lift / 100) * size
 
   const chosen = work !== undefined ? (

@@ -148,15 +148,10 @@ describe('the face of a persona with no picture', () => {
     expect(renderToStaticMarkup(<Avatar name="Wren" color="#C77DBB" shape="rhombus" size={46} />)).toBe(seeded)
   })
 
-  it('drops the one high-drawing silhouette down to the name beside it', () => {
+  it('sits the triangle level with the name beside it, like every other silhouette', () => {
     const triangle = renderToStaticMarkup(<Avatar name="Smith" color="#C77DBB" shape="triangle" size={24} />)
-    const round = renderToStaticMarkup(<Avatar name="Smith" color="#C77DBB" shape="round" size={24} />)
 
-    // 7% of what is drawn, which now shares the slot's exact size.
-    expect(triangle).toContain('translateY(1.68px)')
-    expect(round).not.toContain('translateY')
-    expect(renderToStaticMarkup(<Avatar name="Smith" color="#C77DBB" shape="triangle" size={24} center />)).not.toContain('translateY(')
-    expect(renderToStaticMarkup(<Avatar name="Smith" color="#C77DBB" shape="triangle" size={24} center />)).not.toContain('translate-')
+    expect(triangle).not.toContain('translateY')
   })
 
   it('leaves a persona who has a picture wearing it', () => {

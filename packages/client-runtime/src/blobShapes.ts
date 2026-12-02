@@ -67,11 +67,10 @@ export interface BlobShape {
    * How far down the face has to move to sit level with a name beside it, in
    * viewBox units.
    *
-   * Most silhouettes draw their ink centred in the viewBox and need nothing.
-   * `triangle` does not: its ink sits from y≈14 to y≈72, seven units high
-   * of centre, so in a row it floats above the text it is labelling. Measured with
-   * `getBBox()` on every group but the eyes, over eight seeds per shape; redo it
-   * that way if a major of the library ever moves a body.
+   * Most silhouettes draw their ink centred in the viewBox and need nothing. One that
+   * draws high gets a lift so that, in a row, it does not float above the text it is
+   * labelling. Measure with `getBBox()` on every group but the eyes, over eight seeds
+   * per shape; redo it that way if a major of the library ever moves a body.
    */
   lift?: number
 }
@@ -86,7 +85,7 @@ export const BLOB_SHAPES: readonly BlobShape[] = [
   { id: 'droplet', label: 'Droplet', from: 0.86 },
   { id: 'hexagon', label: 'Hexagon', from: 0.915 },
   { id: 'sun', label: 'Sun', from: 0.95 },
-  { id: 'triangle', label: 'Triangle', from: 0.98, lift: 7 },
+  { id: 'triangle', label: 'Triangle', from: 0.98 },
   { id: 'clover', label: 'Clover' },
   { id: 'flower', label: 'Flower' },
   { id: 'star', label: 'Star' },

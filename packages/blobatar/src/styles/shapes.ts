@@ -9,9 +9,8 @@
  * table, not of the silhouette itself. See `blob.ts`.
  *
  * Shapes that are parameterizations of another share its implementation rather
- * than restating it: `boxy` is `round` with a squarer `n` and a tilt, `hexagon`
- * is `triangle` with six sides, `cloud` is `organic` with lobes. They share it
- * by naming the same function (`path: spline`), never by spreading the parent
+ * than restating it: `boxy` is `round` with a squarer `n` and a tilt, `cloud` is
+ * `organic` with lobes. They share it by naming the same function (`path: spline`), never by spreading the parent
  * value — `{ ...round, core: 0.86 }` reads better and defeats tree-shaking
  * completely, measured at ~920 B for a single shape. See ADR-0007.
  *
@@ -162,15 +161,44 @@ export const sun: Shape = {
   },
 };
 
-/** `hexagon` with three sides, and a tighter tilt so it rests on its base. */
+/**
+ * A triangle with two straight flanks and a flat base, its three corners eased in
+ * early and then turned tightly, the way a squircle corner is, so the points stay
+ * pointy without a hard edge. It reads as a triangle at a small size and stays
+ * friendly. The eyes sit just below the middle.
+ *
+ * The numbers are fitted to the outline of the drawing it follows, on a grid whose
+ * widest point lies 38.1 from the centre, with a vertical unit of 1.08 of that, the
+ * body's pinned proportion. The grid is then scaled to the body, so a squashed body
+ * squashes the triangle like every other silhouette.
+ */
 export const triangle: Shape = {
-  name: "triangle", core: 1.15, path: poly,
-  body: (t, b) => {
-    b.sides = 3;
-    b.rot = t.num("body.rot", -5, 5);
-    b.round = t.num("poly.round", 0.24, 0.5);
+  name: "triangle", core: 0.92,
+  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.26, rx: b.rx * 0.5, ry: b.ry * 0.4 }),
+  path: ({ cx, cy, rx, ry }) => {
+    const [half, base] = [46.58, 32.82];
+    // Apex first, then clockwise. `cut` is how far a corner's curve starts back along
+    // each edge, `pull` how far of that its handles reach toward the sharp vertex.
+    const corners = [
+      { x: 0, y: -47.63, cut: 29.97, pull: 0.586 },
+      { x: half, y: base, cut: 26.1, pull: 0.683 },
+      { x: -half, y: base, cut: 26.1, pull: 0.683 },
+    ];
+    const p = (x: number, y: number) => `${r2(cx + (x * rx) / 38.1)} ${r2(cy + (y * ry) / 41.15)}`;
+    // The point `d` from `from` toward `to`.
+    const toward = (from: { x: number; y: number }, to: { x: number; y: number }, d: number) => {
+      const len = Math.hypot(to.x - from.x, to.y - from.y);
+      return { x: from.x + ((to.x - from.x) / len) * d, y: from.y + ((to.y - from.y) / len) * d };
+    };
+    let d = "";
+    corners.forEach((here, i) => {
+      const start = toward(here, corners[(i + 2) % 3]!, here.cut);
+      const end = toward(here, corners[(i + 1) % 3]!, here.cut);
+      const [c1, c2] = [toward(start, here, here.cut * here.pull), toward(end, here, here.cut * here.pull)];
+      d += `${i === 0 ? "M" : "L"}${p(start.x, start.y)}C${p(c1.x, c1.y)} ${p(c2.x, c2.y)} ${p(end.x, end.y)}`;
+    });
+    return d + "Z";
   },
-  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.1, rx: b.rx * 0.54, ry: b.ry * 0.36 }),
 };
 
 // ---------------------------------------------------------------------------

@@ -30,7 +30,7 @@ interface AvatarProps {
   /** Square side in pixels. Every call site picks one deliberately; there is no default. */
   size: number
   /**
-   * Sit in the middle of the slot rather than next to a name. The triangle's lift
+   * Sit in the middle of the slot rather than next to a name. A silhouette's lift
    * is for a row; a picker tile that uses it leaves the face low in its ring.
    */
   center?: boolean
@@ -143,9 +143,9 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   // rather than drawing a new one; only the still working face pins its own gaze.
   const still = working && !lively
   const traits = { ...BLOB_FACE_TRAITS, ...(still ? WORKING_GAZE : {}) }
-  // Nine of the ten silhouettes need none of this. The tenth draws its ink high in
-  // its own viewBox, so centring the box leaves the face hovering above the name
-  // beside it; the lift is stated in viewBox units and scales with what is drawn.
+  // A silhouette that draws its ink high in its own viewBox would hover above the
+  // name beside it, so it carries a lift, stated in viewBox units and scaled with what
+  // is drawn. None does today.
   // Visual only: the slot stays exactly where the layout put it.
   const lift = center || worn?.lift === undefined ? undefined : (worn.lift / 100) * size
   return (
