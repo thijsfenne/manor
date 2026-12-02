@@ -161,11 +161,19 @@ export const sun: Shape = {
   },
 };
 
+/** How much of the body the triangle's outline fills. */
+const DRAWN = 0.92;
+
 /**
  * A triangle with two straight flanks and a flat base, its three corners eased in
  * early and then turned tightly, the way a squircle corner is, so the points stay
  * pointy without a hard edge. It reads as a triangle at a small size and stays
  * friendly. The eyes sit just below the middle.
+ *
+ * The eyes are sized from the body, so the body here is the full size every round
+ * silhouette has and the outline is drawn at `DRAWN` of it: the eyes then match the
+ * other faces' instead of shrinking with the smaller triangle. The face region is
+ * wide and tall enough to hold them at that size.
  *
  * The numbers are fitted to the outline of the drawing it follows, on a grid whose
  * widest point lies 38.1 from the centre, with a vertical unit of 1.08 of that, the
@@ -173,9 +181,10 @@ export const sun: Shape = {
  * squashes the triangle like every other silhouette.
  */
 export const triangle: Shape = {
-  name: "triangle", core: 0.92,
-  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.26, rx: b.rx * 0.5, ry: b.ry * 0.4 }),
-  path: ({ cx, cy, rx, ry }) => {
+  name: "triangle", core: 1,
+  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.24, rx: b.rx * 0.8, ry: b.ry * 0.75 }),
+  path: ({ cx, cy, rx: wide, ry: tall }) => {
+    const [rx, ry] = [wide * DRAWN, tall * DRAWN];
     const [half, base] = [46.58, 32.82];
     // Apex first, then clockwise. `cut` is how far a corner's curve starts back along
     // each edge, `pull` how far of that its handles reach toward the sharp vertex.
