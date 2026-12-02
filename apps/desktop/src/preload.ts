@@ -68,6 +68,7 @@ const browser: DesktopBrowserBridge = {
   },
   hide: () => ipcRenderer.invoke('manor:browser:hide'),
   close: (chatId) => ipcRenderer.invoke('manor:browser:close', chatId),
+  setSettledChats: (chatIds) => ipcRenderer.invoke('manor:browser:set-settled-chats', chatIds),
   beginAgentUse: (chatId) => ipcRenderer.invoke('manor:browser:begin-agent-use', chatId),
   endAgentUse: (chatId) => ipcRenderer.invoke('manor:browser:end-agent-use', chatId),
   interruptAgentInput: (chatId) => ipcRenderer.invoke('manor:browser:interrupt-agent-input', chatId),

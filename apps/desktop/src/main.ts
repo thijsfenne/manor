@@ -66,6 +66,8 @@ let passwordAutofill: PasswordAutofill | null = null
 let browserBookmarks: BrowserBookmarksStore | null = null
 let browserAdblock: BrowserAdblock | null = null
 let browserProfileError: string | null = null
+/** The renderer sends settled Sessions only when they change, so a replacement manager starts from the last list. */
+let settledBrowserChats: string[] = []
 let browserProfileTransition = Promise.resolve()
 let browserChromeFocused = false
 /** Set by the renderer while Knowledge shows tabs, so ⌘W closes a tab rather than the window. */
@@ -425,6 +427,12 @@ function registerBrowserIpc(): void {
   ipcMain.handle('manor:browser:close', async (event, chatId: unknown) => {
     await (await readyManager(event)).close(checkedChatId(chatId))
   })
+  ipcMain.handle('manor:browser:set-settled-chats', async (event, chatIds: unknown) => {
+    ownedWindow(event)
+    if (!Array.isArray(chatIds)) throw new Error('Browser IPC received an invalid chat list.')
+    settledBrowserChats = chatIds.map(checkedChatId)
+    ;(await readyManager(event)).setSettledChats(settledBrowserChats)
+  })
   ipcMain.handle('manor:browser:begin-agent-use', async (event, chatId: unknown) => {
     (await readyManager(event)).beginAgentUse(checkedChatId(chatId))
   })
@@ -706,16 +714,16 @@ function attachBrowserManager(window: BrowserWindow, profile: Session): void {
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(BROWSER_STATE_CHANNEL, state)
     },
     undefined,
-    undefined,
     ownedDmTabMemory(),
     (update) => {
       if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(BROWSER_PREVIEW_CHANNEL, update)
     },
     ownedBrowserHistory(),
-    undefined,
+    { processMemory: () => new Map(app.getAppMetrics().map((metric) => [metric.pid, metric.memory.workingSetSize])) },
     passwordAutofill ?? undefined,
     browserAdblock ?? undefined,
   )
+  browserManager.setSettledChats(settledBrowserChats)
 }
 
 async function replaceBrowserProfile(window: BrowserWindow, enabled: boolean, browser?: ImportBrowserId): Promise<void> {

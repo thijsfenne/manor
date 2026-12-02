@@ -18,11 +18,12 @@ import { BrowserTab, type PageMarks } from './browserTab'
 import type { PagePasswords } from './browserPasswordAutofill'
 import type { PageAdblock } from './browserAdblock'
 import { parseBrowserBounds } from './browserValues'
+import type { LiveTab } from './browserTabBudget'
 
 /**
  * A runaway guard, not a working limit: a page or agent opening popups in a loop
- * stops here. The Browser destination drops the renderer of tabs unseen for a while
- * (`discardUnseen`), so a long strip there costs little. Nobody should meet it by working.
+ * stops here. Only a capped number of tabs keep a live renderer (`browserTabBudget`),
+ * so a long strip costs little. Nobody should meet it by working.
  */
 const MAX_TABS = 50
 const MAX_CLOSED_TABS = 25
@@ -43,7 +44,7 @@ export class BrowserHost {
   private mirror: BrowserMirror | null = null
   /** Tabs that were active before the current one, most recent last; closing returns there. */
   private readonly previous: string[] = []
-  /** When each tab was last on screen, pinned or audible; read by `discardUnseen`. */
+  /** When each tab was last on screen or acted on; the tab budget discards the oldest first. */
   private readonly seenAt = new Map<string, number>()
 
   constructor(
@@ -63,22 +64,38 @@ export class BrowserHost {
 
   audible(): boolean { return this.tabs.some((tab) => tab.audible()) }
 
-  /**
-   * Drops the page of every tab nobody has seen for `afterMs`, keeping the tab itself.
-   * Pinned tabs, tabs making sound and the tab on screen always stay live.
-   */
-  discardUnseen(afterMs: number, now = Date.now()): void {
-    this.tabs.forEach((tab, index) => {
-      const onScreen = tab.id === this.activeId && (this.visible || this.mirror !== null)
-      const seen = this.seenAt.get(tab.id)
-      if (index < this.pinnedCount || onScreen || tab.audible() || seen === undefined) this.seenAt.set(tab.id, now)
-      else if (now - seen >= afterMs) tab.discard()
+  /** Tabs with a live page, for the budget. Pinned and audible tabs, and pages mid-load, are kept. */
+  liveTabs(chatId: string): LiveTab[] {
+    return this.tabs.flatMap((tab, index) => {
+      if (tab.peek() === null) return []
+      const pid = tab.processId()
+      return [{ chatId, tabId: tab.id, seenAt: this.seenAt.get(tab.id) ?? 0, onScreen: this.onScreen(tab),
+        kept: index < this.pinnedCount || tab.audible() || !tab.discardable(), ...(pid === undefined ? {} : { pid }) }]
     })
   }
 
-  /** A tab coming onto or leaving the screen restarts its unseen clock at the next sweep. */
+  /**
+   * Drops one tab's page and keeps the tab, unless it became worth keeping while its
+   * scroll position was read: on screen, pinned, audible, or held by `keep`.
+   */
+  async discardTab(tabId: string, keep: () => boolean): Promise<boolean> {
+    const tab = this.tabs.find((candidate) => candidate.id === tabId)
+    if (tab === undefined || !tab.discardable()) return false
+    const scroll = await tab.scrollPosition()
+    const index = this.tabs.indexOf(tab)
+    if (this.closed || index === -1 || index < this.pinnedCount || this.onScreen(tab) || tab.audible() || keep()) return false
+    return tab.discard(scroll)
+  }
+
+  activeTabId(): string | null { return this.activeId }
+
+  private onScreen(tab: BrowserTab): boolean {
+    return tab.id === this.activeId && (this.visible || this.mirror !== null)
+  }
+
+  /** A tab coming onto or leaving the screen, or acted on, becomes the most recently seen. */
   private markSeen(tab: BrowserTab | undefined): void {
-    if (tab !== undefined) this.seenAt.delete(tab.id)
+    if (tab !== undefined) this.seenAt.set(tab.id, Date.now())
   }
 
   /** The page on screen: the active tab's sign-in popup while it is open, else the tab's page. */
@@ -148,6 +165,7 @@ export class BrowserHost {
       this.adblock,
     )
     this.tabs.push(tab)
+    this.markSeen(tab)
     return tab
   }
 
@@ -305,6 +323,7 @@ export class BrowserHost {
     if (this.tabs.length === 0) await this.newTab()
     const tab = this.active()
     if (tab === undefined) throw new Error("This chat's browser has no open tab.")
+    this.markSeen(tab)
     return tab
   }
 
@@ -316,9 +335,7 @@ export class BrowserHost {
     return result
   }
 
-  /** The sweep holds off while an agent works here, so every unseen clock restarts once it settles. */
   async endAgentUse(): Promise<void> {
-    this.seenAt.clear()
     await this.interruptInput()
   }
 

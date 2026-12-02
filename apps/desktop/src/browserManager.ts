@@ -1,4 +1,4 @@
-import type { BROWSER_HOME_SESSION_ID as ContractHomeSessionId, BrowserFindResult, BrowserLoginFillTarget, BrowserSecretFillTarget, BrowserLoginLookup, BrowserPasswordOfferChoice, BrowserPreviewUpdate, BrowserScreenshot, BrowserSessionState, BrowserSnapshot, PageContextAttachment, BrowserPreviewImage } from '@manor/contracts'
+import type { BrowserFindResult, BrowserLoginFillTarget, BrowserSecretFillTarget, BrowserLoginLookup, BrowserPasswordOfferChoice, BrowserPreviewUpdate, BrowserScreenshot, BrowserSessionState, BrowserSnapshot, PageContextAttachment, BrowserPreviewImage } from '@manor/contracts'
 import type { BrowserWindow, Session } from 'electron'
 import { BrowserHost } from './browserHost'
 import { withBrowserPainting } from './browserPainting'
@@ -8,25 +8,32 @@ import { noPagePasswords, type PagePasswords } from './browserPasswordAutofill'
 import { noPageAdblock, type PageAdblock } from './browserAdblock'
 import type { DmTabMemory, DmTabSnapshot } from './dmTabMemory'
 import { BrowserActionTimeoutError, persistableUrl, withTimeout } from './browserValues'
-
-const INACTIVITY_MS = 30 * 60 * 1_000
-
-/** The packaged main process cannot load workspace TypeScript, so the id is copied; the type pins it to the contract. */
-const BROWSER_HOME_SESSION_ID: typeof ContractHomeSessionId = 'browser:home'
+import { pickDiscard, readMemoryPressure, type LiveTab, type MemoryPressure } from './browserTabBudget'
 
 /**
- * How long each kind of parked page lives. A chat's rail browser closes a minute
- * after it leaves the screen once no agent is using it (thirty while one is, and at
- * once when that agent finishes), and its strip comes back on the next open. The Browser surface never closes as a
- * whole; each of its tabs drops its page after five unseen minutes instead.
+ * How long parked pages live. No clock closes a tab of a live chat, DM, open Session or
+ * the Browser surface: at most `liveTabCap` background tabs keep a renderer, and the
+ * least recently seen one over that drops its page, keeping its place in the strip. Under
+ * critical memory pressure one more goes per sweep. A settled Session is the exception:
+ * its browser closes `settledMs` after it leaves the screen once no agent is using it,
+ * and its strip comes back on the next open.
  */
 export interface BrowserLifecycle {
   settledMs: number
-  tabDiscardMs: number
   sweepMs: number
+  liveTabCap: number
+  pressure: () => Promise<MemoryPressure | undefined>
+  /** Resident kilobytes per renderer process id; empty leaves pressure on plain LRU. */
+  processMemory: () => ReadonlyMap<number, number>
 }
 
-const LIFECYCLE: BrowserLifecycle = { settledMs: 60_000, tabDiscardMs: 5 * 60_000, sweepMs: 60_000 }
+const LIFECYCLE: BrowserLifecycle = {
+  settledMs: 60_000,
+  sweepMs: 30_000,
+  liveTabCap: 8,
+  pressure: readMemoryPressure,
+  processMemory: () => new Map(),
+}
 
 /** Electron only writes a partition to disk when its name carries this prefix. */
 export const BROWSER_PROFILE_PARTITION = 'persist:manor-browser'
@@ -44,7 +51,8 @@ interface SessionEntry {
   host: BrowserHost
   inputGeneration: number
   touchedAt: number
-  timer: ReturnType<typeof setTimeout>
+  /** Armed only for a settled Session: closes its browser once it sat the settled time unused, else rearms. */
+  timer?: ReturnType<typeof setTimeout>
   bounds?: unknown
   restoring?: Promise<void>
 }
@@ -83,8 +91,14 @@ export class BrowserManager {
   private clearWaiters = 0
   /** Serialises agent actions and page popups within one chat. */
   private readonly actionTails = new Map<string, Promise<void>>()
-  /** Chats whose browser an agent is using this turn; their parked pages wait longer. */
+  /** Chats whose browser an agent is using this turn; no budget or clock takes their tabs. */
   private readonly agentUse = new Set<string>()
+  /** Settled and archived Sessions, as the renderer last named them. Only their browsers close on a clock. */
+  private settled = new Set<string>()
+  private readonly lifecycle: BrowserLifecycle
+  /** Discards run one at a time, so a burst of changes never empties a strip at once. */
+  private budget = Promise.resolve()
+  private budgetQueued = false
   private readonly sweep: ReturnType<typeof setInterval>
   private readonly persisted: Map<string, DmTabSnapshot>
   private readonly saveTabs: (tabs: Map<string, DmTabSnapshot>) => void
@@ -94,20 +108,17 @@ export class BrowserManager {
     private readonly browserSession: Session,
     /** Where a changed tab strip goes. The renderer holds no browser state of its own. */
     private readonly onState: (state: BrowserSessionState) => void = () => {},
-    private readonly inactivityMs = INACTIVITY_MS,
     private readonly actionTimeoutMs = ACTION_TIMEOUT_MS,
     tabMemory: DmTabMemory = emptyTabMemory,
     private readonly onPreview: (update: BrowserPreviewUpdate) => void = () => {},
     private readonly browserHistory: BrowserHistory = emptyBrowserHistory,
-    private readonly lifecycle: BrowserLifecycle = LIFECYCLE,
+    lifecycle: Partial<BrowserLifecycle> = {},
     private readonly passwords: PagePasswords = noPagePasswords,
     private readonly adblock: PageAdblock = noPageAdblock,
   ) {
     this.webviews = new BrowserWebviews(window, browserSession)
-    this.sweep = setInterval(() => {
-      if (this.agentUse.has(BROWSER_HOME_SESSION_ID)) return
-      this.sessions.get(BROWSER_HOME_SESSION_ID)?.host.discardUnseen(this.lifecycle.tabDiscardMs)
-    }, this.lifecycle.sweepMs)
+    this.lifecycle = { ...LIFECYCLE, ...lifecycle }
+    this.sweep = setInterval(() => { void this.sweepTabs() }, this.lifecycle.sweepMs)
     this.sweep.unref?.()
     this.persisted = tabMemory.load()
     this.saveTabs = (tabs) => tabMemory.save(tabs)
@@ -175,13 +186,27 @@ export class BrowserManager {
       })
     })
     await this.syncPreview()
+    // The page that left the screen is a background tab now.
+    this.queueBudget()
   }
 
   async navigate(raw: string, chatId: string): Promise<{ url: string; title: string }> {
     return this.act(chatId, async (host) => this.passwords.redact(await host.navigate(raw)))
   }
 
-  /** An agent's turn reaches for this chat's browser; its parked pages outlive the settle. */
+  /**
+   * The renderer names every settled or archived Session it knows, whole, whenever that
+   * set changes. Their browsers go back on the one-minute clock; the rest leave it.
+   */
+  setSettledChats(chatIds: readonly string[]): void {
+    const previous = this.settled
+    this.settled = new Set(chatIds)
+    for (const [chatId, entry] of this.sessions) {
+      if (previous.has(chatId) !== this.settled.has(chatId)) this.touch(chatId, entry)
+    }
+  }
+
+  /** An agent's turn reaches for this chat's browser; nothing takes its tabs until it ends. */
   beginAgentUse(chatId: string): void {
     this.agentUse.add(chatId)
     const entry = this.sessions.get(chatId)
@@ -212,6 +237,8 @@ export class BrowserManager {
     // A chat whose panel is shut keeps its parked tabs on the settled clock, so the turn's
     // Show still reveals the page the agent left rather than a reload of its address.
     if (preview !== null && !preview.manual) await this.stopPreview(preview.subscriptionId)
+    // Its tabs count against the cap again.
+    this.queueBudget()
   }
 
   async startPreview(chatId: string, subscriptionId: string, mode: 'agent' | 'manual' = 'agent'): Promise<void> {
@@ -550,7 +577,6 @@ export class BrowserManager {
         this.adblock,
       ),
       touchedAt: Date.now(),
-      timer: idleTimer(),
       inputGeneration: 0,
     }
     this.sessions.set(chatId, entry)
@@ -628,6 +654,72 @@ export class BrowserManager {
     if (entry === undefined) return
     this.onState(this.stateOf(chatId, entry.host))
     if (this.previewIntent?.chatId === chatId || this.visibleId === chatId) void this.syncPreview()
+    // Any change may have given a tab a page; the cap is checked once the burst is over.
+    this.queueBudget()
+  }
+
+  private queueBudget(): void {
+    if (this.budgetQueued) return
+    this.budgetQueued = true
+    const timer = setTimeout(() => {
+      this.budgetQueued = false
+      void this.trimTabs('cap')
+    }, 0)
+    timer.unref?.()
+  }
+
+  /** The cap again, for a tab that was loading at the last check, then the kernel's pressure reading. */
+  private async sweepTabs(): Promise<void> {
+    await this.trimTabs('cap')
+    let pressure: MemoryPressure | undefined
+    try { pressure = await this.lifecycle.pressure() } catch { return }
+    if (pressure === 'critical') await this.trimTabs('pressure')
+  }
+
+  /**
+   * Over the cap, discards least recently seen background tabs until it holds. Under
+   * pressure, discards one. Everything a running turn holds stays, and so does the page
+   * on screen, on its way there or previewed; the host keeps pinned, audible and loading tabs.
+   */
+  private trimTabs(reason: 'cap' | 'pressure'): Promise<void> {
+    const trim = async () => {
+      if (this.sessions.size === 0 || this.clearWaiters > 0) return
+      const memory = reason === 'pressure' ? this.lifecycle.processMemory() : undefined
+      const failed = new Set<string>()
+      const background = () => this.liveTabs().filter((tab) => !tab.onScreen)
+      const underCap = (tabs = background()) => tabs.length <= this.lifecycle.liveTabCap
+      for (;;) {
+        // A waiting profile clear goes first; the next change or sweep picks this up again.
+        if (this.clearWaiters > 0) return
+        const tabs = background()
+        if (reason === 'cap' && underCap(tabs)) return
+        const choice = pickDiscard(tabs.filter((tab) => !failed.has(tab.tabId)), reason, memory)
+        if (choice === undefined) return
+        const host = this.sessions.get(choice.chatId)?.host
+        // Rechecked after the scroll read: a clear may wait, the tab may have come into use or the strip shrunk.
+        const done = host !== undefined && await host.discardTab(choice.tabId,
+          () => this.clearWaiters > 0 || this.keepsTab(choice.chatId, choice.tabId) || (reason === 'cap' && underCap()))
+        if (done && reason === 'pressure') return
+        if (!done) failed.add(choice.tabId)
+      }
+    }
+    const work = this.budget.then(() => this.withHost(trim))
+    this.budget = work.catch((error: unknown) => {
+      console.warn('[manor] browser tab budget failed', error instanceof Error ? error.message : String(error))
+    })
+    return this.budget
+  }
+
+  private liveTabs(): LiveTab[] {
+    return [...this.sessions].flatMap(([chatId, entry]) => entry.host.liveTabs(chatId)
+      .map((tab) => this.keepsTab(chatId, tab.tabId) ? { ...tab, kept: true } : tab))
+  }
+
+  /** Whatever a running turn holds, and the active page of a chat on screen, on its way there or previewed. */
+  private keepsTab(chatId: string, tabId: string): boolean {
+    if (this.agentUse.has(chatId)) return true
+    const shown = this.visibleId === chatId || this.visibleIntent?.chatId === chatId || this.previewIntent?.chatId === chatId
+    return shown && this.sessions.get(chatId)?.host.activeTabId() === tabId
   }
 
   /** An address carrying a filled password is never stored; it comes back blank, like a one-time callback. */
@@ -647,12 +739,12 @@ export class BrowserManager {
     catch (error: unknown) { console.warn('[manor] browser history title update failed', error instanceof Error ? error.message : String(error)) }
   }
 
+  /** Only a settled Session's browser closes on a clock, and never while a turn holds it. */
   private touch(chatId: string, entry: SessionEntry): void {
     entry.touchedAt = Date.now()
     clearTimeout(entry.timer)
-    // The Browser surface is never idle as a whole; its tabs are swept one by one.
-    if (chatId === BROWSER_HOME_SESSION_ID) return
-    const delay = this.agentUse.has(chatId) ? this.inactivityMs : Math.min(this.inactivityMs, this.lifecycle.settledMs)
+    if (!this.settled.has(chatId) || this.agentUse.has(chatId)) return
+    const delay = this.lifecycle.settledMs
     entry.timer = setTimeout(() => {
       const current = this.sessions.get(chatId)
       if (current !== entry || Date.now() - entry.touchedAt < delay) return
@@ -663,7 +755,7 @@ export class BrowserManager {
         this.touch(chatId, entry)
         return
       }
-      void this.sleep(chatId)
+      void this.sleep(chatId, entry)
     }, delay)
     entry.timer.unref?.()
   }
@@ -734,11 +826,14 @@ export class BrowserManager {
     }
   }
 
-  /** Closes an idle session unless it came back into use while this waited for the host. */
-  private async sleep(chatId: string): Promise<void> {
+  /**
+   * Closes a settled Session's browser unless, while this waited for the host, it was
+   * replaced, unsettled, taken by a turn or came back into use.
+   */
+  private async sleep(chatId: string, expected: SessionEntry): Promise<void> {
     await this.withHost(async () => {
       const entry = this.sessions.get(chatId)
-      if (entry === undefined || this.inUse(chatId, entry)) return
+      if (entry !== expected || !this.settled.has(chatId) || this.agentUse.has(chatId) || this.inUse(chatId, entry)) return
       await this.closeSession(chatId, false)
     })
   }
@@ -778,10 +873,4 @@ export class BrowserManager {
       )
     }
   }
-}
-
-function idleTimer(): ReturnType<typeof setTimeout> {
-  const timer = setTimeout(() => {}, 0)
-  clearTimeout(timer)
-  return timer
 }

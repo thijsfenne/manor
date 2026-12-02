@@ -630,6 +630,40 @@ describe('BrowserTab agent input', () => {
     tab.close()
   })
 
+  it('scrolls a discarded page back once its address loads again, and drops a position read on another page', async () => {
+    const views: BrowserPageView[] = []
+    let url = 'https://example.com/'
+    const tab = new BrowserTab('one', {} as never, () => {}, () => {}, async () => {
+      const view = new WebContentsView() as unknown as BrowserPageView
+      Object.assign(view.webContents, { getURL: () => url })
+      vi.mocked(view.webContents.executeJavaScript).mockImplementation(async (expression: string) =>
+        expression.startsWith('[window.scrollX') ? [0, 640.4] : undefined)
+      view.close = vi.fn(() => { view.webContents.emit('destroyed') })
+      views.push(view)
+      return view
+    })
+    await tab.ensureView()
+    const scroll = await tab.scrollPosition()
+    expect(scroll).toEqual({ url: 'https://example.com/', x: 0, y: 640 })
+    expect(tab.discard(scroll)).toBe(true)
+    url = 'about:blank#placeholder'
+    await tab.ensureView()
+    // The load call settled on the placeholder; the position waits for the page itself.
+    views[1]!.webContents.emit('did-finish-load')
+    expect(views[1]!.webContents.executeJavaScript).not.toHaveBeenCalledWith(expect.stringContaining('scrollTo'))
+    url = 'https://example.com/'
+    views[1]!.webContents.emit('did-finish-load')
+    expect(views[1]!.webContents.executeJavaScript).toHaveBeenCalledWith('window.scrollTo(0, 640)')
+
+    const stale = await tab.scrollPosition()
+    url = 'https://example.com/next'
+    expect(tab.discard(stale)).toBe(true)
+    await tab.ensureView()
+    views[2]!.webContents.emit('did-finish-load')
+    expect(views[2]!.webContents.executeJavaScript).not.toHaveBeenCalledWith(expect.stringContaining('scrollTo'))
+    tab.close()
+  })
+
   it('tries the next favicon and ignores an icon from a page left during the fetch', async () => {
     const view = new WebContentsView() as unknown as BrowserPageView
     const fetch = vi.fn(async (url: string) => new Response(

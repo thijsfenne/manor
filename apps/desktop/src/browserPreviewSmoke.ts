@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
   const profilePath = mkdtempSync(path.join(tmpdir(), 'manor-guest-profile-'))
   const profile = session.fromPath(profilePath)
   const updates: BrowserPreviewUpdate[] = []
-  const browser = new BrowserManager(window, profile, undefined, undefined, undefined, undefined, (update) => updates.push(update))
+  const browser = new BrowserManager(window, profile, undefined, undefined, undefined, (update) => updates.push(update))
   await mountSmokeWebviews(window, browser.webviews)
   const bounds = { x: 100, y: 100, width: 900, height: 650 }
   try {

@@ -35,6 +35,23 @@ export interface PageMarks {
 
 const noPageMarks: PageMarks = { record: () => {}, lookup: () => undefined }
 
+export interface PageScroll { url: string; x: number; y: number }
+
+/**
+ * Scrolls a reloaded page back once its address has finished loading. The load call can
+ * settle before the page commits, so the position waits for the load itself; the first
+ * page that finishes elsewhere cancels it.
+ */
+function scrollBackOnLoad(contents: WebContents, scroll: PageScroll): void {
+  const settle = () => {
+    const url = contents.getURL()
+    if (url.startsWith('about:')) return
+    contents.off('did-finish-load', settle)
+    if (url === scroll.url) void contents.executeJavaScript(`window.scrollTo(${scroll.x}, ${scroll.y})`).catch(() => undefined)
+  }
+  contents.on('did-finish-load', settle)
+}
+
 const MAX_CONSOLE_ITEMS = 30
 const NAVIGATION_TIMEOUT_MS = 20_000
 /** Chromium's user-activation lifespan: input this recent may still open a popup. */
@@ -313,6 +330,8 @@ export class BrowserTab {
   private rememberedUrl = 'about:blank'
   private rememberedTitle = ''
   private restoredUrl: string | null = null
+  /** Where a discarded page was scrolled, put back once the same address loads again. */
+  private discardedScroll: PageScroll | null = null
   private presentation: 'hidden' | 'sidebar' | 'floating' = 'hidden'
   private readonly consoleEntries: BrowserConsoleEntry[] = []
   private settings: BrowserPageSettings = { viewport: null, appearance: 'system', zoomFactor: 1 }
@@ -410,20 +429,49 @@ export class BrowserTab {
     return this.view?.webContents.isCurrentlyAudible() === true
   }
 
+  /** A live page that may go: not loading and not showing a sign-in popup. */
+  discardable(): boolean {
+    return !this.closed && this.view !== null && !this.loading && this.popup === null
+  }
+
+  /** The page's renderer process, undefined while the tab has no page. */
+  processId(): number | undefined {
+    const contents = this.view?.webContents
+    return contents === undefined || contents.isDestroyed() ? undefined : contents.getOSProcessId()
+  }
+
   /**
-   * Drops the live page but keeps the tab: its address, title and mark. The next use
-   * reloads it, the way Chrome brings back a tab it discarded. Back and forward do not
-   * survive: a guest has always loaded its placeholder first, and Electron refuses to
-   * restore history into one that has. A page still loading is not idle and stays.
+   * Where the page is scrolled, read before a discard, with the address it was read on.
+   * A page that does not answer quickly has none.
    */
-  discard(): boolean {
+  async scrollPosition(): Promise<PageScroll | undefined> {
+    const contents = this.view?.webContents
+    if (contents === undefined || contents.isDestroyed() || this.passwords.sealed(contents)) return undefined
+    const url = contents.getURL()
+    try {
+      const value = await withTimeout(contents.executeJavaScript('[window.scrollX, window.scrollY]'), 300)
+      const [x, y] = Array.isArray(value) ? value : []
+      return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) && (x > 0 || y > 0)
+        ? { url, x: Math.round(x), y: Math.round(y) } : undefined
+    } catch { return undefined }
+  }
+
+  /**
+   * Drops the live page but keeps the tab: its address, title, mark and scroll position.
+   * Selecting or acting on the tab loads that address again and scrolls back. Back and
+   * forward do not survive: a guest has always loaded its placeholder first, and
+   * Electron refuses to restore history into one that has. A page still loading is not
+   * idle and stays. A scroll read on another document than the one now shown is dropped.
+   */
+  discard(scroll?: PageScroll): boolean {
     const view = this.view
-    if (this.closed || view === null || this.loading || this.popup !== null) return false
+    if (!this.discardable() || view === null) return false
     const contents = view.webContents
     // A one-time callback on screen comes back blank rather than replayed.
     const shown = this.shown(contents)
     this.rememberedUrl = persistableUrl(shown.url)
     this.rememberedTitle = shown.title
+    this.discardedScroll = scroll !== undefined && scroll.url === contents.getURL() && this.rememberedUrl === shown.url ? scroll : null
     this.view = null
     this.initialization = null
     this.availableBounds = null
@@ -991,6 +1039,9 @@ export class BrowserTab {
   }
 
   private async initializeView(view: BrowserPageView): Promise<void> {
+    const scroll = this.discardedScroll
+    this.discardedScroll = null
+    if (scroll !== null) scrollBackOnLoad(view.webContents, scroll)
     await view.webContents.loadURL(this.rememberedUrl)
     view.webContents.setZoomFactor(this.settings.zoomFactor)
     view.webContents.debugger.attach('1.3')

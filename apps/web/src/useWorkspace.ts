@@ -81,6 +81,8 @@ import {
   setViewedChats as applyViewedChats,
   settleChatOverride,
   sendingUserMessage,
+  sessionLiveOf,
+  sitsSettled,
   shouldSettleOpenRun,
   withChatArchived,
   type LiveWorkspace,
@@ -716,6 +718,19 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   chatsRef.current = workspace.chats
   const threadsRef = useRef(workspace.threads)
   threadsRef.current = workspace.threads
+
+  // A settled or archived Session's browser is the only one the desktop closes on a clock.
+  // Settled is read as the settle control shows it, so a confirmed Session counts too.
+  const { chats, projects, workHandoffs, activity, subagents, backgroundWork } = workspace
+  const settledChatIds = useMemo(() => {
+    const listed = { projects, workHandoffs, activity, subagents, backgroundWork }
+    const live = sessionLiveOf(listed)
+    return chats.filter((chat) => chat.archivedAt !== null || sitsSettled(listed, chat, live))
+      .map((chat) => chat.id).sort().join('\n')
+  }, [chats, projects, workHandoffs, activity, subagents, backgroundWork])
+  useEffect(() => {
+    void desktopBrowser()?.setSettledChats?.(settledChatIds === '' ? [] : settledChatIds.split('\n')).catch(() => {})
+  }, [settledChatIds])
 
   useEffect(() => {
     openIdRef.current = workspace.openChatId

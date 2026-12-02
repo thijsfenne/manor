@@ -6549,6 +6549,11 @@ export interface DesktopBrowserBridge {
   show(bounds: BrowserViewportBounds, chatId: string, retiredPersistFlag?: boolean, presentation?: 'sidebar' | 'floating'): Promise<void>
   hide(): Promise<void>
   close(chatId: string): Promise<void>
+  /**
+   * Every settled or archived Session the client knows, whole, sent when that set changes.
+   * Only their browsers close a minute after leaving the screen. Absent in older shells.
+   */
+  setSettledChats?(chatIds: string[]): Promise<void>
   /** An agent's turn is using this chat's browser, so its parked page stays live. Absent in older shells. */
   beginAgentUse?(chatId: string): Promise<void>
   /** Clears retained cursors and interrupts input when their agent ends or stops. */

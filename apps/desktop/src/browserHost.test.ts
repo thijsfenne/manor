@@ -9,6 +9,8 @@ const tabHarness = vi.hoisted(() => ({
     viewsEnsured: number
     restoreUrl(url: string): void
     discarded: number
+    discardedScroll: unknown
+    scroll: () => Promise<{ x: number; y: number } | undefined>
     audibleNow: boolean
     findsStopped: number
     viewport: { width: number; height: number } | null
@@ -118,7 +120,12 @@ vi.mock('./browserTab', async () => {
       discarded = 0
       audibleNow = false
       audible() { return this.audibleNow }
-      discard() { this.discarded += 1; return true }
+      discardedScroll: unknown
+      scroll = () => Promise.resolve(undefined as { x: number; y: number } | undefined)
+      discardable() { return true }
+      processId() { return 7 }
+      scrollPosition() { return this.scroll() }
+      discard(scroll?: unknown) { this.discarded += 1; this.discardedScroll = scroll; return true }
       endAgentUse() { return Promise.resolve() }
       findsStopped = 0
       stopFind() { this.findsStopped += 1 }
@@ -321,61 +328,52 @@ describe('BrowserHost pins', () => {
 })
 
 describe('BrowserHost tab discard', () => {
-  it('drops unseen pages but keeps pinned, audible and on-screen tabs live', async () => {
+  it('lists live tabs least recently seen first, keeping pinned and audible ones', async () => {
+    vi.useFakeTimers()
     const host = new BrowserHost(new BrowserWindow(), browserSession() as never)
     const start = tabHarness.instances.length
-    for (let index = 0; index < 4; index += 1) await host.newTab()
+    for (let index = 0; index < 4; index += 1) { await host.newTab(); vi.advanceTimersByTime(10) }
     const [pinned, audible, parked, active] = tabHarness.instances.slice(start)
     host.pinTab(pinned!.id, true)
     audible!.audibleNow = true
     await host.setVisible(true)
+    await host.select(parked!.id)
+    vi.advanceTimersByTime(10)
+    await host.select(active!.id)
 
-    host.discardUnseen(100, 0)
-    host.discardUnseen(100, 99)
-    expect(parked!.discarded).toBe(0)
-    host.discardUnseen(100, 100)
-    expect([pinned, audible, parked, active].map((tab) => tab!.discarded)).toEqual([0, 0, 1, 0])
-
-    await host.setVisible(false)
-    host.discardUnseen(100, 250)
-    host.discardUnseen(100, 349)
-    expect(active!.discarded).toBe(0)
-    host.discardUnseen(100, 350)
-    expect(active!.discarded).toBe(1)
+    const live = host.liveTabs('chat')
+    expect(live.map(({ tabId, kept, onScreen }) => ({ tabId, kept, onScreen }))).toEqual([
+      { tabId: pinned!.id, kept: true, onScreen: false },
+      { tabId: audible!.id, kept: true, onScreen: false },
+      { tabId: parked!.id, kept: false, onScreen: false },
+      { tabId: active!.id, kept: false, onScreen: true },
+    ])
+    const seen = Object.fromEntries(live.map((tab) => [tab.tabId, tab.seenAt]))
+    expect(seen[parked!.id]).toBeGreaterThan(seen[audible!.id]!)
+    vi.useRealTimers()
   })
 
-  it('restarts the unseen clock when a tab is shown between sweeps', async () => {
+  it('keeps a tab that came on screen while its scroll position was read, and hands the position to the discard', async () => {
     const host = new BrowserHost(new BrowserWindow(), browserSession() as never)
     const start = tabHarness.instances.length
     await host.newTab()
     await host.newTab()
-    const [old, current] = tabHarness.instances.slice(start)
+    const [parked, other] = tabHarness.instances.slice(start)
     await host.setVisible(true)
-    host.discardUnseen(100, 0)
+    let read = (_scroll: { x: number; y: number }) => {}
+    parked!.scroll = () => new Promise((resolve) => { read = resolve })
 
-    await host.select(old!.id)
-    await host.select(current!.id)
-    host.discardUnseen(100, 150)
-    host.discardUnseen(100, 249)
-    expect(old!.discarded).toBe(0)
-    host.discardUnseen(100, 250)
-    expect(old!.discarded).toBe(1)
-  })
-  it('restarts every unseen clock when an agent settles', async () => {
-    const host = new BrowserHost(new BrowserWindow(), browserSession() as never)
-    const start = tabHarness.instances.length
-    await host.newTab()
-    await host.newTab()
-    const [parked] = tabHarness.instances.slice(start)
-    host.discardUnseen(100, 0)
-
-    // The manager skips sweeps while an agent works; the tab went unseen far past the limit.
-    await host.endAgentUse()
-    host.discardUnseen(100, 500)
-    host.discardUnseen(100, 599)
+    const racing = host.discardTab(parked!.id, () => false)
+    await host.select(parked!.id)
+    read({ x: 0, y: 400 })
+    expect(await racing).toBe(false)
     expect(parked!.discarded).toBe(0)
-    host.discardUnseen(100, 600)
-    expect(parked!.discarded).toBe(1)
+
+    parked!.scroll = () => Promise.resolve({ x: 0, y: 400 })
+    expect(await host.discardTab(other!.id, () => true)).toBe(false)
+    await host.select(other!.id)
+    expect(await host.discardTab(parked!.id, () => false)).toBe(true)
+    expect(parked!.discardedScroll).toEqual({ x: 0, y: 400 })
   })
 })
 
