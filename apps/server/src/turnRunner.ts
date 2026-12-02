@@ -959,6 +959,7 @@ export class TurnRunner {
         }
       },
       emit: this.options.emit,
+      dm: room?.kind === 'dm',
       finishOnToolResult: (tool, outcome) => {
         if (outcome === 'success' && turn.goal?.owner.id === agent.id && isManorTool(tool, GOAL_REACHED_TOOL)) goalReached = true
         // A routine's handoff returns at once and its run keeps going.

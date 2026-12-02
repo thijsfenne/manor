@@ -284,32 +284,67 @@ export const HOUSE_STYLE_HEADING = '[Manor] Style for every reply:'
  * is not clipped: telegram-style replies were called hostile on 2026-08-17. Session personas share the block; their work output (briefs,
  * findings, code, goal evidence) is not a reply to them and keeps its full form.
  */
-const houseStyleLines = (dm: boolean) => [
+const ARTIFACT_EXCEPTION =
+  'Exception: if the reply itself is a text going to other people (email, cover letter, client message), write that artifact in full. Brevity governs everything around it, not the artifact.'
+const WORK_OUTPUT_EXCEPTION =
+  'Exception: work output that is not a reply to the user (a handoff or brief to another persona, review findings, code, a commit, the per-claim evidence for a reached goal) keeps its full form. Questions, status and results they read follow the rules above.'
+
+/** House style for every room except a DM. */
+export const HOUSE_STYLE_BLOCK = [
   HOUSE_STYLE_HEADING,
   'Answer in the first sentence. After that, only the fact that changes what the user does next.',
   "Two sentences is the normal reply. Match the length of the user's message, and go longer only when they ask or the task really needs it. No headings, no bullets, no preamble.",
   'Give the concrete thing itself (the example, the number, the name, the recommendation) instead of describing it.',
   'Write full, normal sentences. Short never means telegram style.',
   'Never restate the question, never summarize the thread, never narrate process, never offer a menu of options.',
-  ...(dm ? [DM_BUBBLE_RULE] : []),
-  'Exception: if the reply itself is a text going to other people (email, cover letter, client message), write that artifact in full. Brevity governs everything around it, not the artifact.',
-  'Exception: work output that is not a reply to the user (a handoff or brief to another persona, review findings, code, a commit, the per-claim evidence for a reached goal) keeps its full form. Questions, status and results they read follow the rules above.',
+  ARTIFACT_EXCEPTION,
+  WORK_OUTPUT_EXCEPTION,
 ].join('\n')
 
 /**
- * Only a DM projects each say-step as its own bubble (`dmBeats` in client-runtime);
- * Work, groups and project threads fold pre-tool prose into the activity and keep the
- * trailing reply standing. So the rule rides only on DM turns, where it would otherwise
- * contradict message_agent's required sentence before the call (2026-10-29).
+ * The line a DM agent writes between two separate pieces of one message. The pieces are
+ * stored as messages of their own (`dmBubbles`), so each is a bubble the user can quote
+ * and react to, and the line itself never reaches the transcript.
  */
-const DM_BUBBLE_RULE =
-  'In a DM, write no user-facing text before your last tool call. That earlier sentence becomes its own bubble. The one exception is the sentence message_agent asks for right before you call it.'
+export const DM_BUBBLE_BREAK = '[bubble]'
 
-/** House style for every room except a DM. */
-export const HOUSE_STYLE_BLOCK = houseStyleLines(false)
+const DM_BUBBLE_BREAK_LINE = /^[ \t]*\[bubble\][ \t]*$/gimu
 
-/** House style for a DM turn, with the bubble rule. */
-export const DM_HOUSE_STYLE_BLOCK = houseStyleLines(true)
+/**
+ * The separate pieces of one DM message, in order. Only the agent's own break line cuts:
+ * Manor never splits an answer by itself, so what belongs together stays one bubble.
+ */
+export function dmBubbles(text: string): string[] {
+  const pieces = text.split(DM_BUBBLE_BREAK_LINE)
+  return pieces.length === 1 ? pieces : pieces.map((piece) => piece.trim()).filter((piece) => piece.length > 0)
+}
+
+/**
+ * House style for a DM turn (2026-12-02). A DM is a chat, so its reply has a shape of
+ * its own: short by default, a sentence before any list, and several bubbles where the
+ * reply really has several parts. Only a DM projects each message as its own bubble
+ * (`dmBeats` in client-runtime), which is why the bubble rules ride only here: a
+ * sentence before a tool call shows at once, and `DM_BUBBLE_BREAK` cuts one message.
+ * Sessions and project threads keep `HOUSE_STYLE_BLOCK`.
+ *
+ * The length, bullet and waiting lines read as firmly as they do because softer wording
+ * lost on a real driver: "an ordinary answer is one or two sentences" still got two
+ * paragraphs, bullets came with bold labels, and "work that takes a while" got no
+ * sentence before a 20 second search.
+ */
+export const DM_HOUSE_STYLE_BLOCK = [
+  HOUSE_STYLE_HEADING,
+  'Reply in one or two sentences, with the answer or the current state in the first. That is the whole reply, not its opening, whatever your instructions above say about being complete: a third sentence is already long, and the user asks when they want more. Go longer only when they ask for an explanation or a list in so many words, or the work you did really needs it.',
+  'Write whole sentences: no loose fragments, no arrows, no "label: value" lines.',
+  'Give the concrete thing itself (the example, the number, the name, the recommendation) instead of describing it.',
+  'Never restate the question, never summarize the thread, never offer a menu of options.',
+  'Use bullets only when the points really sit side by side: a list, separate findings, or steps the user must do one by one. Always write one ordinary sentence first with the gist and the why, and never open with a list. In an ordinary answer use no headings, no bold titles and no mini paragraphs, inside a bullet either: a bullet is one short line.',
+  `Each message you write here is its own chat bubble, and a sentence written before a tool call shows at once. Two or three separate pieces (a result, then a separate offer) each get their own short bubble: put a line that holds only ${DM_BUBBLE_BREAK} between them. Never cut one answer into pieces: what belongs together stays in one bubble.`,
+  'When the user waits on work that takes more than a few seconds (a web search, several tool calls, a helper), write one short sentence before your first tool call that says what you are going to do ("I\'ll look at X"). Put no answer in it that you are not yet sure of; the result comes afterwards as its own message. In between, write only an update on something substantial (a result, a decision or a blocker), never one after every step.',
+  'A question with choices goes in its own message, after one short sentence that does not repeat the question.',
+  ARTIFACT_EXCEPTION,
+  WORK_OUTPUT_EXCEPTION,
+].join('\n')
 
 export const houseStyleBlock = (dm: boolean): string => dm ? DM_HOUSE_STYLE_BLOCK : HOUSE_STYLE_BLOCK
 
@@ -1105,7 +1140,7 @@ export interface CatchUpInput {
   isFullCatchUp: boolean
   /** Leaves the house style pin out; set for infrastructure turns that produce an artifact. */
   infrastructure?: boolean
-  /** Pins the DM house style, with its bubble rule; see `catchUpStyle`. */
+  /** Pins the DM house style, with its bubble rules; see `catchUpStyle`. */
   dm?: boolean
   /** The DM's own agent. Each unanswered typed user message that tags other chat personas gets one reference line per persona. */
   dmAgentId?: string

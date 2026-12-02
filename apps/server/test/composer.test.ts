@@ -23,6 +23,7 @@ import {
   HOUSEHOLD_HEADING,
   WRONG_AGENT_RULE,
   HOUSE_STYLE_BLOCK,
+  DM_BUBBLE_BREAK,
   DM_HOUSE_STYLE_BLOCK,
   catchUpStyle,
   REPLY_LANGUAGE_LINE,
@@ -1395,16 +1396,27 @@ describe('withHouseStyle', () => {
     }
   })
 
-  it('tells only a DM turn about pre-tool bubbles, with the message_agent sentence exempt, in both copies', () => {
+  it('gives only a DM turn the DM reply shape, with its bubble rules, in both copies', () => {
     const question: ThreadEvent = { id: 'evt_1', ts: 1, type: 'user_message', text: 'How long?', mentions: [] }
-    const bubble = 'write no user-facing text before your last tool call'
-    const dm = withHouseStyle(specialist, true).character
-    expect(dm).toContain(bubble)
-    expect(dm).toContain('The one exception is the sentence message_agent asks for right before you call it.')
-    expect(withHouseStyle(specialist).character).not.toContain(bubble)
+    expect(withHouseStyle(specialist, true).character.endsWith(`\n\n${DM_HOUSE_STYLE_BLOCK}`)).toBe(true)
+    for (const rule of [
+      'Reply in one or two sentences, with the answer or the current state in the first.',
+      'a bullet is one short line',
+      'Always write one ordinary sentence first with the gist and the why, and never open with a list.',
+      `put a line that holds only ${DM_BUBBLE_BREAK} between them`,
+      'Never cut one answer into pieces',
+      'write one short sentence before your first tool call that says what you are going to do',
+      'A question with choices goes in its own message',
+    ]) {
+      expect(DM_HOUSE_STYLE_BLOCK).toContain(rule)
+      expect(HOUSE_STYLE_BLOCK).not.toContain(rule)
+    }
+    // The rule it replaces forbade the sentence before the work that a DM now opens with.
+    expect(DM_HOUSE_STYLE_BLOCK).not.toContain('write no user-facing text before your last tool call')
+    expect(withHouseStyle(specialist).character).not.toContain(DM_BUBBLE_BREAK)
     expect(composeCatchUp({ events: [question], agents: [specialist], isFullCatchUp: false, dm: true }))
       .toBe(`${DM_HOUSE_STYLE_BLOCK}\n\nUser: How long?`)
-    expect(composeCatchUp({ events: [question], agents: [specialist], isFullCatchUp: false })).not.toContain(bubble)
+    expect(composeCatchUp({ events: [question], agents: [specialist], isFullCatchUp: false })).not.toContain(DM_BUBBLE_BREAK)
     expect(catchUpStyle({ dm: true })).toEqual({ dm: true, replyLanguage: true })
     expect(catchUpStyle({ dm: true, singleSession: true })).toEqual({ infrastructure: true, replyLanguage: true })
     expect(catchUpStyle({ infrastructure: true, singleSession: true })).toEqual({ infrastructure: true })
@@ -1438,8 +1450,8 @@ describe('withHouseStyle', () => {
     const workOutput =
       'Exception: work output that is not a reply to the user (a handoff or brief to another persona, review findings, code, a commit, the per-claim evidence for a reached goal) keeps its full form. Questions, status and results they read follow the rules above.'
 
-    // Every room keeps the shipped rules plus the work-output line; the DM bubble rule
-    // moved to DM_HOUSE_STYLE_BLOCK on 2026-10-29.
+    // Every room but a DM keeps the shipped rules plus the work-output line; a DM has
+    // its own block, DM_HOUSE_STYLE_BLOCK.
     expect(HOUSE_STYLE_BLOCK).toBe([...chatBlock, workOutput].join('\n'))
     expect(HOUSE_STYLE_BLOCK).not.toContain('at most five sentences')
 

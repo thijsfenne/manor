@@ -12,7 +12,7 @@ import {
   type TurnHandle,
   type Usage,
 } from '@manor/contracts'
-import { parseDmRoutineOutcome } from './composer.js'
+import { dmBubbles, parseDmRoutineOutcome } from './composer.js'
 import { collectMemoryReads } from './memoryTrace.js'
 import { isSubagentLaunchTool } from './mcp/interactionAttachment.js'
 import { isManorTool } from './goalReview.js'
@@ -100,6 +100,7 @@ export function createTurnStream({
   liveMessages,
   append,
   emit,
+  dm = false,
   finishOnToolResult,
   onResult,
   onBackgroundWait,
@@ -111,6 +112,8 @@ export function createTurnStream({
   liveMessages: Map<string, string>
   append: (draft: DraftEvent) => Promise<void>
   emit: (message: ServerMessage) => void
+  /** A DM turn: one provider message becomes one stored message per piece of `dmBubbles`. */
+  dm?: boolean
   finishOnToolResult?: (tool: string, outcome: 'success' | 'error' | 'stopped') => boolean
   onResult?: () => void
   /** The turn answered and waits on background work, or stopped waiting (zero counts). */
@@ -157,7 +160,7 @@ export function createTurnStream({
       let memoryReads: MemoryRead[] = []
       const deferredMessages: DeferredAgentMessage[] = []
       const messageId = (runtimeId: string) => `${messageNamespace}:${runtimeId}`
-      const publishMessage = async (draft: DeferredAgentMessage): Promise<void> => {
+      const publishPiece = async (draft: DeferredAgentMessage): Promise<void> => {
         if (deferMessages) {
           deferredMessages.push(draft)
           return
@@ -167,6 +170,14 @@ export function createTurnStream({
         const text = parseDmRoutineOutcome(draft.text)?.text ?? draft.text
         if (text.trim().length === 0 && (draft.images?.length ?? 0) === 0) return
         await append(text === draft.text ? draft : { ...draft, text })
+      }
+      // The first piece keeps the provider's message id, which is what the clients' live
+      // text is filed under; a message of break lines alone has no piece and publishes nothing.
+      const publishMessage = async (draft: DeferredAgentMessage): Promise<void> => {
+        if (!dm || draft.messageId === undefined || draft.images !== undefined) return publishPiece(draft)
+        for (const [index, text] of dmBubbles(draft.text).entries()) {
+          await publishPiece(index === 0 ? { ...draft, text } : { ...draft, text, messageId: `${draft.messageId}:bubble_${index + 1}` })
+        }
       }
 
       // A throw from the driver or an append still settles, so no reading lands after the turn ends.
@@ -412,7 +423,8 @@ export function createTurnStream({
                 }
                 result = {
                   kind: 'result',
-                  text: effectiveText,
+                  // What the turn said, for relays and memory: the break lines are layout.
+                  text: dm ? dmBubbles(effectiveText).join('\n\n') : effectiveText,
                   usedTools,
                   hadError,
                   reportedAfterTools,
