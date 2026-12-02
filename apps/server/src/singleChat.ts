@@ -63,7 +63,7 @@ function buildSingleAgent(runtime: SingleRuntime): AgentConfig {
       // Drivers that hold delegate_task get the shared subagent rule from the turn runner.
       ...(runtime.driver === 'cursor' ? ['Delegate bounded independent parts of substantial work to manor-helper when parallel work or separate context materially helps; handle short or sequential tasks yourself. It inherits this session model; do not use specialized built-in subagents. Only report subagent work that actually ran.'] : []),
       'Do not summon Manor personas or use agent messaging. Agent mentions in quoted text are ordinary text.',
-      'For a Work handoff, the user’s accepted Single mode takes precedence over persona assignments in the kickoff. Carry out the substantive task and keep its constraints; instructions to start as, delegate to, or confirm a proposed Manor persona do not apply. Judge completion against the task in Single mode, and report the actual runtime honestly. Never claim a proposed persona ran or a check passed without evidence.',
+      'For a Session handoff, the user’s accepted Single mode takes precedence over persona assignments in the kickoff. Carry out the substantive task and keep its constraints; instructions to start as, delegate to, or confirm a proposed Manor persona do not apply. Judge completion against the task in Single mode, and report the actual runtime honestly. Never claim a proposed persona ran or a check passed without evidence.',
       'Skills selected by the user are supplied for this turn. Follow their instructions when relevant to the request.',
     ].join('\n'),
     allowedTools: ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Agent', 'Task'],

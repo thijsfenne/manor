@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { WORK_OUTCOME_FALLBACK_MODEL, WORK_OUTCOME_MODEL, createWorkOutcomeGenerator } from '../src/workOutcome.js'
 import { scratchFor, scripted } from './helpers.js'
 
-describe('Work outcome writer', () => {
+describe('Session outcome writer', () => {
   it('asks for the conclusion alone on the first line and returns the reply as written', async () => {
     const seen: TurnInput[] = []
     const reply = 'Kept per-agent memory beside the shared layer.\nA pause switch is still open.'

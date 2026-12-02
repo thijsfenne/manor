@@ -85,7 +85,7 @@ describe('Work handoff routing', () => {
     await h.orchestrator.submitUserMessage(side.id, 'Why does this break?')
 
     expect(h.seen.filter((input) => input.threadId !== h.chatId).every((input) =>
-      !input.agent.character.includes('[Manor] Routing in this Work thread:'),
+      !input.agent.character.includes('[Manor] Routing in this Session thread:'),
     )).toBe(true)
     expect(h.seen.map((input) => [
       input.threadId,
@@ -119,7 +119,7 @@ describe('Work handoff routing', () => {
       expect(input.threadId).toBe(chatId)
       expect(input.mcpServers).toContainEqual(attachment)
       expect(input.agent.character).toContain('assignmentKey')
-      expect(input.agent.character).toContain('Available Work projects:')
+      expect(input.agent.character).toContain('Available projects for Sessions:')
       expect(input.agent.character).toContain(h.projectId)
     }
     // The mock produces no Work, so each enforced handoff gets one bounded retry.
@@ -399,7 +399,7 @@ describe('Work handoff routing', () => {
       await orchestrator.startStoredWorkHandoff(target.id, 'Investigate agent invocation with Smith.', origin)
 
       const input = seen[0]!
-      const rule = input.agent.character.split('[Manor] Routing in this Work thread:')[1]!
+      const rule = input.agent.character.split('[Manor] Routing in this Session thread:')[1]!
       expect(rule).toContain('No tool call, tool discovery, message_agent, or start_work is needed')
       expect(rule).toContain('Available and inactive are different')
       // The routing block is the Work turn's one delegation rule: no chat wrong-agent
@@ -408,7 +408,7 @@ describe('Work handoff routing', () => {
       expect(input.agent.character).not.toContain('write no user-facing text before your last tool call')
       expect(input.dm).toBeUndefined()
       expect((input.mcpServers ?? []).some((server) => server.server.tools.includes('start_work'))).toBe(false)
-      expect(input.agent.character.lastIndexOf('[Manor] Routing in this Work thread:')).toBeGreaterThan(
+      expect(input.agent.character.lastIndexOf('[Manor] Routing in this Session thread:')).toBeGreaterThan(
         input.agent.character.lastIndexOf('[Manor] Also in this workspace:'),
       )
       if (availability === 'available') {
@@ -421,7 +421,7 @@ describe('Work handoff routing', () => {
           type: 'agent_message', agentId: 'smith', text: 'Assignment received.',
         }))
       } else {
-        expect(rule).toContain('You cannot summon another persona from this Work turn')
+        expect(rule).toContain('You cannot summon another persona from this Session turn')
         expect(rule).not.toContain('@Smith')
         expect(seen.map((turn) => turn.agent.id)).toEqual(['marlow'])
       }

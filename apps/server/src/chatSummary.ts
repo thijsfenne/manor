@@ -183,7 +183,7 @@ async function runSummaryTurn(
       `The draft below is ${draft.length} characters. The limit is ${CHAT_SUMMARY_LIMIT}, so it was not stored.`,
       `Rewrite it to about ${CHAT_SUMMARY_TARGET} characters. That removes roughly ${Math.ceil((1 - CHAT_SUMMARY_TARGET / draft.length) * 100)} percent of it, which is whole points and not a few words.`,
       'Return a complete replacement summary, not a patch.',
-      'Cut status that git or Work already holds.',
+      'Cut status that Git or a linked Session already holds.',
       'Keep current decisions, facts, constraints, ownership and open work.',
       '[Oversized draft]',
       draft,

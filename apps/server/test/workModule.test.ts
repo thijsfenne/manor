@@ -341,7 +341,7 @@ describe('WorkModule creation', () => {
     expect(h.started[0]?.text).toBe(input(h.projectId).task)
     expect(await h.store.workHandoffForTarget(ids[0]!)).toMatchObject({ acceptedAt: expect.any(Number) })
     expect(await h.store.loadEvents(ids[0]!)).toEqual([expect.objectContaining({ type: 'user_message', workHandoffId: proposal.workHandoffId })])
-    await expect(h.module.accept('missing')).rejects.toThrow('unknown work handoff')
+    await expect(h.module.accept('missing')).rejects.toThrow('unknown Session handoff')
   })
 
   it('keeps separate proposals from one source turn independent', async () => {
@@ -552,7 +552,7 @@ describe('WorkModule creation', () => {
     await expect(dmSupport.module.useTool(
       { ...context, chatId: dmSupport.source.id },
       input(dmSupport.projectId),
-    )).rejects.toThrow('Chat personas cannot join project work: Smith')
+    )).rejects.toThrow('Chat personas cannot join a Session: Smith')
   })
 })
 

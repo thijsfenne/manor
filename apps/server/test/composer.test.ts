@@ -71,7 +71,7 @@ describe('Single subagent guidance', () => {
       'newest allowed Haiku at high', 'newest allowed Sonnet at high',
       'newest allowed GPT Sol at high', 'Never use it to review or verify',
       'never a built-in agent or task tool', 'A subagent’s result is a claim',
-      'including Single Work', 'one read-only review subagent through delegate_task',
+      'Review only significant code changes in Single Sessions. Judge', 'one read-only review subagent through delegate_task',
       'before reporting Done and before calling goal_reached',
       'If no code changed, skip the review',
       'say it was a fallback', 'Report a blocker',

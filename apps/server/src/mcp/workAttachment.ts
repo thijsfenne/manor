@@ -15,7 +15,7 @@ export function workMcpAttachment(
       command: '',
       args: ['--broker-url', brokerUrl],
       envKeys: [],
-      description: 'Start explicitly requested project work here; this takes priority over in-Chat persona delegation.',
+      description: 'Propose a Session for explicitly requested project work; this takes priority over in-Chat persona delegation.',
       writes: true,
       effectPolicy: 'trusted',
       tools: [WORK_TOOL_NAME],

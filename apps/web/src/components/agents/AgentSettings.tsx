@@ -557,7 +557,7 @@ function AccessPage({ draft, agent, agents, subagents, edit, onOpenSubagents }: 
         )}
         <SwitchRow
           label="Works in Sessions"
-          hint={session ? 'Leads and helps in project work. Has no DM.' : 'Can lead and help in project work.'}
+          hint={session ? 'Leads and helps in Sessions. Has no DM.' : 'Can lead and help in Sessions.'}
           checked={session}
           onChange={(on) => edit(on ? { placement: 'session', isCos: false, pinned: false, railPinned: false } : { placement: 'chat' })}
         />

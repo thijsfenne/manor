@@ -31,7 +31,7 @@ import { INTERVIEW_INSTRUCTIONS_MAX } from '../agentInterview.js'
 import { AGENT_NOTE_LINE_MAX } from '../agentNotes.js'
 
 const ASK_USE =
-  'Use only when an answer materially changes the work; do not use for confirmations or progress updates, except to confirm your restatement before proposing complex Work with start_work, or a new memory card (named in the question) before update_project_file create. Each question gets two to four concrete options; the UI adds a free-form row. Set multi on a question when more than one option may be chosen.'
+  'Use only when an answer materially changes the work; do not use for confirmations or progress updates, except to confirm your restatement before proposing a complex Session with start_work, or a new memory card (named in the question) before update_project_file create. Each question gets two to four concrete options; the UI adds a free-form row. Set multi on a question when more than one option may be chosen.'
 
 /**
  * Where the answer comes back. A driver whose tool calls time out before the user

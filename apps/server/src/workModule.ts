@@ -300,7 +300,7 @@ export class WorkModule {
       throw new Error('This session capability belongs to a turn that is no longer active.')
     }
     if (context.noProposal === true) {
-      throw new Error('This turn did not start from the user\'s message or a brief they handed over, so it cannot propose work. Say what you would propose; the user starts it.')
+      throw new Error('This turn did not start from the user\'s message or a brief they handed over, so it cannot propose a Session. Say what you would propose; the user starts it.')
     }
     const source = await store.getChat(context.chatId)
     if (source === undefined || (source.kind !== 'dm' && source.kind !== 'group' && source.kind !== 'project' && source.kind !== 'browser')) {
@@ -356,7 +356,7 @@ export class WorkModule {
     const home = await store.getProject(HOME_PROJECT_ID)
     const project = threadProject ?? this.resolveProject(input.project, [...await store.listProjects(), ...(home === undefined ? [] : [home])])
     const chatPersonas = supporting.filter((agent) => agent.placement === 'chat')
-    if (chatPersonas.length > 0) throw new Error(`Chat personas cannot join project work: ${names(chatPersonas.map((agent) => agent.name))}.`)
+    if (chatPersonas.length > 0) throw new Error(`Chat personas cannot join a Session: ${names(chatPersonas.map((agent) => agent.name))}.`)
     const allowed = new Set(lead?.mentionAllowlist ?? [])
     const unsummonable = supporting.filter((agent) => !allowed.has(agent.id))
     if (unsummonable.length > 0) {
@@ -486,7 +486,7 @@ export class WorkModule {
     // By id first: callers loop over handoffs, and a scan parses every Session's record.
     const { store } = this.options
     const handoff = await store.getWorkHandoff(reference) ?? await store.workHandoffForTarget(reference)
-    if (handoff === undefined) throw new Error(`unknown work handoff for ${reference}`)
+    if (handoff === undefined) throw new Error(`unknown Session handoff for ${reference}`)
     return handoff
   }
 

@@ -8,7 +8,7 @@ export const WORK_OUTCOME_LIMIT = 600
 
 const outcomeAgent = (runtime: AgentConfig['driver'], model: string): AgentConfig => ({
   id: 'manor-work-outcome',
-  name: 'Work outcome writer',
+  name: 'Session outcome writer',
   color: INFRASTRUCTURE_COLOR,
   character: [
     'Summarize the outcome of completed project work for the Chat that handed it off.',
@@ -25,7 +25,7 @@ const outcomeAgent = (runtime: AgentConfig['driver'], model: string): AgentConfi
   allowedTools: [],
   mcpServers: [],
   memoryScope: false,
-  description: 'Disposable infrastructure for Work report-back.',
+  description: 'Disposable infrastructure for Session report-back.',
   role: '',
   isCos: false,
 })
@@ -44,7 +44,7 @@ export function createWorkOutcomeGenerator(options: {
         const cwd = await options.ensureScratchDir(`work_outcome_${input.chatId}`)
         const event: ThreadEvent = {
           id: 'evt_000001', ts: Date.now(), type: 'user_message', mentions: [],
-          text: `Work title: ${input.title}\n\n[Shared summary and recent transcript]\n${input.context}`,
+          text: `Session title: ${input.title}\n\n[Shared summary and recent transcript]\n${input.context}`,
         }
         const handle = attempt.driver.startTurn({
           agent: outcomeAgent(attempt.runtime, attempt.model),

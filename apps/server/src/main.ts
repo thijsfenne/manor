@@ -492,7 +492,7 @@ async function main(): Promise<void> {
           { driver: createChatSummaryDriver(agents), runtime: 'codex', model: WORK_OUTCOME_FALLBACK_MODEL },
         ]),
         ensureScratchDir: (chatId) => scratch.ensure(chatId),
-        onError: (_error, model) => console.warn(`[manor] Work outcome generation failed on ${model}`),
+        onError: (_error, model) => console.warn(`[manor] Session outcome generation failed on ${model}`),
       })
   const writeCommitMessage = forceMock
     ? undefined

@@ -181,7 +181,7 @@ describe('ManorService', () => {
     expect(await store.loadChatOverrides(target)).toEqual({ __single__: runtime })
     expect(seen).toHaveLength(1)
     expect(seen[0]?.agent).toMatchObject({ id: '__single__', ...runtime, mentionAllowlist: [] })
-    expect(seen[0]?.agent.character).not.toContain('[Manor] Routing in this Work thread:')
+    expect(seen[0]?.agent.character).not.toContain('[Manor] Routing in this Session thread:')
     expect(seen[0]?.agent.character).toContain('accepted Single mode takes precedence over persona assignments in the kickoff')
     expect(seen[0]?.agent.character).toContain('Carry out the substantive task and keep its constraints')
     expect(seen[0]?.agent.character).toContain('Never claim a proposed persona ran or a check passed without evidence')

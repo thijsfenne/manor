@@ -564,11 +564,11 @@ const stallNudge = (): ThreadEvent => ({
 })
 
 export const WORK_HANDOFF_NUDGE =
-  'This explicit named-project handoff is not complete: you answered without creating Work. Call `start_work` once for each requested assignment now, with a distinct stable `assignmentKey`, the project from the request or context, a self-contained problem as the user stated it, the initial implementer in `firstExecutor`, and other requested team members in `supportingPersonas`. Do not research the repo first, do not reply with an @mention, and do not do the work in this Chat.'
+  'This explicit named-project handoff is not complete: you answered without proposing a Session. Call `start_work` once for each requested assignment now, with a distinct stable `assignmentKey`, the project from the request or context, a self-contained problem as the user stated it, the initial implementer in `firstExecutor`, and other requested team members in `supportingPersonas`. Do not research the repo first, do not reply with an @mention, and do not do the work in this Chat.'
 
 /** The retry after the user answered a question this turn: their answer decides, not the nudge. */
 export const WORK_HANDOFF_ANSWERED_NUDGE =
-  'This explicit named-project handoff has no Work proposal yet. If the user confirmed your restatement, call `start_work` now with any correction folded into `task`. If they said it is not quite right without saying what, ask for the correction with `ask_user` first. If they declined, do not call `start_work`; say in one sentence that nothing was proposed.'
+  'This explicit named-project handoff has no Session proposal yet. If the user confirmed your restatement, call `start_work` now with any correction folded into `task`. If they said it is not quite right without saying what, ask for the correction with `ask_user` first. If they declined, do not call `start_work`; say in one sentence that nothing was proposed.'
 
 const workHandoffNudge = (answered: boolean): ThreadEvent => ({
   id: `work_nudge_${randomUUID()}`,

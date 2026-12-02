@@ -518,7 +518,7 @@ describe('project thread sessions', () => {
     await expect(h.work.useTool(thread, { ...base, assignmentKey: 'chat_lead', firstExecutor: 'Sage' }))
       .rejects.toThrow('Sage stays in chat')
     await expect(h.work.useTool(thread, { ...base, assignmentKey: 'chat_support', supportingPersonas: ['Wren', 'Sage'] }))
-      .rejects.toThrow('Chat personas cannot join project work: Sage')
+      .rejects.toThrow('Chat personas cannot join a Session: Sage')
     // Not on the roster, so a persona naming the thread voice gets no member out of it.
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     for (const reference of ['__single__', 'Project thread']) {
@@ -1452,7 +1452,7 @@ describe('sending a follow-up on to a Session', () => {
     const events = (await h.store.loadEvents(h.threadChatId)).length
     await expect(h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_wake', noProposal: true }, {
       assignmentKey: 'export', project: h.projectId, title: 'Export button', task: 'Add an export button.',
-    })).rejects.toThrow('cannot propose work')
+    })).rejects.toThrow('cannot propose a Session')
     expect(await h.store.listWorkHandoffs()).toHaveLength(handoffs)
     expect(h.sent.slice(sent)).toEqual([])
     expect(await h.store.loadEvents(h.threadChatId)).toHaveLength(events)

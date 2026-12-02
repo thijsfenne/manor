@@ -778,7 +778,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     finalizeWorkHandoff(handoffId, workChatId, note) {
       const handoff = workHandoffs.get(handoffId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff ${handoffId}`)
+        throw new Error(`unknown Session handoff ${handoffId}`)
       if (handoff.version > 0)
         return { ...handoff }
       if (workChatId !== null && !chats.has(workChatId))
@@ -798,7 +798,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     transitionWorkHandoff(handoffId, transition, note) {
       const handoff = workHandoffs.get(handoffId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff ${handoffId}`)
+        throw new Error(`unknown Session handoff ${handoffId}`)
       if (handoff.state === transition.state)
         return { ...handoff }
       const sourceEvents = chats.has(handoff.sourceChatId) ? events.tail(handoff.sourceChatId) : undefined
@@ -816,7 +816,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     linkWorkHandoff(handoffId, link, note) {
       const handoff = workHandoffs.get(handoffId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff ${handoffId}`)
+        throw new Error(`unknown Session handoff ${handoffId}`)
       const saved: WorkHandoff = { ...handoff, ...link, version: note === undefined ? handoff.version : handoff.version + 1 }
       if (note !== undefined) {
         const sourceEvents = chats.has(handoff.sourceChatId) ? events.tail(handoff.sourceChatId) : undefined
@@ -839,9 +839,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         throw new Error(`unknown chat ${chatId}`)
       const handoff = workHandoffs.get(handoffId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff ${handoffId}`)
+        throw new Error(`unknown Session handoff ${handoffId}`)
       if (handoff.workChatId !== chatId)
-        throw new Error(`work handoff ${handoffId} does not target ${chatId}`)
+        throw new Error(`Session handoff ${handoffId} does not target ${chatId}`)
       if (chat.archivedAt !== null)
         return { ...handoff }
       const held = handoff.goalCompletion
@@ -892,7 +892,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     materializeWorkHandoff(handoffId, runtime, edit, attachments) {
       const held = workHandoffs.get(handoffId)
-      if (held === undefined) throw new Error(`unknown work handoff ${handoffId}`)
+      if (held === undefined) throw new Error(`unknown Session handoff ${handoffId}`)
       const handoff = edit === undefined || held.workChatId !== null ? held : { ...held, task: edit }
       if (handoff.supersededById !== undefined) throw new Error(SUPERSEDED_PROPOSAL)
       if (handoff.state !== 'active') throw new Error('This session is no longer awaiting acceptance.')
@@ -939,7 +939,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     acceptWorkHandoff(workChatId, startBranches) {
       const handoff = [...workHandoffs.values()].find((row) => row.workChatId === workChatId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff for ${workChatId}`)
+        throw new Error(`unknown Session handoff for ${workChatId}`)
       if (handoff.acceptedAt !== null)
         return { ...handoff }
       const saved: WorkHandoff = { ...handoff, acceptedAt: Date.now(), ...(startBranches === undefined || startBranches.length === 0 ? {} : { startBranches }) }
@@ -949,9 +949,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     reachWorkGoal(handoffId, note, evidence = [], changedFiles) {
       const handoff = workHandoffs.get(handoffId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff ${handoffId}`)
+        throw new Error(`unknown Session handoff ${handoffId}`)
       if (handoff.workChatId === null)
-        throw new Error(`work handoff ${handoffId} has no Work chat`)
+        throw new Error(`Session handoff ${handoffId} has no Session chat`)
       if (handoff.goalReachedAt !== undefined)
         return undefined
       const saved: WorkHandoff = { ...handoff, goalReachedAt: Date.now(),
@@ -1007,7 +1007,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     confirmWorkGoal(handoffId, version, completion, request, confirmRequest) {
       const handoff = workHandoffs.get(handoffId)
       if (handoff === undefined)
-        throw new Error(`unknown work handoff ${handoffId}`)
+        throw new Error(`unknown Session handoff ${handoffId}`)
       if (handoff.goalReport !== undefined && handoff.version !== version)
         throw new Error('This result has changed. Read the current result before confirming it.')
       if (handoff.goalConfirmedAt !== undefined)
