@@ -1,6 +1,6 @@
 import type { Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { NO_OPEN_THREAD_BUNDLES, feedIndexOf, openThreadBundleAt, threadBundleOpenItems, threadBundleView, fileWriteGroups, forwardedLine, projectThreadFeed, setThreadBundleOpen, threadBundleOpen, threadStretch, threadQuestionAdvice, projectWorkHandoffs, rowsOf, threadSpacing, threadWorkCard, workCardStatus, type Row, type WorkHandoffRow } from './transcriptState'
+import { NO_OPEN_THREAD_BUNDLES, feedIndexOf, openThreadBundleAt, threadBundleOpenItems, threadBundleView, fileWriteGroups, followUpLine, forwardedLine, projectThreadFeed, setThreadBundleOpen, threadBundleOpen, threadStretch, threadQuestionAdvice, projectWorkHandoffs, rowsOf, threadSpacing, threadWorkCard, workCardStatus, type Row, type WorkHandoffRow } from './transcriptState'
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
@@ -321,6 +321,25 @@ describe('project thread selectors', () => {
     const changed: ThreadEvent = { id: 'c', ts: 3, type: 'system_note', kind: 'info', text: 'Changed to: Square', sessionAnswer: { sessionChatId: 'session', requestId: 'r1', answers: { corners: 'Square' }, by: 'user' } }
     expect([...changeableAnswers([asked, fromThread])]).toEqual([['a', { sessionChatId: 'session', requestId: 'r1', agentId: 'wren', title: 'Corners', questions, answers: { corners: 'Round' } }]])
     expect(changeableAnswers([asked, fromThread, changed]).size).toBe(0)
+  })
+})
+
+describe('a DM follow-up for a running Session', () => {
+  const note: Row = { kind: 'event', key: 'n1', event: { id: 'n1', ts: 1, type: 'system_note', kind: 'info', text: 'Wacht.', workHandoffId: 'follow', workHandoffVersion: 1, workHandoffPhase: 'created' } }
+  const card = (follow: WorkHandoff): WorkHandoffRow => {
+    const [row] = projectWorkHandoffs([note], [follow], [chat('thread'), { ...chat('session'), title: 'Export button, renamed' }], [project], [])
+    if (row?.kind !== 'work_handoff') throw new Error('no card')
+    return row
+  }
+  const follow = handoff('follow', { sourceChatId: 'dm', acceptedAt: null, followUp: { sessionChatId: 'session', title: 'Export button' } })
+
+  it('names the Session it goes to while it waits, and reads as sent, not deleted, once it went there', () => {
+    const pending = card(follow)
+    expect(pending).toMatchObject({ status: 'Working', acceptedAt: null, followUp: { sessionChatId: 'session', title: 'Export button, renamed', sent: false } })
+    expect(followUpLine(pending.followUp!)).toBe('Follow-up for Session “Export button, renamed”')
+    const sent = card({ ...follow, state: 'settled', acceptedAt: 3, followUp: { sessionChatId: 'session', title: 'Export button', sentAt: 3 } })
+    expect(sent.status).toBe('Settled')
+    expect(followUpLine(sent.followUp!)).toBe('Sent to Session “Export button, renamed”')
   })
 })
 

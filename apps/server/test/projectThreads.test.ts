@@ -62,6 +62,8 @@ async function harness(roster: readonly AgentConfig[] = agents) {
       noteProposal: (handoff) => threads.noteProposal(handoff),
       completeSessionStatus: (chatId) => threads.completeSessionStatus(chatId),
       assertSessionStatusWritable: (chatId) => threads.assertSessionStatusWritable(chatId),
+      followUpTarget: (projectId, reference) => threads.followUpTarget(projectId, reference),
+      sendFollowUp: (handoff, text, attachments) => threads.sendFollowUp(handoff, text, attachments),
     },
   })
   const threadOptions: ConstructorParameters<typeof ProjectThreads>[0] = {
@@ -1459,6 +1461,111 @@ describe('sending a follow-up on to a Session', () => {
     // The user's own turn still proposes.
     await h.propose('export')
     expect(await h.store.listWorkHandoffs()).toHaveLength(handoffs + 1)
+  })
+})
+
+describe('DM follow-ups for a running Session', () => {
+  /** Sage's follow-up for the thread's Session, proposed from a DM with a screenshot the user sent there. */
+  async function proposeFollowUp(h: Awaited<ReturnType<typeof harness>>, session = 'Export button') {
+    const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const shot = await h.store.appendEvent(dm.id, { type: 'user_message', text: 'Het label loopt nog over.', mentions: [], images: [{ name: 'screen.png', dataUrl: PNG }] })
+    const result = await h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${session}` }, {
+      assignmentKey: 'label', project: h.projectId, title: 'Keep the label on one line', task: 'The export label wraps; keep it on one line.',
+      session, attachments: [`/tmp/scratch/attachments/${shot.id}-0.png`],
+    })
+    const card = (await h.store.listWorkHandoffs()).find((row) => row.sourceChatId === dm.id)!
+    return { dm, result, card }
+  }
+  const sessionsStarted = async (h: Awaited<ReturnType<typeof harness>>) =>
+    (await h.store.listWorkHandoffs()).filter((row) => row.workChatId !== null).length
+
+  it('sends an accepted follow-up into the running Session with its screenshot, and starts no Session', async () => {
+    const h = await harness()
+    const session = await threadSession(h)
+    const sessions = await sessionsStarted(h)
+    const { dm, result, card } = await proposeFollowUp(h)
+    expect(result).toMatchObject({ followUpFor: 'Export button', workChatId: null })
+    expect(result).not.toHaveProperty('followUp')
+    expect(card.followUp).toEqual({ sessionChatId: session, title: 'Export button' })
+    expect((await notes(h, dm.id)).at(-1)?.text).toBe('Follow-up “Keep the label on one line” for the Session “Export button” awaits acceptance in Manor.')
+    // The card waits: nothing reaches the Session before the user's Accept.
+    expect(h.queued).toEqual([])
+
+    expect(await h.work.accept(card.id, { mode: 'single' })).toBe(session)
+    const threadNote = (await notes(h, h.threadChatId)).at(-1)!
+    expect(threadNote.text).toBe('Sage\'s follow-up “Keep the label on one line”, approved by the user in a DM, went to “Export button”.')
+    expect(h.queued).toEqual([{ chatId: session, message: {
+      text: 'The export label wraps; keep it on one line.',
+      forwardedFrom: { threadChatId: h.threadChatId, eventId: threadNote.id },
+      images: [{ name: 'screen.png', dataUrl: PNG }],
+    } }])
+    // Same Session: no new handoff target, no kickoff, no brief for the thread.
+    expect(await sessionsStarted(h)).toBe(sessions)
+    expect(h.started).toHaveLength(1)
+    expect(h.wakes.filter((wake) => wake.origin.reason === 'brief')).toEqual([])
+    const sent = (await h.store.getWorkHandoff(card.id))!
+    expect(sent).toMatchObject({ state: 'settled', result: 'Sent to “Export button”.', workChatId: null })
+    expect(sent.acceptedAt).not.toBeNull()
+    expect(sent.followUp?.sentAt).toBeDefined()
+    // A retried Accept answers with the Session and sends nothing again.
+    expect(await h.work.accept(card.id, { mode: 'single' })).toBe(session)
+    expect(h.queued).toHaveLength(1)
+  })
+
+  it('makes a follow-up for an ended Session a normal new-Session proposal, at the call or at Accept', async () => {
+    // Settled before the call: the card proposes a new Session and the author is told.
+    const settled = await harness()
+    const closed = await threadSession(settled)
+    await settled.work.setSettled(closed, true)
+    const early = await proposeFollowUp(settled)
+    expect(early.card.followUp).toBeUndefined()
+    expect(early.result).toMatchObject({ followUp: expect.stringContaining('has already ended, so this card proposes a new Session') })
+    // Accept then does what any DM brief for this project does: hand it to the thread.
+    expect(await settled.work.accept(early.card.id, { mode: 'single' })).toBe(settled.threadChatId)
+    expect(settled.wakes.at(-1)?.origin.reason).toBe('brief')
+    expect(await wakeText(settled.wakes.at(-1))).toContain('Pass no firstExecutor')
+    expect(settled.queued).toEqual([])
+
+    // Archived Sessions no longer exist for a follow-up either.
+    const archived = await harness()
+    await archived.store.setChatArchived(await threadSession(archived), true)
+    expect((await proposeFollowUp(archived)).result).toMatchObject({ followUp: expect.stringContaining('no longer exists') })
+
+    // Settled between the card and the Accept: nothing is sent, and the card stands as a new-Session proposal.
+    const h = await harness()
+    const session = await threadSession(h)
+    const { card } = await proposeFollowUp(h)
+    expect(card.followUp?.sessionChatId).toBe(session)
+    await h.work.setSettled(session, true)
+    await expect(h.work.accept(card.id, { mode: 'single' })).rejects.toThrow('“Export button” has ended, so nothing was sent. This card now proposes a new Session instead.')
+    expect(h.queued).toEqual([])
+    const fallen = (await h.store.getWorkHandoff(card.id))!
+    expect(fallen).toMatchObject({ state: 'active', acceptedAt: null, workChatId: null })
+    expect(fallen.followUp).toBeUndefined()
+    expect(await h.work.accept(card.id, { mode: 'single' })).toBe(h.threadChatId)
+    expect(h.wakes.at(-1)?.origin.reason).toBe('brief')
+    expect((await h.store.getChat(session))?.settledAt).not.toBeNull()
+  })
+
+  it('delivers nothing before Accept or after Reject, and refuses a Session it cannot name', async () => {
+    const h = await harness()
+    await threadSession(h)
+    const { card } = await proposeFollowUp(h)
+    expect(h.queued).toEqual([])
+    await h.work.reject(card.id)
+    expect(h.queued).toEqual([])
+    expect((await h.store.getWorkHandoff(card.id))).toMatchObject({ state: 'settled', acceptedAt: null, result: 'Rejected before work started.' })
+    expect((await h.store.getWorkHandoff(card.id))?.followUp?.sentAt).toBeUndefined()
+    await expect(h.work.accept(card.id, { mode: 'single' })).rejects.toThrow('no longer awaiting acceptance')
+    expect(h.queued).toEqual([])
+
+    // An unknown name is refused with the open Sessions, so the persona can pick one or leave session out.
+    await expect(proposeFollowUp(h, 'Import button')).rejects.toThrow('No Session of Manor matches "Import button". Its open Sessions: "Export button"')
+    // The thread has its own route for follow-ups.
+    await expect(h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_follow' }, {
+      assignmentKey: 'label', project: h.projectId, title: 'Label', task: 'Keep it on one line.', session: 'Export button',
+    })).rejects.toThrow('send_to_session')
+    expect(h.queued).toEqual([])
   })
 })
 

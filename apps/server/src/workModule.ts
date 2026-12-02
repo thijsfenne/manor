@@ -12,7 +12,7 @@ import { MergeLanes, committedTips, mergeSession, troubleText, type MergeOutcome
 import type { GenerateWorkOutcome } from './workOutcome.js'
 import { proposedRuntime, type WorkToolContext, type WorkToolInput } from './workTool.js'
 import { goalReviewBlock, sessionChangedFiles } from './goalReview.js'
-import { loadHandoffAttachments, resolveHandoffAttachments } from './handoffAttachments.js'
+import { loadHandoffAttachments, resolveHandoffAttachments, type HandoffAttachmentContent } from './handoffAttachments.js'
 import { SessionGitError, commitFiles, commitPatch, fallbackCommitMessage } from './sessionGit.js'
 import type { WriteCommitMessage } from './commitMessage.js'
 
@@ -33,6 +33,10 @@ export interface WorkProjectThreads {
   completeSessionStatus(sessionChatId: string): Promise<void>
   /** Refuses a pinned or unavailable Notes file before the confirmation is stored. */
   assertSessionStatusWritable(sessionChatId: string): Promise<void>
+  /** The open thread Session a follow-up names, or why it becomes a new-Session proposal; refuses an unknown name. */
+  followUpTarget(projectId: string, reference: string): Promise<{ sessionChatId: string; title: string } | { fallback: string }>
+  /** Sends an accepted follow-up into its Session through the thread; false when that Session has ended. */
+  sendFollowUp(handoff: WorkHandoff, text: string, attachments: HandoffAttachmentContent): Promise<boolean>
 }
 
 interface WorkRuntime {
@@ -338,6 +342,16 @@ export class WorkModule {
       : undefined
     const requested = (defaultLead === undefined ? named.map((reference) => this.resolveAgent(reference)) : [defaultLead])
       .filter((agent, index, all) => agent.id !== author.id && all.findIndex((candidate) => candidate.id === agent.id) === index)
+    // The home room is a destination too, by its id or its name; no list holds it.
+    const home = await store.getProject(HOME_PROJECT_ID)
+    const project = threadProject ?? this.resolveProject(input.project, [...await store.listProjects(), ...(home === undefined ? [] : [home])])
+    // A follow-up goes to a Session the project's thread runs (2026-12-02). The persona decides
+    // that it is one; an ended Session leaves a normal proposal, an unknown name is refused.
+    if (input.session !== undefined && threadAuthor) throw new Error('A project thread sends a follow-up with send_to_session, not start_work.')
+    const target = input.session === undefined ? undefined
+      : await this.options.projectThreads?.followUpTarget(project.id, input.session) ?? { fallback: 'project threads are unavailable here' }
+    const followUp = target !== undefined && 'sessionChatId' in target ? target : undefined
+
     let lead: HandoffAuthor | undefined = author
     let supporting = requested
     if (author.placement === 'chat') {
@@ -345,16 +359,13 @@ export class WorkModule {
       if (leadIndex >= 0) {
         lead = requested[leadIndex]!
         supporting = requested.filter((_, index) => index !== leadIndex)
-      } else if (threadAuthor && requested.length === 0) {
+      } else if ((threadAuthor || input.session !== undefined) && requested.length === 0) {
+        // A follow-up runs in its Session, and one that fell back goes to the thread, which picks the lead.
         lead = undefined
       } else {
         throw new Error(`${author.name} stays in chat. Name a Session persona as firstExecutor to lead this assignment.`)
       }
     }
-
-    // The home room is a destination too, by its id or its name; no list holds it.
-    const home = await store.getProject(HOME_PROJECT_ID)
-    const project = threadProject ?? this.resolveProject(input.project, [...await store.listProjects(), ...(home === undefined ? [] : [home])])
     const chatPersonas = supporting.filter((agent) => agent.placement === 'chat')
     if (chatPersonas.length > 0) throw new Error(`Chat personas cannot join a Session: ${names(chatPersonas.map((agent) => agent.name))}.`)
     const allowed = new Set(lead?.mentionAllowlist ?? [])
@@ -394,6 +405,7 @@ export class WorkModule {
         ...(revision > 1 ? { revision } : {}),
         ...(runtimeProposal === undefined ? {} : { proposedRuntime: runtimeProposal }),
         ...(attachments.length === 0 ? {} : { attachments }),
+        ...(followUp === undefined ? {} : { followUp }),
       })
       if (reservation.handoff.state === 'deleted') return { saved: reservation.handoff, reused: true, unpublished: false, replaced: false }
       let saved = reservation.handoff
@@ -407,7 +419,9 @@ export class WorkModule {
           kind: 'info',
           // No persona here: this line is stored before the mode is chosen, and Single runs
           // without one. The card names the lead while Multiple is on offer or running.
-          text: `Session “${title}”${label} awaits acceptance in ${project.name}.`,
+          text: saved.followUp === undefined
+            ? `Session “${title}”${label} awaits acceptance in ${project.name}.`
+            : `Follow-up “${title}”${label} for the Session “${saved.followUp.title}” awaits acceptance in ${project.name}.`,
           workHandoffId: saved.id,
           workHandoffPhase: 'created',
         })
@@ -450,7 +464,11 @@ export class WorkModule {
       if (event !== undefined) this.options.broadcast({ type: 'event', chatId: saved.sourceChatId, event })
     }
     const replaced = (await store.listWorkHandoffs()).filter((row) => row.supersededById === saved.id)
-    return this.toolResult(saved, created.reused, replaced.at(-1)?.id)
+    const result = this.toolResult(saved, created.reused, replaced.at(-1)?.id)
+    // Said to the author, so a follow-up that became a new Session is never a silent switch.
+    return target !== undefined && 'fallback' in target
+      ? { ...result, followUp: `Not a follow-up: ${target.fallback}, so this card proposes a new Session. Tell the user so in one sentence.` }
+      : result
   }
 
   /** The attachments of the forwarded brief a `brief-<id>` card is made for, in the same project. */
@@ -502,6 +520,8 @@ export class WorkModule {
       const { store } = this.options
       let handoff = await this.handoffFor(held.id)
       if (handoff.supersededById !== undefined) await this.refuseSuperseded()
+      // A follow-up already sent answers with its Session.
+      if (handoff.followUp?.sentAt !== undefined) return handoff.followUp.sessionChatId
       // A brief already handed to its project thread answers with that thread.
       if (handoff.forwardedAt !== undefined) {
         const project = await store.getProject(handoff.projectId)
@@ -514,6 +534,7 @@ export class WorkModule {
       const awaiting = handoff.acceptedAt === null && handoff.workChatId === null && handoff.state === 'active'
       // Read from their source chat before anything moves, so a missing one refuses this Accept.
       const attachments = awaiting ? await loadHandoffAttachments(store, handoff.attachments ?? []) : undefined
+      if (awaiting && handoff.followUp !== undefined && attachments !== undefined) return this.sendFollowUp(handoff, edit, attachments)
       // The thread receives the prompt the user approved, their edit included. Its card is
       // always Single, so the mode does not travel.
       if (awaiting &&
@@ -620,6 +641,38 @@ export class WorkModule {
       if (!this.starting.has(handoff.id)) await this.options.broadcastDirectory().catch(() => undefined)
       return chatId
     })
+  }
+
+  /**
+   * Accept on a follow-up card: its task, or the user's edit of it, goes into the Session it
+   * names, with its attachments, and no Session starts. A Session that ended since the card
+   * was proposed gets nothing: the card drops its target and stands as a new-Session
+   * proposal for a second Accept, and this one refuses with why.
+   */
+  private async sendFollowUp(handoff: WorkHandoff, edit: string | undefined, attachments: HandoffAttachmentContent): Promise<string> {
+    const { store } = this.options
+    const target = handoff.followUp!
+    const text = edit ?? handoff.task ?? handoff.title
+    if (await this.options.projectThreads?.sendFollowUp(handoff, text, attachments) !== true) {
+      const saved = await store.linkWorkHandoff(handoff.id, { followUp: undefined }, {
+        type: 'system_note', kind: 'info',
+        text: `Session “${handoff.title}” awaits acceptance in ${handoff.projectName}; “${target.title}” had ended before its follow-up was sent.`,
+        workHandoffId: handoff.id,
+      })
+      await this.broadcastReceipt(saved).catch(() => undefined)
+      await this.options.broadcastDirectory().catch(() => undefined)
+      throw new Error(`“${target.title}” has ended, so nothing was sent. This card now proposes a new Session instead.`)
+    }
+    const now = Date.now()
+    const saved = await store.transitionWorkHandoff(handoff.id, {
+      state: 'settled', result: `Sent to “${target.title}”.`, resultAt: now, acceptedAt: now, followUp: { ...target, sentAt: now },
+    }, {
+      type: 'system_note', kind: 'info', text: `Follow-up “${handoff.title}” was sent to the Session “${target.title}”.`,
+      workHandoffId: handoff.id, workHandoffPhase: 'settled',
+    })
+    await this.broadcastReceipt(saved).catch(() => undefined)
+    await this.options.broadcastDirectory().catch(() => undefined)
+    return target.sessionChatId
   }
 
   async reject(handoffId: string): Promise<void> {
@@ -1660,6 +1713,7 @@ export class WorkModule {
       startingTeam: handoff.supportingAgentNames,
       ...(handoff.proposedRuntime === undefined ? {} : { proposedRuntime: handoff.proposedRuntime }),
       ...(handoff.attachments === undefined ? {} : { attachments: handoff.attachments.map((attachment) => attachment.name) }),
+      ...(handoff.followUp === undefined ? {} : { followUpFor: handoff.followUp.title }),
       reused,
     }
   }

@@ -758,6 +758,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         supportingAgentNames: [...draft.supportingAgentNames],
         ...(draft.proposedRuntime === undefined ? {} : { proposedRuntime: draft.proposedRuntime }),
         ...(draft.attachments === undefined || draft.attachments.length === 0 ? {} : { attachments: [...draft.attachments] }),
+        ...(draft.followUp === undefined ? {} : { followUp: { ...draft.followUp } }),
         state: 'active',
         result: null,
         resultAt: null,

@@ -102,16 +102,19 @@ function ProposalRow({ row, agents, onAccept, onReject, onReveal }: {
   onReveal: (rowKey: string) => void
 }) {
   const proposal = useWorkProposal(row, agents)
+  const followUp = row.followUp
+  const action = followUp === undefined ? 'Accept' : 'Send to Session'
   return (
     <DecisionRow
-      kind="Proposal"
+      kind={followUp === undefined ? 'Proposal' : 'Follow-up'}
       row={row}
       error={proposal.error}
+      {...(followUp === undefined ? {} : { extra: `to “${followUp.title}”` })}
       onReveal={onReveal}
       secondary={{ label: 'Reject', disabled: proposal.accepting, onClick: () => onReject(row.handoffId) }}
       primary={{
-        label: proposal.accepting ? 'Accepting…' : 'Accept',
-        action: 'Accept',
+        label: proposal.accepting ? (followUp === undefined ? 'Accepting…' : 'Sending…') : action,
+        action,
         disabled: proposal.accepting,
         onClick: () => void acceptWorkProposal(row, agents, onAccept),
       }}
@@ -198,10 +201,10 @@ interface RowAction {
 }
 
 function DecisionRow({ kind, row, error, extra, onReveal, secondary, primary }: {
-  kind: 'Proposal' | 'Ready'
+  kind: 'Proposal' | 'Follow-up' | 'Ready'
   row: WorkHandoffRow
   error: string | null
-  /** The one case a row says more: Confirm would commit less than the diff shows. */
+  /** Where the decision lands when the title cannot say it: the Session a follow-up goes to, or the files Confirm leaves out. */
   extra?: string
   onReveal: (rowKey: string) => void
   secondary: RowAction
@@ -237,7 +240,7 @@ function DecisionRow({ kind, row, error, extra, onReveal, secondary, primary }: 
         size="compact"
         variant="primary"
         disabled={primary.disabled}
-        aria-label={`${primary.action} ${row.title}`}
+        aria-label={`${primary.action} ${row.title}${extra === undefined ? '' : ` ${extra}`}`}
         {...(primary.title === undefined ? {} : { title: primary.title })}
         onClick={primary.onClick}
         className="shrink-0"

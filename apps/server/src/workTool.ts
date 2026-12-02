@@ -19,6 +19,8 @@ export const WorkToolInputSchema = z.object({
   runtimeReason: z.string().trim().min(1).max(120).optional(),
   // Images and files from this conversation the Session needs (2026-10-14).
   attachments: z.array(z.string().trim().min(1).max(1_000)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+  // A follow-up for a Session the project's thread runs, by its title or id (2026-12-02).
+  session: z.string().trim().min(1).max(200).optional(),
 }).strict()
 export type WorkToolInput = z.infer<typeof WorkToolInputSchema>
 

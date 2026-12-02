@@ -924,6 +924,11 @@ export interface WorkHandoffRow {
    * the session the thread started and opens the thread, where Confirm lives.
    */
   forwarded?: { threadChatId: string | null; phase: 'starting' | 'working' | 'ready' | 'confirmed'; nothingToCommit?: true }
+  /**
+   * A follow-up for a Session the project thread already runs (2026-12-02): Accept sends it
+   * into that Session and starts none. Once sent, the card is one line that opens it.
+   */
+  followUp?: { sessionChatId: string; title: string; sent: boolean }
 }
 
 /**
@@ -1493,6 +1498,11 @@ export function threadSpacing(row: Row, previous: Row | undefined): 'group' | 'b
   return previous.kind === 'turn' && row.kind !== 'turn' ? 'beat' : undefined
 }
 
+/** What a follow-up card says about its Session, before and after it went there. */
+export function followUpLine(followUp: NonNullable<WorkHandoffRow['followUp']>): string {
+  return followUp.sent ? `Sent to Session “${followUp.title}”` : `Follow-up for Session “${followUp.title}”`
+}
+
 /** The one line a forwarded brief's card reads in its DM. */
 export function forwardedLine(row: Pick<WorkHandoffRow, 'projectName' | 'forwarded' | 'status' | 'session'>): string {
   const phase = row.forwarded?.phase
@@ -1728,7 +1738,8 @@ function workHandoffRow(
     return { id: agentId, name: agent?.name ?? handoff.supportingAgentNames[index] ?? agentId }
   })
   const status =
-    handoff.state === 'deleted' || (target === undefined && (handoff.workChatId !== null || handoff.acceptedAt !== null))
+    // A sent follow-up was accepted into another Session and has no target of its own.
+    handoff.state === 'deleted' || (target === undefined && handoff.followUp?.sentAt === undefined && (handoff.workChatId !== null || handoff.acceptedAt !== null))
       ? 'Deleted'
       : target !== undefined && target.archivedAt !== null
         ? 'Archived'
@@ -1780,6 +1791,11 @@ function workHandoffRow(
     ...(target?.singleOverride?.model === undefined ? {} : { singleModel: target.singleOverride.model }),
     worktreeAvailable: ((checkoutStatus[target?.id ?? handoff.projectId] ?? checkoutStatus[handoff.projectId])?.gitRoots.some((root) => project?.repoPaths.includes(root)) ?? false),
     worktreeBranch: target?.checkout.mode === 'worktree' ? target.checkout.branch : null,
+    ...(handoff.followUp === undefined ? {} : { followUp: {
+      sessionChatId: handoff.followUp.sessionChatId,
+      title: chatById.get(handoff.followUp.sessionChatId)?.title ?? handoff.followUp.title,
+      sent: handoff.followUp.sentAt !== undefined,
+    } }),
   }
 }
 

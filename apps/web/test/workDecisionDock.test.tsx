@@ -49,3 +49,19 @@ describe('the bar in a Session', () => {
     expect(markup).toBe('')
   })
 })
+
+describe('a follow-up for a running Session', () => {
+  it('names the Session it goes to and sends instead of accepting', () => {
+    const followUp: WorkHandoffRow = {
+      ...ready, key: 'work:h2', handoffId: 'h2', workChatId: null, title: 'Shorter export label', status: 'Working',
+      session: 'proposed', acceptedAt: null, report: undefined, followUp: { sessionChatId: 'w1', title: 'Export button', sent: false },
+    }
+    const markup = renderToStaticMarkup(
+      <WorkDecisionDock rows={[followUp]} inView={new Set()} agents={[]} onAcceptProposal={() => undefined} onRejectProposal={() => undefined}
+        resultActions={actions} onReveal={() => undefined} />)
+    expect(markup).toContain('>Follow-up</span>')
+    expect(markup).toContain('>to “Export button”</span>')
+    expect(markup).toContain('aria-label="Send to Session Shorter export label to “Export button”"')
+    expect(markup).not.toContain('>Accept<')
+  })
+})

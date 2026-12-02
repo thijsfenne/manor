@@ -650,3 +650,34 @@ describe('a DM brief forwarded to its project thread', () => {
     expect(press(forwarded(null))).toEqual(['thread'])
   })
 })
+
+describe('a DM follow-up for a running Session', () => {
+  const followUp = (sent: boolean): WorkHandoffRow => ({
+    ...card(sent ? 'Settled' : 'Working'), threadBound: true, task: 'Keep the label on one line.',
+    ...(sent ? { acceptedAt: 3 } : {}), followUp: { sessionChatId: 'session', title: 'Export button', sent },
+  })
+
+  it('names the Session on the card and sends to it, without a runtime, mode or worktree to pick', () => {
+    const markup = renderToStaticMarkup(
+      <WorkHandoffCard row={followUp(false)} agents={[]} identityAgents={[sage]} onReveal={() => undefined} onAccept={() => undefined} onReject={() => undefined} />)
+    expect(markup).toContain('Follow-up for Session “Export button”')
+    expect(markup).toContain('Send to Session')
+    expect(markup).toContain('Reject')
+    expect(markup).toContain('Edit prompt')
+    expect(markup).not.toContain('Worktree')
+    expect(markup).not.toContain(modelLabel(NEW_SINGLE_CHAT_DEFAULT.driver, NEW_SINGLE_CHAT_DEFAULT.model))
+    expect(markup).not.toContain('>Accept<')
+  })
+
+  it('folds to one line once sent, which opens that Session', () => {
+    const opened: string[] = []
+    let tree!: ReactTestRenderer
+    act(() => {
+      tree = create(<WorkHandoffCard row={followUp(true)} agents={[]} identityAgents={[sage]} onReveal={() => undefined} onOpenThread={(chatId) => opened.push(chatId)} />)
+    })
+    const line = tree.root.find((node) => node.type === 'button')
+    expect(line.props['aria-label']).toBe('Keep DM browser tabs: Sent to Session “Export button”')
+    act(() => { line.props.onClick() })
+    expect(opened).toEqual(['session'])
+  })
+})

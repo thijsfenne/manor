@@ -3913,6 +3913,11 @@ export const WorkHandoffSchema = z.object({
     checkout: CheckoutRequestSchema.optional(),
   }).optional(),
   threadHandoffId: z.string().optional(),
+  // A chat persona's follow-up for a Session its project thread already runs (2026-12-02).
+  // Accept sends the task and attachments into that Session as the user's message through
+  // the thread, and creates no Session; `sentAt` stamps that delivery. When the Session
+  // has ended by then, Accept drops this field and the card stands as a new-Session proposal.
+  followUp: z.object({ sessionChatId: z.string(), title: z.string().max(200), sentAt: z.number().optional() }).optional(),
 })
 export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
 

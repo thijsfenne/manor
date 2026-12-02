@@ -35,7 +35,7 @@ import {
   userInputAnswerLines,
   userInputAnswerText,
 } from '@manor/contracts'
-import { attachmentFields, loadHandoffAttachments } from './handoffAttachments.js'
+import { attachmentFields, loadHandoffAttachments, type HandoffAttachmentContent } from './handoffAttachments.js'
 import { answersMatch } from './interactionBroker.js'
 import type { UserInputContext } from './interactionCapability.js'
 import { dehydrateNotes, diskNote, hydrateNotes, shortNoteId } from './noteMarkers.js'
@@ -236,6 +236,10 @@ export async function threadSessions(store: Store, threadChatId: string): Promis
   }
   return sessions.sort((a, b) => b.chat.lastMessageAt - a.chat.lastMessageAt)
 }
+
+/** A Session that still takes a follow-up from a DM: not settled, archived or confirmed. */
+const followUpOpen = ({ chat, handoff }: ThreadSession): boolean =>
+  chat.settledAt === null && chat.archivedAt === null && handoff.state === 'active' && handoff.goalConfirmedAt === undefined
 
 /** How many Sessions a thread turn is shown; older ones are still reachable by id or title. */
 const SESSIONS_LISTED = 12
@@ -769,6 +773,63 @@ export class ProjectThreads {
     } finally {
       this.forwarding.delete(key)
     }
+  }
+
+  /**
+   * The Session a chat persona's `start_work` names as a follow-up target, among those this
+   * project's thread started. A name that fits none is refused with the open ones, so the
+   * persona can correct the call; one that has ended, or a project without a live thread,
+   * answers why the card becomes a normal new-Session proposal instead.
+   */
+  async followUpTarget(projectId: string, reference: string): Promise<{ sessionChatId: string; title: string } | { fallback: string }> {
+    const project = await this.options.store.getProject(projectId)
+    const threadChatId = await this.liveThread(project)
+    if (project === undefined || threadChatId === undefined) return { fallback: `${project?.name ?? 'This project'} has no project thread to send a follow-up through` }
+    const wanted = normalize(reference)
+    const fits = (handoff: WorkHandoff) => handoff.workChatId === reference || normalize(handoff.title) === wanted
+    const sessions = await threadSessions(this.options.store, threadChatId)
+    const named = sessions.filter(({ chat, handoff }) => chat.id === reference || normalize(handoff.title) === wanted)
+    if (named.length > 1) throw new Error(`Several Sessions are called ${JSON.stringify(reference)}. Pass the id of the one you mean.`)
+    const target = named[0]
+    if (target === undefined) {
+      // Started by this thread once, and archived or deleted since.
+      const gone = (await this.options.store.listWorkHandoffs()).some((handoff) =>
+        handoff.sourceChatId === threadChatId && handoff.acceptedAt !== null && fits(handoff))
+      if (gone) return { fallback: `the Session ${JSON.stringify(reference)} no longer exists` }
+      const open = sessions.filter(followUpOpen).slice(0, SESSIONS_LISTED).map(({ chat, handoff }) => `${JSON.stringify(handoff.title)} (${chat.id})`).join(', ')
+      throw new Error(`No Session of ${project.name} matches ${JSON.stringify(reference)}. Its open Sessions: ${open || 'none'}. Name one of them, or leave session out to propose a new Session.`)
+    }
+    if (!followUpOpen(target)) return { fallback: `the Session “${target.handoff.title}” has already ended` }
+    return { sessionChatId: target.chat.id, title: target.handoff.title.slice(0, 200) }
+  }
+
+  /**
+   * Sends an accepted follow-up card into its Session as the user's message, through this
+   * project's thread like `send_to_session`: the thread records it, and the Session takes it
+   * as one they typed there, steering a running answer under the same guards. False, and
+   * nothing sent, when the Session has ended since the card was proposed.
+   */
+  async sendFollowUp(handoff: WorkHandoff, text: string, attachments: HandoffAttachmentContent): Promise<boolean> {
+    const target = handoff.followUp
+    if (target === undefined) return false
+    const project = await this.options.store.getProject(handoff.projectId)
+    const threadChatId = await this.liveThread(project)
+    const linked = await this.sessionThread(target.sessionChatId)
+    const chat = await this.options.store.getChat(target.sessionChatId)
+    if (threadChatId === undefined || linked?.threadChatId !== threadChatId || chat === undefined) return false
+    if (!followUpOpen({ chat, handoff: linked.handoff })) return false
+    const author = handoff.authorAgentId === undefined ? 'A persona' : this.options.agentName(handoff.authorAgentId)
+    const note = await this.append(threadChatId, {
+      type: 'system_note',
+      kind: 'info',
+      text: `${author}'s follow-up “${handoff.title}”, approved by the user in a DM, went to “${target.title}”.`,
+    })
+    await this.options.acceptInSession(target.sessionChatId, {
+      text,
+      forwardedFrom: { threadChatId, eventId: note.id },
+      ...attachmentFields(attachments),
+    })
+    return true
   }
 
   /** The thread's one way to write its files: one line, under the shared lock, shown as an event with Undo. */
@@ -1479,8 +1540,10 @@ function learningsPrompt(title: string, learnings: readonly GoalLearning[]): str
 
 /** The thread's transcript shows only the task, which is the message's text; the rest is its instruction. */
 function briefPrompt(author: string, handoff: WorkHandoff): { instruction: string; text: string } {
+  // A follow-up that fell back to a new Session names nobody to keep.
+  const executor = handoff.firstExecutor?.agentName ?? handoff.leadAgentName
   const head = [
-    `[Manor] ${author} handed this brief over from a DM, and the user already accepted it there. Call start_work in this turn with assignmentKey brief-${handoff.id}, this title, and the task below word for word. Add only what the session needs from notes.md after it, separated by a blank line. Keep ${handoff.firstExecutor?.agentName ?? handoff.leadAgentName} as firstExecutor. Pass no provider, model, effort or runtimeReason. Manor starts the Session at once with the model and choices the user made in the DM, and there is no Accept to wait for. Do not ask the user again. When start_work returns a workChatId, reply in one short sentence that the Session has started, naming what you added from notes.md only when you added something. When it returns none, say in one sentence that it could not start and its card waits for the user's Accept.`,
+    `[Manor] ${author} handed this brief over from a DM, and the user already accepted it there. Call start_work in this turn with assignmentKey brief-${handoff.id}, this title, and the task below word for word. Add only what the session needs from notes.md after it, separated by a blank line. ${executor === '' ? 'Pass no firstExecutor' : `Keep ${executor} as firstExecutor`}. Pass no provider, model, effort or runtimeReason. Manor starts the Session at once with the model and choices the user made in the DM, and there is no Accept to wait for. Do not ask the user again. When start_work returns a workChatId, reply in one short sentence that the Session has started, naming what you added from notes.md only when you added something. When it returns none, say in one sentence that it could not start and its card waits for the user's Accept.`,
     `Title: ${handoff.title}`,
     ...(handoff.firstExecutor === undefined ? [] : [`First executor: ${handoff.firstExecutor.agentName}`]),
     ...(handoff.attachments === undefined || handoff.attachments.length === 0 ? [] : [

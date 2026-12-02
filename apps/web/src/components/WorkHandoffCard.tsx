@@ -4,7 +4,7 @@ import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { Attachment01Icon, CellsIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentLine, workProposalInThread, workProposalMultipleBlock } from '@manor/client-runtime/work-proposals'
 import { SingleRuntimeSchema, workReopenedLine, type AgentConfig } from '@manor/contracts'
-import { closedWorkHandoff, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type ThreadWorkCard, type WorkHandoffRow, type WorkStatus } from '../state'
+import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type ThreadWorkCard, type WorkHandoffRow, type WorkStatus } from '../state'
 import { modelLabel } from '../runtimes'
 import { CARD_RESHAPE, DISCLOSURE } from '../motion'
 import { ProjectMark } from './ProjectMark'
@@ -137,6 +137,25 @@ export function WorkHandoffCard({
       </button>
     )
   }
+  // A follow-up sent into its Session: one line that opens that Session.
+  const followUp = row.followUp
+  if (followUp?.sent === true) {
+    const openTarget = onOpenThread === undefined ? undefined : () => onOpenThread(followUp.sessionChatId)
+    return (
+      <button
+        type="button"
+        id={controlsId}
+        disabled={openTarget === undefined}
+        onClick={openTarget}
+        aria-label={`${row.title}: ${followUpLine(followUp)}`}
+        className="mx-auto flex w-full max-w-[620px] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-line bg-transparent px-3.5 py-2 text-left text-[12px] text-dim enabled:hover:bg-surface-2 enabled:hover:text-muted disabled:cursor-default"
+      >
+        <ProjectMark icon={row.projectIcon} color={row.projectColor} src={row.projectIconSrc} letters={row.projectLetters} size={14} />
+        <span className="min-w-0 flex-1 truncate text-[13px] text-text">{row.title}</span>
+        <span className="min-w-0 shrink truncate">{followUpLine(followUp)}</span>
+      </button>
+    )
+  }
   const shape: ThreadWorkCard | null = inThread ? threadWorkCard(row) : null
   const done = shape === null ? workCardLine(row) : shape.shape === 'done' ? shape : null
   const content = done !== null ? (
@@ -174,11 +193,12 @@ export function WorkHandoffCard({
     const multipleBlock = canAccept ? workProposalMultipleBlock(row, identityAgents) : undefined
     // A card that starts in a project thread is always Single (2026-11-17), so only a brief
     // that starts its own Session offers the mode.
-    const modeChoice = canAccept && !workProposalInThread(row)
+    // A follow-up runs in its Session, on that Session's runtime and checkout.
+    const modeChoice = canAccept && followUp === undefined && !workProposalInThread(row)
     // The model is named once, on its button; the summary stands alone under the title.
     // A result reads without it (2026-11-07): its lines and status say what matters.
     const summary = canAccept ? row.summary ?? row.task : undefined
-    const metaByline = (canAccept && singleMode) || report !== undefined ? undefined : byline
+    const metaByline = (canAccept && (singleMode || followUp !== undefined)) || report !== undefined ? undefined : byline
     const attachmentLine = canAccept ? workProposalAttachmentLine(row) : undefined
     const accept = () => {
       if (onAccept !== undefined) void acceptWorkProposal(row, agents, onAccept, identityAgents)
@@ -246,6 +266,9 @@ export function WorkHandoffCard({
                 {!inThread && !pending && row.worktreeBranch ? <span className="min-w-0 truncate">{row.worktreeBranch}</span> : null}
               </span>
             )}
+            {canAccept && followUp !== undefined ? (
+              <span className="mt-0.5 block min-w-0 truncate text-[12px] text-muted">{followUpLine(followUp)}</span>
+            ) : null}
             {summary === undefined ? null : <ExpandableSummary text={summary} title={editedTask ?? row.task} />}
             {attachmentLine === undefined ? null : (
               <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-dim" title={attachmentLine}>
@@ -292,7 +315,7 @@ export function WorkHandoffCard({
                 {multipleBlock === undefined ? null : <span className="min-w-0 text-[12px] text-dim">{multipleBlock}</span>}
               </>
             ) : null}
-            {canAccept && singleMode ? (
+            {followUp !== undefined ? null : canAccept && singleMode ? (
               <SingleRuntimeControl
                 override={runtime}
                 fallback={runtime}
@@ -312,7 +335,7 @@ export function WorkHandoffCard({
               </Button>
             )}
             <span className="ml-auto flex items-center gap-2">
-              {canAccept && row.worktreeAvailable ? (
+              {canAccept && followUp === undefined && row.worktreeAvailable ? (
                 <label className="flex items-center gap-2 pr-1 text-[13px] text-muted">
                   <Checkbox checked={isolate} disabled={accepting} onChange={(next) => updateWorkProposal(row.handoffId, { isolate: next })} />Worktree
                 </label>
@@ -324,7 +347,7 @@ export function WorkHandoffCard({
               ) : null}
               {canAccept ? (
                 <Button size="compact" variant="primary" disabled={accepting} onClick={accept}>
-                  {accepting ? 'Accepting…' : 'Accept'}
+                  {followUp !== undefined ? accepting ? 'Sending…' : 'Send to Session' : accepting ? 'Accepting…' : 'Accept'}
                 </Button>
               ) : null}
             </span>

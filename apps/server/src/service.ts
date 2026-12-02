@@ -502,6 +502,8 @@ export class ManorService {
         noteProposal: (handoff) => this.projectThreads.noteProposal(handoff),
         completeSessionStatus: (chatId) => this.projectThreads.completeSessionStatus(chatId),
         assertSessionStatusWritable: (chatId) => this.projectThreads.assertSessionStatusWritable(chatId),
+        followUpTarget: (projectId, reference) => this.projectThreads.followUpTarget(projectId, reference),
+        sendFollowUp: (handoff, text, attachments) => this.projectThreads.sendFollowUp(handoff, text, attachments),
       },
     })
     this.projectThreads = new ProjectThreads({

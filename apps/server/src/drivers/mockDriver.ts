@@ -596,17 +596,18 @@ function mockMemoryEdit(input: TurnInput): Extract<RuntimeEvent, { type: 'tool_u
  * hands that file over through the real `deliver_file` broker, several comma-separated
  * paths one after another in the same turn; a trailing "phone"
  * asks for the phone viewport. "attach <name>,<name>" before the colon of "mock start
- * work" passes `attachments`, `images` standing for the turn's own pictures.
+ * work" passes `attachments`, `images` standing for the turn's own pictures, and
+ * "follow up <Session title>" after it passes `session`, a follow-up for that Session.
  */
 function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
   const line = lastUserLine(input)
-  const proposal = /\bmock start work (\S+)(?: with (\S+))?(?: in (.+?))?(?: key ([\w-]+))?(?: on (\w+)\/([\w.-]+)\/(\w+) for ([^:]+?))?(?: attach (\S+))?:\s*([\s\S]+)/i.exec(line)
+  const proposal = /\bmock start work (\S+)(?: with (\S+))?(?: in (.+?))?(?: key ([\w-]+))?(?: on (\w+)\/([\w.-]+)\/(\w+) for ([^:]+?))?(?: attach (\S+))?(?: follow up ([^:]+?))?:\s*([\s\S]+)/i.exec(line)
   const work = input.mcpServers?.find(({ server }) => server.id === 'builtin_work')
   if (proposal !== null && work !== undefined) {
     const brokerUrl = brokerFlag(work, '--broker-url')
     const capability = work.runtimeEnv?.MANOR_WORK_BROKER_CAPABILITY
     if (brokerUrl === undefined || capability === undefined) return undefined
-    const task = proposal[10]!.trim()
+    const task = proposal[11]!.trim()
     // "attach a.html,images": names as given, `images` for this turn's pictures on disk.
     const attachments = proposal[9]?.split(',').flatMap((name) => name === 'images' ? [...input.imagePaths ?? []] : [name])
     return {
@@ -623,6 +624,7 @@ function workScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
             ...(proposal[2] === undefined ? {} : { supportingPersonas: [proposal[2]] }),
             ...(proposal[5] === undefined ? {} : { provider: proposal[5], model: proposal[6], effort: proposal[7], runtimeReason: proposal[8]!.trim() }),
             ...(attachments === undefined ? {} : { attachments }),
+            ...(proposal[10] === undefined ? {} : { session: proposal[10].trim() }),
           }),
           signal,
         })

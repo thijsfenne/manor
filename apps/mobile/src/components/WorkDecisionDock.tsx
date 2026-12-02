@@ -95,16 +95,19 @@ function ProposalRow({ row, agents, onReject, onReveal }: {
 }) {
   const { acceptWorkHandoff } = useWorkspaceActions()
   const proposal = useWorkProposal(row, agents)
+  const followUp = row.followUp
+  const action = followUp === undefined ? 'Accept' : 'Send to Session'
   return (
     <DecisionRow
-      kind="Proposal"
+      kind={followUp === undefined ? 'Proposal' : 'Follow-up'}
       row={row}
       error={proposal.error}
+      {...(followUp === undefined ? {} : { extra: `to “${followUp.title}”` })}
       onReveal={onReveal}
       secondary={{ label: 'Reject', disabled: proposal.accepting, onPress: () => onReject(row.handoffId) }}
       primary={{
-        label: proposal.accepting ? 'Accepting…' : 'Accept',
-        action: 'Accept',
+        label: proposal.accepting ? (followUp === undefined ? 'Accepting…' : 'Sending…') : action,
+        action,
         busy: proposal.accepting,
         disabled: proposal.accepting,
         onPress: () => void acceptWorkProposal(row, agents, acceptWorkHandoff),
@@ -182,10 +185,12 @@ interface RowAction {
   onPress: () => void
 }
 
-function DecisionRow({ kind, row, error, onReveal, secondary, primary }: {
-  kind: 'Proposal' | 'Ready'
+function DecisionRow({ kind, row, error, extra, onReveal, secondary, primary }: {
+  kind: 'Proposal' | 'Follow-up' | 'Ready'
   row: WorkHandoffRow
   error: string | null
+  /** The Session a follow-up goes to, which the title cannot say. */
+  extra?: string
   onReveal: (rowKey: string) => void
   secondary: RowAction
   /** `action` names the decision for VoiceOver while the label says it is underway. */
@@ -202,6 +207,7 @@ function DecisionRow({ kind, row, error, onReveal, secondary, primary }: {
         <View style={styles.line}>
           <Text style={styles.kind}>{kind}</Text>
           <Text numberOfLines={1} style={styles.title}>{row.title}</Text>
+          {extra === undefined ? null : <Text numberOfLines={1} style={styles.extra}>{extra}</Text>}
         </View>
         {error === null ? null : <Text accessibilityRole="alert" numberOfLines={1} style={styles.error}>{error}</Text>}
       </Pressable>
@@ -215,7 +221,7 @@ function DecisionRow({ kind, row, error, onReveal, secondary, primary }: {
       <CardButton
         label={primary.label}
         variant="primary"
-        accessibilityLabel={`${primary.action} ${row.title}`}
+        accessibilityLabel={`${primary.action} ${row.title}${extra === undefined ? '' : ` ${extra}`}`}
         {...(primary.hint === undefined ? {} : { accessibilityHint: primary.hint })}
         disabled={primary.disabled}
         busy={primary.busy}
@@ -242,6 +248,8 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, minWidth: 0 },
   kind: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12 },
   title: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 15 },
+  // Never takes more than half the line, so the follow-up's own title stays readable.
+  extra: { flexShrink: 1, maxWidth: '45%', color: colors.dim, fontFamily: fonts.sans, fontSize: 12 },
   error: { color: colors.danger, fontFamily: fonts.sans, fontSize: 12 },
   pressed: { opacity: 0.7 },
 })

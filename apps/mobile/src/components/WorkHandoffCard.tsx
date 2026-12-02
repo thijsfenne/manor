@@ -11,7 +11,7 @@ import { router } from 'expo-router'
 import { workReopenedLine, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
 import { ProjectMark } from './ProjectMark'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentCount, workProposalInThread, workProposalMultipleBlock, workProposalRuntimeName } from '@manor/client-runtime/work-proposals'
-import { closedWorkHandoff, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
+import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
 import { modelLabel } from '@manor/client-runtime/runtimes'
 import { useWorkspaceActions } from '@/providers/WorkspaceProvider'
 import { useWorkProposal } from '@/lib/useWorkProposal'
@@ -125,6 +125,23 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
         <ProjectMark color={row.projectColor} icon={row.projectIcon} letters={row.projectLetters} size={14} src={row.projectIconSrc} strokeWidth={1.7} />
         <Text numberOfLines={1} style={styles.forwardedTitle}>{row.title}</Text>
         <Text numberOfLines={1} style={[styles.closedLabel, styles.forwardedLine, forwarded.phase === 'ready' && styles.forwardedReady]}>{line}</Text>
+      </Pressable>
+    )
+  }
+  // A follow-up sent into its Session: one line that opens that Session.
+  const followUp = row.followUp
+  if (followUp?.sent === true) {
+    const line = followUpLine(followUp)
+    return (
+      <Pressable
+        accessibilityLabel={`${row.title}: ${line}`}
+        accessibilityRole="button"
+        onPress={() => router.push({ pathname: '/chat/[id]', params: { id: followUp.sessionChatId } })}
+        style={({ pressed }) => [styles.forwardedRow, pressed && styles.pressed]}
+      >
+        <ProjectMark color={row.projectColor} icon={row.projectIcon} letters={row.projectLetters} size={14} src={row.projectIconSrc} strokeWidth={1.7} />
+        <Text numberOfLines={1} style={styles.forwardedTitle}>{row.title}</Text>
+        <Text numberOfLines={1} style={[styles.closedLabel, styles.forwardedLine]}>{line}</Text>
       </Pressable>
     )
   }
@@ -257,20 +274,22 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
           open={detailsOpen}
           onToggle={() => setDetailsOpen((value) => !value)}
           disabled={accepting}
-          runtime={singleMode ? runtime : undefined}
+          // A follow-up runs in its Session, on that Session's runtime: the header names the Session instead.
+          runtime={singleMode && followUp === undefined ? runtime : undefined}
+          {...(followUp === undefined ? {} : { name: followUpLine(followUp) })}
           attachments={workProposalAttachmentCount(row)}
           // A thread's card is always Single (2026-11-17); only a persona's card offers the mode.
-          {...(workProposalInThread(row) ? {} : { mode: { value: mode, block: multipleBlock, onChange: chooseMode } })}
+          {...(workProposalInThread(row) || followUp !== undefined ? {} : { mode: { value: mode, block: multipleBlock, onChange: chooseMode } })}
           onModel={() => setRuntimeOpen(true)}
           {...(proposedTask === undefined ? {} : { prompt: { edited: editedTask !== undefined, onOpen: () => setPromptDraft(editedTask ?? proposedTask) } })}
         />
       ) : null}
       {canAccept || canReject ? (
         <View style={styles.workActions}>
-          {canAccept && row.worktreeAvailable ? <Checkbox label="Worktree" checked={isolate} disabled={accepting} onChange={setIsolate} compact /> : null}
+          {canAccept && followUp === undefined && row.worktreeAvailable ? <Checkbox label="Worktree" checked={isolate} disabled={accepting} onChange={setIsolate} compact /> : null}
           <View style={styles.grow} />
           {canReject ? <CardButton label="Reject" variant="quiet" disabled={accepting} onPress={() => { onReject(row.handoffId) }} /> : null}
-          {canAccept ? <CardButton label={accepting ? 'Accepting…' : 'Accept'} variant="primary" disabled={accepting} busy={accepting} onPress={accept} /> : null}
+          {canAccept ? <CardButton label={followUp !== undefined ? accepting ? 'Sending…' : 'Send to Session' : accepting ? 'Accepting…' : 'Accept'} variant="primary" disabled={accepting} busy={accepting} onPress={accept} /> : null}
         </View>
       ) : null}
       {error === null ? null : <Text accessibilityRole="alert" style={[styles.workError, { color: colors.danger }]}>{error}</Text>}
@@ -356,7 +375,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
  * one for the prompt (and the mode on a persona's card). The block bleeds into the
  * card's padding by the inset it adds, so the header never shifts when it opens.
  */
-function RuntimeBlock({ open, onToggle, disabled, runtime, attachments, mode, onModel, prompt }: {
+function RuntimeBlock({ open, onToggle, disabled, runtime, attachments, mode, onModel, prompt, name }: {
   open: boolean
   onToggle: () => void
   disabled: boolean
@@ -366,8 +385,10 @@ function RuntimeBlock({ open, onToggle, disabled, runtime, attachments, mode, on
   mode?: { value: ChatMode; block: string | undefined; onChange: (mode: ChatMode) => void }
   onModel: () => void
   prompt?: { edited: boolean; onOpen: () => void }
+  /** Stands in the header instead of the runtime, for a follow-up that runs on its Session's own. */
+  name?: string
 }) {
-  const runtimeName = runtime === undefined ? 'Multiple' : workProposalRuntimeName(runtime)
+  const runtimeName = name ?? (runtime === undefined ? 'Multiple' : workProposalRuntimeName(runtime))
   const turn = useSharedValue(open ? 1 : 0)
   const still = useReducedMotion()
   useEffect(() => {

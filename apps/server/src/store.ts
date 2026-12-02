@@ -833,6 +833,7 @@ export interface WorkHandoffDraft {
   revision?: number
   proposedRuntime?: WorkHandoff['proposedRuntime']
   attachments?: WorkHandoff['attachments']
+  followUp?: WorkHandoff['followUp']
 }
 
 export interface WorkHandoffTransition {
@@ -848,11 +849,14 @@ export interface LandedAttempt {
 }
 
 /** The fields `linkWorkHandoff` sets on a DM brief and the thread card it became. */
-export type WorkHandoffLink = Partial<Pick<WorkHandoff, 'acceptedAt' | 'forwardedAt' | 'forwardAccept' | 'task' | 'threadHandoffId'>>
+export type WorkHandoffLink = Partial<Pick<WorkHandoff, 'acceptedAt' | 'forwardedAt' | 'forwardAccept' | 'task' | 'threadHandoffId' | 'followUp'>>
 
-/** A proposal settling because a newer revision replaced it. */
+/** A proposal settling: replaced by a newer revision, rejected, or a follow-up sent into its Session. */
 export interface WorkHandoffSupersession extends WorkHandoffTransition {
   supersededById?: string
+  /** A follow-up sent into its Session: accepted and done in the same write. */
+  acceptedAt?: number
+  followUp?: WorkHandoff['followUp']
 }
 
 /** Said when Accept or Reject reaches a proposal a newer revision replaced. */
