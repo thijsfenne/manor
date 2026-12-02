@@ -43,7 +43,7 @@ import { BrowserWebviewHost } from './components/BrowserWebviewHost'
 import { lastCreatedProjectId } from './lastProject'
 import { navDestinationOf, sidebarPanelOf, type NavDestination } from './navDestination'
 import type { ScheduleKind } from './routines'
-import { chatOf, emptyThread, isHomeRoom, isProjectThread, roomOf, rowsOf, threadOf } from './state'
+import { chatOf, emptyThread, isHomeRoom, roomOf, rowsOf, threadOf } from './state'
 import { desktopBrowser, openWebsiteInBrowser, selectSiteTab } from './desktopBrowser'
 import { routeWebsiteLink } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
@@ -701,7 +701,7 @@ function Workspace({
       if (!occupiedChatIds.has(chatId) || (canvasDesigns[chatId]?.length ?? 0) === 0) continue
       // A chat without the Design door shows the turn card only; a hidden panel would bring up another one.
       const chat = chatOf(workspace, chatId)
-      if (chat !== null && offersDesignPanel(chat, isProjectThread(workspace, chatId))) showRightPanelFor(chatId, 'canvas')
+      if (chat !== null && offersDesignPanel(chat, roomThreadOf(chatId) !== undefined)) showRightPanelFor(chatId, 'canvas')
       consumeCanvasAttention(chatId)
     }
   }, [manor.canvasAttention, consumeCanvasAttention, occupiedChatIds, canvasDesigns, phone, showRightPanelFor, workspace])

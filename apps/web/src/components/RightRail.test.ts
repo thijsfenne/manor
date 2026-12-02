@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Files01Icon, Folder01Icon, PaintBoardIcon } from '@hugeicons/core-free-icons'
 import { HOME_PROJECT_ID, type Chat } from '@manor/contracts'
-import { chatRailItems, offersSideChat } from './RightRail'
+import { chatRailItems, offersDesignPanel, offersSideChat } from './RightRail'
 
 const options = { phone: false, singleChat: true, hasProject: true, canBrowseFiles: true, hasVault: true, hasBrowser: true, hasRoster: true, hasRepo: true }
 const chat = { kind: 'group' } as Chat
@@ -65,13 +65,20 @@ describe('chatRailItems', () => {
     it('is always in a direct message, before any frame is drawn', () => {
       expect(doors('dm')).toContain('canvas')
     })
-    it('sits between Browser and Simulator in a Session outside a project', () => {
+    it('sits between Browser and Simulator in a standalone Session with No project', () => {
       expect(doors('project', { hasProject: false }, null, null)).toEqual(['agents', 'side', 'files', 'knowledge', 'browser', 'canvas', 'simulator'])
       expect(doors('project', {}, null, HOME_PROJECT_ID)).toContain('canvas')
     })
-    it('is absent from a Session in a project, also one its project thread started', () => {
-      expect(doors('project')).not.toContain('canvas')
+    it('sits in a standalone Session that carries a project chip', () => {
+      expect(doors('project', { hasProject: true })).toContain('canvas')
+    })
+    it('is absent only from a Session its project thread started', () => {
       expect(doors('project', { hasProject: true, roomSession: true })).toEqual(['agents', 'simulator'])
+    })
+    it('is the same question where the panel opens on its own', () => {
+      const session = { kind: 'project', routineId: null, projectId: 'p1' } as Chat
+      expect(offersDesignPanel(session, false)).toBe(true)
+      expect(offersDesignPanel(session, true)).toBe(false)
     })
     it('sits after Browser in a project thread', () => {
       expect(doors('project', { projectThread: true, hasProject: true })).toEqual(['files', 'browser', 'canvas', 'memory'])
