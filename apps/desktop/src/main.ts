@@ -1,4 +1,4 @@
-import type { BrowserSavedPasswords, ImportBrowserId } from '@manor/contracts'
+import type { BrowserSavedPasswords, ImportBrowserId, SecretLoginAnswer } from '@manor/contracts'
 import path from 'node:path'
 import {
   app,
@@ -566,11 +566,14 @@ function registerBrowserIpc(): void {
   ipcMain.handle('manor:browser:find-password-field', async (event, chatId: unknown) =>
     (await readyManager(event)).findPasswordField(checkedChatId(chatId)))
   ipcMain.handle('manor:browser:fill-secret', async (event, chatId: unknown, target: unknown) => {
-    const { tabId, pageId, origin, value } = (typeof target === 'object' && target !== null ? target : {}) as Record<string, unknown>
-    if (typeof tabId !== 'string' || typeof pageId !== 'number' || typeof origin !== 'string' || typeof value !== 'string') {
+    const { tabId, pageId, origin, value, login } = (typeof target === 'object' && target !== null ? target : {}) as Record<string, unknown>
+    const signIn = login === undefined ? undefined : signInAnswer(login)
+    if (typeof tabId !== 'string' || typeof pageId !== 'number' || typeof origin !== 'string' || typeof value !== 'string' || signIn === null) {
       throw new Error('A secret fill needs the tab, page and origin its card named.')
     }
-    await (await readyManager(event)).fillSecret(checkedChatId(chatId), { tabId, pageId, origin, value })
+    return (await readyManager(event)).fillSecret(checkedChatId(chatId), {
+      tabId, pageId, origin, value, ...(signIn === undefined ? {} : { login: signIn }),
+    })
   })
   ipcMain.handle('manor:browser:answer-password-offer', async (event, chatId: unknown, tabId: unknown, choice: unknown) => {
     if (typeof tabId !== 'string' || (choice !== 'save' && choice !== 'never' && choice !== 'dismiss')) {
@@ -843,4 +846,11 @@ function checkedChatId(value: unknown): string {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** A sign-in card's username and Save, as the page sent them; null when malformed. */
+function signInAnswer(login: unknown): SecretLoginAnswer | null {
+  const { username, save } = (typeof login === 'object' && login !== null ? login : {}) as Record<string, unknown>
+  const trimmed = typeof username === 'string' ? username.trim() : ''
+  return trimmed === '' || trimmed.length > 500 || typeof save !== 'boolean' ? null : { username: trimmed, save }
 }

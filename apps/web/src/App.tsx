@@ -44,7 +44,7 @@ import { lastCreatedProjectId } from './lastProject'
 import { navDestinationOf, sidebarPanelOf, type NavDestination } from './navDestination'
 import type { ScheduleKind } from './routines'
 import { chatOf, emptyThread, isHomeRoom, isProjectThread, roomOf, rowsOf, threadOf } from './state'
-import { desktopBrowser, openWebsiteInBrowser } from './desktopBrowser'
+import { desktopBrowser, openWebsiteInBrowser, selectSiteTab } from './desktopBrowser'
 import { routeWebsiteLink } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
 import { useBrowserPlace, useFloatingBrowser } from './useBrowserPlace'
@@ -216,7 +216,7 @@ function Workspace({
   const { show: showRightPanel, showFor: showRightPanelFor, layoutFor } = rightPanel
   const { setDiffScope, openFileFor } = panels
   const { settle } = stage
-  const { sendToChat: sendChatMessage, consumeBrowserAttention, setViewedChats } = manor
+  const { sendToChat: sendChatMessage, setViewedChats } = manor
 
   const thread = open === null ? emptyThread : threadOf(workspace, open.id)
   const baseRows = rowsOf(thread, open?.kind)
@@ -561,16 +561,15 @@ function Workspace({
     showFullBrowser: openBrowser,
     onFailure: (failedUrl) => window.alert(`Could not open this website in Browser.\n${failedUrl}`),
   })
+  /** The Browsing line's Show: the chat's Browser panel, on the tab of the site its agent browsed. The phone layout has no panel. */
+  const showAgentBrowser = browserBridge === undefined || phone ? undefined : (chatId: string, site: string) => {
+    setFocusRequested(false)
+    showRightPanelFor(chatId, 'browser')
+    void selectSiteTab(browserBridge, chatId, site).catch(() => undefined)
+  }
   const browserPlace = useBrowserPlace({ activeView, workspace, manor })
   const { paneId: browserPaneId, viewedId: browserViewedId } = browserPlace
   const showBrowserPanel = (chatId: string) => showRightPanelFor(chatId, 'browser')
-
-  /** A loaded browser destination reveals the page where the user can keep working with it. */
-  useEffect(() => {
-    if (browserBridge === undefined || open === null || !manor.browserAttention.has(open.id)) return
-    showRightPanel('browser')
-    consumeBrowserAttention(open.id)
-  }, [manor.browserAttention, consumeBrowserAttention, browserBridge, open?.id, showRightPanel])
 
   /**
    * Whether the screen changed on the way into this render, by another chat or by the
@@ -750,6 +749,7 @@ function Workspace({
     draftActionsFor,
     sendToChat,
     openWebsiteUrl,
+    showAgentBrowser,
     sendToBrowser,
     openSessionDiff,
     editAgent,

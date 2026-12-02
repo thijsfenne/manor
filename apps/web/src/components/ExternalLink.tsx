@@ -10,23 +10,45 @@ import {
 
 export type OpenWebsiteUrl = (url: string, chatId?: string) => boolean
 
-const ExternalLinkContext = createContext<{ open: (url: string) => boolean; chatId?: string; picksPageContext: boolean } | null>(null)
+export type ShowAgentBrowser = (chatId: string, site: string) => void
+
+const ExternalLinkContext = createContext<{
+  open: (url: string) => boolean
+  chatId?: string
+  picksPageContext: boolean
+  showBrowser: ((site: string) => void) | null
+} | null>(null)
 
 export function ExternalLinkProvider({
   open,
   chatId,
   picksPageContext = false,
+  showBrowser,
   children,
 }: {
   open: OpenWebsiteUrl
   chatId?: string
   /** Whether a page `open` sends lands in this chat's own Browser, which hands picked context to its composer. */
   picksPageContext?: boolean
+  /** Opens this chat's Browser panel on a site its agent browsed. Absent where the chat has no Browser panel. */
+  showBrowser?: ShowAgentBrowser
   children: ReactNode
 }) {
   const scopedOpen = useCallback((url: string) => open(url, chatId), [open, chatId])
-  const value = useMemo(() => ({ open: scopedOpen, chatId, picksPageContext }), [scopedOpen, chatId, picksPageContext])
+  const scopedShow = useMemo(
+    () => (showBrowser === undefined || chatId === undefined ? null : (site: string) => showBrowser(chatId, site)),
+    [showBrowser, chatId],
+  )
+  const value = useMemo(
+    () => ({ open: scopedOpen, chatId, picksPageContext, showBrowser: scopedShow }),
+    [scopedOpen, chatId, picksPageContext, scopedShow],
+  )
   return <ExternalLinkContext.Provider value={value}>{children}</ExternalLinkContext.Provider>
+}
+
+/** The Browsing line's Show for this chat, or null where nothing on screen can show its browser. */
+export function useShowAgentBrowser(): ((site: string) => void) | null {
+  return useContext(ExternalLinkContext)?.showBrowser ?? null
 }
 
 /** The chat-scoped Browser opener, or null outside a chat; its result says whether it took the URL. */

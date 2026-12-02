@@ -4,6 +4,7 @@ import {
   CancelCircleIcon,
   ChevronDownIcon,
   CommandLineIcon,
+  Globe02Icon,
   PencilEdit02Icon,
   Search01Icon,
   ViewIcon,
@@ -25,6 +26,7 @@ import {
   liveWritten,
 } from '../state'
 import {
+  browsingSite,
   currentLabel,
   isEditTool,
   isReadTool,
@@ -48,6 +50,7 @@ import { SubagentRows } from './SubagentRows'
 import { useSubagentDirectory } from '../subagentContext'
 import { TodoList } from './TodoList'
 import { MiddleCut } from './MiddleCut'
+import { useShowAgentBrowser } from './ExternalLink'
 
 interface TurnActivityProps {
   turn: TurnRow
@@ -138,6 +141,9 @@ export function TurnActivity({
   // The user's steering messages are their own words, not work: they stay in order even
   // in a closed fold, and so does a reply still streaming in beside them.
   const directory = useSubagentDirectory()
+  // Agents browse with the panel closed; this line says where, folded or open, and Show brings the page up.
+  const showBrowser = useShowAgentBrowser()
+  const browsed = showBrowser === null ? undefined : browsingSite(turn)
   const folded = blocks.filter((segment) => segment.kind === 'ask' || segment.kind === 'todo' || segment.kind === 'draft'
     || segment.kind === 'user' || segment.kind === 'files'
     || (running && segment.kind === 'reply' && segment.live === true)
@@ -220,7 +226,7 @@ export function TurnActivity({
     }
   }, [pendingFold, folding, foldToggle, closingAway, root])
 
-  if (displayed.length === 0 && compactRecord === undefined && traceNotes.length === 0 && !compacting) return null
+  if (displayed.length === 0 && compactRecord === undefined && traceNotes.length === 0 && !compacting && browsed === undefined) return null
   // In a DM every card runs as wide as a bubble may grow; replies and user rows size themselves.
   const card = bubble ? 'min-w-0 max-w-bubble' : 'min-w-0'
 
@@ -231,6 +237,9 @@ export function TurnActivity({
           opened it is the complete scrollable record. */}
       <ol className="flex list-none flex-col gap-2 p-0">
         {open && turn.routineTrigger !== undefined ? <RoutineTriggerRow trigger={turn.routineTrigger} /> : null}
+        {browsed === undefined || showBrowser === null ? null : (
+          <BrowsingRow site={browsed} running={running} onShow={() => showBrowser(browsed)} />
+        )}
         {displayed.map((segment) =>
           segment.kind === 'user' ? (
             renderUser === undefined ? null : (
@@ -317,6 +326,18 @@ export function TurnActivity({
         ))}
       </ol>
     </div>
+  )
+}
+
+/** "Browsing hm.com · Show": where the agent's browser is, and the one click that opens the panel on it. */
+function BrowsingRow({ site, running, onShow }: { site: string; running: boolean; onShow: () => void }) {
+  return (
+    <li data-chrome="" className="flex min-w-0 items-center gap-1.5 text-[14px] text-dim">
+      <Icon icon={Globe02Icon} size={14} className="shrink-0" />
+      <span className="min-w-0 truncate">{running ? 'Browsing' : 'Browsed'} {site}</span>
+      <span aria-hidden="true">·</span>
+      <button type="button" className="shrink-0 cursor-pointer text-muted hover:text-text" onClick={onShow}>Show</button>
+    </li>
   )
 }
 

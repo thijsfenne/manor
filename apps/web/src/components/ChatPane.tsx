@@ -7,6 +7,7 @@ import {
   isSoloRoom,
   runtimeOn,
   type AgentConfig,
+  type SecretLoginAnswer,
   type AgentDraft,
   type Chat,
   type ChatOverride,
@@ -170,7 +171,7 @@ interface ChatPaneProps {
   /** The chat-wide Stop while it only waits on background work its turns started. */
   stopBackground?: (chatId: string) => void
   answerUserInput: (chatId: string, requestId: string, answers: UserInputAnswers) => boolean
-  answerSecretRequest: (chatId: string, requestId: string, value?: string) => boolean
+  answerSecretRequest: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) => boolean
   changeSessionAnswer?: (threadChatId: string, requestId: string, answers: UserInputAnswers) => boolean
   setChatOverride: (agentId: string, override: ChatOverride, chatId?: string) => boolean
   /** Saves an agent's own settings: a DM's top-bar model picks land on its agent. */

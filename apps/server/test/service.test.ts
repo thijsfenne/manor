@@ -743,9 +743,15 @@ describe('ManorService', () => {
 
     await manor.handle({ type: 'answer_secret_request', chatId, requestId: 'waiting', value: 'value' }, reply)
     expect(replies).toEqual([])
+    await manor.handle({ type: 'answer_secret_request', chatId, requestId: 'waiting', value: 'value', login: { username: 'sam', save: true } }, reply)
+    expect(replies).toEqual([])
     await manor.handle({ type: 'answer_secret_request', chatId, requestId: 'gone' }, reply)
 
-    expect(seen).toEqual([[chatId, 'waiting', 'value'], [chatId, 'gone', undefined]])
+    expect(seen).toEqual([
+      [chatId, 'waiting', 'value', undefined],
+      [chatId, 'waiting', 'value', { username: 'sam', save: true }],
+      [chatId, 'gone', undefined, undefined],
+    ])
     expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error', text: expect.stringContaining('nothing was kept') })
   })
 

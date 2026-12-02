@@ -1,4 +1,4 @@
-import type { AgentConfig, ClientMessage, EventSync, ServerMessage } from '@manor/contracts'
+import type { AgentConfig, ClientMessage, EventSync, SecretLoginAnswer, ServerMessage } from '@manor/contracts'
 import { SINGLE_CHAT_VOICE, isModelOnlyMessage, placeQuotesAfterText, splitUserMessage, summaryInContext } from '@manor/contracts'
 import { NEW_CHAT_TITLE, type GenerateChatTitle } from './chatTitle.js'
 import { composeAgentNotesBundle } from './agentNotes.js'
@@ -46,7 +46,7 @@ interface ChatModuleOptions {
     answers: Extract<ClientMessage, { type: 'answer_user_input' }>['answers'],
   ) => Promise<boolean>
   /** Takes a secret card's one answer; no value declines. False when the card is gone. */
-  answerSecretRequest?: (chatId: string, requestId: string, value?: string) => boolean
+  answerSecretRequest?: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) => boolean
   outboundDrafts?: OutboundDraftPort
   onChatFinished?: (chatId: string, startedAt: number, notice?: { alert?: boolean }) => void | Promise<void>
   generateTitle?: GenerateChatTitle
@@ -251,7 +251,7 @@ export class ChatModule {
         return
       }
       case 'answer_secret_request':
-        if (this.options.answerSecretRequest?.(message.chatId, message.requestId, message.value) !== true) {
+        if (this.options.answerSecretRequest?.(message.chatId, message.requestId, message.value, message.login) !== true) {
           reply({ type: 'notice', kind: 'error', text: 'That secret request is gone, and nothing was kept. Ask the agent to request it again.' })
         }
         return

@@ -20,8 +20,11 @@ const Lookup = z.object({
   origin: UrlStringSchema,
   login: z.object({ id: z.string(), username: z.string() }).optional(),
   passwordField: z.boolean(),
+  usernameField: z.boolean().optional(),
 })
 const Filled = z.object({ username: z.string() })
+/** An older shell answers a secret fill with nothing, and saves nothing. */
+const SecretFilled = z.object({ saved: z.boolean() }).optional()
 
 export interface LoginFillContext {
   chatId: string
@@ -35,11 +38,14 @@ export interface LoginFillContext {
 /**
  * The password step a secret card will fill, bound now so the card can name its site.
  * The value goes to this tab, page and exact origin or nowhere; the desktop checks them
- * again at the fill, the way it does for a saved login.
+ * again at the fill, the way it does for a saved login. A sign-in card may also start on
+ * a username-only step: the desktop then fills the username, continues, and fills the
+ * password once its field appears on the same tab and exact origin.
  */
 export async function secretPasswordPage(
   broker: Pick<BrowserBroker, 'isReady' | 'session'>,
   turn: { sessionId: string; actor: BrowserActor; turnId: string; canApprove: boolean; canFillLogin: boolean } | undefined,
+  signIn = false,
 ): Promise<SecretPage> {
   if (turn === undefined || !turn.canApprove || !turn.canFillLogin) {
     throw new Error('This turn has no browser to fill. Open the password step first, or use target command.')
@@ -49,15 +55,23 @@ export async function secretPasswordPage(
   const lookup = Lookup.parse(await broker.session(turn.sessionId, actor, (browser) =>
     browser.dispatch(BROWSER_FILL_LOGIN_TOOL, { step: 'probe' })))
   const site = new URL(lookup.origin).host
-  if (!lookup.passwordField) {
+  // A desktop that reports no username field predates sign-in cards and would fill the password alone.
+  if (signIn && lookup.usernameField === undefined) {
+    throw new Error('This Manor desktop app is too old for a sign-in card. Quit and reopen it, or ask for the password alone without login.')
+  }
+  if (signIn && !lookup.passwordField && !lookup.usernameField) {
+    throw new Error(`The open page on ${site} has no sign-in field. Go to the step that asks for the username or password, then call request_secret again.`)
+  }
+  if (!signIn && !lookup.passwordField) {
     throw new Error(`The open page on ${site} has no password field. Go to the password step, then call request_secret again.`)
   }
   const { tabId, pageId, origin } = lookup
   return {
     site,
-    fill: async (value) => {
-      await broker.session(turn.sessionId, actor, (browser) =>
-        browser.dispatch(BROWSER_FILL_LOGIN_TOOL, { step: 'fill_secret', tabId, pageId, origin, value }))
+    fill: async (value, login) => {
+      const filled = SecretFilled.parse(await broker.session(turn.sessionId, actor, (browser) =>
+        browser.dispatch(BROWSER_FILL_LOGIN_TOOL, { step: 'fill_secret', tabId, pageId, origin, value, ...(login === undefined ? {} : { login }) })))
+      return { saved: filled?.saved === true }
     },
   }
 }
@@ -88,7 +102,7 @@ export async function fillSavedLogin(
       return {
         status: 'no_saved_login',
         site,
-        next: 'Ask the user to sign in themselves. Manor offers to save the login once they have.',
+        next: 'Ask the user for it with request_secret, target browser and login true: they enter the username and password on a private card, Manor fills them, and they can save the login for next time.',
       }
     }
     if (!lookup.passwordField) {

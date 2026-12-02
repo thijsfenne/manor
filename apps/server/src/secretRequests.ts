@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { SecretDestinationSchema, type UserInputQuestion } from '@manor/contracts'
+import { SECRET_USERNAME_MAX, SecretDestinationSchema, type SecretLoginAnswer, type UserInputQuestion } from '@manor/contracts'
 import { z } from 'zod/v4'
 import { childProcessEnv } from './childEnv.js'
 import { isSignallableGroupPid, terminateCliTree } from './drivers/childTermination.js'
@@ -18,6 +18,8 @@ export const POSTED_SECRET_NOTE =
   'Your request is on the card. End your turn now with one short line saying you are waiting. The result arrives as your next message. Never ask for this value in chat.'
 
 const SEALED_NOTE = 'The field is filled. You can click on this page, but cannot read it or any page it leads to. To read again, use browser_navigate to a new address on the site.'
+const SIGNED_IN_NOTE = 'Username and password are filled. Click the sign-in button to send them. You can click on this page, but cannot read it or any page it leads to. To check you are signed in, use browser_navigate to a new address on the site.'
+const SAVED_NOTE = ' The login is saved in Manor, so next time browser_fill_login can fill it after the user clicks Fill.'
 
 const DECLINED = {
   status: 'declined',
@@ -34,6 +36,10 @@ export const SecretRequestInputSchema = z.object({
   target: z.enum(['command', 'browser']),
   command: z.string().min(1).max(4_000).optional(),
   env: z.string().optional(),
+  /** For target browser: a sign-in card, username and password, instead of one value. */
+  login: z.boolean().optional(),
+  /** For a sign-in card: the username the card starts with, which the user can change. */
+  username: z.string().trim().min(1).max(SECRET_USERNAME_MAX).optional(),
 })
 export type SecretRequestInput = z.infer<typeof SecretRequestInputSchema>
 
@@ -43,7 +49,7 @@ interface Delivered {
   result: Record<string, unknown>
 }
 
-type Delivery = (value: string, signal: AbortSignal) => Promise<Delivered>
+type Delivery = (value: string, signal: AbortSignal, login: SecretLoginAnswer | undefined) => Promise<Delivered>
 
 interface OpenSecret {
   turnId: string
@@ -56,13 +62,14 @@ interface OpenSecret {
 /** The page a browser card fills; bound when the card goes up, checked again at the fill. */
 export interface SecretPage {
   site: string
-  fill: (value: string) => Promise<void>
+  /** A sign-in card's fill also takes its username and Save in Manor, and says whether the login was saved. */
+  fill: (value: string, login?: SecretLoginAnswer) => Promise<{ saved: boolean }>
 }
 
 export interface SecretRequestDeps {
   interactions: Pick<InteractionBroker, 'ask' | 'post' | 'claimSecret' | 'closeSecret'>
-  /** The password step open in this turn's browser. Throws a line the agent can act on. */
-  passwordPage: (context: UserInputContext) => Promise<SecretPage>
+  /** The password step open in this turn's browser, or for a sign-in card its username step. Throws a line the agent can act on. */
+  passwordPage: (context: UserInputContext, login: boolean) => Promise<SecretPage>
   timeoutMs?: number
   commandTimeoutMs?: number
 }
@@ -112,13 +119,14 @@ export class SecretRequests {
   /**
    * The user's answer: a value goes to its destination, no value declines. False when this
    * card is gone, which after a restart is every card. Returns before the work ends: a
-   * five-minute command must not hold the socket that delivered it.
+   * five-minute command must not hold the socket that delivered it. A sign-in card's
+   * username and Save in Manor ride beside its value.
    */
-  answer(chatId: string, requestId: string, value: string | undefined): boolean {
+  answer(chatId: string, requestId: string, value: string | undefined, login?: SecretLoginAnswer): boolean {
     const open = this.open.get(requestId)
     if (open === undefined || !this.deps.interactions.claimSecret(chatId, requestId)) return false
     clearTimeout(open.timer)
-    void this.finish(requestId, open, value)
+    void this.finish(requestId, open, value, login)
     return true
   }
 
@@ -133,12 +141,26 @@ export class SecretRequests {
 
   private async prepare(context: UserInputContext, input: SecretRequestInput): Promise<{ secret: UserInputQuestion['secret']; deliver: Delivery }> {
     if (input.target === 'browser') {
-      const page = await this.deps.passwordPage(context)
+      const signIn = input.login === true
+      const page = await this.deps.passwordPage(context, signIn)
+      if (!signIn) {
+        return {
+          secret: { target: 'browser', site: page.site },
+          deliver: async (value) => {
+            await page.fill(value)
+            return { outcome: 'Used once', result: { status: 'used', site: page.site, note: SEALED_NOTE } }
+          },
+        }
+      }
       return {
-        secret: { target: 'browser', site: page.site },
-        deliver: async (value) => {
-          await page.fill(value)
-          return { outcome: 'Used once', result: { status: 'used', site: page.site, note: SEALED_NOTE } }
+        secret: { target: 'browser', site: page.site, login: input.username === undefined ? {} : { username: input.username } },
+        deliver: async (value, _signal, login) => {
+          if (login === undefined) throw new Error('The card sent no username, so nothing was filled.')
+          const { saved } = await page.fill(value, login)
+          return {
+            outcome: saved ? 'Used once, saved in Manor' : 'Used once',
+            result: { status: 'used', site: page.site, username: login.username, saved, note: saved ? SIGNED_IN_NOTE + SAVED_NOTE : SIGNED_IN_NOTE },
+          }
         },
       }
     }
@@ -158,13 +180,13 @@ export class SecretRequests {
     }
   }
 
-  private async finish(requestId: string, open: OpenSecret, value: string | undefined): Promise<void> {
+  private async finish(requestId: string, open: OpenSecret, value: string | undefined, login: SecretLoginAnswer | undefined): Promise<void> {
     let delivered: Delivered = { outcome: 'Declined', result: DECLINED }
     if (value !== undefined) {
       const abort = new AbortController()
       open.abort = abort
       try {
-        delivered = await open.deliver(value, abort.signal)
+        delivered = await open.deliver(value, abort.signal, login)
       } catch (error: unknown) {
         delivered = {
           outcome: 'Not delivered',

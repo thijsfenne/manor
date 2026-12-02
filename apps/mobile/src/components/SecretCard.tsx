@@ -32,6 +32,8 @@ export function SecretCard({
   const [failed, setFailed] = useState(false)
   const answered = useRef(false)
   if (destination === undefined) return null
+  // A sign-in card asks for a username beside the password, and only the Mac's card has both fields.
+  const macOnly = destination.target === 'browser' && destination.login !== undefined
 
   const answer = async (given?: string) => {
     if (answered.current) return
@@ -64,8 +66,8 @@ export function SecretCard({
           <Text style={styles.commandText}>{destination.command}</Text>
         </ScrollView>
       ) : null}
-      <Text style={styles.note}>{secretCardNote(destination)}</Text>
-      <TextInput
+      <Text style={styles.note}>{macOnly ? `Enter this sign-in for ${destination.site} on your Mac.` : secretCardNote(destination)}</Text>
+      {macOnly ? null : <TextInput
         accessibilityLabel={question.header ?? 'Secret value'}
         autoCapitalize="none"
         autoComplete="off"
@@ -80,18 +82,18 @@ export function SecretCard({
         style={styles.field}
         textContentType="oneTimeCode"
         value={value}
-      />
+      />}
       {failed ? <Text style={styles.failed}>Could not send. Try again.</Text> : null}
       <View style={styles.actions}>
         <CardButton disabled={sent} label="Decline" onPress={() => void answer()} style={styles.decline} variant="secondary" />
-        <CardButton
+        {macOnly ? null : <CardButton
           busy={sent}
           disabled={sent || value === ''}
           label={sent ? 'Using it once' : 'Use once'}
           onPress={() => void answer(value)}
           style={styles.submit}
           variant="primary"
-        />
+        />}
       </View>
     </View>
   )

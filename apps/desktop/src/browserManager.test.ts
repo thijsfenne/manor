@@ -671,7 +671,7 @@ describe('BrowserManager DM tab memory', () => {
     vi.useRealTimers()
   })
 
-  it('waits while an agent uses a hidden rail browser and closes it when the agent ends', async () => {
+  it('waits while an agent uses a hidden rail browser, then keeps it for the settled clock so Show finds the page', async () => {
     vi.useFakeTimers()
     const lifecycle = { settledMs: 10, tabDiscardMs: 1_000, sweepMs: 1_000 }
     const manager = new BrowserManager({} as never, profile() as never, () => {}, 100,
@@ -684,6 +684,8 @@ describe('BrowserManager DM tab memory', () => {
 
     await manager.endAgentUse('chat_1')
     await vi.advanceTimersByTimeAsync(0)
+    expect(harness.hosts[0]?.closed).toBe(false)
+    await vi.advanceTimersByTimeAsync(10)
     expect(harness.hosts[0]?.closed).toBe(true)
     vi.useRealTimers()
   })

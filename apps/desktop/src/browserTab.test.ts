@@ -1027,7 +1027,7 @@ describe('BrowserTab on a page sealed by a secret card', () => {
   const setup = async () => {
     const view = new WebContentsView() as unknown as BrowserPageView
     const sealed = new Set<unknown>([view.webContents])
-    const filled = vi.fn(async () => {})
+    const filled = vi.fn(async () => ({ saved: false }))
     const passwords = {
       ...noPagePasswords,
       sealed: (contents: unknown) => sealed.has(contents),

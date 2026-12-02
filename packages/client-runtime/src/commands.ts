@@ -10,6 +10,7 @@ import type {
   InlineQuote,
   MailLabel,
   PageContextAttachment,
+  SecretLoginAnswer,
   ServerMessage,
   SingleRuntime,
   SlackRichText,
@@ -321,8 +322,13 @@ export function createWorkspaceCommands(send: Send, update: Update) {
     },
     answerUserInput: (chatId: string, requestId: string, answers: UserInputAnswers) =>
       send({ type: 'answer_user_input', chatId, requestId, answers }),
-    answerSecretRequest: (chatId: string, requestId: string, value?: string) =>
-      send({ type: 'answer_secret_request', chatId, requestId, ...(value === undefined ? {} : { value }) }),
+    /** No value declines; a sign-in card sends its username and Save in Manor beside the password. */
+    answerSecretRequest: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) =>
+      send({
+        type: 'answer_secret_request', chatId, requestId,
+        ...(value === undefined ? {} : { value }),
+        ...(value === undefined || login === undefined ? {} : { login }),
+      }),
     /** Replaces an answer the project thread gave a Session from a preference. */
     changeSessionAnswer: (threadChatId: string, requestId: string, answers: UserInputAnswers) =>
       send({ type: 'change_session_answer', chatId: threadChatId, requestId, answers }),

@@ -8,6 +8,7 @@ import {
   isSkippedAnswer,
   userInputAnswerText,
   type AgentConfig,
+  type SecretLoginAnswer,
   type UserInputAnswers,
   type UserInputQuestion,
 } from '@manor/contracts'
@@ -504,7 +505,7 @@ export function AskDock({
   /** The chat this dock stands in; a thread's question is answered on its Session's chat instead. */
   chatId?: string
   /** A secret card's one answer: the value, or nothing to decline. */
-  onAnswerSecret?: (chatId: string, requestId: string, value?: string) => boolean
+  onAnswerSecret?: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) => boolean
   /** In a project thread: the oldest question one of its sessions waits on (2026-10-10). */
   threadQuestion?: ThreadQuestion | null
   /** The oldest question a subagent of this chat waits on; its own view takes no answers. */
@@ -604,7 +605,7 @@ export function AskDock({
               who={secret.who}
               accent={personaOf(agents, ask.agentId).color}
               connected={connected}
-              onAnswer={(value) => onAnswerSecret?.(secret.chatId, ask.requestId, value) ?? false}
+              onAnswer={(value, login) => onAnswerSecret?.(secret.chatId, ask.requestId, value, login) ?? false}
             />
           ) : <AskCard
             key={ask.requestId}

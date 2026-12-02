@@ -205,15 +205,22 @@
       const state = session(chatId)
       const tab = state.tabs.find((t) => t.id === state.activeTabId)
       if (!tab) throw new Error('This chat has no browser tab to fill.')
-      return { tabId: tab.id, pageId: 1, origin: originOf(tab.signIn?.url ?? tab.url), passwordField: true }
+      return { tabId: tab.id, pageId: 1, origin: originOf(tab.signIn?.url ?? tab.url), passwordField: true, usernameField: true }
     },
+    // A sign-in card's Save in Manor lands in the stub's vault, so the strip and the
+    // saved-login card show it afterwards; the password itself is not kept.
     fillSecret: async (chatId, target) => {
       const state = session(chatId)
       const tab = state.tabs.find((t) => t.id === state.activeTabId)
       if (!tab || tab.id !== target.tabId) throw new Error('The browser switched to another tab, so nothing was filled.')
       if (originOf(tab.signIn?.url ?? tab.url) !== target.origin) throw new Error('The page moved to another site, so nothing was filled.')
-      tab.title = `Filled ${target.value.length} characters`
+      tab.title = target.login === undefined
+        ? `Filled ${target.value.length} characters`
+        : `Signed in as ${target.login.username}`
+      const saved = target.login?.save === true
+      if (saved) vault.push({ id: `saved_${next++}`, origin: target.origin, username: target.login.username, source: 'manor', updatedAt: Date.now() })
       publish(state)
+      return { saved }
     },
     fillSavedLogin: async (chatId, target) => {
       const state = session(chatId)

@@ -323,6 +323,103 @@ describe('a secret card fill', () => {
   })
 })
 
+describe('a sign-in card fill', () => {
+  /** A login that asks for the username first and shows its password field only after Continue. */
+  const twoStep = () => {
+    const sent: Record<string, unknown>[] = []
+    let continued = false
+    const reply = (request: Record<string, unknown>) => {
+      sent.push(request)
+      if (request.probe === true) return continued
+      if (request.probe === 'username') return !continued
+      if (request.step === 'username') return (continued = true)
+      return continued
+    }
+    return { sent, reply }
+  }
+
+  it('fills username and password on a one-page login and saves it in Manor only when ticked', async () => {
+    const { autofill, store, page, guestAnswers } = await fixture()
+    const contents = page('https://shop.example/login')
+    autofill.watch('tab', contents, vi.fn())
+    guestAnswers(contents, true)
+    const { pageId } = await autofill.agentField(contents)
+    const target = { pageId, origin: 'https://shop.example', value: 'card-only-value' }
+
+    await expect(autofill.agentFillSecret(contents, { ...target, login: { username: 'sam', save: false } })).resolves.toEqual({ saved: false })
+    expect(contents.mainFrame.send).toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ username: 'sam', password: 'card-only-value', agent: true }))
+    expect(store.list()).toEqual([])
+
+    await expect(autofill.agentFillSecret(contents, { ...target, login: { username: 'sam', save: true } })).resolves.toEqual({ saved: true })
+    expect(store.list()).toEqual([expect.objectContaining({ origin: 'https://shop.example', username: 'sam' })])
+    expect(autofill.sealed(contents)).toBe(true)
+  })
+
+  it('continues a username step, then fills the password once its field appears', async () => {
+    const { autofill, page, guestReplies } = await fixture()
+    const contents = page('https://shop.example/login')
+    autofill.watch('tab', contents, vi.fn())
+    const { sent, reply } = twoStep()
+    guestReplies(contents, reply)
+    const field = await autofill.agentField(contents)
+    expect(field).toMatchObject({ passwordField: false, usernameField: true })
+
+    await autofill.agentFillSecret(contents, { pageId: field.pageId, origin: field.origin, value: 'card-only-value', login: { username: 'sam', save: false } })
+    const steps = sent.filter((request) => request.probe === undefined)
+    expect(steps).toEqual([
+      expect.objectContaining({ step: 'username', username: 'sam', agent: true }),
+      expect.objectContaining({ username: 'sam', password: 'card-only-value', agent: true }),
+    ])
+    // The username step never carries the password.
+    expect(JSON.stringify(steps[0])).not.toContain('card-only-value')
+  })
+
+  it('fills no password into a document that replaced the named one while Manor asked about it', async () => {
+    const { autofill, page, guestReplies } = await fixture()
+    const contents = page('https://shop.example/login')
+    autofill.watch('tab', contents, vi.fn())
+    guestReplies(contents, () => true)
+    const { pageId } = await autofill.agentField(contents)
+    guestReplies(contents, (request) => {
+      if (request.probe === true) contents.emit('did-navigate-in-page', {}, 'https://shop.example/login#other', true)
+      return true
+    })
+    await expect(autofill.agentFillSecret(contents, { pageId, origin: 'https://shop.example', value: 'card-only-value', login: { username: 'sam', save: true } }))
+      .rejects.toThrow('the password was not filled')
+    expect(contents.mainFrame.send).not.toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ password: 'card-only-value' }))
+  })
+
+  it('fills no password when the next step moves to another site or never shows a password field', async () => {
+    vi.useFakeTimers()
+    try {
+      const { autofill, page, guestReplies } = await fixture()
+      const moved = page('https://shop.example/login')
+      autofill.watch('moved', moved, vi.fn())
+      guestReplies(moved, (request) => {
+        if (request.step === 'username') moved.mainFrame.url = 'https://elsewhere.test/login'
+        return request.probe !== true
+      })
+      const first = await autofill.agentField(moved)
+      await expect(autofill.agentFillSecret(moved, { pageId: first.pageId, origin: first.origin, value: 'v', login: { username: 'sam', save: true } }))
+        .rejects.toThrow('another site')
+
+      const stuck = page('https://shop.example/login')
+      autofill.watch('stuck', stuck, vi.fn())
+      guestReplies(stuck, (request) => request.probe !== true)
+      const second = await autofill.agentField(stuck)
+      const filling = autofill.agentFillSecret(stuck, { pageId: second.pageId, origin: second.origin, value: 'v', login: { username: 'sam', save: true } })
+      const failed = expect(filling).rejects.toThrow('no password field appeared')
+      await vi.advanceTimersByTimeAsync(16_000)
+      await failed
+      for (const contents of [moved, stuck]) {
+        expect(contents.mainFrame.send).not.toHaveBeenCalledWith(PASSWORD_FILL_CHANNEL, expect.objectContaining({ password: 'v' }))
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'manor-autofill-'))
   roots.push(root)
@@ -337,6 +434,7 @@ async function fixture() {
     const contents = Object.assign(new EventEmitter(), {
       id: nextId++,
       isDestroyed: () => false,
+      isLoading: () => false,
       mainFrame: { url, send: vi.fn() },
     })
     return contents as unknown as FakeContents
@@ -344,12 +442,13 @@ async function fixture() {
   const submit = (contents: FakeContents, payload: unknown, frame: { url: string } = contents.mainFrame) => {
     ipc.emit(PASSWORD_CAPTURE_CHANNEL, { sender: contents, senderFrame: frame } as unknown as IpcMainEvent, payload)
   }
-  /** The guest script's answer to a probe or an agent fill, from the page's main frame. */
-  const guestAnswers = (contents: FakeContents, filled: boolean) => {
-    contents.mainFrame.send.mockImplementation((_channel: string, request: { requestId?: string }) => {
+  /** The guest script's answer to each probe, step or agent fill, from the page's main frame. */
+  const guestReplies = (contents: FakeContents, reply: (request: Record<string, unknown>) => boolean) => {
+    contents.mainFrame.send.mockImplementation((_channel: string, request: Record<string, unknown>) => {
       if (request.requestId === undefined) return
-      queueMicrotask(() => ipc.emit(PASSWORD_FILLED_CHANNEL, { sender: contents, senderFrame: contents.mainFrame } as unknown as IpcMainEvent, { requestId: request.requestId, filled }))
+      queueMicrotask(() => ipc.emit(PASSWORD_FILLED_CHANNEL, { sender: contents, senderFrame: contents.mainFrame } as unknown as IpcMainEvent, { requestId: request.requestId, filled: reply(request) }))
     })
   }
-  return { autofill, store, page, submit, guestAnswers }
+  const guestAnswers = (contents: FakeContents, filled: boolean) => guestReplies(contents, () => filled)
+  return { autofill, store, page, submit, guestAnswers, guestReplies }
 }

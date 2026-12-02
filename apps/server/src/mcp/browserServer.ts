@@ -87,7 +87,7 @@ const tools = [
     description:
       'On a sign-in page, ask the user to fill the login Manor has saved for this exact site. They see a card naming the site and username and decides with Fill or Don\'t fill; ' +
       'you never see the password. The result says filled, declined or no_saved_login, with the username. ' +
-      'On no_saved_login, ask the user to sign in themselves. After declined, do not ask again without new direction from them. ' +
+      'On no_saved_login, call request_secret with target browser and login true, so the user enters the username and password on a private card. After declined, do not ask again without new direction from them. ' +
       'Never type a password with browser_type.',
     inputSchema: {
       type: 'object',

@@ -7,7 +7,6 @@ import {
   type ComposioAlias,
   type AutoRulesDraft,
   type BrowserSessionState,
-  type BrowserToolName,
   type SlackRichText,
   type ChatOverride,
   type CheckoutRequest,
@@ -36,6 +35,8 @@ import {
   type DesktopBrowserBridge,
   type UserInputAnswers,
   BROWSER_HOME_SESSION_ID,
+  SecretLoginAnswerSchema,
+  type SecretLoginAnswer,
 } from '@manor/contracts'
 import type { ComposerAttachments } from '@manor/client-runtime/attachments'
 import {
@@ -114,7 +115,7 @@ export interface WorkspaceAuth {
  */
 export type { NewChatTarget } from '@manor/client-runtime/commands'
 
-/** The chats that still owe the user a panel reveal: the browser's first page, the canvas's first design. */
+/** The chats that still owe the user a panel reveal: the canvas's first design. */
 export const addAttention = (current: ReadonlySet<string>, chatId: string): ReadonlySet<string> =>
   current.has(chatId) ? current : new Set(current).add(chatId)
 
@@ -123,22 +124,6 @@ export const consumeAttention = (current: ReadonlySet<string>, chatId: string): 
   const next = new Set(current)
   next.delete(chatId)
   return next
-}
-
-/** Preparation stays invisible until the requested destination has actually loaded. */
-export function browserRevealAction(
-  knownChat: boolean,
-  awaitingDestination: boolean,
-  tool: BrowserToolName,
-  arguments_: Readonly<Record<string, unknown>>,
-): 'prepare' | 'reveal' | 'none' {
-  if (tool === 'browser_tabs' && arguments_.prepare === true) return 'prepare'
-  const loadsDestination = tool === 'browser_navigate'
-    || (tool === 'browser_tabs' && typeof arguments_.open === 'string')
-    || (tool === 'browser_tabs' && typeof arguments_.select === 'string')
-    || (awaitingDestination && (tool === 'browser_snapshot' || tool === 'browser_screenshot'))
-  if (!loadsDestination) return 'none'
-  return awaitingDestination || !knownChat ? 'reveal' : 'none'
 }
 
 /** A frame edited by hand, as the Design editor sends it. */
@@ -194,9 +179,6 @@ export interface Manor {
   browserActivity: Record<string, BrowserActivity>
   /** Last browser actor until its turn ends, including the gaps between tools. */
   browserUse: Record<string, BrowserActivity>
-  /** Chats whose first browser call still needs to reveal the panel when opened. */
-  browserAttention: ReadonlySet<string>
-  consumeBrowserAttention: (chatId: string) => void
   /** Chats whose first canvas design still needs to reveal the Design panel. */
   canvasAttention: ReadonlySet<string>
   consumeCanvasAttention: (chatId: string) => void
@@ -301,7 +283,7 @@ export interface Manor {
   revealFolder: (folder: 'memory' | 'knowledge') => boolean
   /** Answers an ask-user card. Returns false when the socket was down. */
   answerUserInput: (chatId: string, requestId: string, answers: UserInputAnswers) => boolean
-  answerSecretRequest: (chatId: string, requestId: string, value?: string) => boolean
+  answerSecretRequest: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) => boolean
   /** Replaces an answer the project thread gave a Session from a preference; the user's message reaches the Session. */
   changeSessionAnswer: (threadChatId: string, requestId: string, answers: UserInputAnswers) => boolean
   submitOutboundDraft: (chatId: string, draftId: string, body: string, subject?: string, slackRichText?: SlackRichText, cc?: string) => boolean
@@ -718,12 +700,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
    */
   const [browserActivity, setBrowserActivity] = useState<Record<string, BrowserActivity>>({})
   const [browserUse, setBrowserUse] = useState<Record<string, BrowserActivity>>({})
-  /** First use stays pending per chat until that chat is actually on screen. */
-  const [browserAttention, setBrowserAttention] = useState<ReadonlySet<string>>(() => new Set())
   const [canvasAttention, setCanvasAttention] = useState<ReadonlySet<string>>(() => new Set())
   const [createdBrowserSession, setCreatedBrowserSession] = useState<string | null>(null)
-  const browserChats = useRef(new Set<string>())
-  const browserDestinations = useRef(new Set<string>())
   const [externalBrowser, setExternalBrowser] = useState<'dia' | null>(null)
   const [repoFileApps, setRepoFileApps] = useState<RepoFileApp[]>([])
   // Held in a ref, not a dependency: only the session key below reconnects.
@@ -958,10 +936,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           const { chatId, actor, tool, turnId } = parsed
           const stillUsing = browserCursors.begin(chatId, actor.id, turnId)
           setBrowserUse((current) => ({ ...current, [chatId]: { agentId: actor.id, agentName: actor.name, tool } }))
-          const reveal = browserRevealAction(
-            browserChats.current.has(chatId), browserDestinations.current.has(chatId), tool, parsed.arguments,
-          )
-          if (reveal === 'prepare') browserDestinations.current.add(chatId)
+          // Agents browse in the background: nothing here opens the panel, the turn's Browsing line offers it.
           setBrowserActivity((current) => ({
             ...current,
             [chatId]: { agentId: actor.id, agentName: actor.name, tool },
@@ -976,14 +951,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
             const reply = stillUsing()
               ? await answerBrowserTool(parsed, browser, stillUsing)
               : { type: 'browser_tool_result' as const, requestId: parsed.requestId, ok: false as const, error: 'Browser agent use stopped.' }
-            if (reply.ok) {
-              if (reveal === 'prepare') browserChats.current.add(chatId)
-              if (reveal === 'reveal') {
-                browserChats.current.add(chatId)
-                browserDestinations.current.delete(chatId)
-                setBrowserAttention((current) => addAttention(current, chatId))
-              }
-            } else if (reveal === 'prepare') browserDestinations.current.delete(chatId)
             browserCursors.finish(stillUsing)
             setBrowserActivity((current) => omit(current, chatId))
             send(reply)
@@ -1010,10 +977,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         }
         if (parsed.type === 'browser_session_close') {
           const { chatId } = parsed
-          browserChats.current.delete(chatId)
-          browserDestinations.current.delete(chatId)
           setBrowserActivity((current) => omit(current, chatId))
-          setBrowserAttention((current) => consumeAttention(current, chatId))
           void desktopBrowser()?.close(chatId)
           return
         }
@@ -1849,9 +1813,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
-  const clearBrowserAttention = useCallback((chatId: string) => {
-    setBrowserAttention((current) => consumeAttention(current, chatId))
-  }, [])
   const clearCanvasAttention = useCallback((chatId: string) => {
     setCanvasAttention((current) => consumeAttention(current, chatId))
   }, [])
@@ -1871,8 +1832,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     findInChat,
     browserActivity,
     browserUse,
-    browserAttention,
-    consumeBrowserAttention: clearBrowserAttention,
     canvasAttention,
     consumeCanvasAttention: clearCanvasAttention,
     externalBrowser,
@@ -2028,10 +1987,11 @@ function fillSecret(browser: DesktopBrowserBridge, chatId: string, arguments_: R
   }
   if (arguments_.step === 'probe') return browser.findPasswordField(chatId)
   const { tabId, pageId, origin, value } = arguments_
-  if (typeof tabId !== 'string' || typeof pageId !== 'number' || typeof origin !== 'string' || typeof value !== 'string') {
+  const login = arguments_.login === undefined ? undefined : SecretLoginAnswerSchema.safeParse(arguments_.login)
+  if (typeof tabId !== 'string' || typeof pageId !== 'number' || typeof origin !== 'string' || typeof value !== 'string' || login?.success === false) {
     throw new Error('Invalid secret fill request.')
   }
-  return browser.fillSecret(chatId, { tabId, pageId, origin, value })
+  return browser.fillSecret(chatId, { tabId, pageId, origin, value, ...(login?.data === undefined ? {} : { login: login.data }) })
 }
 
 /** The two server-built steps of an agent's saved-login fill; the password stays in the desktop host. */

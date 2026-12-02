@@ -507,6 +507,34 @@ function loginFillFor(input: TurnInput, request: typeof fetch): MockWorkStep | u
 }
 
 /**
+ * Spike-only. "mock browse <url>" opens the page through the real browser broker with
+ * this turn's capability, the way the browser MCP's browser_navigate does.
+ */
+function browseFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
+  const match = /\bmock browse (\S+)/i.exec(lastUserLine(input))
+  const attachment = input.mcpServers?.find(({ server }) => server.id === 'builtin_browser')
+  const brokerUrl = brokerFlag(attachment, '--broker-url')
+  const capability = attachment?.runtimeEnv?.MANOR_BROWSER_BROKER_CAPABILITY
+  if (match === null || brokerUrl === undefined || capability === undefined) return undefined
+  const url = match[1]!
+  return {
+    tool: 'mcp__browser__browser_navigate',
+    detail: url,
+    run: async (signal) => {
+      const response = await request(brokerUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-manor-browser-capability': capability },
+        body: JSON.stringify({ tool: 'browser_navigate', arguments: { url } }),
+        signal,
+      })
+      const payload = await response.json() as { result?: unknown; error?: string }
+      if (!response.ok) throw new Error(payload.error ?? `HTTP ${response.status}`)
+      return `browser_navigate answered \`${JSON.stringify(payload.result)}\``
+    },
+  }
+}
+
+/**
  * Spike-only. "mock canvas <tool> <arguments as JSON>" calls the real canvas broker with
  * this turn's capability, the way the canvas MCP server does, and answers with what the
  * agent would hear back. Without arguments the tool gets none, as in "mock canvas read_canvas".
@@ -536,6 +564,8 @@ function canvasCallFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
 
 interface MockWorkStep {
   tool: string
+  /** What the tool row names, such as the page a browser call opens. */
+  detail?: string
   /** A file the step writes, named first so Manor attributes it to this turn in a shared checkout. */
   writes?: string
   /** A plan published before the step and never ticked further: the first done, the next in progress. */
@@ -825,21 +855,23 @@ function injectedPreferences(input: TurnInput): string[] {
 /**
  * Spike-only secret card script. "mock secret command" asks through the real broker for
  * a value that a real command echoes, so a run shows Manor hiding it from the output;
- * "mock secret browser" fills the open page, and a trailing "posted" asks the way Codex
- * and Cursor do.
+ * "mock secret browser" fills the open page, "mock secret login" puts up a sign-in card
+ * for it, and a trailing "posted" asks the way Codex and Cursor do.
  */
 function secretScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
-  const match = /\bmock secret (command|browser)( posted)?/i.exec(lastUserLine(input))
+  const match = /\bmock secret (command|browser|login)( posted)?/i.exec(lastUserLine(input))
   const asker = manorEndpoint(input, 'request_secret', '--secret-url')
   if (match === null || asker === undefined) return undefined
-  const target = match[1]!.toLowerCase()
+  const kind = match[1]!.toLowerCase()
+  const target = kind === 'command' ? 'command' : 'browser'
   return {
     tool: 'mcp__manor__request_secret',
     run: async (signal) => {
       const payload = await postManor(request, asker, {
-        label: target === 'command' ? 'Mock API token' : 'Mock site password',
+        label: kind === 'command' ? 'Mock API token' : kind === 'login' ? 'Mock site sign-in' : 'Mock site password',
         reason: 'The mock turn needs this to carry on.',
         target,
+        ...(kind === 'login' ? { login: true } : {}),
         ...(target === 'command' ? { command: 'printf "token is %s\\n" "$MOCK_TOKEN"', env: 'MOCK_TOKEN' } : {}),
         ...(match[2] === undefined ? {} : { deferred: true }),
       }, signal)
@@ -1287,6 +1319,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
         draftScriptFor(input, options.request ?? fetch) ??
         secretScriptFor(input, options.request ?? fetch) ??
         loginFillFor(input, options.request ?? fetch) ??
+        browseFor(input, options.request ?? fetch) ??
         canvasCallFor(input, options.request ?? fetch)
 
       void (async () => {
@@ -1338,7 +1371,11 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           let answer = ''
           for (let step: MockWorkStep | undefined = workStep, at = 0; step !== undefined; step = step.next, at += 1) {
             const toolCallId = at === 0 ? 'mock-work' : `mock-work-${at}`
-            queue.push({ type: 'tool_use', toolCallId, ...(step.command === undefined ? { tool: step.tool } : describeCommand(step.command)) })
+            queue.push({
+              type: 'tool_use', toolCallId,
+              ...(step.command === undefined ? { tool: step.tool } : describeCommand(step.command)),
+              ...(step.detail === undefined ? {} : { detail: step.detail }),
+            })
             let outcome: 'success' | 'error' = 'success'
             try {
               answer = await step.run(controller.signal)

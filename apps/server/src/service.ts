@@ -29,6 +29,7 @@ import {
   type McpServerDraft,
   type ProviderUsage,
   type Routine,
+  type SecretLoginAnswer,
   type ServerMessage,
   type SkillConfig,
   type UserInputAnswers,
@@ -204,7 +205,7 @@ export interface ManorServiceOptions {
     fromPreference?: PreferenceSource,
   ) => Promise<boolean>
   /** Takes a secret card's one answer; no value declines. False when the card is gone. */
-  answerSecretRequest?: (chatId: string, requestId: string, value?: string) => boolean
+  answerSecretRequest?: (chatId: string, requestId: string, value?: string, login?: SecretLoginAnswer) => boolean
   outboundDrafts?: OutboundDraftPort
   /** Live ask-user waits, keyed by chat id: the questions a project thread may still take up. */
   awaitingInput?: () => Record<string, string[]>

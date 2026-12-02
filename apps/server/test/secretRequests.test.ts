@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { InteractionBroker, type UserInputRecorder } from '../src/interactionBroker.js'
 import { POSTED_SECRET_NOTE, SecretRequests, runWithSecret, secretScrubber, type SecretRequestDeps } from '../src/secretRequests.js'
+import { secretPasswordPage } from '../src/browserLoginFill.js'
 import { until } from './helpers.js'
 import type { UserInputQuestion } from '@manor/contracts'
 
@@ -174,6 +175,45 @@ describe('SecretRequests', () => {
     expect(recorded.answers).toEqual([{ secret: 'Not delivered' }])
   })
 
+  it('puts up a sign-in card and hands its username and Save to the page, never its password to the agent', async () => {
+    const fill = vi.fn(async () => ({ saved: true }))
+    const passwordPage = vi.fn(async () => ({ site: 'shop.example', fill }))
+    const { secrets, recorded, card } = harness({ passwordPage })
+    const asked = secrets.request(context, { label: 'Shop sign-in', reason: 'To make the return label.', target: 'browser', login: true, username: 'sam@example.com' }, false)
+    secrets.answer('chat_1', await card(), SENTINEL, { username: 'sam@example.com', save: true })
+    const result = await asked
+    expect(passwordPage).toHaveBeenCalledWith(context, true)
+    expect(recorded.asked[0]?.[0]?.secret).toEqual({ target: 'browser', site: 'shop.example', login: { username: 'sam@example.com' } })
+    expect(fill).toHaveBeenCalledWith(SENTINEL, { username: 'sam@example.com', save: true })
+    expect(result).not.toContain(SENTINEL)
+    expect(JSON.parse(result)).toMatchObject({ status: 'used', site: 'shop.example', username: 'sam@example.com', saved: true })
+    expect(recorded.answers).toEqual([{ secret: 'Used once, saved in Manor' }])
+  })
+
+  it('fills nothing when a sign-in card is declined or sent without a username', async () => {
+    const fill = vi.fn(async () => ({ saved: false }))
+    const { secrets, recorded, card } = harness({ passwordPage: async () => ({ site: 'shop.example', fill }) })
+    const input = { label: 'Shop sign-in', reason: 'To sign in.', target: 'browser' as const, login: true }
+    const declined = secrets.request(context, input, false)
+    secrets.answer('chat_1', await card(), undefined, { username: 'sam', save: true })
+    expect(JSON.parse(await declined)).toMatchObject({ status: 'declined' })
+    const bare = secrets.request(context, input, false)
+    await until(() => recorded.asked.length === 2, 'the second card')
+    secrets.answer('chat_1', await card(), SENTINEL)
+    expect(JSON.parse(await bare)).toMatchObject({ status: 'failed' })
+    expect(fill).not.toHaveBeenCalled()
+    expect(recorded.answers).toEqual([{ secret: 'Declined' }, { secret: 'Not delivered' }])
+  })
+
+  it('raises no sign-in card in an unattended turn', async () => {
+    const passwordPage = vi.fn(async () => ({ site: 'shop.example', fill: async () => ({ saved: false }) }))
+    const { secrets, recorded } = harness({ passwordPage })
+    await expect(secrets.request({ ...context, canApprove: false }, { label: 'Sign-in', reason: 'To sign in.', target: 'browser', login: true }, false))
+      .rejects.toThrow('Nobody is here')
+    expect(passwordPage).not.toHaveBeenCalled()
+    expect(recorded.asked).toEqual([])
+  })
+
   it('does not hang the turn when the outcome cannot be recorded', async () => {
     const recorder: UserInputRecorder = {
       request: async () => true,
@@ -229,5 +269,39 @@ describe('runWithSecret', () => {
         return true
       }
     }, 'the background process to end')
+  })
+})
+
+describe('secretPasswordPage', () => {
+  const turn = { sessionId: 'chat_1', actor: { id: 'sage', name: 'Sage' }, turnId: 'turn_1', canApprove: true, canFillLogin: true }
+  const browserWith = (page: { passwordField: boolean; usernameField?: boolean }) => {
+    const sent: Record<string, unknown>[] = []
+    const broker = {
+      isReady: () => true,
+      session: async <T>(_session: string, _actor: unknown, act: (browser: { dispatch: (tool: string, args: Record<string, unknown>) => Promise<unknown> }) => Promise<T>) =>
+        act({
+          dispatch: async (_tool, args) => {
+            sent.push(args)
+            return args.step === 'probe' ? { tabId: 'tab_1', pageId: 4, origin: 'https://shop.example', ...page } : { saved: true }
+          },
+        }),
+    }
+    return { broker: broker as never, sent }
+  }
+
+  it('takes the username step of a two-step sign-in only for a sign-in card', async () => {
+    const usernameStep = { passwordField: false, usernameField: true }
+    await expect(secretPasswordPage(browserWith(usernameStep).broker, turn)).rejects.toThrow('no password field')
+    const { broker, sent } = browserWith(usernameStep)
+    const page = await secretPasswordPage(broker, turn, true)
+    expect(page.site).toBe('shop.example')
+    await expect(page.fill(SENTINEL, { username: 'sam', save: true })).resolves.toEqual({ saved: true })
+    expect(sent.at(-1)).toEqual({ step: 'fill_secret', tabId: 'tab_1', pageId: 4, origin: 'https://shop.example', value: SENTINEL, login: { username: 'sam', save: true } })
+  })
+
+  it('refuses a page with no sign-in field, and an unattended turn', async () => {
+    await expect(secretPasswordPage(browserWith({ passwordField: false, usernameField: false }).broker, turn, true)).rejects.toThrow('no sign-in field')
+    await expect(secretPasswordPage(browserWith({ passwordField: true }).broker, turn, true)).rejects.toThrow('too old for a sign-in card')
+    await expect(secretPasswordPage(browserWith({ passwordField: true }).broker, { ...turn, canApprove: false }, true)).rejects.toThrow('no browser to fill')
   })
 })

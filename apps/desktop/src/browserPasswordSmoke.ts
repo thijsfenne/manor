@@ -59,6 +59,16 @@ const pages: Record<string, string> = {
     <input id="user" name="email" type="email" autocomplete="username" />
     <button type="submit">Next</button>
   </form>`),
+  // A sign-in that asks the username alone, then shows its password field on the next page.
+  // Only the button's own click handler moves on; submitting the form does nothing.
+  '/two-step': variant(`<form onsubmit="event.preventDefault()">
+    <input id="user" name="email" type="email" autocomplete="username" />
+    <button type="button" onclick="location.href = '/two-step-password'">Continue</button>
+  </form>`),
+  '/two-step-password': variant(`<form action="/done" method="post">
+    <input id="pass" name="password" type="password" autocomplete="current-password" />
+    <button id="go" type="submit">Sign in</button>
+  </form>`),
 }
 
 app.whenReady().then(async () => {
@@ -311,6 +321,27 @@ app.whenReady().then(async () => {
       throw new Error('A changed page took the secret.')
     }
 
+    // A sign-in card on a two-step login, with the Browser hidden: Manor fills the username,
+    // continues, fills the password on the next page, saves the login, and the page signs in.
+    await browser.navigate(`${origin}/two-step`)
+    await until('the username step', () => !page().isLoading())
+    await browser.setVisible(false)
+    const step = await browser.findPasswordField()
+    if (step.passwordField || step.usernameField !== true) throw new Error(`Unexpected username step ${JSON.stringify(step)}`)
+    const signedIn = await browser.fillSecret({
+      tabId: step.tabId, pageId: step.pageId, origin: step.origin, value: cardValue, login: { username: 'card@example.invalid', save: true },
+    })
+    if (!signedIn.saved || !page().getURL().endsWith('/two-step-password')) throw new Error(`The two-step sign-in stopped at ${page().getURL()}.`)
+    if (await page().executeJavaScript(`document.querySelector('#pass').value`) !== cardValue) throw new Error('The password step was not filled.')
+    const cardLogin = store.forOrigin(origin).find((saved) => saved.username === 'card@example.invalid')
+    if (cardLogin === undefined || store.credential(cardLogin.id)?.password !== cardValue) throw new Error('Save in Manor kept no login.')
+    await browser.click('#go')
+    await until('the signed-in page', () => page().getURL().endsWith('/done') && !page().isLoading())
+    await browser.setVisible(true)
+    await new Promise<void>((resolve) => setTimeout(resolve, 300))
+    await evidence('sign-in-card-two-step-signed-in.png')
+    store.remove(cardLogin.id)
+
     // A sign-in popup carries the same guest script.
     await browser.navigate(`${origin}/login`)
     await browser.click('#popup')
@@ -323,7 +354,7 @@ app.whenReady().then(async () => {
     if (await popup.executeJavaScript(`document.querySelector('#pass').value`) !== 'correct horse') {
       throw new Error('The sign-in popup did not run the guest script.')
     }
-    console.log(JSON.stringify({ capture: true, offer: true, saveOnAnswer: true, fill: true, pageHeardFill: true, unrelatedButtonIgnored: true, blockedSubmitIgnored: true, associatedControls: true, usernameStepFill: true, otherOriginRefused: true, agentFill: true, agentRevealCleared: true, agentHiddenFieldSkipped: true, agentEarlyRevealRefused: true, agentEchoRedacted: true, agentUsernameStep: true, agentMovedOriginRefused: true, popupLogins: true }))
+    console.log(JSON.stringify({ capture: true, offer: true, saveOnAnswer: true, fill: true, pageHeardFill: true, unrelatedButtonIgnored: true, blockedSubmitIgnored: true, associatedControls: true, usernameStepFill: true, otherOriginRefused: true, agentFill: true, agentRevealCleared: true, agentHiddenFieldSkipped: true, agentEarlyRevealRefused: true, agentEchoRedacted: true, agentUsernameStep: true, agentMovedOriginRefused: true, signInCardTwoStepHidden: true, popupLogins: true }))
   } finally {
     await browser.close()
     server.close()

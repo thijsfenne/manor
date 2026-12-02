@@ -9,7 +9,7 @@ import { ChatPane } from '../ChatPane'
 import { ChatPanelRegion, type SidebarRoom } from '../ChatPanelRegion'
 import { BrowserPreview } from '../BrowserPreview'
 import { SimulatorFloat } from '../SimulatorPanel'
-import { ExternalLinkProvider } from '../ExternalLink'
+import { ExternalLinkProvider, type ShowAgentBrowser } from '../ExternalLink'
 import { ConnectCardProvider } from '../ConnectCards'
 import { DesignCardProvider } from '../../canvas/DesignChangeCards'
 import { chatHelperFlags } from '../../chatHelpers'
@@ -102,6 +102,8 @@ export interface StageKit {
   draftActionsFor: ReturnType<typeof useOutboundDraftActions>
   sendToChat: Manor['sendToChat']
   openWebsiteUrl: (url: string, chatId?: string) => boolean
+  /** The Browsing line's Show; absent without the desktop Browser. */
+  showAgentBrowser: ShowAgentBrowser | undefined
   sendToBrowser: (url: string) => Promise<void>
   openSessionDiff: (chatId: string) => void
   editAgent: (agentId: string) => void
@@ -530,8 +532,12 @@ export function StageChatPane({
       selected={layoutHas(kit.activeLayout, 'agents')} onClick={() => showPanel('agents')} />
   )
   const reply = replyOf(chat.id)
+  const ownBrowser = hasOwnBrowserPanel(chat, kit.stage.roomThreadOf(chat.id) !== undefined)
+  // A subagent view covers the panel, so Show would open nothing in sight.
+  const showBrowser = ownBrowser && !chrome.panelHidden ? kit.showAgentBrowser : undefined
   return (
-  <ExternalLinkProvider open={openWebsiteUrl} chatId={chat.id} picksPageContext={hasOwnBrowserPanel(chat, kit.stage.roomThreadOf(chat.id) !== undefined)}>
+  <ExternalLinkProvider open={openWebsiteUrl} chatId={chat.id} picksPageContext={ownBrowser}
+    {...(showBrowser === undefined ? {} : { showBrowser })}>
   <ConnectCardProvider chatId={chat.id} open={manor.openConnectCard} connected={status === 'live'}>
   <DesignCardProvider
     key={chat.id}

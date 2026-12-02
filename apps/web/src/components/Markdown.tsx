@@ -3,7 +3,6 @@ import {
   Alert02Icon,
   BookOpen01Icon,
   CheckmarkCircle02Icon,
-  Globe02Icon,
   HelpCircleIcon,
   Idea01Icon,
   InformationCircleIcon,
@@ -12,12 +11,13 @@ import {
 } from '@hugeicons/core-free-icons'
 import { createContext, createElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ElementType, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps, type UrlTransform } from 'react-markdown'
-import { faviconSource, isSingleUseConnectLink, markdownImageSource } from '@manor/contracts'
+import { isSingleUseConnectLink, markdownImageSource } from '@manor/contracts'
 import remarkGfm from 'remark-gfm'
 import { rehypeRevealWords, type RevealCount } from '../revealWords'
 import { isSourceLink, sourceItemHref } from '../sourceLinks'
 import { calloutTone, type CalloutTone } from '../vaultNotes'
 import { ExternalLink } from './ExternalLink'
+import { Favicon } from './Favicon'
 import { MermaidBlock } from './MermaidDiagram'
 import { Icon } from './Icon'
 import { useRepoFileLink } from './RepoFileLink'
@@ -187,7 +187,7 @@ function MarkdownLink({ href, source = false, children }: { href?: string; sourc
   if (openFile === null && source && cites && !inSourceItem) {
     return (
       <ExternalLink href={href} target="_blank" rel="noreferrer noopener" className={SOURCE_PILL}>
-        <Favicon key={href} href={href} className="h-[1em] w-[1em] flex-none" />
+        <Favicon key={href} href={href} className="h-[1em] w-[1em] flex-none text-dim" />
         <span className="min-w-0 truncate">{children}</span>
       </ExternalLink>
     )
@@ -227,39 +227,9 @@ function ListItem({ className, node, children }: { className: string | undefined
   }
   return (
     <li className="relative list-none [&>p]:my-0">
-      <Favicon key={source} href={source} className="absolute top-[0.3em] -left-5 h-[1em] w-[1em]" />
+      <Favicon key={source} href={source} className="absolute top-[0.3em] -left-5 h-[1em] w-[1em] text-dim" />
       <InSourceItem.Provider value={true}>{children}</InSourceItem.Provider>
     </li>
-  )
-}
-
-/**
- * A site's icon, fetched by the Mac (`faviconSource`) so the page CSP stays closed. It
- * holds its square while loading, and a site without one, or a link the proxy will not
- * fetch, shows a neutral globe instead of a broken picture.
- */
-function Favicon({ href, className }: { href: string | undefined; className: string }) {
-  const source = faviconSource(href)
-  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
-  // A streamed reply remounts as the finished one; a cached icon must not blink out for a frame.
-  const image = useRef<HTMLImageElement>(null)
-  useLayoutEffect(() => {
-    if (image.current?.complete === true && image.current.naturalWidth > 0) setState('loaded')
-  }, [])
-  if (source === undefined || state === 'failed') {
-    return <Icon icon={Globe02Icon} size="1em" strokeWidth={1.8} aria-hidden className={`${className} text-dim`} />
-  }
-  return (
-    <img
-      ref={image}
-      src={source}
-      alt=""
-      aria-hidden
-      draggable={false}
-      onLoad={() => setState('loaded')}
-      onError={() => setState('failed')}
-      className={`${className} rounded-[3px] object-contain ${state === 'loaded' ? '' : 'opacity-0'}`}
-    />
   )
 }
 

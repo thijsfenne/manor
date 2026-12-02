@@ -92,7 +92,7 @@ const askTool = (mode: AskMode) => ({
 }) as const
 
 const SECRET_USE =
-  'Use for a login, pairing code, token or anything else only the user can give. Never ask for such a value in chat or with ask_user. One value per card. First decide where the value goes, because the user sees that on the card before they enter anything: target "command" runs one shell command with the value in the env variable you name (read it there, as in curl -H "Authorization: Bearer $API_TOKEN"; do not print it, store it or send it elsewhere), and target "browser" fills the password field of the page open now, so reach the password step first. Manor delivers the value once and keeps nothing, so you never see it and there is no reference to reuse. The result says used, failed, declined or timed_out. After declined, do not ask again.'
+  'Use for a login, pairing code, token or anything else only the user can give. Never ask for such a value in chat or with ask_user. One value per card. First decide where the value goes, because the user sees that on the card before they enter anything: target "command" runs one shell command with the value in the env variable you name (read it there, as in curl -H "Authorization: Bearer $API_TOKEN"; do not print it, store it or send it elsewhere), and target "browser" fills the page open now. For a sign-in, set login true on the page that asks for the username or the password (after browser_fill_login answered no_saved_login): the card takes the username, which you hear back, and the password, which you never see. Manor fills the username, continues a username-only step to the password field itself, and fills the password; then click the sign-in button. Without login, the card takes one value for the password field, such as a one-time code, so reach that step first. Manor delivers the value once and keeps nothing, so you never see it and there is no reference to reuse. The result says used, failed, declined or timed_out. After declined, do not ask again.'
 
 const secretTool = (mode: AskMode) => ({
   name: 'request_secret',
@@ -107,6 +107,8 @@ const secretTool = (mode: AskMode) => ({
       target: { type: 'string', enum: ['command', 'browser'] },
       command: { type: 'string', maxLength: 4000, description: 'For target command: the exact shell command.' },
       env: { type: 'string', description: 'For target command: the env variable that holds the value, in capitals, such as API_TOKEN.' },
+      login: { type: 'boolean', description: 'For target browser: a sign-in card with a username and a password field.' },
+      username: { type: 'string', maxLength: 500, description: 'For a sign-in card: the username to start with, when you know it.' },
     },
     required: ['label', 'reason', 'target'],
     additionalProperties: false,

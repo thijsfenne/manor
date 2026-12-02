@@ -1,5 +1,6 @@
 import type { BrowserTabState, DesktopBrowserBridge, ServerMessage } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
+import { selectSiteTab } from '../src/desktopBrowser'
 import { answerBrowserTool } from '../src/useWorkspace'
 
 const request = (
@@ -242,5 +243,48 @@ describe('desktop browser tool transport', () => {
   it('says so in one sentence when the desktop shell cannot fill saved logins', async () => {
     expect(await answerBrowserTool(request('browser_fill_login', { step: 'lookup' }), bridge()))
       .toMatchObject({ ok: false, error: 'This Manor desktop app is too old to fill saved logins.' })
+  })
+
+  it('never opens the panel for an agent, whatever the tool', async () => {
+    const browser = bridge()
+    browser.findPasswordField = vi.fn(async () => ({ tabId: 'tab_1', pageId: 1, origin: 'https://shop.example', passwordField: true }))
+    browser.fillSecret = vi.fn(async () => ({ saved: false }))
+    const calls: Parameters<typeof request>[] = [
+      ['browser_navigate', { url: 'https://shop.example/' }],
+      ['browser_tabs', { open: 'https://shop.example/' }],
+      ['browser_snapshot', {}],
+      ['browser_click', { selector: '#go' }],
+      ['browser_type', { selector: '#q', text: 'shoes' }],
+      ['browser_press', { key: 'Enter' }],
+      ['browser_scroll', { deltaY: 400 }],
+      ['browser_screenshot', {}],
+      ['browser_fill_login', { step: 'probe' }],
+    ]
+    for (const call of calls) await answerBrowserTool(request(...call), browser)
+    expect(browser.show).not.toHaveBeenCalled()
+  })
+
+  it('hands a sign-in card fill its username and Save, and drops a malformed one', async () => {
+    const browser = bridge()
+    browser.findPasswordField = vi.fn()
+    browser.fillSecret = vi.fn(async () => ({ saved: true }))
+    const target = { tabId: 'tab_1', pageId: 2, origin: 'https://shop.example', value: 'v' }
+    expect(await answerBrowserTool(request('browser_fill_login', { step: 'fill_secret', ...target, login: { username: ' sam ', save: true } }), browser))
+      .toMatchObject({ ok: true, result: { saved: true } })
+    expect(browser.fillSecret).toHaveBeenCalledWith('chat_1', { ...target, login: { username: 'sam', save: true } })
+    expect(await answerBrowserTool(request('browser_fill_login', { step: 'fill_secret', ...target, login: { username: '' } }), browser))
+      .toMatchObject({ ok: false })
+    expect(browser.fillSecret).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the browsed site: keeps an active tab on it, else picks its newest tab', async () => {
+    const browser = bridge()
+    const tabs = [tab('a', 'https://shop.example/', 'Shop'), tab('b', 'https://news.example/', 'News'), tab('c', 'https://www.shop.example/cart', 'Cart')]
+    browser.tabs = vi.fn(async () => ({ chatId: 'chat_1', tabs, activeTabId: 'b' }))
+    await selectSiteTab(browser, 'chat_1', 'shop.example')
+    expect(browser.tabs).toHaveBeenLastCalledWith('chat_1', 'c')
+    browser.tabs = vi.fn(async () => ({ chatId: 'chat_1', tabs, activeTabId: 'a' }))
+    await selectSiteTab(browser, 'chat_1', 'shop.example')
+    expect(browser.tabs).toHaveBeenCalledTimes(1)
   })
 })

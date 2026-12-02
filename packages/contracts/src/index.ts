@@ -1684,6 +1684,8 @@ export const USER_INPUT_OPTIONS_MAX = 4
 
 /** The longest value one secret card takes: a PEM key fits, a pasted file does not. */
 export const SECRET_VALUE_MAX = 16_000
+/** The longest username a sign-in card takes; the browser's saved logins allow as much. */
+export const SECRET_USERNAME_MAX = 500
 /** The variable a command reads its one secret from. */
 export const SECRET_ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
 
@@ -1698,14 +1700,32 @@ export const SecretDestinationSchema = z.discriminatedUnion('target', [
     command: z.string().min(1).max(4_000),
     env: z.string().regex(SECRET_ENV_NAME),
   }),
-  z.object({ target: z.literal('browser'), site: z.string().min(1).max(300) }),
+  z.object({
+    target: z.literal('browser'),
+    site: z.string().min(1).max(300),
+    /**
+     * A sign-in card: a username field (visible to the agent, filled in from `username`)
+     * beside the masked password, and Save in Manor. Absent, the card takes one value for
+     * the password field, as for a one-time code.
+     */
+    login: z.object({ username: z.string().max(SECRET_USERNAME_MAX).optional() }).optional(),
+  }),
 ])
 export type SecretDestination = z.infer<typeof SecretDestinationSchema>
 
 /** What the card says will happen to the value, before the user enters anything. Same words on every client. */
 export const secretCardNote = (destination: SecretDestination): string => destination.target === 'command'
   ? `This command gets the value as $${destination.env}, once. Check it first: it decides what happens to the value. Manor hides the value from the output the agent reads, and keeps nothing.`
-  : `Fills the password field on ${destination.site}, once. The agent never sees it, Manor keeps nothing, and agents cannot read this tab until it goes to a new address.`
+  : destination.login !== undefined
+    ? 'The agent never sees the password.'
+    : `Fills the password field on ${destination.site}, once. The agent never sees it, Manor keeps nothing, and agents cannot read this tab until it goes to a new address.`
+
+/** What a sign-in card sends beside its password. */
+export const SecretLoginAnswerSchema = z.object({
+  username: z.string().trim().min(1).max(SECRET_USERNAME_MAX),
+  save: z.boolean(),
+})
+export type SecretLoginAnswer = z.infer<typeof SecretLoginAnswerSchema>
 
 /** A secret card that closed without an answer. */
 export const SECRET_CLOSED_TEXT = 'Closed. The turn ended or Manor restarted, so no value is held.'
@@ -4600,6 +4620,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     chatId: z.string(),
     requestId: z.string(),
     value: z.string().min(1).max(SECRET_VALUE_MAX).optional(),
+    /** A sign-in card's answer beside the password: the username, which the agent may hear, and Save in Manor. */
+    login: SecretLoginAnswerSchema.optional(),
   }),
   // In a project thread: The user replaces an answer the thread gave from preferences. It
   // reaches the Session as their own message, also after the Session moved on. `answers`
@@ -6350,6 +6372,8 @@ export interface BrowserLoginLookup {
   origin: string
   login?: { id: string; username: string }
   passwordField: boolean
+  /** A username field stands alone on the page, the first step of a two-step sign-in. Absent in older shells. */
+  usernameField?: boolean
 }
 
 /** The login a fill card named, bound to its tab and origin when the user clicks Fill. */
@@ -6366,6 +6390,8 @@ export interface BrowserSecretFillTarget {
   pageId: number
   origin: string
   value: string
+  /** A sign-in card's username and Save in Manor; the value is then its password. */
+  login?: SecretLoginAnswer
 }
 
 /**
@@ -6597,11 +6623,12 @@ export interface DesktopBrowserBridge {
   findSavedLogin?(chatId: string, username?: string): Promise<BrowserLoginLookup>
   fillSavedLogin?(chatId: string, target: BrowserLoginFillTarget): Promise<{ username: string }>
   /**
-   * A secret card's value, once, into the password field of the page the card named.
-   * The host keeps it only to blank it from what that page shows an agent, until the
-   * page moves on. Absent in older shells.
+   * A secret card's value, once, into the password field of the page the card named,
+   * and the page is sealed from agents until someone picks a new address. A sign-in
+   * card fills its username first, continues a username-only step to the password
+   * field, and saves the login when asked. Absent in older shells.
    */
-  fillSecret?(chatId: string, target: BrowserSecretFillTarget): Promise<void>
+  fillSecret?(chatId: string, target: BrowserSecretFillTarget): Promise<{ saved: boolean } | void>
   savedPasswords?(): Promise<BrowserSavedPasswords>
   /**
    * Removes one saved login or lifts Never for one site; without a target, everything.

@@ -106,6 +106,28 @@ function browserAction(tool: string): BrowserAction | undefined {
   return browserTools.exec(tool)?.[1] as BrowserAction | undefined
 }
 
+/** A website's host as the Browsing line names it, without `www.`; undefined for anything but http(s). */
+export function browserSite(url: string | undefined): string | undefined {
+  if (url === undefined) return undefined
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.host.replace(/^www\./, '') : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The site this turn's agent last opened in the browser, for the Browsing line; helpers' calls do not count. */
+export function browsingSite(turn: Pick<TurnRow, 'activities'>): string | undefined {
+  for (let index = turn.activities.length - 1; index >= 0; index -= 1) {
+    const step = turn.activities[index]!
+    if (!isToolStep(step) || step.parentToolCallId !== undefined || !isBrowserTool(step.tool)) continue
+    const site = browserSite(step.detail)
+    if (site !== undefined) return site
+  }
+  return undefined
+}
+
 /**
  * A step that writes into the user's daily log, whatever tool it used. Personas are told
  * to write those with a file-write tool, which shows its content anyway; this catches
@@ -281,15 +303,10 @@ function commandObject(activity: ToolStep): string | undefined {
 }
 
 function browserDestination(detail: string | undefined): string {
-  if (detail === undefined) return 'the page'
-  try {
-    const url = new URL(detail)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'the page'
-    const path = url.pathname === '/' ? '' : url.pathname
-    return `${url.host.replace(/^www\./, '')}${path}`
-  } catch {
-    return 'the page'
-  }
+  const site = browserSite(detail)
+  if (site === undefined) return 'the page'
+  const path = new URL(detail!).pathname
+  return `${site}${path === '/' ? '' : path}`
 }
 
 function browserLabel(action: BrowserAction, activity: ToolStep, running: boolean): string {
@@ -304,7 +321,11 @@ function browserLabel(action: BrowserAction, activity: ToolStep, running: boolea
     case 'press': return running ? 'Using the keyboard…' : 'Used the keyboard'
     case 'scroll': return running ? 'Scrolling the page…' : 'Scrolled the page'
     case 'screenshot': return running ? 'Taking a screenshot…' : 'Took a screenshot'
-    case 'tabs': return running ? 'Checking browser tabs…' : 'Checked browser tabs'
+    case 'tabs': {
+      if (browserSite(activity.detail) === undefined) return running ? 'Checking browser tabs…' : 'Checked browser tabs'
+      const destination = browserDestination(activity.detail)
+      return running ? `Opening ${destination}…` : `Opened ${destination}`
+    }
   }
 }
 

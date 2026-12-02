@@ -228,10 +228,10 @@ export class BrowserHost {
     return { tabId: tab.id, ...await tab.findPasswordField() }
   }
 
-  async fillSecret(target: BrowserSecretFillTarget): Promise<void> {
+  async fillSecret(target: BrowserSecretFillTarget): Promise<{ saved: boolean }> {
     const tab = this.active()
     if (tab === undefined || tab.id !== target.tabId) throw new Error('The browser switched to another tab, so nothing was filled.')
-    await tab.fillSecret(target)
+    return tab.fillSecret(target)
   }
 
   answerPasswordOffer(tabId: string, choice: BrowserPasswordOfferChoice): void {

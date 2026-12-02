@@ -733,7 +733,7 @@ async function main(): Promise<void> {
   }, idleGate)
   const secretRequests = new SecretRequests({
     interactions,
-    passwordPage: (context) => secretPasswordPage(browser, browserCapabilities.forTurn(context.turnId)),
+    passwordPage: (context, login) => secretPasswordPage(browser, browserCapabilities.forTurn(context.turnId), login),
   })
   const connectCards = new ConnectCards({
     ...(composio !== undefined ? mockConnectCardPorts(undefined, composio.accountState) : liveConnectCardPorts(() => mcpServers())),
@@ -1089,7 +1089,7 @@ async function main(): Promise<void> {
       }
     },
     answerUserInput: (chatId, requestId, answers, fromPreference) => interactions.answer(chatId, requestId, answers, fromPreference),
-    answerSecretRequest: (chatId, requestId, value) => secretRequests.answer(chatId, requestId, value),
+    answerSecretRequest: (chatId, requestId, value, login) => secretRequests.answer(chatId, requestId, value, login),
     openQuestions: interactions,
     outboundDrafts,
     awaitingInput: () => interactions.pendingAsks(),

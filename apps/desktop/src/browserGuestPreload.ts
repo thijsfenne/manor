@@ -26,6 +26,8 @@ const USERNAME_SELECTOR = [
 const USERNAME_NAME = /user|email|login|identifier|account/i
 /** What a formless sign-in button says, for the custom-button logins some sites build without a form. */
 const SIGN_IN_LABEL = /\b(sign|log)[\s-]?in\b|\blogin\b|\bnext\b|\binloggen\b|\baanmelden\b|\bvolgende\b/i
+/** What the button after a lone username field says, beside the sign-in words above. */
+const CONTINUE_LABEL = /\bcontinue\b|\bdoorgaan\b|\bga verder\b|\bverder\b/i
 const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
 
 /** A submitted form, or the inputs outside every form for a formless login. */
@@ -165,9 +167,40 @@ function fillForAgent(passwordField: HTMLInputElement | null, username: string, 
   return false
 }
 
+/**
+ * A sign-in card's first step on a page that asks for the username alone: fill it and
+ * continue the way a click would, so the page moves on to its password field. The
+ * card's password is not here; the main process sends it once that field appears.
+ */
+function continueUsernameStep(username: string): boolean {
+  const field = loneUsername()
+  if (field === null || username === '') return false
+  fill(field, username)
+  // The page's own button, so its click handlers run; in a form, its submit button too,
+  // also one tied to it with form="…" from elsewhere on the page.
+  const candidates = field.form === null
+    ? [...document.querySelectorAll<HTMLElement>('button, input[type="submit"], [role="button"]')]
+    : [...field.form.elements, ...field.form.querySelectorAll('[role="button"]')]
+        .filter((control): control is HTMLElement => control instanceof HTMLButtonElement ||
+          control instanceof HTMLInputElement && control.type === 'submit' || control.getAttribute('role') === 'button')
+  const controls = candidates.filter((control) => !((control instanceof HTMLButtonElement || control instanceof HTMLInputElement) && control.disabled) &&
+    control.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+  const button = controls.find((control) => {
+    const label = `${control.getAttribute('aria-label') ?? ''} ${control.textContent ?? ''} ${control instanceof HTMLInputElement ? control.value : ''}`
+    return SIGN_IN_LABEL.test(label) || CONTINUE_LABEL.test(label)
+  }) ?? (field.form === null ? undefined : controls.find((control) =>
+    (control instanceof HTMLButtonElement || control instanceof HTMLInputElement) && control.type === 'submit'))
+  if (button !== undefined) {
+    button.click()
+    return true
+  }
+  field.form?.requestSubmit()
+  return field.form !== null
+}
+
 ipcRenderer.on(FILL_CHANNEL, (_event, request: unknown) => {
   if (typeof request !== 'object' || request === null) return
-  const { username, password, requestId, probe, agent } = request as Record<string, unknown>
+  const { username, password, requestId, probe, agent, step } = request as Record<string, unknown>
   const passwordField = [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')].find(visible) ?? null
   // An agent's request is answered either way; the user's own key fill is not.
   const answer = (filled: boolean) => {
@@ -177,6 +210,11 @@ ipcRenderer.on(FILL_CHANNEL, (_event, request: unknown) => {
     answer(passwordField !== null)
     return
   }
+  if (probe === 'username') {
+    answer(loneUsername() !== null)
+    return
+  }
+  if (step === 'username') return answer(typeof username === 'string' && continueUsernameStep(username))
   if (typeof username !== 'string' || typeof password !== 'string') return answer(false)
   if (agent === true) return answer(fillForAgent(passwordField, username, password))
   // The user's own key may fill a lone username step too.

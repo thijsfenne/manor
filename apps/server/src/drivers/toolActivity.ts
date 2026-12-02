@@ -153,7 +153,8 @@ export function describeTool(tool: string, input: unknown): ToolActivity {
     return { tool: 'mcp__routines__routine_save', ...(subject === '' ? {} : { subject: subject }) }
   }
   if (/^browser\.browser_(navigate|snapshot|click|type|press|scroll|screenshot|tabs)$/.test(canonical)) {
-    const url = canonical.endsWith('_navigate') ? pageUrl(args['url']) : undefined
+    // The page a call opens, which the turn's Browsing line names: a navigation, or a tab opened on a URL.
+    const url = canonical.endsWith('_navigate') ? pageUrl(args['url']) : canonical.endsWith('_tabs') ? pageUrl(args['open']) : undefined
     return { tool: `mcp__${canonical.replace('.', '__')}`, ...(url === undefined ? {} : { detail: url }) }
   }
 

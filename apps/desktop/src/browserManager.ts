@@ -209,14 +209,9 @@ export class BrowserManager {
       this.touch(chatId, entry)
       await entry.host.endAgentUse()
     }
+    // A chat whose panel is shut keeps its parked tabs on the settled clock, so the turn's
+    // Show still reveals the page the agent left rather than a reload of its address.
     if (preview !== null && !preview.manual) await this.stopPreview(preview.subscriptionId)
-    // A settled chat whose panel is already shut closes now instead of waiting a minute.
-    // Not awaited: the close waits out any action still unwinding, as the idle timer's does.
-    if (entry !== undefined && chatId !== BROWSER_HOME_SESSION_ID && this.sessions.get(chatId) === entry &&
-        !this.agentUse.has(chatId) && !this.inUse(chatId, entry)) {
-      clearTimeout(entry.timer)
-      void this.sleep(chatId)
-    }
   }
 
   async startPreview(chatId: string, subscriptionId: string, mode: 'agent' | 'manual' = 'agent'): Promise<void> {
@@ -381,7 +376,7 @@ export class BrowserManager {
     return this.act(chatId, (host) => host.findPasswordField())
   }
 
-  async fillSecret(chatId: string, target: BrowserSecretFillTarget): Promise<void> {
+  async fillSecret(chatId: string, target: BrowserSecretFillTarget): Promise<{ saved: boolean }> {
     return this.act(chatId, (host) => host.fillSecret(target))
   }
 

@@ -1,7 +1,7 @@
 import { webContents, type Session, type WebContents } from 'electron'
 import type { BrowserPageView } from './browserWebviews'
 import { attachContextMenu } from './browserContextMenu'
-import { noPagePasswords, type AgentLoginLookup, type PagePasswords } from './browserPasswordAutofill'
+import { noPagePasswords, type AgentLoginLookup, type PagePasswords, type SecretFill } from './browserPasswordAutofill'
 import { noPageAdblock, type PageAdblock } from './browserAdblock'
 import { randomUUID } from 'node:crypto'
 import { setBrowserInputScale, stopBrowserInput, withBrowserLayout, withBrowserInput } from './browserInputAction'
@@ -384,7 +384,7 @@ export class BrowserTab {
     return this.passwords.agentField(this.loginContents())
   }
 
-  fillSecret(target: { pageId: number; origin: string; value: string }): Promise<void> {
+  fillSecret(target: SecretFill): Promise<{ saved: boolean }> {
     // A sign-in popup can write to its opener, so a value in the popup can cross into the page.
     const opener = this.popup === null ? undefined : this.view?.webContents
     return this.passwords.agentFillSecret(this.loginContents(), target, opener)

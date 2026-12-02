@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { BrowserLoginLookup, BrowserPasswordOfferChoice, BrowserTabPasswords } from '@manor/contracts'
+import type { BrowserLoginLookup, BrowserPasswordOfferChoice, BrowserSecretFillTarget, BrowserTabPasswords } from '@manor/contracts'
 import type { IpcMain, IpcMainEvent, WebContents } from 'electron'
 import { loginOrigin, type BrowserPasswordStore } from './browserPasswords'
 
@@ -13,9 +13,15 @@ export const PASSWORD_FILLED_CHANNEL = 'manor:browser-password:filled'
 const PENDING_MS = 5 * 60_000
 /** How long the page's guest script gets to answer a probe or an agent fill. */
 const GUEST_ANSWER_MS = 3_000
+/** How long a sign-in card waits for the password field after continuing its username step. */
+const PASSWORD_STEP_MS = 15_000
+const PASSWORD_STEP_POLL_MS = 300
 
 /** An agent's view of the login it asked to fill; the host adds the tab. The password never appears here. */
 export type AgentLoginLookup = Omit<BrowserLoginLookup, 'tabId'>
+
+/** A secret card's fill as the tab hands it on: the document and origin the card named, its value, and a sign-in card's username and Save. */
+export type SecretFill = Omit<BrowserSecretFillTarget, 'tabId'>
 
 /** What a filled password reads as in anything handed to an agent. */
 const REDACTED = '••••••••'
@@ -44,8 +50,12 @@ export interface PagePasswords {
   agentFill(contents: WebContents, target: { pageId: number; origin: string; loginId: string }): Promise<{ username: string }>
   /** The document and password field a secret card would fill. */
   agentField(contents: WebContents): Promise<AgentLoginLookup>
-  /** After the user submitted a secret card: into that exact document, and the page is sealed from then on. */
-  agentFillSecret(contents: WebContents, target: { pageId: number; origin: string; value: string }, opener?: WebContents): Promise<void>
+  /**
+   * After the user submitted a secret card: into that exact document, and the page is sealed
+   * from then on. A sign-in card fills its username too, continues a username-only step to
+   * the password field on the same tab and exact origin, and saves the login when asked.
+   */
+  agentFillSecret(contents: WebContents, target: SecretFill, opener?: WebContents): Promise<{ saved: boolean }>
   /** Whether agents, history and the session file are kept off this page, because it took a secret. */
   sealed(contents: WebContents): boolean
   /** The only address a sealed page shows: its own from before the fill, since any later one, host included, could spell the value. */
@@ -202,18 +212,68 @@ export class PasswordAutofill implements PagePasswords {
   async agentField(contents: WebContents): Promise<AgentLoginLookup> {
     const origin = this.sealedOrigin(contents) ?? (contents.isDestroyed() ? null : loginOrigin(contents.mainFrame.url))
     if (origin === null) throw new Error('This page is not a website Manor can fill.')
-    return { pageId: this.documentOf(contents), origin, passwordField: await this.askGuest(contents, { probe: true }) }
+    return {
+      pageId: this.documentOf(contents),
+      origin,
+      passwordField: await this.askGuest(contents, { probe: true }),
+      usernameField: await this.askGuest(contents, { probe: 'username' }),
+    }
   }
 
-  async agentFillSecret(contents: WebContents, target: { pageId: number; origin: string; value: string }, opener?: WebContents): Promise<void> {
+  async agentFillSecret(contents: WebContents, target: SecretFill, opener?: WebContents): Promise<{ saved: boolean }> {
     if (this.documents.get(contents) !== target.pageId) throw new Error('The page changed while the card waited, so nothing was filled.')
     const current = contents.isDestroyed() ? null : loginOrigin(contents.mainFrame.url)
     if (current !== target.origin) throw new Error('The page moved to another site, so nothing was filled.')
     // Before the fill, and it stays after a failed one: silence does not prove the value missed.
     this.seal(contents)
     if (opener !== undefined) this.seal(opener)
-    if (!await this.askGuest(contents, { username: '', password: target.value, agent: true })) {
+    const username = target.login?.username ?? ''
+    const stepped = target.login !== undefined && !await this.askGuest(contents, { probe: true })
+    if (stepped) {
+      if (contents.isDestroyed() || this.documents.get(contents) !== target.pageId || loginOrigin(contents.mainFrame.url) !== target.origin) {
+        throw new Error('The page changed while the card waited, so nothing was filled.')
+      }
+      if (!await this.askGuest(contents, { step: 'username', username, agent: true })) {
+        throw new Error('Manor could not fill the username on this page, so nothing was filled.')
+      }
+      await this.passwordStep(contents, target.origin)
+    }
+    // The page may have moved while Manor waited on it, and the send goes to whatever
+    // document is there now: the same one the card named, or the step's next page.
+    if (contents.isDestroyed() || loginOrigin(contents.mainFrame.url) !== target.origin ||
+      (!stepped && this.documents.get(contents) !== target.pageId)) {
+      throw new Error('The page changed before the password went in, so the password was not filled.')
+    }
+    if (!await this.askGuest(contents, { username, password: target.value, agent: true })) {
       throw new Error('Manor could not fill this page, so nothing was filled.')
+    }
+    if (target.login?.save !== true) return { saved: false }
+    try {
+      this.store.save(target.origin, username, target.value)
+      return { saved: true }
+    } catch (error: unknown) {
+      console.warn('[manor] saving a sign-in card login failed', messageOf(error))
+      return { saved: false }
+    }
+  }
+
+  /**
+   * The password field of a two-step sign-in, after its username step continued: on this
+   * tab and exact origin, in the same document or the one the step loaded. The page may
+   * navigate meanwhile, so a probe that times out only means not yet.
+   */
+  private async passwordStep(contents: WebContents, origin: string): Promise<void> {
+    const deadline = this.now() + PASSWORD_STEP_MS
+    for (;;) {
+      if (contents.isDestroyed()) throw new Error('The sign-in tab closed, so the password was not filled.')
+      if (loginOrigin(contents.mainFrame.url) !== origin) {
+        throw new Error('The sign-in moved to another site after the username, so the password was not filled.')
+      }
+      if (!contents.isLoading() && await this.askGuest(contents, { probe: true })) return
+      if (this.now() >= deadline) {
+        throw new Error('The username is filled, but no password field appeared, so the password was not filled. Continue to the password step and call request_secret again.')
+      }
+      await new Promise((resolve) => setTimeout(resolve, PASSWORD_STEP_POLL_MS))
     }
   }
 

@@ -1,4 +1,5 @@
-import type { DesktopBrowserBridge, DesktopComputerBridge, DesktopDictationBridge, DesktopFilesBridge, DesktopHostBridge, DesktopNotifyBridge, DesktopPermissionsBridge, DesktopPresenceBridge } from '@manor/contracts'
+import { browserSite } from './turnLabels'
+import type { BrowserTabState, DesktopBrowserBridge, DesktopComputerBridge, DesktopDictationBridge, DesktopFilesBridge, DesktopHostBridge, DesktopNotifyBridge, DesktopPermissionsBridge, DesktopPresenceBridge } from '@manor/contracts'
 
 declare global {
   interface Window {
@@ -95,6 +96,18 @@ export interface BrowserActivity {
 /** What the panel says while an agent has the page. */
 export function browserActorLabel(activity: BrowserActivity | undefined): string | null {
   return activity === undefined ? null : `${activity.agentName} is using the browser`
+}
+
+/**
+ * Brings forward the tab showing `site` (a host as `browserSite` gives it), unless the
+ * active tab already does. The newest matching tab wins; without one the active tab stays.
+ */
+export async function selectSiteTab(browser: Pick<DesktopBrowserBridge, 'tabs'>, chatId: string, site: string): Promise<void> {
+  const state = await browser.tabs(chatId)
+  const showsSite = (tab: BrowserTabState) => browserSite(tab.url) === site
+  if (state.tabs.some((tab) => tab.id === state.activeTabId && showsSite(tab))) return
+  const match = [...state.tabs].reverse().find(showsSite)
+  if (match !== undefined) await browser.tabs(chatId, match.id)
 }
 
 /** Open a website in one Browser tab set, reusing its active tab when it cannot add one. */

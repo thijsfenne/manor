@@ -5,6 +5,7 @@ import { InteractionBroker } from '../src/interactionBroker.js'
 import { Orchestrator } from '../src/orchestrator.js'
 import { awaitingInputNotice } from '../src/pushNotifications.js'
 import { SecretRequests } from '../src/secretRequests.js'
+import { secretPasswordPage } from '../src/browserLoginFill.js'
 import { AsyncQueue } from '../src/asyncQueue.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { roster, scratchFor, seededChat, until } from './helpers.js'
@@ -16,7 +17,7 @@ const encoded = [SENTINEL, Buffer.from(SENTINEL).toString('base64')]
 afterEach(() => vi.restoreAllMocks())
 
 /** The whole path with a real orchestrator: only the provider is scripted. Its second prompt is what a later turn reads. */
-async function run(mode: 'held' | 'posted', memory: boolean) {
+async function run(mode: 'held' | 'posted' | 'login', memory: boolean) {
   const agents = roster.map((agent) => ({ ...agent, memoryScope: memory }))
   const store = createMemoryStore({ agents })
   const { chatId } = await seededChat(store)
@@ -36,7 +37,23 @@ async function run(mode: 'held' | 'posted', memory: boolean) {
     response: (context, requestId, answers) =>
       orchestrator.recordUserInputResponse(context.chatId, context.agentId, context.turnId, requestId, answers),
   })
-  const secrets = new SecretRequests({ interactions, passwordPage: async () => { throw new Error('No page.') } })
+  // A sign-in card goes through the real page step; only the desktop's answers are scripted.
+  const filled: Record<string, unknown>[] = []
+  const browser = {
+    isReady: () => true,
+    session: async <T>(_session: string, _actor: unknown, act: (page: { dispatch: (tool: string, args: Record<string, unknown>) => Promise<unknown> }) => Promise<T>) =>
+      act({
+        dispatch: async (_tool, args) => {
+          if (args.step === 'probe') return { tabId: 'tab_1', pageId: 1, origin: 'https://shop.example', passwordField: false, usernameField: true }
+          filled.push(args)
+          return { saved: true }
+        },
+      }),
+  }
+  const secrets = new SecretRequests({
+    interactions,
+    passwordPage: (context, login) => secretPasswordPage(browser as never, { sessionId: context.chatId, actor: { id: context.agentId, name: 'Sage' }, turnId: context.turnId, canApprove: true, canFillLogin: true }, login),
+  })
   const driver: Driver = {
     startTurn(input) {
       prompts.push(input)
@@ -50,13 +67,15 @@ async function run(mode: 'held' | 'posted', memory: boolean) {
         // A command that does its worst: it prints the value plainly and encoded, to both streams.
         void secrets.request(
           { chatId: input.threadId, agentId: input.agent.id, turnId: orchestrator.activeTurn(input.threadId)!.turnId, commandCwd: process.cwd() },
-          {
-            label: 'API token',
-            reason: 'To call the API.',
-            target: 'command',
-            command: 'echo "$API_TOKEN"; printf %s "$API_TOKEN" | base64; echo "$API_TOKEN" >&2',
-            env: 'API_TOKEN',
-          },
+          mode === 'login'
+            ? { label: 'Shop sign-in', reason: 'To make the return label.', target: 'browser', login: true, username: 'sam@example.com' }
+            : {
+                label: 'API token',
+                reason: 'To call the API.',
+                target: 'command',
+                command: 'echo "$API_TOKEN"; printf %s "$API_TOKEN" | base64; echo "$API_TOKEN" >&2',
+                env: 'API_TOKEN',
+              },
           mode === 'posted',
         ).then(finish, (error: Error) => finish(error.message))
       } else finish('Thanks.')
@@ -87,7 +106,8 @@ async function run(mode: 'held' | 'posted', memory: boolean) {
     return undefined
   }
   await until(() => card() !== undefined, 'the secret card')
-  expect(secrets.answer(chatId, card()!.requestId, SENTINEL)).toBe(true)
+  const login = mode === 'login' ? { username: 'sam@example.com', save: true } : undefined
+  expect(secrets.answer(chatId, card()!.requestId, SENTINEL, login)).toBe(true)
   await finished
   await until(() => sent.some((message) => message.type === 'event' && message.event.type === 'user_input_response'), 'the outcome')
   await orchestrator.submitUserMessage(chatId, '@Sage What did the API say?')
@@ -104,6 +124,7 @@ async function run(mode: 'held' | 'posted', memory: boolean) {
       logs: [...logged, ...written].map((spy) => spy.mock.calls),
     },
     prompts,
+    filled,
   }
 }
 
@@ -121,6 +142,19 @@ describe('a secret value', () => {
     }
     // Both runs reached use, so the absence above is about a value that really went through.
     expect(JSON.stringify([surfaces.events, surfaces.prompts])).toContain('[secret hidden]')
+    expect(prompts.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it.each([false, true])('leaves no trace of a sign-in card password, with memory %s', async (memory) => {
+    const { surfaces, prompts, filled } = await run('login', memory)
+    for (const [surface, content] of Object.entries(surfaces)) {
+      const text = JSON.stringify(content)
+      for (const form of encoded) expect(text.includes(form), `${surface} holds the password`).toBe(false)
+    }
+    // The password did reach the page, and the agent heard the username and the outcome.
+    expect(filled).toEqual([expect.objectContaining({ step: 'fill_secret', value: SENTINEL, login: { username: 'sam@example.com', save: true } })])
+    expect(JSON.stringify(surfaces.events)).toContain('Used once, saved in Manor')
+    expect(JSON.stringify(surfaces.events)).toContain('sam@example.com')
     expect(prompts.length).toBeGreaterThanOrEqual(2)
   })
 

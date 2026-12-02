@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ToolStep } from '../src/state'
-import { currentLabel, settledLabel } from '../src/turnLabels'
+import { browsingSite, currentLabel, settledLabel } from '../src/turnLabels'
 
 const step = (tool: string, detail?: string): ToolStep => ({
   kind: 'tool',
@@ -36,5 +36,17 @@ describe('browser activity labels', () => {
     expect(settledLabel(step('mcp__calendar__list_events'))).toBe(
       'Used MCP calendar.list_events',
     )
+  })
+
+  it('names the site the agent itself last browsed, for the Browsing line', () => {
+    const helper = { ...step('mcp__browser__browser_navigate', 'https://helper.example/'), parentToolCallId: 'task_1' }
+    const activities = [
+      step('mcp__browser__browser_navigate', 'https://www.shop.example/login'),
+      step('mcp__browser__browser_click'),
+      helper,
+      step('Read', '/tmp/notes.md'),
+    ]
+    expect(browsingSite({ activities })).toBe('shop.example')
+    expect(browsingSite({ activities: [step('mcp__browser__browser_navigate', 'about:blank'), helper] })).toBeUndefined()
   })
 })
