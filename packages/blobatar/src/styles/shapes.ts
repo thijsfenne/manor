@@ -161,8 +161,9 @@ export const sun: Shape = {
   },
 };
 
-/** How much of the body the triangle's outline fills. */
-const DRAWN = 0.92;
+/** The triangle's body, which sizes its eyes, and how much of it the outline fills. */
+const BODY = 0.88;
+const DRAWN = 0.92 / BODY;
 
 /**
  * A triangle with two straight flanks and a flat base, its three corners eased in
@@ -170,10 +171,10 @@ const DRAWN = 0.92;
  * pointy without a hard edge. It reads as a triangle at a small size and stays
  * friendly. The eyes sit just below the middle.
  *
- * The eyes are sized from the body, so the body here is the full size every round
- * silhouette has and the outline is drawn at `DRAWN` of it: the eyes then match the
- * other faces' instead of shrinking with the smaller triangle. The face region is
- * wide and tall enough to hold them at that size.
+ * The eyes are sized from the body, so the body here is larger than the outline,
+ * which is drawn at `DRAWN` of it: the eyes come out slightly smaller than the round
+ * faces' rather than shrinking with the small triangle. The face region is wide and
+ * tall enough to hold them at that size.
  *
  * The numbers are fitted to the outline of the drawing it follows, on a grid whose
  * widest point lies 38.1 from the centre, with a vertical unit of 1.08 of that, the
@@ -181,8 +182,8 @@ const DRAWN = 0.92;
  * squashes the triangle like every other silhouette.
  */
 export const triangle: Shape = {
-  name: "triangle", core: 1,
-  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.24, rx: b.rx * 0.8, ry: b.ry * 0.75 }),
+  name: "triangle", core: BODY,
+  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.38, rx: b.rx * 0.9, ry: b.ry * 0.85 }),
   path: ({ cx, cy, rx: wide, ry: tall }) => {
     const [rx, ry] = [wide * DRAWN, tall * DRAWN];
     const [half, base] = [46.58, 32.82];
