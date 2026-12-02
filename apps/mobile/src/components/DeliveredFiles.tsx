@@ -2,40 +2,52 @@ import Download04Icon from '@hugeicons/core-free-icons/Download04Icon'
 import File01Icon from '@hugeicons/core-free-icons/File01Icon'
 import SquareArrowUpRightIcon from '@hugeicons/core-free-icons/SquareArrowUpRightIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { DeliveredFile } from '@manor/contracts'
+import type { AgentConfig, DeliveredFile } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
+import { deliveredViewerFile, dmFileReadsAs } from '@manor/client-runtime/dm-files'
 import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
+import { FileViewer } from '@/components/FileViewer'
 import { Text } from '@/components/Text'
 import { FILE_GONE, FILE_UNREACHABLE, fileFailure, saveToShareSheet } from '@/lib/fileSave'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /**
  * Files a persona handed over, under the answer of the turn that made them. Open
- * shows the file in the in-app browser, which previews PDFs, Office files and images;
- * Save downloads a copy and hands it to the share sheet, where “Save to Files”
- * lives.
+ * reads Markdown and text in the file viewer, stepping through the turn's other such
+ * files; anything else opens in the in-app browser, which previews PDFs, Office files
+ * and images. Save downloads a copy and hands it to the share sheet, where “Save to
+ * Files” lives.
  */
-export function DeliveredFiles({ files }: { files: readonly DeliveredFile[] }) {
+export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFile[]; agents: readonly AgentConfig[] }) {
+  const [viewingId, setViewingId] = useState<string | null>(null)
   if (files.length === 0) return null
+  // The browser already previews PDFs and video; the viewer would only show them as a card.
+  const readable = files.filter((file) => file.src !== undefined && dmFileReadsAs(file) !== null)
   return (
     <View style={styles.stack}>
-      {files.map((file) => <DeliveredFileRow file={file} key={file.id} />)}
+      {files.map((file) => (
+        <DeliveredFileRow file={file} key={file.id} onRead={readable.includes(file) ? () => setViewingId(file.id) : undefined} />
+      ))}
+      {viewingId === null ? null : (
+        <FileViewer agents={agents} files={readable.map(deliveredViewerFile)} initialId={viewingId} onClose={() => setViewingId(null)} />
+      )}
     </View>
   )
 }
 
-function DeliveredFileRow({ file }: { file: DeliveredFile }) {
+function DeliveredFileRow({ file, onRead }: { file: DeliveredFile; onRead: (() => void) | undefined }) {
   const [busy, setBusy] = useState<'open' | 'save' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const src = file.src
 
   const run = async (action: 'open' | 'save') => {
     if (src === undefined || busy !== null) return
-    setBusy(action)
     setError(null)
+    if (action === 'open' && onRead !== undefined) return onRead()
+    setBusy(action)
     try {
       if (action === 'open') {
         // A cheap probe first: the in-app browser would otherwise show a bare 404 page.

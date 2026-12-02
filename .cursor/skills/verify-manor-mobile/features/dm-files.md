@@ -25,7 +25,8 @@ Preconditions: `doctor` is green. The fixture answers `get_dm_files` with ten fi
 - **Unavailable.** `tap --name "contract.pdf"` opens the card with `This file is no longer available in Manor.`, both actions disabled and no `Download` in the header.
 - **Menu.** `long-press --name "icon.png"`, then `tap --name "Show in chat"` returns to the DM at that message.
 - **Empty.** Back to Agents, `tap --name "Sage.*"`, then the same door.
-- **Delivered pictures.** At the foot of Marlow's DM, two turns handed files over: two pictures without rows, then a picture and `planning.pdf`, which keeps its row. `tap --name "Open icon-dark.png"` opens the viewer over that message's pictures, `1 / 2`, with `Download`.
+- **Delivered pictures.** At the foot of Marlow's DM, two turns handed files over: two pictures without rows, then a picture with the rows `planning.pdf` and `release-note.md`. `tap --name "Open icon-dark.png"` opens the viewer over that message's pictures, `1 / 2`, with `Download`.
+- **Delivered rows.** Open on the `release-note.md` row reads the rendered note in the viewer, `1 / 1`; `Close` goes back. Open on the `planning.pdf` row still takes the in-app browser. Every row has an `Open` button and the DM's proposal tray covers the rows at the foot, so swipe the transcript up (a Maestro `swipe` from `200,500` to `200,250`), read the row's points from `snapshot` once it is on screen (points of a row off screen are not usable), and tap it by point from a hand-written Maestro flow run with `maestro --device <udid> test <flow>`.
 
 ## Gotchas
 

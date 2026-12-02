@@ -1937,6 +1937,8 @@ export type DeliveredViewport = (typeof DELIVERED_VIEWPORTS)[number]
 /** What a file in a DM's library is shown as: Media is image and video, Files is the rest. */
 export const DM_FILE_KINDS = ['image', 'video', 'pdf', 'file'] as const
 export type DmFileKind = (typeof DM_FILE_KINDS)[number]
+export const dmFileKind = (mime: string): DmFileKind =>
+  mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime === PDF_MIME ? 'pdf' : 'file'
 
 /**
  * One file of a DM, for the Files page of its Agent settings: something the user attached

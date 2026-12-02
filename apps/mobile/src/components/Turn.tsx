@@ -357,7 +357,7 @@ export function Turn({
       {delivered === undefined || delivered.pictures.length === 0 ? null : (
         <Reply agents={agents} bubble={bubbleReplies} images={delivered.pictures} links={links} text="" />
       )}
-      {delivered === undefined ? null : <DeliveredFiles files={delivered.rows} />}
+      {delivered === undefined ? null : <DeliveredFiles agents={agents} files={delivered.rows} />}
       {turn.connects === undefined ? null : <ConnectCards cards={turn.connects} />}
       {turn.fileWrites === undefined || turn.fileWrites.length === 0 ? null : <FileWriteFootnote writes={turn.fileWrites} />}
       {plan.length === 0 ? null : (
@@ -1250,7 +1250,7 @@ function DeliveredBlock({ files, agents, bubble, links }: { files: readonly Deli
   return (
     <View style={styles.turn}>
       {pictures.length === 0 ? null : <Reply agents={agents} bubble={bubble} images={pictures} text="" {...(links === undefined ? {} : { links })} />}
-      <DeliveredFiles files={rows} />
+      <DeliveredFiles agents={agents} files={rows} />
     </View>
   )
 }

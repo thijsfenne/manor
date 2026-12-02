@@ -1,8 +1,5 @@
-import { PDF_MIME, type DmFile, type DmFileKind, type ThreadEvent } from '@manor/contracts'
+import { dmFileKind, type DmFile, type ThreadEvent } from '@manor/contracts'
 import { mediaPath } from './chatMedia.js'
-
-const kindOf = (mime: string): DmFileKind =>
-  mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime === PDF_MIME ? 'pdf' : 'file'
 
 /** Type and byte size of a stored picture, read off its data URL without decoding it. */
 function pictureOf(dataUrl: string): { mime: string; size: number } {
@@ -32,7 +29,7 @@ export function listDmFiles(chatId: string, events: readonly ThreadEvent[], docu
       const { file } = event
       const messageId = lastSaid.get(event.turnId)
       perEvent.push([{
-        ...at('f0'), name: file.name, mime: file.mime, kind: kindOf(file.mime), size: file.size, agentId: event.agentId,
+        ...at('f0'), name: file.name, mime: file.mime, kind: dmFileKind(file.mime), size: file.size, agentId: event.agentId,
         ...(messageId === undefined ? {} : { messageId }),
         ...(documents.has(file.id) ? link('f0') : {}),
         ...(file.mime === 'text/html' ? { page: true as const } : {}),
@@ -52,11 +49,11 @@ export function listDmFiles(chatId: string, events: readonly ThreadEvent[], docu
     })
     if (event.type === 'user_message') {
       event.files?.forEach((file, index) => found.push({
-        ...at(`t${index}`), ...own, name: file.name, mime: file.mime, kind: kindOf(file.mime),
+        ...at(`t${index}`), ...own, name: file.name, mime: file.mime, kind: dmFileKind(file.mime),
         size: Buffer.byteLength(file.content), ...link(`t${index}`),
       }))
       event.documents?.forEach((document, index) => found.push({
-        ...at(`d${index}`), ...own, name: document.name, mime: document.mime, kind: kindOf(document.mime),
+        ...at(`d${index}`), ...own, name: document.name, mime: document.mime, kind: dmFileKind(document.mime),
         size: document.size, ...(documents.has(document.id) ? link(`d${index}`) : {}),
       }))
     }

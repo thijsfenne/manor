@@ -12,11 +12,12 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { AgentConfig, DeliveredFile } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
-import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
+import { deliveredViewerFile, opensInViewer, splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { requestPageSelection } from '../browserPageSelection'
 import { desktopFiles } from '../desktopBrowser'
 import { DISCLOSURE } from '../motion'
 import { BROWSER_EXPANDED_KEY, expandPanel } from '../useFilesPanel'
+import { FileViewer } from './agents/FileViewer'
 import { AgentBubble } from './Bubbles'
 import { useLinkChatId, useOpenWebsite, usePicksPageContext } from './ExternalLink'
 import { FileMark } from './fileMark'
@@ -33,9 +34,11 @@ const previewsInChat = (file: DeliveredFile) => file.mime === 'text/html' && fil
  * are drawn as pictures instead (see `splitDeliveredFiles`) and never reach this. An HTML
  * page is drawn into the thread itself at the full column width, in a DM too; every
  * other file is a card with Open and Save, which a DM keeps within the reply bubble's
- * width. The Mac opens HTML and SVG in the chat's own Browser panel, other files as a
- * copy in the app macOS picks, and saves through its own dialog; a browser tab opens or
- * downloads the link, where the server itself says when a file is gone.
+ * width. Open shows what the file viewer can draw (Markdown, text, pictures, video, PDF)
+ * in the viewer, stepping through the turn's other such files. Beyond that, the Mac opens
+ * SVG in the chat's own Browser panel, other files as a copy in the app macOS picks, and
+ * saves through its own dialog; a browser tab opens or downloads the link, where the
+ * server itself says when a file is gone.
  */
 /** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as rows. */
 export function DeliveredBlock({ files, color, agents, bubble = false }: {
@@ -54,19 +57,26 @@ export function DeliveredBlock({ files, color, agents, bubble = false }: {
 }
 
 export function DeliveredFiles({ files, bubble = false }: { files: readonly DeliveredFile[]; bubble?: boolean }) {
+  const [viewing, setViewing] = useState<number | null>(null)
   if (files.length === 0) return null
+  const viewable = files.filter(opensInViewer)
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      {files.map((file) => previewsInChat(file)
-        ? <DeliveredPage key={file.id} file={file} />
-        : <DeliveredFileRow key={file.id} file={file} bubble={bubble} />)}
+      {files.map((file) => {
+        if (previewsInChat(file)) return <DeliveredPage key={file.id} file={file} />
+        const at = viewable.indexOf(file)
+        return <DeliveredFileRow key={file.id} file={file} bubble={bubble} onView={at === -1 ? undefined : () => setViewing(at)} />
+      })}
+      {viewing === null ? null : (
+        <FileViewer files={viewable.map(deliveredViewerFile)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+      )}
     </div>
   )
 }
 
 const withParam = (src: string, param: string) => `${src}${src.includes('?') ? '&' : '?'}${param}`
 
-function DeliveredFileRow({ file, bubble }: { file: DeliveredFile; bubble: boolean }) {
+function DeliveredFileRow({ file, bubble, onView }: { file: DeliveredFile; bubble: boolean; onView: (() => void) | undefined }) {
   const [busy, setBusy] = useState<'open' | 'save' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const bridge = desktopFiles()
@@ -99,24 +109,27 @@ function DeliveredFileRow({ file, bubble }: { file: DeliveredFile; bubble: boole
           <FileMark path={file.name} size={16} />
           <MiddleCut text={file.name} className="flex-1 text-text" />
           <span className="flex-none text-meta text-dim">{describeBytes(file.size)}</span>
-          {bridge === undefined ? (
-            <>
-              <a className={button} href={openHref} target="_blank" rel="noreferrer" aria-disabled={src === undefined}>
-                <Icon icon={SquareArrowUpRightIcon} size={13} />Open
-              </a>
-              <a className={button} href={saveHref} download={file.name} aria-disabled={src === undefined}>
-                <Icon icon={Download04Icon} size={13} />Save
-              </a>
-            </>
+          {onView !== undefined ? (
+            <button type="button" className={button} onClick={onView}>
+              <Icon icon={SquareArrowUpRightIcon} size={13} />Open
+            </button>
+          ) : bridge === undefined ? (
+            <a className={button} href={openHref} target="_blank" rel="noreferrer" aria-disabled={src === undefined}>
+              <Icon icon={SquareArrowUpRightIcon} size={13} />Open
+            </a>
           ) : (
-            <>
-              <button type="button" className={button} disabled={src === undefined || busy !== null} onClick={() => void run('open')}>
-                <Icon icon={SquareArrowUpRightIcon} size={13} />{busy === 'open' ? 'Opening…' : 'Open'}
-              </button>
-              <button type="button" className={button} disabled={src === undefined || busy !== null} onClick={() => void run('save')}>
-                <Icon icon={Download04Icon} size={13} />{busy === 'save' ? 'Saving…' : 'Save'}
-              </button>
-            </>
+            <button type="button" className={button} disabled={src === undefined || busy !== null} onClick={() => void run('open')}>
+              <Icon icon={SquareArrowUpRightIcon} size={13} />{busy === 'open' ? 'Opening…' : 'Open'}
+            </button>
+          )}
+          {bridge === undefined ? (
+            <a className={button} href={saveHref} download={file.name} aria-disabled={src === undefined}>
+              <Icon icon={Download04Icon} size={13} />Save
+            </a>
+          ) : (
+            <button type="button" className={button} disabled={src === undefined || busy !== null} onClick={() => void run('save')}>
+              <Icon icon={Download04Icon} size={13} />{busy === 'save' ? 'Saving…' : 'Save'}
+            </button>
           )}
         </div>
       </div>

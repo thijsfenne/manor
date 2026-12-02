@@ -833,15 +833,16 @@ const snapshots = {
       files: [{ name: 'notities.md', mime: 'text/markdown', content: '# Notities\n\nDatumlabels nakijken.\n' }] },
     { id: 'mc-image', ts: now - 30_000, type: 'user_message', mentions: [], text: 'Zo ziet [Image #1] er nu uit.',
       images: [{ name: evidence[0].name, src: evidence[0].src, width: evidence[0].width, height: evidence[0].height }] },
-    // Two turns that handed files over: two pictures, then a picture and a PDF. Pictures
-    // show as pictures without a row, and a press opens the viewer over that message's.
+    // Two turns that handed files over: two pictures, then a picture, a PDF and a note.
+    // Pictures show as pictures without a row, and a press opens the viewer over that
+    // message's. Open on the note reads it in the viewer; Open on the PDF takes the browser.
     { id: 'wd-ask', ts: now - 25_000, type: 'user_message', text: 'Stuur de twee icoonvarianten.', mentions: [] },
     { id: 'wd-say', ts: now - 25_000 + 1, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-wd', text: 'Hier zijn ze, donker en getint.' },
     ...['icon-dark.png', 'icon-tinted.png'].map((name, index) => delivered(`wd-f${index}`, now - 25_000 + 2 + index, 'turn-wd', name)),
     { id: 'wd-result', ts: now - 25_000 + 5, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-wd' },
     { id: 'we-ask', ts: now - 20_000, type: 'user_message', text: 'En het splash-icoon met de planning?', mentions: [] },
     { id: 'we-say', ts: now - 20_000 + 1, type: 'agent_message', agentId: 'agent-marlow', turnId: 'turn-we', text: 'Het icoon en de planning als PDF.' },
-    ...['splash-icon.png', 'planning.pdf'].map((name, index) => delivered(`we-f${index}`, now - 20_000 + 2 + index, 'turn-we', name)),
+    ...['splash-icon.png', 'planning.pdf', 'release-note.md'].map((name, index) => delivered(`we-f${index}`, now - 20_000 + 2 + index, 'turn-we', name)),
     { id: 'we-result', ts: now - 20_000 + 5, type: 'turn_result', agentId: 'agent-marlow', turnId: 'turn-we' },
     // A turn that delivered, asked, and went on after the answer: the PDF stays above the
     // question it came with, the picture delivered after the answer stands under the reply.

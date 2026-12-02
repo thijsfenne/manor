@@ -1,4 +1,4 @@
-import type { DeliveredFile, DmFile, DmFileKind, EventImage } from '@manor/contracts'
+import { dmFileKind, PDF_MIME, type DeliveredFile, type DmFile, type DmFileKind, type EventImage } from '@manor/contracts'
 
 /** The library's filter chips. Media is pictures and video; Files is everything else. */
 export const DM_FILE_FILTERS = [
@@ -52,7 +52,7 @@ const TEXT_MIME = /^(text\/|application\/(?:[a-z0-9.+-]+\+)?(?:json|xml)$|applic
  * How the viewer reads a file as text: `markdown` is rendered, `text` is shown as written.
  * Null for a delivered HTML page, which is drawn instead, and for anything that is not text.
  */
-export function dmFileReadsAs(file: DmFile): 'markdown' | 'text' | null {
+export function dmFileReadsAs(file: Pick<DmFile, 'name' | 'mime' | 'size' | 'page'>): 'markdown' | 'text' | null {
   if (file.page === true || file.size > MAX_READ_BYTES) return null
   if (file.mime === 'text/markdown' || /\.(md|markdown)$/i.test(file.name)) return 'markdown'
   return TEXT_MIME.test(file.mime) ? 'text' : null
@@ -76,6 +76,25 @@ export function splitDeliveredFiles(files: readonly DeliveredFile[], shown: read
     else if (!shownNames.has(file.name)) pictures.push({ name: file.name, src: file.src })
   }
   return { rows, pictures }
+}
+
+/** A delivered file as the viewer takes it, in the shape the DM library lists it. */
+export const deliveredViewerFile = (file: DeliveredFile): DmFile => ({
+  id: file.id, name: file.name, mime: file.mime, kind: dmFileKind(file.mime), size: file.size, ts: 0,
+  ...(file.src === undefined ? {} : { src: file.src }),
+})
+
+/** Media the viewer draws in every browser Manor runs in; other video and image types may not play there. */
+const VIEWER_MEDIA = new Set([...PICTURE_MIMES, 'video/mp4', PDF_MIME])
+
+/**
+ * Whether Open on a delivered file's row shows it in the file viewer: pictures, mp4
+ * video, PDF, and text the viewer reads (Markdown rendered). Anything else, an HTML
+ * page and SVG included, keeps its own way of opening.
+ */
+export function opensInViewer(file: DeliveredFile): boolean {
+  if (file.src === undefined || file.mime === 'text/html') return false
+  return VIEWER_MEDIA.has(file.mime) || dmFileReadsAs(file) !== null
 }
 
 /**
