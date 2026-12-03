@@ -116,6 +116,7 @@ import { materializeSkills } from './skills/materialize.js'
 import { estimateContext } from './contextEstimate.js'
 import { offeredPrefix, prefixChanges, type PrefixParts } from './promptFingerprint.js'
 import { STALL_CONTINUE_NUDGE } from './stalledTurn.js'
+import { repeatNudge, type RepeatedCall } from './repeatedCalls.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -1770,6 +1771,10 @@ export class TurnRunner {
     let recoveringProvider = false
     let steeringCatchUpOverride: ThreadEvent[] | undefined
     let restartedForSteering = false
+    /** The turn already nudged an agent out of a loop; the next loop ends the turn. */
+    let repeatNudged = false
+    /** A fresh attempt after a loop on a runtime without mid-turn input starts with this nudge. */
+    let repeatNudgeNext: ThreadEvent | undefined
     // What the silent attempt cost. Its `turn_result` is never written (that row is
     // what ends the turn for the client), so without this the tokens it burned would
     // vanish from the weekly count.
@@ -1868,6 +1873,10 @@ export class TurnRunner {
       if (restartedForSteering && steeringCatchUpOverride === undefined) {
         catchUp = [...catchUp, steeringNudge()]
       }
+      if (repeatNudgeNext !== undefined && steeringCatchUpOverride === undefined) {
+        catchUp = [...catchUp, repeatNudgeNext]
+      }
+      repeatNudgeNext = undefined
       // Scaffolding like the other nudges: never stored, so the transcript shows only
       // the owner's continuation, and a recovery or report-back attempt skips it.
       if (turn.goal?.nudge === true && !nudgeOnly && !recoveringProvider && !workRetry) {
@@ -1966,6 +1975,10 @@ export class TurnRunner {
       ].filter((block) => block.length > 0).join('\n\n')
       let outcome: TurnOutcome
       let turnInput: TurnInput | undefined
+      /** This attempt stopped at a loop so the next one can resume with the nudge. */
+      let repeatRestart: RepeatedCall | undefined
+      let attemptRunning = true
+      let nudgeInFlight = false
       let offered: Omit<PromptFingerprint, 'sessionId'> | undefined
       let offeredNow: PrefixParts | undefined
       if (!chat.discarded && !state.aborted) {
@@ -2037,6 +2050,31 @@ export class TurnRunner {
         // provider that never ran anything.
         state.driver = runningOn
         attemptSteerable = state.steerable
+        const onRepeatedCall = (call: RepeatedCall): 'continue' | 'finish' => {
+          if (state.aborted || chat.discarded || state.steeringVersion !== attemptSteeringVersion) return 'continue'
+          // Background work: neither the nudge nor the stop writes a line in the transcript.
+          // A loop while the nudge is still on its way is not a loop after it.
+          if (nudgeInFlight) return 'continue'
+          if (repeatNudged) return 'finish'
+          repeatNudged = true
+          const restart = () => {
+            repeatRestart = call
+            handle.stop()
+          }
+          if (handle.steer === undefined) {
+            restart()
+            return 'continue'
+          }
+          // Not awaited: the transcript keeps streaming while the runtime takes the nudge in.
+          // A late refusal restarts only an attempt still running; an uncertain delivery
+          // keeps it going, since a missed nudge only means the next loop ends the turn.
+          nudgeInFlight = true
+          void handle.steer(repeatNudge(call)).catch(() => 'uncertain' as const).then((delivery) => {
+            nudgeInFlight = false
+            if (delivery === 'refused' && attemptRunning && !state.aborted) restart()
+          })
+          return 'continue'
+        }
         outcome = await stream.consume(
           handle,
           `attempt_${attempt}`,
@@ -2044,8 +2082,10 @@ export class TurnRunner {
           memoryTraceEnabled ? { roots: memoryRoots, cwd } : undefined,
           // A reaction turn holds its words until it ends, so one that declines to answer shows none.
           requireWorkHandoff || quietRoutine || turn.reactionPrompt === true,
-          () => state.steeringVersion !== attemptSteeringVersion,
+          () => state.steeringVersion !== attemptSteeringVersion || repeatRestart !== undefined,
+          onRepeatedCall,
         )
+        attemptRunning = false
         // A provider may finish while a durable addition is awaiting delivery.
         // Drain that decision before committing the cursor or choosing a retry.
         state.steerable = false
@@ -2112,6 +2152,8 @@ export class TurnRunner {
         workRetry = false
         recoveringProvider = false
         restartedForSteering = true
+        // The user's addition replaces a loop restart, so that nudge never reached the agent.
+        if (repeatRestart !== undefined) repeatNudged = false
         if (!startedFresh && resumeId !== undefined) {
           sessionId = resumeId
           steeringCatchUpOverride = [
@@ -2137,6 +2179,31 @@ export class TurnRunner {
           reset: true,
         })
         state.steerable = true
+        delete state.closeOnAnswer
+        continue
+      }
+
+      // A loop on a runtime that takes no mid-turn input: the same turn resumes its
+      // session with the nudge, or starts fresh from the thread with it.
+      if (repeatRestart !== undefined) {
+        const resumeId = outcome.sessionId ?? sessionId
+        carriedUsage = sumUsage(carriedUsage, outcome.usage)
+        carriedMemoryReads = mergeMemoryReads(carriedMemoryReads, outcome.memoryReads ?? [])
+        nudgeOnly = false
+        workRetry = false
+        if (!startedFresh && resumeId !== undefined) {
+          sessionId = resumeId
+          steeringCatchUpOverride = [repeatNudge(repeatRestart)]
+        } else {
+          sessionId = undefined
+          repeatNudgeNext = repeatNudge(repeatRestart)
+        }
+        if (room?.kind === 'dm') stream.discardLive()
+        else await stream.persistInterrupted()
+        this.options.emit({
+          type: 'turn_state', chatId, turnId, agentId: agent.id, state: 'running', startedAt: state.startedAt, reset: true,
+        })
+        state.steerable = attemptSteerable
         delete state.closeOnAnswer
         continue
       }

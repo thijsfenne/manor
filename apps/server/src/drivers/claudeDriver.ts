@@ -129,9 +129,9 @@ function mergeResults(earlier: ResultEvent, later: ResultEvent): ResultEvent {
 }
 
 /** A steering message as stream-json content: the addition's text, its raster images inline. */
-function steeringContent(event: Extract<ThreadEvent, { type: 'user_message' }>, agents: readonly AgentConfig[], input: TurnInput) {
+function steeringContent(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>, agents: readonly AgentConfig[], input: TurnInput) {
   const text = composeCatchUp({ events: [event], agents, isFullCatchUp: false, ...catchUpStyle(input) })
-  const images = (event.images ?? []).flatMap((image) => {
+  const images = (event.type === 'user_message' ? event.images ?? [] : []).flatMap((image) => {
     // Raster only, as in `materialiseImages`: the CLI rejects SVG.
     const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image.dataUrl ?? '')
     return match === null ? [] : [{ type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } }]

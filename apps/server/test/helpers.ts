@@ -271,3 +271,12 @@ export async function seededChat(store: Store): Promise<{ projectId: string; cha
   if (chat.projectId === null) throw new Error('the seeded chat should belong to a project')
   return { projectId: chat.projectId, chatId: chat.id }
 }
+
+/** Drops the argument digest drivers add to tool calls, for assertions about what the transcript shows. */
+export function withoutInputKeys<T extends object>(events: readonly T[]): Omit<T, 'inputKey'>[] {
+  return events.map((event) => {
+    if (!('inputKey' in event)) return event
+    const { inputKey: _digest, ...shown } = event
+    return shown
+  })
+}

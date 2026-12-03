@@ -6,6 +6,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { AgentConfig, LiveSessionEvent, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { withoutInputKeys } from './helpers.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
 import { RESUME_FAILURE_PREFIX, isResumeFailure } from '../src/drivers/resumeFailure.js'
 import { TurnIdleGate } from '../src/drivers/turnTimers.js'
@@ -696,7 +697,7 @@ describe('createCodexDriver', () => {
         completedTurn(),
       ],
     })
-    expect(events.filter((event) => event.type === 'tool_use')).toEqual([
+    expect(withoutInputKeys(events.filter((event) => event.type === 'tool_use'))).toEqual([
       expect.objectContaining({ type: 'tool_use', toolCallId: 'cmd-1', tool: 'Shell' }),
       { type: 'tool_use', toolCallId: 'mcp-1', tool: 'mcp__paper__read' },
       { type: 'tool_use', toolCallId: 'edit-1', tool: 'Edit', detail: 'a.txt', targets: ['a.txt'] },

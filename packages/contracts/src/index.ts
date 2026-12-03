@@ -5955,6 +5955,8 @@ export type RuntimeEvent =
       edits?: FileEdit[]
       /** Started work the persona does not wait for; its `tool_result` comes when that work ends. */
       background?: true
+      /** Digest of the call's full arguments, so repeated identical calls can be told apart. Never stored. */
+      inputKey?: string
     }
   | { type: 'tool_result'; toolCallId: string; parentToolCallId?: string; outcome: 'success' | 'error' | 'stopped'; tool?: string; subject?: string; output?: string; error?: string; usage?: Usage; reportedModel?: string; reportedEffort?: string; edits?: FileEdit[] }
   | {
@@ -6158,8 +6160,11 @@ export interface AttachedMcpServer {
 
 export interface TurnHandle {
   events: AsyncIterable<RuntimeEvent>
-  /** Refused means no delivery; uncertain must never be automatically replayed. */
-  steer?(event: Extract<ThreadEvent, { type: 'user_message' }>): Promise<'accepted' | 'refused' | 'uncertain'>
+  /**
+   * Adds a message to the running answer: the user's addition, or Manor's own note.
+   * Refused means no delivery; uncertain must never be automatically replayed.
+   */
+  steer?(event: Extract<ThreadEvent, { type: 'user_message' | 'system_note' }>): Promise<'accepted' | 'refused' | 'uncertain'>
   // Kill the underlying process; the driver must then end the stream.
   stop(): void
 }

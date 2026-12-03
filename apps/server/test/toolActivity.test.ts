@@ -7,7 +7,7 @@ import { SUBAGENT_TEXT_MAX } from '@manor/contracts'
 import { describeTool, describeMcpTool, errorLine, errorText, redactToolActivity, subagentOutput } from '../src/drivers/toolActivity.js'
 import { describeCommand } from '../src/drivers/commands.js'
 import { createTurnStream } from '../src/turnStream.js'
-import { smith } from './helpers.js'
+import { smith, withoutInputKeys } from './helpers.js'
 import { emptyThread, rowsOf } from '@manor/client-runtime/state'
 import { currentLabel, settledLabel, workSummary } from '@manor/client-runtime/turn-labels'
 
@@ -98,12 +98,12 @@ describe('provider tool subjects', () => {
   it('names what a scheduled task is and when, for every driver shape', () => {
     const input = { name: 'Tea', runAt: '2026-09-28T10:00', action: 'remind' }
     const expected = { tool: 'mcp__routines__routine_save', subject: '“Tea”, 2026-09-28 10:00' }
-    expect(describeTool('mcp__routines__routine_save', input)).toEqual(expected)
-    expect(describeMcpTool('routines', 'routine_save', input)).toEqual(expected)
-    expect(describeTool('mcp__routines__routine_save', { routineId: 'r1', enabled: false })).toEqual({ tool: 'mcp__routines__routine_save' })
+    expect(withoutInputKeys([describeTool('mcp__routines__routine_save', input)])).toEqual([expected])
+    expect(withoutInputKeys([describeMcpTool('routines', 'routine_save', input)])).toEqual([expected])
+    expect(withoutInputKeys([describeTool('mcp__routines__routine_save', { routineId: 'r1', enabled: false })])).toEqual([{ tool: 'mcp__routines__routine_save' }])
     // A paused task given a new moment without `enabled` stays paused; the subject still names the moment.
-    expect(describeTool('mcp__routines__routine_save', { routineId: 'r1', runAt: '2026-09-29T08:00' }))
-      .toEqual({ tool: 'mcp__routines__routine_save', subject: '2026-09-29 08:00' })
+    expect(withoutInputKeys([describeTool('mcp__routines__routine_save', { routineId: 'r1', runAt: '2026-09-29T08:00' })]))
+      .toEqual([{ tool: 'mcp__routines__routine_save', subject: '2026-09-29 08:00' }])
   })
 
   it.each(['Read', 'read_file'])('keeps %s paths and line ranges without treating skill offsets as lines', (tool) => {
@@ -141,11 +141,12 @@ describe('provider tool subjects', () => {
   })
 
   it('does not leak arbitrary inputs or invent missing subjects', () => {
-    expect(describeMcpTool('unknown', 'call', { token: 'secret', body: 'private' })).toEqual({ tool: 'mcp__unknown__call' })
+    // Only a digest of the arguments rides along, to tell repeated calls apart.
+    expect(describeMcpTool('unknown', 'call', { token: 'secret', body: 'private' })).toEqual({ tool: 'mcp__unknown__call', inputKey: expect.not.stringContaining('secret') })
     expect(label(describeMcpTool('skills', 'read_skill', {}))).toBe('Read skill')
     expect(label(describeTool('mcp__browser__browser_type', { text: 'secret', selector: '#password' }))).toBe('Entered text')
     expect(label(describeTool('WebFetch', { url: 'https://example.com/docs?token=secret' }))).toBe('Read example.com/docs')
-    expect(describeTool('WebFetch', { url: 'file:///private' })).toEqual({ tool: 'WebFetch' })
+    expect(withoutInputKeys([describeTool('WebFetch', { url: 'file:///private' })])).toEqual([{ tool: 'WebFetch' }])
     expect(redactToolActivity({ tool: 'Search', subject: 'secret', detail: 'secret' }, (value) => value.replaceAll('secret', '[redacted]'))).toEqual({ tool: 'Search', subject: '[redacted]', detail: '[redacted]' })
     expect(redactToolActivity(describeTool('WebSearch', { query: 'x'.repeat(1000) }), (value) => value).subject?.length).toBeLessThanOrEqual(500)
   })
@@ -164,7 +165,7 @@ describe('provider tool subjects', () => {
   it('keeps a missing-start MCP completion useful and preserves its failure', () => {
     const parser = new CodexStreamParser()
     const events = parser.handle(notification('item/completed', { type: 'mcpToolCall', id: 'call', server: 'skills', tool: 'read_skill', arguments: { skillId: 'pdf', path: 'SKILL.md' }, status: 'failed', error: { message: 'unavailable' } }))
-    expect(events).toEqual([
+    expect(withoutInputKeys(events)).toEqual([
       { type: 'tool_use', toolCallId: 'call', tool: 'mcp__skills__read_skill', subject: 'skill pdf / SKILL.md' },
       { type: 'tool_result', toolCallId: 'call', outcome: 'error', tool: 'mcp__skills__read_skill', subject: 'skill pdf / SKILL.md', error: 'unavailable' },
     ])
@@ -178,7 +179,7 @@ describe('provider tool subjects', () => {
       ...item, status, error: status === 'failed' ? { message: 'unavailable' } : null,
       arguments: { skillId: 'pdf', path: 'SKILL.md' },
     }))
-    expect(started).toEqual([{ type: 'tool_use', toolCallId: 'call', tool: 'mcp__skills__read_skill', subject: 'skill' }])
+    expect(withoutInputKeys(started)).toEqual([{ type: 'tool_use', toolCallId: 'call', tool: 'mcp__skills__read_skill', subject: 'skill' }])
     expect(completed).toEqual([{
       type: 'tool_result', toolCallId: 'call', outcome: status === 'failed' ? 'error' : 'success',
       tool: 'mcp__skills__read_skill', subject: 'skill pdf / SKILL.md',
@@ -207,7 +208,7 @@ describe('provider tool subjects', () => {
     const parser = new CodexStreamParser()
     const started = parser.handle(notification('item/started', { type: 'webSearch', id: 'web' }))
     const completed = parser.handle(notification('item/completed', { type: 'webSearch', id: 'web', query: 'release notes' }))
-    expect(started).toEqual([{ type: 'tool_use', toolCallId: 'web', tool: 'WebSearch' }])
+    expect(withoutInputKeys(started)).toEqual([{ type: 'tool_use', toolCallId: 'web', tool: 'WebSearch' }])
     expect(completed).toEqual([{ type: 'tool_result', toolCallId: 'web', tool: 'WebSearch', outcome: 'success', subject: 'web for “release notes”' }])
     const events = [...started, ...completed].map((event, index) => {
       const envelope = { ...event, id: String(index), ts: index, agentId: 'smith', turnId: 'turn' }
@@ -280,6 +281,9 @@ describe('failed tool error excerpt', () => {
 
   it('gives Grok gateway calls the same prefixed name as every other driver', () => {
     expect(describeTool('use_tool', { tool_name: 'manor__goal_reached', tool_input: {} }).tool).toBe('mcp__manor__goal_reached')
+    // Identity comes from the wrapped call's own arguments, and stays unknown without them.
+    expect(describeTool('use_tool', { tool_name: 'mail__mail_read', tool_input: { uid: 7 } }).inputKey).toBe(describeTool('mcp__mail__mail_read', { uid: 7 }).inputKey)
+    expect(describeTool('use_tool', { tool_name: 'mail__mail_read' }).inputKey).toBeUndefined()
   })
 
   it('keeps the reason a Cursor background command failed with', () => {

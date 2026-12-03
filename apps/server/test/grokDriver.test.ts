@@ -7,6 +7,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { AgentConfig, AttachedMcpServer, RuntimeEvent, TurnInput } from '@manor/contracts'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { withoutInputKeys } from './helpers.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
 import { singleAgentFor } from '../src/singleChat.js'
 import { RESUME_FAILURE_PREFIX, isResumeFailure } from '../src/drivers/resumeFailure.js'
@@ -754,7 +755,7 @@ describe('createGrokDriver', () => {
       ],
     })
 
-    expect(events.filter((event) => event.type === 'tool_use')).toEqual([
+    expect(withoutInputKeys(events.filter((event) => event.type === 'tool_use'))).toEqual([
       {
         type: 'tool_use',
         toolCallId: 'edit-1',
@@ -804,7 +805,7 @@ describe('createGrokDriver', () => {
     })
 
     expect(events.filter((event) => event.type === 'reasoning')).toEqual([])
-    expect(events.filter((event) => event.type === 'tool_use')).toEqual([
+    expect(withoutInputKeys(events.filter((event) => event.type === 'tool_use'))).toEqual([
       {
         type: 'tool_use',
         toolCallId: 'read-1',

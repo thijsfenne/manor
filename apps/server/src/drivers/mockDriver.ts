@@ -9,7 +9,7 @@ import { AsyncQueue } from '../asyncQueue.js'
 import { scrubCredentialText } from '../store.js'
 import { describeCommand } from './commands.js'
 import { collectGeneratedImages } from './generatedImages.js'
-import { errorLine } from './toolActivity.js'
+import { describeTool, errorLine } from './toolActivity.js'
 import { memoryRoot, resolveMemoryTarget } from '../memoryTarget.js'
 import { parseOutboundDraftIntent } from '../outboundDraftIntent.js'
 import { gitBinary } from '../gitBinary.js'
@@ -1613,6 +1613,37 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             type: 'result',
             text: answer,
             usage: { inputTokens: 120, outputTokens: 20, costUsd: 0.0012 },
+            ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
+            sessionId: sessionIdFor(input),
+          })
+          queue.close()
+          return
+        }
+        // "mock loop" reads one file three times in a row, the way a stuck agent does, and changes
+        // course once Manor's nudge arrives; "mock loop again" keeps looping after it, so the spike
+        // shows both the nudge line and the stop line.
+        const lastEvent = input.catchUp.at(-1)
+        const nudged = lastEvent?.type === 'system_note' && lastEvent.text.includes('with the same arguments')
+        const loopAsk = /\bmock loop( again)?\b/i.exec(lastUserLine(input))
+        if (loopAsk !== null || nudged) {
+          const at = `${input.threadId}-${Date.now()}`
+          if (!nudged || loopAsk?.[1] !== undefined) {
+            for (let index = 0; index < 4; index += 1) {
+              if (stopped) return
+              const use: Extract<RuntimeEvent, { type: 'tool_use' }> = { type: 'tool_use', toolCallId: `loop-${at}-${index}`, ...describeTool('Read', { file_path: 'apps/server/src/config.ts' }) }
+              queue.push(use)
+              await sleep(delay)
+              queue.push({ type: 'tool_result', toolCallId: use.toolCallId!, outcome: 'success' })
+              await sleep(delay)
+            }
+          }
+          if (stopped) return
+          const answer = 'Reading config.ts again would not help, so I searched for where the port is set instead.'
+          queue.push({ type: 'message', messageId, text: answer })
+          queue.push({
+            type: 'result',
+            text: answer,
+            usage: { inputTokens: 120, outputTokens: 16, costUsd: 0.0012 },
             ...(agent.model === undefined ? {} : { reportedModel: agent.model }),
             sessionId: sessionIdFor(input),
           })

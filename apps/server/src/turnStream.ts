@@ -18,6 +18,7 @@ import { isSubagentLaunchTool } from './mcp/interactionAttachment.js'
 import { isManorTool } from './goalReview.js'
 import { createLiveContext } from './liveContext.js'
 import { endedBackgroundNote, unconfirmedBackgroundNote } from './turnSweep.js'
+import { createRepeatWatch, repeatedCallOf, type RepeatedCall } from './repeatedCalls.js'
 import type { DraftEvent } from './store.js'
 
 type DeferredAgentMessage = Extract<DraftEvent, { type: 'agent_message' }>
@@ -88,6 +89,7 @@ export interface TurnStream {
     memoryPaths?: { roots: readonly string[]; cwd: string },
     deferMessages?: boolean,
     isSuperseded?: () => boolean,
+    onRepeatedCall?: (call: RepeatedCall) => 'continue' | 'finish',
   ): Promise<TurnOutcome>
   persistInterrupted(): Promise<void>
   discardLive(): void
@@ -135,6 +137,12 @@ export function createTurnStream({
       memoryPaths?: { roots: readonly string[]; cwd: string },
       deferMessages = false,
       isSuperseded?: () => boolean,
+      /**
+       * A run of identical calls reached `REPEATED_CALL_LIMIT`. Called once that call's
+       * result is stored, so the step is not cut off mid-way; `finish` ends the attempt
+       * the way a finishing tool does.
+       */
+      onRepeatedCall?: (call: RepeatedCall) => 'continue' | 'finish',
     ): Promise<TurnOutcome> {
       let streamed = ''
       let result: TurnOutcome | undefined
@@ -157,6 +165,14 @@ export function createTurnStream({
       // Manor writes a delegate_task launch as its own row with the child thread, so the
       // provider's report of the same call would draw it twice.
       const launchCalls = new Set<string>()
+      const repeats = createRepeatWatch()
+      /** The call that completed a run, waiting for its result before Manor acts. */
+      let repeatedAt: { toolCallId: string; call: RepeatedCall } | undefined
+      const actOnRepeat = (call: RepeatedCall) => {
+        if (onRepeatedCall?.(call) !== 'finish') return
+        finishedByTool = true
+        handle.stop()
+      }
       let memoryReads: MemoryRead[] = []
       const deferredMessages: DeferredAgentMessage[] = []
       const messageId = (runtimeId: string) => `${messageNamespace}:${runtimeId}`
@@ -343,6 +359,12 @@ export function createTurnStream({
                 ...(event.edits === undefined ? {} : { edits: event.edits }),
                 ...(event.background === true ? { background: true } : {}),
               })
+              if (onRepeatedCall !== undefined && !promoted && repeats.observe(event)) {
+                // Without a call id no result can be paired, so Manor acts at once.
+                if (event.toolCallId === undefined) actOnRepeat(repeatedCallOf(event))
+                // A run completed while another waits for its result was sent before Manor acted.
+                else repeatedAt ??= { toolCallId: event.toolCallId, call: repeatedCallOf(event) }
+              }
               break
             }
             case 'background_wait': {
@@ -398,6 +420,12 @@ export function createTurnStream({
                 if (finishTurn) {
                   finishedByTool = true
                   handle.stop()
+                } else if (repeatedAt?.toolCallId === event.toolCallId) {
+                  const { call } = repeatedAt
+                  repeatedAt = undefined
+                  // Calls sent alongside the run were not written after the nudge.
+                  repeats.reset()
+                  actOnRepeat(call)
                 }
               }
               break
@@ -454,14 +482,15 @@ export function createTurnStream({
         liveContext.settle()
       }
 
-      if (isSuperseded?.() === true) {
+      // Calls still open when Manor ended the attempt never report back; their rows end here.
+      if (isSuperseded?.() === true || finishedByTool) {
         for (const toolCallId of pendingTools.keys()) {
           await append({
             type: 'tool_result',
             agentId: agent.id,
             turnId,
             toolCallId,
-            outcome: 'error',
+            outcome: finishedByTool ? 'stopped' : 'error',
           })
         }
         pendingTools.clear()

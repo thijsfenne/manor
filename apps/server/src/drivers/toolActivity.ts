@@ -1,4 +1,5 @@
 import { SUBAGENT_TEXT_MAX, type RuntimeEvent, type SubagentLaunch } from '@manor/contracts'
+import { toolInputKey } from '../repeatedCalls.js'
 
 type ToolActivity = Omit<Extract<RuntimeEvent, { type: 'tool_use' }>, 'type' | 'toolCallId'>
 
@@ -126,14 +127,20 @@ const clipRedacted = (value: string, limit: number): string =>
  * rewrite splits a secret.
  */
 export function describeTool(tool: string, input: unknown): ToolActivity {
-  const args = record(input)
   // Grok's catalogue gateway names the actual MCP tool inside its arguments.
   if (tool === 'use_tool') {
+    const args = record(input)
     const name = text(args['tool_name'])
     // It drops the `mcp__` prefix the other drivers carry; restore it so every label and
     // check sees one name per tool.
     if (name !== undefined && name.includes('__')) return describeTool(name.startsWith('mcp__') ? name : `mcp__${name}`, args['tool_input'])
   }
+  const inputKey = toolInputKey(input)
+  return { ...describeToolInput(tool, input), ...(inputKey === undefined ? {} : { inputKey }) }
+}
+
+function describeToolInput(tool: string, input: unknown): ToolActivity {
+  const args = record(input)
   const canonical = tool.replace(/^mcp__/, '').replaceAll('__', '.')
   if (canonical === 'skills.read_skill') {
     const skill = text(args['skillId'])

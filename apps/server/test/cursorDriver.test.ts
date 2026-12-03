@@ -6,6 +6,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { AgentConfig, AttachedMcpServer, RuntimeEvent, TurnInput } from '@manor/contracts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { withoutInputKeys } from './helpers.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
 import { singleAgentFor } from '../src/singleChat.js'
 import { RESUME_FAILURE_PREFIX } from '../src/drivers/resumeFailure.js'
@@ -566,7 +567,7 @@ describe('CursorStreamParser', () => {
       },
     }
 
-    expect(parser.handle(JSON.stringify(started))).toEqual([{
+    expect(withoutInputKeys(parser.handle(JSON.stringify(started)))).toEqual([{
       type: 'tool_use',
       toolCallId: 'edit-1',
       tool: 'Edit',

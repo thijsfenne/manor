@@ -6,6 +6,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { UsageSchema, WAKE_TITLE_MAX, type AgentConfig, type LiveSessionEvent, type RuntimeEvent, type TurnHandle, type TurnInput } from '@manor/contracts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { withoutInputKeys } from './helpers.js'
 import { QUEUE_HIGH_WATER, QUEUE_LOW_WATER } from '../src/asyncQueue.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
 import { offeredPrefix, prefixChanges } from '../src/promptFingerprint.js'
@@ -738,7 +739,7 @@ describe('createClaudeDriver', () => {
   it('reports tool use with a short detail as it happens', async () => {
     const { events } = await run({ agent: smith, stdoutLines: fixture('claude-tool-use.jsonl') })
 
-    expect(events.filter((event) => event.type === 'tool_use')).toEqual([
+    expect(withoutInputKeys(events.filter((event) => event.type === 'tool_use'))).toEqual([
       {
         type: 'tool_use',
         toolCallId: 'toolu_01XYZ',
@@ -1366,7 +1367,7 @@ describe('reasoning and edits', () => {
         }],
       },
     }))
-    expect(events).toEqual([{
+    expect(withoutInputKeys(events)).toEqual([{
       type: 'tool_use',
       toolCallId: 'toolu_read',
       tool: 'Read',
@@ -1457,7 +1458,7 @@ describe('reasoning and edits', () => {
       ],
     })
 
-    expect(events.filter((event) => event.type === 'tool_use')).toEqual([
+    expect(withoutInputKeys(events.filter((event) => event.type === 'tool_use'))).toEqual([
       { type: 'tool_use', tool: 'mcp__research__ask_user', toolCallId: 'ask-2' },
     ])
     expect(events.filter((event) => event.type === 'tool_result')).toEqual([
