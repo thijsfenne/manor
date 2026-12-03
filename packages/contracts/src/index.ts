@@ -5169,6 +5169,9 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // before a scheduler is trusted with it, and it leaves `nextRunAt` alone: a hand
   // run is not the scheduled run and must not consume it.
   z.object({ type: z.literal('run_routine_now'), routineId: z.string(), ...optionalRequestId }),
+  // A client back from the background asks whether its socket still carries; the
+  // server answers with an ack on the same socket.
+  z.object({ type: z.literal('ping'), requestId: RequestIdSchema }),
   ...MailClientMessageSchemas,
 ])
 export const ClientMessageSchema = ClientMessageWireSchema.superRefine((message, context) => {

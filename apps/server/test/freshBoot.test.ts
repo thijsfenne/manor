@@ -117,6 +117,7 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
   const socket = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${readFileSync(path.join(dataDir, 'local-access-token'), 'utf8').trim()}`)
   // The house starts empty. The onboarding's two moves, creating an agent and opening
   // its DM with a first message, are what a new user's first minute comes down to.
+  let acked = false
   const reply = await new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`No reply to the first message:\n${log}`)), 15_000)
     socket.once('unexpected-response', (_request, response) => reject(new Error(`The local access token was refused with ${response.statusCode}`)))
@@ -124,7 +125,7 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
     let asked = false
     let greeted = false
     socket.on('message', (raw) => {
-      const frame = JSON.parse(String(raw)) as { type: string; agents?: { id: string }[]; projects?: unknown[]; homeFolders?: string[]; chats?: unknown[]; event?: { type: string; agentId?: string } }
+      const frame = JSON.parse(String(raw)) as { type: string; requestId?: string; agents?: { id: string }[]; projects?: unknown[]; homeFolders?: string[]; chats?: unknown[]; event?: { type: string; agentId?: string } }
       // No project is made for the user. A session without one works in the home room,
       // whose folder is the memory folder, told to the client as a host fact.
       if (frame.type === 'directory' && (frame.projects?.length ?? 0) > 0) {
@@ -138,6 +139,8 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
       }
       if (frame.type === 'roster' && frame.agents?.length === 0 && !asked) {
         asked = true
+        // A phone back from the background probes its socket; the server answers on it.
+        socket.send(JSON.stringify({ type: 'ping', requestId: 'resume-probe-1' }))
         socket.send(JSON.stringify({
           type: 'save_agent',
           requestId: 'first-agent',
@@ -149,6 +152,7 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
         greeted = true
         socket.send(JSON.stringify({ type: 'create_chat', kind: 'dm', memberIds: [created], openingMessage: { text: 'Hello house' } }))
       }
+      if (frame.type === 'ack' && frame.requestId === 'resume-probe-1') acked = true
       if (frame.type === 'event' && frame.event?.type === 'agent_message' && frame.event.agentId !== undefined) {
         clearTimeout(timer)
         resolve(frame.event.agentId)
@@ -157,4 +161,5 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
   })
   socket.close()
   expect(reply).not.toBe('')
+  expect(acked).toBe(true)
 }, 60_000)

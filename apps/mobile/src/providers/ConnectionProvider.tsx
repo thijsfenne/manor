@@ -11,6 +11,7 @@ import { deleteItemAsync, getItemAsync, setItemAsync } from 'expo-secure-store'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { createCredentialStore, resolveDevServer, setConnectionOrigin } from '@/lib/connection'
+import { bootSnapshotRead } from '@/lib/bootSnapshotFile'
 
 export const REVOKED_NOTICE = 'This phone was removed from Manor. Pair it again.'
 
@@ -68,7 +69,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (devServer !== null) return
     let active = true
-    void credentialStore.load().then((saved) => {
+    void Promise.all([credentialStore.load(), bootSnapshotRead]).then(([saved]) => {
       if (!active) return
       apply(saved)
       setReady(true)

@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router'
+import { Stack, useIsFocused } from 'expo-router'
+import { useState } from 'react'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
 import { colors, fonts } from '@/theme'
@@ -20,8 +21,15 @@ const ROOTS: Record<string, string> = {
  * The provider is nested on purpose: inside a tab its bottom inset is the tab bar plus
  * the home indicator, so every footer that pads by `insets.bottom` rests on the bar
  * and the keyboard math above it stays the same.
+ *
+ * The native bar mounts all four tabs at once. A tab draws nothing until its first
+ * visit, so a start renders only the tab it lands on and reaches its socket sooner.
  */
 export default function TabStack({ segment }: { segment: string }) {
+  const focused = useIsFocused()
+  const [visited, setVisited] = useState(focused)
+  if (focused && !visited) setVisited(true)
+  if (!visited) return null
   return (
     <SafeAreaProvider>
       <Stack

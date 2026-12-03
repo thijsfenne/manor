@@ -382,6 +382,123 @@ describe('workspace connection', () => {
     expect(sockets).toHaveLength(0)
     connection.dispose()
   })
+
+  describe('resume', () => {
+    function resumable() {
+      const { factory, sockets } = fakeSockets()
+      const statuses: string[] = []
+      const messages: ServerMessage[] = []
+      const onOpen = vi.fn()
+      const onClose = vi.fn()
+      const connection = createWorkspaceConnection({
+        url: 'wss://manor.test/ws',
+        sockets: factory,
+        onStatus: (status) => statuses.push(status),
+        onMessage: (message) => messages.push(message),
+        onOpen,
+        onClose,
+      })
+      sockets[0]?.open()
+      const probeOf = (socket: FakeSocket | undefined) => {
+        const sent = socket?.sent.map((payload) => JSON.parse(payload) as ClientMessage).find((message) => message.type === 'ping')
+        return sent?.type === 'ping' ? sent.requestId : undefined
+      }
+      return { connection, sockets, statuses, messages, onOpen, onClose, probeOf }
+    }
+
+    it('keeps a socket that answers its probe first and drops the fresh one unseen', () => {
+      const { connection, sockets, statuses, messages, onOpen, onClose, probeOf } = resumable()
+      connection.resume()
+      expect(sockets).toHaveLength(2)
+      sockets[0]?.receive({ type: 'chat_created', chatId: 'chat-1' })
+      sockets[0]?.receive({ type: 'ack', requestId: probeOf(sockets[0]) })
+
+      expect(sockets[1]?.readyState).toBe(3)
+      expect(sockets[0]?.readyState).toBe(1)
+      expect(messages).toEqual([{ type: 'chat_created', chatId: 'chat-1' }])
+      expect(statuses).toEqual(['connecting', 'live'])
+      expect(onOpen).toHaveBeenCalledOnce()
+      expect(onClose).not.toHaveBeenCalled()
+      connection.dispose()
+    })
+
+    it('replaces a socket that stays silent with the fresh one as soon as it opens, without leaving live', () => {
+      const { connection, sockets, statuses, onOpen, onClose } = resumable()
+      connection.resume()
+      sockets[1]?.open()
+
+      expect(sockets[0]?.readyState).toBe(3)
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(onOpen).toHaveBeenCalledTimes(2)
+      expect(statuses).toEqual(['connecting', 'live'])
+      expect(connection.send({ type: 'open_chat', chatId: 'chat-1' })).toBe(true)
+      expect(sockets[1]?.sent).toEqual([JSON.stringify({ type: 'open_chat', chatId: 'chat-1' })])
+      // A late answer on the replaced socket changes nothing.
+      sockets[0]?.receive({ type: 'chat_created', chatId: 'late' })
+      expect(onOpen).toHaveBeenCalledTimes(2)
+      connection.dispose()
+    })
+
+    it('lets the fresh socket carry on when the old one closes mid-race, and retries only if it fails too', () => {
+      vi.useFakeTimers()
+      const { connection, sockets, statuses, onClose } = resumable()
+      connection.resume()
+      sockets[0]?.close()
+      expect(onClose).toHaveBeenCalledOnce()
+      vi.advanceTimersByTime(connectionBackoffMs(0))
+      expect(sockets).toHaveLength(2)
+      expect(statuses).toEqual(['connecting', 'live'])
+
+      sockets[1]?.close()
+      expect(statuses).toEqual(['connecting', 'live', 'connecting'])
+      vi.advanceTimersByTime(connectionBackoffMs(0))
+      expect(sockets).toHaveLength(3)
+      connection.dispose()
+    })
+
+    it('keeps an unanswered socket while the fresh one fails, and replaces it at the deadline', () => {
+      vi.useFakeTimers()
+      const { connection, sockets, statuses, onClose } = resumable()
+      connection.resume()
+      // A refused handshake: the old socket's probe may still be answered.
+      sockets[1]?.close()
+      expect(sockets[0]?.readyState).toBe(1)
+      expect(statuses).toEqual(['connecting', 'live'])
+      vi.advanceTimersByTime(10_000)
+      expect(sockets[0]?.readyState).toBe(3)
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(sockets).toHaveLength(3)
+      expect(statuses).toEqual(['connecting', 'live', 'connecting'])
+      connection.dispose()
+    })
+
+    it('applies the fresh socket\'s first patch to the listing it named, not what the old one heard since', () => {
+      const { connection, sockets, messages } = resumable()
+      const chat = (id: string, title = id): Chat => ({
+        id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
+        memberIds: [], agentIds: [], title, createdAt: 1, lastMessageAt: 1, lastMessagePreview: null,
+        settledAt: null, archivedAt: null, checkout: { mode: 'current', branch: null },
+      })
+      sockets[0]?.receive({ type: 'directory', listing: 'boot.1', projects: [], chats: [chat('a')], workHandoffs: [] })
+      connection.resume()
+      expect(new URL(sockets[1]!.url).searchParams.get('since')).toBe('boot.1')
+      sockets[0]?.receive({ type: 'directory', listing: 'boot.2', projects: [], chats: [chat('a'), chat('x')], workHandoffs: [] })
+      sockets[1]?.open()
+      sockets[1]?.receive({ type: 'directory_patch', listing: 'boot.3', projects: { changed: [] }, chats: { changed: [chat('a', 'Renamed')] }, workHandoffs: { changed: [] } })
+      expect(messages.at(-1)).toEqual({ type: 'directory', listing: 'boot.3', projects: [], chats: [chat('a', 'Renamed')], workHandoffs: [] })
+      connection.dispose()
+    })
+
+    it('opens at once when the connection is down instead of waiting out its backoff', () => {
+      vi.useFakeTimers()
+      const { connection, sockets } = resumable()
+      sockets[0]?.close()
+      connection.resume()
+      expect(sockets).toHaveLength(2)
+      expect(sockets[1]?.sent).toEqual([])
+      connection.dispose()
+    })
+  })
 })
 
 describe('withMediaOrigin', () => {

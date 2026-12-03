@@ -87,6 +87,7 @@ import { EMPTY_DRAFT, readDraft, writeDraft } from '@/lib/drafts'
 import { glassRise, glassSink } from '@/lib/glassMotion'
 import { useScreenCovered } from '@/lib/useScreenCovered'
 import { useLiveThread, useWorkspace, useWorkspaceData } from '@/providers/WorkspaceProvider'
+import { benchMark } from '@/lib/bench'
 import { Text } from '@/components/Text'
 import { bubbleText, colors, fonts, radius, spacing, squircle, transcriptMark } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
@@ -1423,6 +1424,10 @@ function LiveTranscript({
   const project = roomOf(workspace, chat?.projectId)
   const agents = workspace.agents
   const { rows, consultationMarkers, exchanges, visibleRows } = useTranscriptRows(thread, workspace, chatId, projectThread, sessionLive)
+  const lastEventId = thread.events.at(-1)?.id
+  useEffect(() => {
+    if (lastEventId !== undefined) benchMark('thread', { chatId, last: lastEventId })
+  }, [chatId, lastEventId])
   // In a DM, memory writes are reached through a reply's long-press actions only.
   const memoryMarks = useMemo(() => chatKind === 'dm' ? dmMemoryMarks(rows) : undefined, [chatKind, rows])
   const historyOffset = historyStart(visibleRows, firstKey)

@@ -1753,6 +1753,10 @@ async function main(): Promise<void> {
         return
       }
       if (!message.success) return
+      if (message.data.type === 'ping') {
+        reply({ type: 'ack', requestId: message.data.requestId })
+        return
+      }
       if (message.data.type === 'browser_host_ready') {
         browser.register(browserHost)
         markBrowserReady()

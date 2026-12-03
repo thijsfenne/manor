@@ -17,6 +17,7 @@ import { Text } from '@/components/Text'
 import { relativeTime } from '@/lib/time'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { useListed } from '@/lib/listed'
+import { benchMark } from '@/lib/bench'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 const newRequestId = () => `mobile-dm-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -49,6 +50,10 @@ function DirectList() {
   })
   const headKeys = new Set(heads.map((head) => head.row.key))
   const conversationRows = rows.filter((row) => !headKeys.has(row.key) && row.chat?.kind !== 'pair')
+  const hasRows = conversationRows.length > 0
+  useEffect(() => {
+    if (hasRows) benchMark('list')
+  }, [hasRows])
   // A list under an open chat stays mounted; its faces rest there rather than play to nobody.
   const focused = useIsFocused()
   const [pending, setPending] = useState<string | null>(null)

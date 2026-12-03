@@ -1895,8 +1895,53 @@ function answerPairing(request, response) {
   })
 }
 
+/**
+ * The reopen benchmark (`apps/mobile/scripts/bench-reopen.mjs`), only under
+ * MANOR_MOBILE_BENCH=1. A bench build posts its marks to `/bench`; the script reads them
+ * from `/bench/marks` and lands a new reply in a chat with `/bench/inject?chatId=`.
+ */
+const BENCH = process.env.MANOR_MOBILE_BENCH === '1'
+let benchMarks = []
+let benchInjected = 0
+function answerBench(request, response) {
+  const url = new URL(request.url ?? '/', 'http://fixture')
+  const json = (body) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+  if (url.pathname === '/bench' && request.method === 'POST') {
+    let body = ''
+    request.on('data', (chunk) => { body += chunk })
+    request.on('end', () => {
+      try { benchMarks.push(JSON.parse(body)) } catch { /* A torn mark is dropped. */ }
+      json({ ok: true })
+    })
+    return true
+  }
+  if (url.pathname === '/bench/marks') {
+    const marks = benchMarks
+    if (request.method === 'DELETE') benchMarks = []
+    json(marks)
+    return true
+  }
+  if (url.pathname === '/bench/inject' && request.method === 'POST') {
+    const chatId = url.searchParams.get('chatId') ?? ''
+    const events = snapshots[chatId]
+    if (events === undefined) {
+      response.writeHead(404).end()
+      return true
+    }
+    benchInjected += 1
+    const id = `bench-reply-${benchInjected}`
+    const event = { id, ts: Date.now(), type: 'agent_message', agentId: 'agent-marlow', turnId: `turn-${id}`, messageId: id, text: `Benchmark reply ${benchInjected}.` }
+    events.push(event)
+    broadcast({ type: 'event', chatId, event })
+    json({ id })
+    return true
+  }
+  return false
+}
+
 // The socket and the result's screenshots share one port, as on the Mac.
 const http = createServer((request, response) => {
+  if (BENCH && answerBench(request, response)) return
   if ((request.url === '/pair' && request.method === 'POST') || request.url === '/pair/device') {
     answerPairing(request, response)
     return
@@ -2132,13 +2177,18 @@ server.on('connection', (socket, request) => {
       broadcast({ type: 'turn_state', chatId: 'chat-secret-token', turnId: 'turn-secret-1', agentId: '__single__', state: 'done' })
       delete activeTurns['chat-secret-token']
     }
+    if (message.type === 'ping') {
+      send(socket, { type: 'ack', requestId: message.requestId })
+      return
+    }
     if (message.type === 'open_chat' && snapshots[message.chatId] !== undefined) {
       // As the Mac does: a copy that holds exactly the events up to `after` gets only what follows.
       const events = snapshots[message.chatId]
       // The fixture keeps no rewrite positions, so a copy that names a sync position gets it whole.
-      const at = message.after === undefined || message.sync !== undefined ? -1 : events.findLastIndex((event) => event.id === message.after)
+      // The benchmark answers as a Mac whose threads saw no rewrite: one fixed position, honoured.
+      const at = message.after === undefined || (message.sync !== undefined && !BENCH) ? -1 : events.findLastIndex((event) => event.id === message.after)
       const held = at >= 0 && at + 1 === message.count
-      send(socket, { type: 'snapshot', chatId: message.chatId, events: held ? events.slice(at + 1) : events, ...(held ? { after: message.after } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
+      send(socket, { type: 'snapshot', chatId: message.chatId, events: held ? events.slice(at + 1) : events, ...(held ? { after: message.after } : {}), ...(BENCH ? { sync: { epoch: 'fixture', rev: 0 } } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
       const agentId = workOnOpen.get(message.chatId)
       if (agentId !== undefined) {
         workOnOpen.delete(message.chatId)

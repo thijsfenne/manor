@@ -62,7 +62,10 @@ import {
   type ReactNode,
 } from 'react'
 import { AppState } from 'react-native'
+import { createBootRecorder, threadMessage } from '@/lib/bootSnapshot'
+import { bootSnapshot } from '@/lib/bootSnapshotFile'
 import { noticeStore } from '@/lib/notices'
+import { benchMark } from '@/lib/bench'
 
 import { checkDevice } from '@manor/client-runtime/pairing'
 import { webSocketUrlFor } from '@manor/contracts'
@@ -74,7 +77,6 @@ import {
 import { watchForeground } from './appLifecycle'
 import { useConnection } from './ConnectionProvider'
 
-const BACKGROUND_RECONNECT_AFTER_MS = 10_000
 const PUSH_ACK_WAIT_MS = 2_000
 const PUSH_RETRY_DELAYS_MS = [2_000, 10_000, 30_000] as const
 
@@ -368,12 +370,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // The Connect screen covers this state; a connection that becomes ready opens on connecting.
       setStatus('connecting')
       /* eslint-enable react-hooks/set-state-in-effect */
+      // A Mac forgotten takes its cached listing with it; a start still reading the keychain keeps it.
+      if (deviceReady) bootSnapshot.clear()
       return
     }
 
+    const url = webSocketUrlFor(origin ?? '')
+    const boot = bootSnapshot.take(url)
+    // A restored chat brings back its events only: restoring opens nothing and marks nothing read.
+    if (boot !== null) {
+      setWorkspace((current) => boot.messages.reduce(
+        (state, message) => message.type === 'snapshot' ? { ...state, threads: reduce(state, message).threads } : reduce(state, message),
+        current,
+      ))
+    }
+    benchMark('boot', { restored: boot?.messages.length ?? 0 })
+    const recorder = createBootRecorder()
+    benchMark('socket')
     let connection: WorkspaceConnection
     connection = createWorkspaceConnection({
-      url: webSocketUrlFor(origin ?? ''),
+      url,
+      ...(boot === null ? {} : { restored: boot }),
       auth: {
         // The device token does not expire; the development override has none.
         getToken: () => deviceRef.current.credential?.token ?? null,
@@ -393,6 +410,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       onStatus: (next) => {
         liveRef.current = next === 'live'
+        benchMark('status', { status: next })
         setStatus(next)
       },
       onOpen: () => {
@@ -411,6 +429,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       onMessage: (message) => {
         workAcceptance.current.receive(message)
+        recorder.record(message)
+        if (message.type === 'directory') benchMark('directory')
         if (
           message.type === 'browser_tool_request' ||
           message.type === 'browser_session_close' ||
@@ -466,13 +486,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     connectionRef.current = connection
 
     const stopWatchingForeground = watchForeground(AppState, {
-      reconnectAfterMs: BACKGROUND_RECONNECT_AFTER_MS,
       isLive: () => liveRef.current,
-      onReconnect: () => connection.reconnect(),
-      onForeground: () => pushRefreshRef.current(),
+      onResume: () => connection.resume(),
+      onForeground: () => {
+        benchMark('foreground')
+        pushRefreshRef.current()
+      },
+    })
+
+    // Written on the way out rather than on every frame: a closed app went through the background first.
+    const saveOnLeave = AppState.addEventListener('change', (state) => {
+      if (state !== 'background') return
+      const { openChatId, threads } = store.get()
+      const thread = openChatId === null ? undefined : threads[openChatId]
+      const open = openChatId === null || thread === undefined
+        ? []
+        : [threadMessage(openChatId, { events: thread.events, usage: thread.usage, overrides: thread.overrideBase }, connection.syncOf(openChatId))]
+      bootSnapshot.write([...recorder.latest(), ...open], url)
     })
 
     return () => {
+      saveOnLeave.remove()
       stopWatchingForeground()
       framesRef.current?.flush()
       workAcceptance.current.cancel()

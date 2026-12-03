@@ -21,6 +21,9 @@ import { notificationOpen } from '@/lib/notificationRoute'
 import { NoticeStack } from '@/components/NoticeStack'
 import { NotificationFaces } from '@/components/NotificationFaces'
 import { colors } from '@/theme'
+import { benchLaunchChat, benchMark, benchStartup } from '@/lib/bench'
+
+benchMark('js', benchStartup())
 
 export default function RootLayout() {
   const scheme = useColorScheme()
@@ -37,6 +40,9 @@ export default function RootLayout() {
     Geist_500Medium_Italic,
   })
 
+  useEffect(() => {
+    if (fontsLoaded) benchMark('fonts')
+  }, [fontsLoaded])
   if (!fontsLoaded) return null
 
   return (
@@ -84,6 +90,11 @@ function NotificationNavigation() {
   const response = Notifications.useLastNotificationResponse()
   const openNotified = useOpenNotified()
   const handled = useRef<string | null>(null)
+
+  useEffect(() => {
+    const chatId = benchLaunchChat()
+    if (chatId !== null) openNotified(chatId)
+  }, [openNotified])
 
   useEffect(() => {
     const chatId = chatIdFromNotificationResponse(response)

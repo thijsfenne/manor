@@ -57,6 +57,14 @@ export interface WorkspaceConnection {
    */
   syncOf(chatId: string): EventSync | undefined
   reconnect(): void
+  /**
+   * The app is back in front, and its socket may have died unannounced while it was
+   * away. A fresh socket races a probe of the current one: the first to answer carries
+   * on and the other goes, so a slow but healthy socket is kept and a dead one is
+   * replaced as soon as a new one opens. The status stays live during the race; a probe
+   * still unanswered when no fresh socket opened in time reconnects.
+   */
+  resume(): void
   dispose(): void
 }
 
@@ -69,6 +77,13 @@ export interface WorkspaceConnectionOptions {
   onOpen?(): void
   onClose?(): void
   onInvalidMessage?(raw: string): void
+  /**
+   * What this client already drew from its own copy, such as the phone's cache at a
+   * cold start. The first socket names the listing as `since`, so the server answers
+   * with a patch against it, and a thread with its rewrite position asks only for what
+   * follows it, as after a reconnect.
+   */
+  restored?: { directory?: DirectoryMessage; synced?: ReadonlyMap<string, EventSync> }
 }
 
 const FIRST_RETRY_MS = 500
@@ -83,6 +98,9 @@ const OPEN_TIMEOUT_MS = 10_000
  * outlasts it and still shows.
  */
 export const OFFLINE_AFTER_MS = 10_000
+
+/** Marks the probe a resume sends, so its ack stays inside this module. */
+const PROBE_PREFIX = 'resume-probe-'
 
 export const connectionBackoffMs = (attempt: number): number =>
   Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** attempt)
@@ -216,13 +234,24 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   let offlineTimer: ReturnType<typeof setTimeout> | undefined
   let shown: ConnectionStatus | undefined
   let activeSocket: SocketAdapter | null = null
+  // A resume's fresh socket while it races the probe of the active one. `base` is the
+  // listing the racer named as `since`, which its first patch applies to. `failed` means
+  // the racer is gone and only the probe still counts until the deadline.
+  let race: {
+    probe: string
+    socket: SocketAdapter | null
+    base: DirectoryMessage | undefined
+    failed: boolean
+    timer: ReturnType<typeof setTimeout>
+  } | null = null
+  let probes = 0
   const held = new Set<string>()
   // Not cleared with the socket: a position is what makes a copy from before a reconnect usable.
-  const synced = new Map<string, EventSync>()
+  const synced = new Map<string, EventSync>(options.restored?.synced)
   // The last whole listing delivered, kept across sockets for the same reason. The server
   // patches against it, and the listing a patch rebuilds goes on as an ordinary
   // `directory`.
-  let directory: DirectoryMessage | undefined
+  let directory = options.restored?.directory
   const wholeDirectory = (message: ServerMessage): ServerMessage => {
     if (message.type === 'directory_patch' && directory !== undefined) {
       directory = applyDirectoryPatch(directory, message)
@@ -253,52 +282,89 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     attempt += 1
   }
 
-  const open = () => {
+  const dropRace = () => {
+    if (race === null) return
+    clearTimeout(race.timer)
+    const racer = race.socket
+    race = null
+    // A token still on its way for the racer opens nothing.
+    generation += 1
+    racer?.close()
+  }
+  // The racer did not open. The active socket, if any, stays until the deadline, since
+  // its probe may still be answered; a refusal is heard again by the next attempt.
+  const failRace = (refused: boolean) => {
+    if (race === null) return
+    if (activeSocket !== null) {
+      race.socket = null
+      race.failed = true
+      return
+    }
+    dropRace()
+    retryLater()
+    notLive()
+    if (refused) options.auth?.onRejected?.()
+  }
+
+  const open = (racer = false) => {
     if (disposed) return
     const run = ++generation
-    notLive()
+    if (!racer) notLive()
     let token: string | null | Promise<string | null> = null
     try {
       token = options.auth?.getToken() ?? null
     } catch { /* No token is still an attempt; the server's refusal asks for a refresh. */ }
     if (!(token instanceof Promise)) {
-      connect(token)
+      connect(token, racer)
       return
     }
-    // A token that never comes would leave no attempt and no retry; it counts toward the open timeout.
-    const late = setTimeout(() => {
+    // A token that never comes would leave no attempt and no retry; it counts toward the
+    // open timeout. A racer's timeout already runs from the start of its race.
+    const late = racer ? undefined : setTimeout(() => {
       if (run !== generation || disposed) return
       generation += 1
       retryLater()
     }, OPEN_TIMEOUT_MS)
     const settle = (value: string | null) => {
       clearTimeout(late)
-      if (run === generation && !disposed) connect(value)
+      if (run === generation && !disposed) connect(value, racer)
     }
     token.then(settle, () => settle(null))
   }
 
-  const connect = (token: string | null) => {
+  const connect = (token: string | null, racer: boolean) => {
     let opened = false
     let socket: SocketAdapter
     try {
       socket = options.sockets.create(socketUrl(options.url, token, directory?.listing))
     } catch {
-      retryLater()
+      if (racer) failRace(false)
+      else retryLater()
       return
     }
-    activeSocket = socket
+    if (!racer) activeSocket = socket
+    else if (race === null) {
+      socket.close()
+      return
+    } else {
+      race.socket = socket
+      race.base = directory
+    }
 
     // The retry is set before callers hear of the loss, so a reconnect or dispose they
-    // run in `onClose` cancels it.
+    // run in `onClose` cancels it. While a racer is opening it is the next attempt, and
+    // the status waits on it.
     const lost = (refused: boolean) => {
       activeSocket = null
       clearTimeout(watchdog)
       watchdog = undefined
-      retryLater()
-      notLive()
-      // A socket closed before it opened may be a refused handshake. One that timed out is not.
-      if (refused && !opened) options.auth?.onRejected?.()
+      if (race === null || race.failed) {
+        dropRace()
+        retryLater()
+        notLive()
+        // A socket closed before it opened may be a refused handshake. One that timed out is not.
+        if (refused && !opened) options.auth?.onRejected?.()
+      }
       options.onClose?.()
     }
 
@@ -315,10 +381,25 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       if (disposed || activeSocket !== socket) return
       watchdog = setTimeout(giveUp, SILENCE_MS)
     }
-    watchdog = setTimeout(giveUp, OPEN_TIMEOUT_MS)
+    if (!racer) watchdog = setTimeout(giveUp, OPEN_TIMEOUT_MS)
 
     socket.onopen = () => {
-      if (disposed || activeSocket !== socket) return
+      if (disposed) return
+      if (race !== null && race.socket === socket) {
+        // The racer won: the socket it replaces goes, and every answer that one still
+        // owed is lost the way a reconnect loses it.
+        clearTimeout(race.timer)
+        // What the replaced socket heard meanwhile is not what this one's patch starts from.
+        directory = race.base
+        race = null
+        const replaced = activeSocket
+        activeSocket = socket
+        clearTimeout(retryTimer)
+        clearTimeout(watchdog)
+        replaced?.close()
+        if (replaced !== null) options.onClose?.()
+      }
+      if (activeSocket !== socket) return
       opened = true
       attempt = 0
       held.clear()
@@ -333,6 +414,11 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       if (disposed || activeSocket !== socket || typeof frame.data !== 'string') return
       heard()
       const parsed = parseServerMessage(frame.data)
+      if (parsed?.type === 'ack' && parsed.requestId.startsWith(PROBE_PREFIX)) {
+        // This socket answered its probe, so it lives and the racer goes.
+        if (race?.probe === parsed.requestId) dropRace()
+        return
+      }
       if (parsed?.type === 'directory_patch' && directory === undefined) {
         // A patch with no listing under it cannot be read. Only the sidebar is behind, so
         // the chat copies stay; the next socket brings the listing whole.
@@ -364,8 +450,9 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     }
 
     socket.onclose = () => {
-      if (disposed || activeSocket !== socket) return
-      lost(true)
+      if (disposed) return
+      if (race !== null && race.socket === socket) failRace(true)
+      else if (activeSocket === socket) lost(true)
     }
   }
 
@@ -380,6 +467,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     syncOf: (chatId) => synced.get(chatId),
     reconnect() {
       if (disposed) return
+      dropRace()
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
       watchdog = undefined
@@ -391,8 +479,29 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       if (socket !== null) options.onClose?.()
       open()
     },
+    resume() {
+      if (disposed || race !== null) return
+      const socket = activeSocket
+      // Down: retry now rather than after the backoff. Still opening: that attempt is fresh.
+      if (socket === null) {
+        connection.reconnect()
+        return
+      }
+      if (socket.readyState !== options.sockets.openState) return
+      const probe = `${PROBE_PREFIX}${++probes}`
+      try {
+        socket.send(JSON.stringify({ type: 'ping', requestId: probe } satisfies ClientMessage))
+      } catch {
+        connection.reconnect()
+        return
+      }
+      // Unanswered by the deadline, with no racer open: the socket is presumed dead.
+      race = { probe, socket: null, base: undefined, failed: false, timer: setTimeout(() => connection.reconnect(), OPEN_TIMEOUT_MS) }
+      open(true)
+    },
     dispose() {
       if (disposed) return
+      dropRace()
       disposed = true
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
