@@ -20,7 +20,7 @@ import {
 } from '@manor/contracts'
 import type { ComposerAttachments } from '@manor/client-runtime/attachments'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
-import { liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
+import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
 import { avatarBubbleTint, projectBubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
 import { chatSubagents, chatWaitsOnBackground, subagentStateOf, subagentTask } from '../turnTrace'
@@ -52,7 +52,7 @@ import {
   type ThreadState,
 } from '../state'
 import type { ConnectionStatus } from '../useWorkspace'
-import { isAutoOn, singleChatOverride, withAuto } from '../runtimeChoices'
+import { isAutoOn, readSingleRuntime, singleChatOverride, withAuto } from '../runtimeChoices'
 import { DmRuntimePicker, namesDmRuntime } from './DmRuntimePicker'
 import { AskDock } from './AskCard'
 import { Composer } from './Composer'
@@ -468,6 +468,9 @@ export function ChatPane({
   // picked, so a pin left on Auto from before reads as that concrete model.
   const browserChat = chat.kind === 'browser'
   const singleOverride = singleChatOverride(chat.kind, openSingleOverride, singleDefault)
+  // Beside the ring, for the runtime the picker holds. Auto pins its pick at the first
+  // turn, so before then there is no turn and no reading either.
+  const promptCache = singleChat && !projectThread ? latestPromptCache(thread.events, readSingleRuntime(singleOverride, singleDefault)) : undefined
   // No switch on a host without Auto: the picker stays open and names the model.
   const singleCanAuto = hostAuto && !browserChat &&
     !runtimeStartedAgentIds(thread).includes(SINGLE_CHAT_VOICE.id) && openSingleOverride.autoResolved !== true
@@ -604,6 +607,7 @@ export function ChatPane({
       onStop={stopAll}
       autoFocus={focused && !split && !focusMode}
       {...(contextMeter === undefined ? {} : { contextMeter })}
+      {...(promptCache === undefined ? {} : { promptCache })}
       {...(composerControls === undefined ? {} : { controls: composerControls })}
       // Only the pane on screen: a split shows the focused one alone.
       focusMode={focusMode && focused}

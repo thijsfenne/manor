@@ -16,7 +16,7 @@ import { HugeiconsIcon } from '@hugeicons/react-native'
 import { dmReferenceAgents, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, projectThreadOf, withQuoteExcerpts, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type AgentConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 import type { StagedFile } from '@manor/client-runtime/attachments'
 import { avatarBubbleTint, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
-import { liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
+import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
 import { normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
 import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
@@ -332,6 +332,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         : undefined,
     [singleChat, projectThread, thread.events, thread.overrides, workspace.agents, liveContext],
   )
+  // The ring card's cache line, for the runtime the picker holds.
+  const promptCache = useMemo(() => {
+    if (!singleChat || projectThread) return undefined
+    const fallback = defaultSingleRuntime(workspace.agents)
+    const override = singleChatOverride(chat?.kind ?? 'project', thread.overrides[SINGLE_CHAT_VOICE.id] ?? {}, fallback)
+    return latestPromptCache(thread.events, readSingleRuntime(override, fallback))
+  }, [singleChat, projectThread, chat?.kind, thread.events, thread.overrides, workspace.agents])
   // A Session has no card of its own result, so its Ready row comes from the handoff.
   const sessionReady = useMemo(
     () => chat == null ? undefined : sessionReadyRow(chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive),
@@ -1169,6 +1176,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
               allowWorkDestination={!singleChat && chat?.kind === 'dm'}
               allSkillsAvailable={singleChat}
               {...(contextMeter === undefined ? {} : { contextMeter })}
+              {...(promptCache === undefined || activeTurn !== null || waiting ? {} : { promptCache })}
               {...(composerModel === undefined ? {} : { model: composerModel })}
               roster={chat !== null && isSoloRoom(chat) ? [] : workspace.agents}
               {...(recipientsOf === undefined ? {} : { recipientsOf })}

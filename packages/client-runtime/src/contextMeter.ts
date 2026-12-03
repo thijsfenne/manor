@@ -50,6 +50,93 @@ export function latestSessionContextTokens(
   return latestSessionContext(events, agentId).used
 }
 
+/** Cache write lifetimes the provider names on a turn's usage. */
+const CACHE_TTL_5M = 5 * 60_000
+const CACHE_TTL_1H = 60 * 60_000
+
+/** When the session's prompt cache was last touched, and how long that write lives. */
+export interface PromptCacheReading {
+  usedAt: number
+  ttlMs: number
+}
+
+/**
+ * The prompt cache behind the session's last turn, taken only from what the provider
+ * reported: the turn's own cache writes say which lifetime it bought (Claude names 5m
+ * and 1h writes apart). A turn that reported no writes, or no split at all (Codex reads
+ * only, Cursor and Grok report none), gives no reading: Manor shows nothing rather than
+ * a lifetime it would have to assume. So do a compaction after the turn (the old cache
+ * no longer matches the prompt), a stopped or failed turn (it touched the cache at a
+ * time nothing records) and a pinned `runtime` other than the one that answered (the
+ * next turn reads a different model's cache).
+ *
+ * The lifetime runs from the start of the turn's last request: the latest of its own
+ * tool results and the user message it answered (or that steered it). Messages queued
+ * behind a running turn start the turns after it, in order. A wake's message is written
+ * once its run is already underway, so it starts nothing: a turn with no other start
+ * gives no reading.
+ */
+export function latestPromptCache(
+  events: readonly ThreadEvent[],
+  runtime?: { driver: string; model: string },
+  agentId = SINGLE_CHAT_VOICE.id,
+): PromptCacheReading | undefined {
+  let reading: PromptCacheReading | undefined
+  let messageAt: number | undefined
+  const queued: number[] = []
+  const toolAt = new Map<string, number>()
+  let answeredBy: { driver?: string; model?: string } = {}
+  for (const event of events) {
+    if (event.type === 'user_message') {
+      if (event.source === 'background_wake') continue
+      if (event.queuedAfter === undefined) messageAt = event.ts
+      else queued.push(event.ts)
+      continue
+    }
+    if (event.type === 'tool_result') {
+      if (event.agentId === agentId) toolAt.set(event.turnId, event.ts)
+      continue
+    }
+    if (event.type === 'system_note') {
+      const compaction = event.text === LIVE_COMPACT_DONE || event.text === ROLLOVER_COMPACT_DONE || event.contextBoundary !== undefined
+      const voiced = event.agentId === undefined || event.agentId === agentId
+      if (voiced && (compaction || (event.kind !== 'info' && event.trace !== true))) reading = undefined
+      continue
+    }
+    if (event.type !== 'turn_result' || event.agentId !== agentId) continue
+    const parts = event.usage?.breakdown
+    // A turn that wrote both keeps the shorter one: past it, part of the prompt is gone.
+    const ttlMs = parts === undefined ? undefined
+      : parts.cacheWrite5mTokens > 0 ? CACHE_TTL_5M
+        : parts.cacheWrite1hTokens > 0 ? CACHE_TTL_1H
+          : undefined
+    const tool = toolAt.get(event.turnId)
+    const usedAt = tool === undefined ? messageAt : messageAt === undefined ? tool : Math.max(tool, messageAt)
+    reading = ttlMs === undefined || usedAt === undefined ? undefined : { usedAt, ttlMs }
+    answeredBy = { ...(event.driver === undefined ? {} : { driver: event.driver }), ...(event.reportedModel === undefined ? {} : { model: event.reportedModel }) }
+    toolAt.clear()
+    messageAt = queued.shift()
+  }
+  if (runtime !== undefined && ((answeredBy.driver !== undefined && answeredBy.driver !== runtime.driver) || (answeredBy.model !== undefined && answeredBy.model !== runtime.model))) {
+    return undefined
+  }
+  return reading
+}
+
+export type PromptCacheState =
+  | { warm: true; remainingMs: number; label: string; nextChangeMs: number }
+  | { warm: false; label: string }
+
+/**
+ * Warm with whole minutes left, rounded up so "1 min" lasts until it expires, or cold.
+ * `nextChangeMs` is when the label next changes, for a surface's one timer.
+ */
+export function readPromptCache(reading: PromptCacheReading, now: number): PromptCacheState {
+  const remainingMs = reading.usedAt + reading.ttlMs - now
+  if (remainingMs <= 0) return { warm: false, label: 'Cache cold' }
+  return { warm: true, remainingMs, label: `Cache warm, ${Math.ceil(remainingMs / 60_000)} min`, nextChangeMs: remainingMs % 60_000 || 60_000 }
+}
+
 /** Short token count: 44k, 258k, 1m. */
 export function compactContextTokens(value: number): string {
   if (!Number.isFinite(value) || value < 0) return '0'

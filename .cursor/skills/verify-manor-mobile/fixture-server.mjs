@@ -778,7 +778,10 @@ const snapshots = {
   'chat-single-notes': [
     { id: 'sn1', ts: now - 2 * 60_000, type: 'user_message', text: 'Zet de notities klaar.', mentions: [] },
     { id: 'sn2', ts: now - 60_000, type: 'agent_message', turnId: 'turn-sn', agentId: '__single__', messageId: 'sn-m1', text: 'De notities staan klaar.' },
-    { id: 'sn3', ts: now - 60_000 + 1, type: 'turn_result', turnId: 'turn-sn', agentId: '__single__', contextTokens: 88_000, contextWindow: 400_000 },
+    // Claude-shaped usage with a one-hour cache write, so the ring card's cache line reads warm.
+    { id: 'sn3', ts: now - 60_000 + 1, type: 'turn_result', turnId: 'turn-sn', agentId: '__single__', contextTokens: 88_000, contextWindow: 400_000,
+      driver: 'claude', reportedModel: 'claude-opus-5-5',
+      usage: { inputTokens: 88_000, outputTokens: 900, breakdown: { freshInputTokens: 12, cacheWrite5mTokens: 0, cacheWrite1hTokens: 4_188, cacheReadTokens: 83_800, apiPricedInputEquivalent: 16_768 } } },
     // The same pills on a plain Session bubble, where the quote stays blue.
     { id: 'sn4', ts: now - 30_000, type: 'user_message', mentions: [], text: 'Maakt voor nu niet uit [Quote #1], open @browser en draai `pnpm test` op `apps/mobile/src/components/Markdown.tsx`.',
       quotes: [{ kind: 'message', eventId: 'sn2', agentId: '__single__', text: 'controle is onvolledig' }] },
@@ -1969,8 +1972,13 @@ const repoIconOffer = (project) => {
   const offer = project?.repoPaths[0] === undefined ? undefined : REPO_ICONS.find((candidate) => candidate.projectId === project.id)
   return offer === undefined ? null : { folder: project.repoPaths[0], path: offer.path, ...(offer.opaque ? { opaque: true } : {}), ...(offer.inset ? { inset: offer.inset } : {}), src: offer.src }
 }
-/** Per-chat runtime pins set from the phone during this run. */
-const overrides = new Map()
+/**
+ * Per-chat runtime pins set from the phone during this run. `Losse notities` starts with
+ * the pin Auto leaves after a first turn, so its cache line matches the runtime that answered.
+ */
+const overrides = new Map([
+  ['chat-single-notes', { __single__: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high', auto: true, autoResolved: true } }],
+])
 const server = new WebSocketServer({ server: http, path: '/ws' })
 http.listen(PORT, HOST)
 

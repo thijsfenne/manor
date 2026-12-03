@@ -42,7 +42,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react
 
 import { Blobatar } from '@/components/Blobatar'
 import { ContextRingButton, ContextRingCopy } from '@/components/ContextRing'
-import type { ContextMeter } from '@manor/client-runtime/context-meter'
+import type { ContextMeter, PromptCacheReading } from '@manor/client-runtime/context-meter'
 import { chatCommandRows, commandDraft, draftCommandRefusal, type ChatCommandRow } from '@manor/client-runtime/chat-commands'
 import { GlassSurface } from '@/components/GlassSurface'
 import { shortModelName } from '@/components/modelPillLabel'
@@ -199,6 +199,8 @@ export interface ComposerProps {
   onLayout?: (event: LayoutChangeEvent) => void
   /** Single Work session fill. Absent on Multiple, DM, house and the house new-chat. */
   contextMeter?: ContextMeter
+  /** The provider's prompt cache, a line in the ring's card. Absent when it reported none or a turn runs. */
+  promptCache?: PromptCacheReading
   /**
    * The model this chat runs on, as a chip beside the plus once the composer opens.
    * Present where one runtime answers (a DM, a Single Session, a project thread);
@@ -257,6 +259,7 @@ export function Composer({
   autoFocus = false,
   onLayout,
   contextMeter,
+  promptCache,
   model,
 }: ComposerProps) {
   const [pickError, setPickError] = useState<string | null>(null)
@@ -716,7 +719,7 @@ export function Composer({
         <Animated.View entering={glassRise} exiting={glassSink} style={[styles.overlay, styles.contextOverlay]}>
           <GlassSurface fallbackStyle={styles.floatingFallback} radius={radius.panel}>
             <ScrollView style={styles.ringScroll}>
-              <ContextRingCopy {...contextMeter} />
+              <ContextRingCopy {...contextMeter} {...(promptCache === undefined ? {} : { promptCache })} />
             </ScrollView>
           </GlassSurface>
         </Animated.View>

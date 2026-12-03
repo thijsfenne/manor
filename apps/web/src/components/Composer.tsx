@@ -40,8 +40,8 @@ import { continueComposerList, normalizeComposerLists, startComposerList } from 
 import { effectiveDriver, isAutoPending, runtimeParts } from '../runtimeChoices'
 import { Avatar } from './Avatar'
 import { FileMark } from './fileMark'
-import { ContextRing } from './ContextRing'
-import type { ContextMeter } from '@manor/client-runtime/context-meter'
+import { ContextRing, PromptCacheLabel } from './ContextRing'
+import type { ContextMeter, PromptCacheReading } from '@manor/client-runtime/context-meter'
 import { chatCommandRows, commandDraft, draftCommandRefusal, type ChatCommandRow } from '@manor/client-runtime/chat-commands'
 import { ComposerDictation } from './ComposerDictation'
 import { ComposerEditor, IMAGE_REF_DRAG_TYPE, type ComposerEditorHandle } from './ComposerEditor'
@@ -243,6 +243,8 @@ interface ComposerProps {
    * DM, house and side, so the composer never decides who gets a ring.
    */
   contextMeter?: ContextMeter
+  /** The provider's prompt cache behind the ring's session. Absent when it reported none. */
+  promptCache?: PromptCacheReading
   /**
    * Where this chat writes, as its own row under the card. Outside it on purpose: it
    * describes the whole thread rather than the draft in the box, and it is read before
@@ -323,7 +325,7 @@ interface ComposerProps {
 const CARD_REACH = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:12px]'
 const CARD_REACH_DENSE = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:8px]'
 
-export function Composer({ agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
+export function Composer({ agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
   const hostAuto = useHostAuto()
   const canMentionComputer = (allowComputerMentions ?? desktopComputer() !== undefined) && !touchMode
   const reduceMotion = useReducedMotion()
@@ -1132,6 +1134,8 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
 
   const actions = (
     <div className="flex flex-none items-center gap-2">
+      {/* A running turn is using the cache right now, so the last reading would only lie. */}
+      {promptCache === undefined || running ? null : <PromptCacheLabel key={promptCache.usedAt} {...promptCache} />}
       {contextMeter === undefined ? null : <ContextRing controlSize={controlSize} {...contextMeter} />}
       {dictationBridge === undefined ? null : (
         <ComposerDictation

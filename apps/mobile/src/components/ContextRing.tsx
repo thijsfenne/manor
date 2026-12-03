@@ -1,5 +1,5 @@
-import { contextBreakdown, contextProvenance, readContextMeter, type ContextFigureRead, type ContextMeter, type ContextRowKey } from '@manor/client-runtime/context-meter'
-import { memo } from 'react'
+import { contextBreakdown, contextProvenance, readContextMeter, readPromptCache, type ContextFigureRead, type ContextMeter, type ContextRowKey, type PromptCacheReading } from '@manor/client-runtime/context-meter'
+import { memo, useEffect, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Svg, { Circle } from 'react-native-svg'
 
@@ -46,7 +46,7 @@ export const ContextRingButton = memo(function ContextRingButton({
   )
 })
 
-export function ContextRingCopy({ used, window, estimate }: ContextMeter) {
+export function ContextRingCopy({ used, window, estimate, promptCache }: ContextMeter & { promptCache?: PromptCacheReading }) {
   const meter = readContextMeter(used, window, estimate)
   const breakdown = contextBreakdown(used, estimate, meter.limit)
   const source = contextProvenance(estimate)
@@ -76,8 +76,22 @@ export function ContextRingCopy({ used, window, estimate }: ContextMeter) {
         </>
       )}
       <Text style={styles.meta}>{compactCopy(source.autoCompactAt, meter.limitIsCompact)}</Text>
+      {promptCache === undefined ? null : <PromptCacheLine key={promptCache.usedAt} {...promptCache} />}
     </View>
   )
+}
+
+/** Counts down on the phone alone while the card is open; the card reads the clock afresh each time it opens. */
+function PromptCacheLine({ usedAt, ttlMs }: PromptCacheReading) {
+  const [now, setNow] = useState(() => Date.now())
+  const cache = readPromptCache({ usedAt, ttlMs }, now)
+  const nextChangeMs = cache.warm ? cache.nextChangeMs : undefined
+  useEffect(() => {
+    if (nextChangeMs === undefined) return
+    const timer = setTimeout(() => setNow(Date.now()), nextChangeMs)
+    return () => clearTimeout(timer)
+  }, [nextChangeMs, now])
+  return <Text style={styles.meta}>{cache.label}</Text>
 }
 
 /** The mark that keeps a number and its provenance on the same line. */

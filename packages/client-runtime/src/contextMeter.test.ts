@@ -4,10 +4,12 @@ import {
   compactContextTokens,
   contextBreakdown,
   contextProvenance,
+  latestPromptCache,
   latestSessionContext,
   latestSessionContextTokens,
   liveSessionContext,
   readContextMeter,
+  readPromptCache,
   singleWorkContext,
 } from './contextMeter'
 import { LIVE_COMPACT_DONE } from './turnTrace'
@@ -268,5 +270,106 @@ describe('contextBreakdown', () => {
     const mcp = over.find((row) => row.key === 'mcp')
     expect(mcp?.percent).toBe('50.0%')
     expect(over.reduce((sum, row) => sum + row.share, 0)).toBeCloseTo(1, 5)
+  })
+})
+
+describe('prompt cache', () => {
+  const MIN = 60_000
+  const voice: string = SINGLE_CHAT_VOICE.id
+  const opus = { driver: 'claude', model: 'claude-opus-5-5' }
+  const asked = (ts: number): ThreadEvent => ({ id: `u${ts}`, ts, type: 'user_message', text: 'go', mentions: [] })
+  const toolDone = (ts: number, turnId: string, agentId = voice): ThreadEvent => ({
+    id: `x${ts}`, ts, type: 'tool_result', agentId, turnId, toolCallId: `c${ts}`, outcome: 'success',
+  } as ThreadEvent)
+  const turn = (
+    ts: number,
+    breakdown?: { cacheWrite5mTokens: number; cacheWrite1hTokens: number; cacheReadTokens: number },
+    agentId = voice,
+    usage = true,
+  ): ThreadEvent => ({
+    id: `t${ts}`,
+    ts,
+    type: 'turn_result',
+    agentId,
+    turnId: `t${ts}`,
+    driver: 'claude',
+    reportedModel: 'claude-opus-5-5',
+    ...(usage ? {
+      usage: {
+        inputTokens: 1_000,
+        outputTokens: 100,
+        ...(breakdown === undefined ? {} : { breakdown: { freshInputTokens: 10, apiPricedInputEquivalent: 0, ...breakdown } }),
+      },
+    } : {}),
+  })
+  const note = (kind: 'error' | 'aborted' | 'info', extra: object = {}): ThreadEvent =>
+    ({ id: `n${kind}`, ts: 1, type: 'system_note', kind, text: 'note', agentId: voice, turnId: 't', ...extra }) as ThreadEvent
+  const oneHour = { cacheWrite5mTokens: 0, cacheWrite1hTokens: 2_000, cacheReadTokens: 30_000 }
+  const fiveMin = { cacheWrite5mTokens: 2_000, cacheWrite1hTokens: 0, cacheReadTokens: 30_000 }
+
+  it('is warm for the lifetime the last turn wrote, counted from its last request', () => {
+    // The final request started when the last tool result came back, not when the turn settled.
+    const reading = latestPromptCache([asked(0), toolDone(400, 't9000'), toolDone(1_000, 't9000'), turn(9_000, oneHour)])
+    expect(reading).toEqual({ usedAt: 1_000, ttlMs: 60 * MIN })
+    expect(readPromptCache(reading!, 1_000 + 57 * MIN)).toEqual({ warm: true, remainingMs: 3 * MIN, label: 'Cache warm, 3 min', nextChangeMs: MIN })
+    // The label next changes when the rounded minute drops.
+    expect(readPromptCache(reading!, 1_000 + 57.25 * MIN)).toMatchObject({ label: 'Cache warm, 3 min', nextChangeMs: 0.75 * MIN })
+    // Rounded up: 30 seconds left still reads as a minute, never as 0 min.
+    expect(readPromptCache(reading!, 1_000 + 59.5 * MIN).label).toBe('Cache warm, 1 min')
+    expect(readPromptCache(reading!, 1_000 + 60 * MIN)).toEqual({ warm: false, label: 'Cache cold' })
+    // Without tools the only request started with the message.
+    expect(latestPromptCache([asked(500), turn(9_000, oneHour)])?.usedAt).toBe(500)
+  })
+
+  it('takes a 5-minute write as 5 minutes, also when a turn wrote both', () => {
+    expect(readPromptCache(latestPromptCache([asked(0), turn(1, fiveMin)])!, 4 * MIN).label).toBe('Cache warm, 1 min')
+    expect(readPromptCache(latestPromptCache([asked(0), turn(1, fiveMin)])!, 6 * MIN).warm).toBe(false)
+    expect(latestPromptCache([asked(0), turn(1, { ...fiveMin, cacheWrite1hTokens: 5 })])?.ttlMs).toBe(5 * MIN)
+  })
+
+  it('shows nothing without provider cache data', () => {
+    expect(latestPromptCache([])).toBeUndefined()
+    // No split at all (Cursor, Grok, older turns).
+    expect(latestPromptCache([asked(0), turn(1)])).toBeUndefined()
+    // Reads without writes name no lifetime (Codex), so an earlier Claude write does not carry over.
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), turn(3, { cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, cacheReadTokens: 900 })])).toBeUndefined()
+    // A newer turn without usage, a stopped or a failed one, or a wake with no known start.
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), turn(3, undefined, voice, false)])).toBeUndefined()
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('aborted')])).toBeUndefined()
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('error')])).toBeUndefined()
+    expect(latestPromptCache([asked(0), turn(1, oneHour), turn(5, oneHour)])).toBeUndefined()
+    // A restart that left the request uncertain writes its error without an agent.
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), note('error', { agentId: undefined })])).toBeUndefined()
+  })
+
+  it('anchors each turn on its own requests', () => {
+    // A message queued behind the running turn starts the next turn, not this one.
+    const queued: ThreadEvent = { ...asked(50), queuedAfter: 'u0' } as ThreadEvent
+    expect(latestPromptCache([asked(0), queued, turn(60, oneHour)])?.usedAt).toBe(0)
+    expect(latestPromptCache([asked(0), queued, turn(60, oneHour), turn(90, oneHour)])?.usedAt).toBe(50)
+    const second: ThreadEvent = { ...asked(55), queuedAfter: 'u50' } as ThreadEvent
+    expect(latestPromptCache([asked(0), queued, second, turn(60, oneHour), turn(90, oneHour), turn(99, oneHour)])?.usedAt).toBe(55)
+    // A wake's message lands after its run began, so a wake without tools has no start.
+    const wake: ThreadEvent = { ...asked(70), source: 'background_wake' } as ThreadEvent
+    expect(latestPromptCache([asked(0), turn(60, oneHour), wake, turn(80, oneHour)])).toBeUndefined()
+    expect(latestPromptCache([asked(0), turn(60, oneHour), wake, toolDone(75, 't80'), turn(80, oneHour)])?.usedAt).toBe(75)
+    // A background result of an earlier turn arriving late does not move this one.
+    expect(latestPromptCache([asked(0), turn(1, oneHour), asked(10), toolDone(20, 't1'), turn(30, oneHour)])?.usedAt).toBe(10)
+    // A steer is a request inside the running turn, later than its tool results.
+    expect(latestPromptCache([asked(0), toolDone(5, 't30'), asked(12), turn(30, oneHour)])?.usedAt).toBe(12)
+  })
+
+  it('keeps the reading through bookkeeping notes and other voices', () => {
+    expect(latestPromptCache([asked(0), turn(1, oneHour), note('info'), note('error', { trace: true })])?.usedAt).toBe(0)
+    expect(latestPromptCache([asked(0), turn(1, oneHour), toolDone(4, 't5', 'other'), turn(5, fiveMin, 'other')])).toEqual({ usedAt: 0, ttlMs: 60 * MIN })
+  })
+
+  it('forgets the cache after a compaction or when another runtime is pinned', () => {
+    expect(latestPromptCache([asked(0), turn(1, oneHour), compacted()])).toBeUndefined()
+    expect(latestPromptCache([asked(0), turn(1, oneHour), compacted(), asked(8), turn(9, fiveMin)])).toEqual({ usedAt: 8, ttlMs: 5 * MIN })
+    const events = [asked(0), turn(1, oneHour)]
+    expect(latestPromptCache(events, opus)?.ttlMs).toBe(60 * MIN)
+    expect(latestPromptCache(events, { ...opus, model: 'claude-sonnet-5-5' })).toBeUndefined()
+    expect(latestPromptCache(events, { driver: 'codex', model: 'gpt-6.2-sol' })).toBeUndefined()
   })
 })

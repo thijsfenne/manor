@@ -174,8 +174,8 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
   '@manor/client-runtime/context-meter': {
     file: '../../packages/client-runtime/src/contextMeter.ts',
     functions: [
-      'contextBreakdown', 'contextProvenance', 'liveSessionContext', 'readContextMeter',
-      'singleWorkContext',
+      'contextBreakdown', 'contextProvenance', 'latestPromptCache', 'liveSessionContext',
+      'readContextMeter', 'readPromptCache', 'singleWorkContext',
     ],
   },
   '@manor/client-runtime/history-window': {

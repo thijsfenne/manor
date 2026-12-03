@@ -1,10 +1,12 @@
-import { memo, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   contextBreakdown,
   contextProvenance,
   readContextMeter,
+  readPromptCache,
   type ContextMeter,
   type ContextRowKey,
+  type PromptCacheReading,
 } from '@manor/client-runtime/context-meter'
 import { Popover } from './ui/Popover'
 import { useDismiss } from './ui/useDismiss'
@@ -118,6 +120,44 @@ export const ContextRing = memo(function ContextRing({ used, window, estimate, c
         </div>
       </Popover>
     </div>
+  )
+})
+
+/**
+ * Whether the session's prompt cache is still warm, beside the ring. It counts down on
+ * the client alone: one timer that wakes when the label would change, and a fresh look
+ * at the clock when the window shows again after its timers were held back. Key it by
+ * `usedAt` so a new turn starts from a fresh clock.
+ */
+export const PromptCacheLabel = memo(function PromptCacheLabel({ usedAt, ttlMs }: PromptCacheReading) {
+  const [now, setNow] = useState(() => Date.now())
+  const cache = readPromptCache({ usedAt, ttlMs }, now)
+  const nextChangeMs = cache.warm ? cache.nextChangeMs : undefined
+
+  useEffect(() => {
+    if (nextChangeMs === undefined) return
+    const timer = window.setTimeout(() => setNow(Date.now()), nextChangeMs)
+    const wake = () => {
+      if (document.visibilityState === 'visible') setNow(Date.now())
+    }
+    document.addEventListener('visibilitychange', wake)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', wake)
+    }
+  }, [nextChangeMs, now])
+
+  const lifetime = ttlMs >= 3_600_000 ? '1 hour' : `${Math.round(ttlMs / 60_000)} minutes`
+  const until = new Date(usedAt + ttlMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return (
+    <span
+      className="flex-none whitespace-nowrap text-meta tabular-nums text-dim"
+      title={cache.warm
+        ? `The provider keeps the prompt cached for ${lifetime} after its last use. Until about ${until} the next turn rereads it at a lower cost.`
+        : 'The cached prompt has expired.'}
+    >
+      {cache.label}
+    </span>
   )
 })
 
