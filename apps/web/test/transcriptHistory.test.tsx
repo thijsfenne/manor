@@ -60,6 +60,43 @@ describe('staying at the bottom', () => {
     scroller.scrollTop = 500
     scroll()
     expect(jumpShown()).toBe(true)
+    // Back at the bottom it follows again; a move up inside the slack lets go at once,
+    // so a reply growing every frame cannot pull the reader back down.
+    const following = () => !view.root.find((node) => node.props.onJump !== undefined && node.props.shown !== undefined).props.shown
+    scroller.scrollTop = 660
+    scroll()
+    expect(following()).toBe(true)
+    scroller.scrollTop = 640
+    scroll()
+    expect(following()).toBe(false)
+    // Content shrinking under a pinned thread lowers the top but stays at the bottom.
+    scroller.scrollTop = 660
+    scroll()
+    scroller.scrollHeight = 1_040
+    scroller.scrollTop = 660
+    scroll()
+    expect(following()).toBe(true)
+    // A wheel up lets go before its scroll event, which a growing reply could beat.
+    const NodeLike = class { scrollTop = 0; scrollHeight = 20; clientHeight = 20; parentElement = scroller }
+    vi.stubGlobal('Element', NodeLike)
+    const wheel = () => act(() => view.root.find((node) => node.props.onWheel !== undefined)
+      .props.onWheel({ deltaY: -10, target: new NodeLike() }))
+    // One from a portal the row opened (the file viewer) leaves the thread alone.
+    scroller.contains = () => false
+    wheel()
+    expect(following()).toBe(true)
+    scroller.contains = () => true
+    wheel()
+    expect(following()).toBe(false)
+    // Coming back part of the way does not follow yet; the bottom itself does.
+    scroller.scrollTop = 600
+    scroll()
+    scroller.scrollTop = 620
+    scroll()
+    expect(following()).toBe(false)
+    scroller.scrollTop = 9_999
+    scroll()
+    expect(following()).toBe(true)
   })
 })
 

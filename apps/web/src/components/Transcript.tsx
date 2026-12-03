@@ -1,4 +1,4 @@
-import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type WheelEvent } from 'react'
 import { dateDividers, joinsBubbleAbove } from '@manor/client-runtime/date-dividers'
 import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
@@ -450,7 +450,8 @@ export function Transcript({
   // back through the thread is never yanked away by an incoming delta.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
-    if (!scroller || !atBottom || held) return
+    // The ref, not the state: a wheel that let go a moment ago may not have rendered yet.
+    if (!scroller || !atBottomRef.current || held) return
     scroller.scrollTop = scroller.scrollHeight
   }, [rows])
 
@@ -530,10 +531,15 @@ export function Transcript({
     // Session bar that has since grown and that the observer has not caught up with.
     // The reader did not move up, so the thread follows instead of letting go.
     const endMovedAway = follow && atBottomRef.current && scroller.scrollTop >= lastScrollTop.current
+    // Any move up by the reader lets go at once, inside the slack too: a streaming reply
+    // grows every frame and would otherwise pull them straight back down. Content that
+    // shrinks under a pinned thread also lowers `scrollTop`, but leaves it at the bottom.
+    const readerMovedUp = follow && scroller.scrollTop < lastScrollTop.current - 1 && distance > 1
     lastScrollTop.current = scroller.scrollTop
     if (distance > BOTTOM_SLACK_PX && endMovedAway && !heldRef.current) scroller.scrollTop = scroller.scrollHeight
-    // The bottom of a jumped-to page is not the latest, so it never pins.
-    else setPinned(distance <= BOTTOM_SLACK_PX && !detached)
+    // The bottom of a jumped-to page is not the latest, so it never pins. A thread that
+    // let go takes reaching the bottom itself to follow again, not just the slack.
+    else setPinned(!readerMovedUp && distance <= (atBottomRef.current ? BOTTOM_SLACK_PX : 1) && !detached)
     // A screen ahead of the reader, so a fast scroll up finds the older page already
     // there instead of stopping dead at the top while it mounts. The same downwards
     // on a jumped-to page.
@@ -542,6 +548,26 @@ export function Transcript({
     setQuoteAction(null)
     scheduleWorkCards()
     planDock.measure()
+  }
+
+  /**
+   * A wheel turned upwards lets go at input time. Its scroll event only follows a frame
+   * later, and a streaming reply's next pin could land first and undo the move. A wheel
+   * that a nested pane (a tool's output) scrolls itself leaves the thread following.
+   */
+  const releaseOnWheel = (event: WheelEvent<HTMLDivElement>) => {
+    const scroller = scrollerRef.current
+    const target = event.target
+    // A portal a row opened (the file viewer) passes its wheel up the React tree too.
+    if (event.deltaY >= 0 || !scroller || scroller.scrollTop <= 0 || !(target instanceof Element) || !scroller.contains(target)) return
+    for (let node: Element | null = target; node !== null && node !== scroller; node = node.parentElement) {
+      if (node.scrollTop > 0 && node.scrollHeight > node.clientHeight) return
+    }
+    if (jumpFrameRef.current !== null) {
+      cancelAnimationFrame(jumpFrameRef.current)
+      jumpFrameRef.current = null
+    }
+    setPinned(false)
   }
 
   // Back from a subagent view the scroll position stands, whichever way it was opened;
@@ -974,6 +1000,7 @@ export function Transcript({
         className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
         ref={scrollerRef}
         onScroll={() => handleScroll()}
+        onWheel={releaseOnWheel}
         onPointerDown={armRelease}
         onKeyUp={stageSelection}
         // The region a message's own popover may use. It is this and not the window

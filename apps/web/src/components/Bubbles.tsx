@@ -28,6 +28,7 @@ import { ZoomableImage, type GalleryImage } from './ui/ZoomableImage'
 import { MiddleCut } from './MiddleCut'
 import { NotesActionsContext } from './NotesLine'
 import { useRequest, type RequestEvents } from '../useRequest'
+import { usePacedText } from '../pacedText'
 
 /**
  * One turn, signed once, and what that turn is doing.
@@ -597,6 +598,7 @@ interface AgentBubbleProps {
  */
 function AgentBubbleView({ color, text, agents, images = [], live = false, bubble = false, quoteSources, quoteAgentId, badge, badgeRoom = true }: AgentBubbleProps) {
   const { plugins, components } = useAgentMentions(agents)
+  const shown = usePacedText(text, live)
   const annotate = useContext(AnnotateImageContext)
   // The file viewer over this message's pictures only, opened at the one pressed.
   const [viewing, setViewing] = useState<number | null>(null)
@@ -646,7 +648,7 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
               <Markdown text={source.text} plugins={plugins} components={components} />
             </div>
           )) : text.length > 0 ? (
-            <Markdown text={text} plugins={plugins} components={components} reveal={live} stableBlocks />
+            <Markdown text={shown} plugins={plugins} components={components} reveal={live} stableBlocks />
           ) : null}
         </div>
       )}
