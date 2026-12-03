@@ -44,6 +44,7 @@ export const COMPLETED_PAGE_SIZE = 100
 const LIST_INFO_TTL_MS = 5 * 60_000
 
 const PLAIN_LIMIT = 'Sections, assignees, flags, tags, links, repeats and subtasks are unavailable.'
+const PLAIN_FLAGS = ['--json', '--no-input', '--no-color']
 
 export interface RemindersBinaries { remctl?: string; remindctl?: string }
 
@@ -97,6 +98,7 @@ const record = (value: unknown): Json | undefined =>
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined)
 const idText = (value: unknown): string | undefined =>
   typeof value === 'number' && Number.isFinite(value) ? String(value) : text(value)
+const records = (value: unknown): Json[] => Array.isArray(value) ? value.map(record).filter((item) => item !== undefined) : []
 
 function parseJson(raw: string, what: string): unknown {
   try {
@@ -186,8 +188,8 @@ export interface RemctlLists {
  * and sharees). A list whose `list-info` failed still shows, unshared.
  */
 export function remctlLists(workspace: Json, infos: ReadonlyMap<string, Json | undefined>): RemctlLists {
-  const rawLists = Array.isArray(workspace.lists) ? workspace.lists.map(record).filter((item) => item !== undefined) : []
-  const rawSections = Array.isArray(workspace.sections) ? workspace.sections.map(record).filter((item) => item !== undefined) : []
+  const rawLists = records(workspace.lists)
+  const rawSections = records(workspace.sections)
   const pkByList = new Map<string, string>()
   const listByPk = new Map<string, string>()
   for (const list of rawLists) {
@@ -301,10 +303,7 @@ export function remctlReminders(items: readonly Json[], lists: RemctlLists): { r
     const uuid = text(item.objectUUID)
     if (pk !== undefined && uuid !== undefined) uuidByPk.set(pk, uuid)
   }
-  return items.flatMap((item) => {
-    const read = remctlReminder(item, lists, uuidByPk)
-    return read === undefined ? [] : [read]
-  })
+  return items.flatMap((item) => remctlReminder(item, lists, uuidByPk) ?? [])
 }
 
 /** The plain source's lists: no sections, sharees or groups. */
@@ -440,14 +439,13 @@ export function remctlWriteArgs(
 
 /** Argument lists for one write through remindctl, refusing what EventKit cannot hold. */
 export function plainWriteArgs(action: ReminderWrite): string[] {
-  const tail = ['--json', '--no-input', '--no-color']
   switch (action.kind) {
     case 'complete':
-      return ['complete', action.id, ...tail]
+      return ['complete', action.id, ...PLAIN_FLAGS]
     case 'uncomplete':
-      return ['edit', action.id, '--incomplete', ...tail]
+      return ['edit', action.id, '--incomplete', ...PLAIN_FLAGS]
     case 'delete':
-      return ['delete', action.id, '--force', ...tail]
+      return ['delete', action.id, '--force', ...PLAIN_FLAGS]
     case 'create': {
       const changes = action.changes ?? {}
       refusePlain(action.parentId === undefined ? Object.keys(changes) : ['subtasks'], changes)
@@ -458,7 +456,7 @@ export function plainWriteArgs(action: ReminderWrite): string[] {
         if (changes.due.time !== undefined) args.push('--alarm', dueArgument(changes.due))
       }
       if (changes.priority !== undefined) args.push('--priority', changes.priority)
-      return [...args, ...tail]
+      return [...args, ...PLAIN_FLAGS]
     }
     case 'update': {
       const { changes } = action
@@ -470,7 +468,7 @@ export function plainWriteArgs(action: ReminderWrite): string[] {
       if (changes.due === null) args.push('--clear-due')
       else if (changes.due !== undefined) args.push('--due', dueArgument(changes.due))
       if (changes.priority !== undefined) args.push('--priority', changes.priority)
-      return [...args, ...tail]
+      return [...args, ...PLAIN_FLAGS]
     }
   }
 }
@@ -641,16 +639,13 @@ export class RemindersSource {
     for (let offset = WORKSPACE_PAGE; offset < total && offsets.length < MAX_PAGES; offset += WORKSPACE_PAGE) offsets.push(offset)
     const rest = await Promise.all(offsets.map((offset) =>
       this.workspace(binary, { operation: 'query', ...query, limit: WORKSPACE_PAGE, offset })))
-    const items = [first, ...rest].flatMap((page) =>
-      Array.isArray(page.items) ? page.items.map(record).filter((item) => item !== undefined) : [])
+    const items = [first, ...rest].flatMap((page) => records(page.items))
     return { first, items }
   }
 
   private async loadRemctl(binary: string): Promise<RemctlSnapshot> {
     const { first, items } = await this.workspacePages(binary, { view: 'all' })
-    const pks = (Array.isArray(first.lists) ? first.lists.map(record) : [])
-      .filter((list) => list !== undefined && list.isGroup !== true)
-      .flatMap((list) => idText(list?.id) ?? [])
+    const pks = records(first.lists).filter((list) => list.isGroup !== true).flatMap((list) => idText(list.id) ?? [])
     // Sharees and the shared flag are only in list-info, one more process per list, so
     // they are kept a few minutes. A failed one costs that list its assignee picker,
     // not the whole door, and is asked again on the next read.
@@ -667,11 +662,10 @@ export class RemindersSource {
       }
     })))
     const lists = remctlLists(first, infos)
-    const read = remctlReminders(items, lists)
-    for (const { reminder, ref } of read) this.refs.set(reminder.id, ref)
+    const read = this.remember(items, lists)
     const counts = record(first.counts)
     const store = text(first.snapshot) ?? revisionOf(items)
-    const reminders = read.map(({ reminder }) => reminder).filter((reminder) => !reminder.completed)
+    const reminders = read.filter((reminder) => !reminder.completed)
     return {
       store,
       lists,
@@ -691,11 +685,17 @@ export class RemindersSource {
     }
   }
 
+  /** Workspace items as reminders, keeping each one's RemCTL facts for a later write. */
+  private remember(items: readonly Json[], lists: RemctlLists): Reminder[] {
+    const read = remctlReminders(items, lists)
+    for (const { reminder, ref } of read) this.refs.set(reminder.id, ref)
+    return read.map(({ reminder }) => reminder)
+  }
+
   private async loadPlain(binary: string, notice: string): Promise<RemindersState> {
-    const flags = ['--json', '--no-input', '--no-color']
     const [rawLists, rawOpen] = await Promise.all([
-      this.run(binary, ['list', ...flags]),
-      this.run(binary, ['show', 'open', ...flags]),
+      this.run(binary, ['list', ...PLAIN_FLAGS]),
+      this.run(binary, ['show', 'open', ...PLAIN_FLAGS]),
     ])
     const lists = plainLists(parseJson(rawLists, 'remindctl'))
     const reminders = plainReminders(parseJson(rawOpen, 'remindctl'))
@@ -730,14 +730,12 @@ export class RemindersSource {
       const store = this.remctl.store
       if (this.completed?.store === store) return this.completed.reminders
       const { items } = await this.workspacePages(remctl, { view: 'completed' })
-      const read = remctlReminders(items, this.remctl.lists)
-      for (const { reminder, ref } of read) this.refs.set(reminder.id, ref)
-      const reminders = newestFirst(read.map(({ reminder }) => reminder).filter((reminder) => reminder.completed))
+      const reminders = newestFirst(this.remember(items, this.remctl.lists).filter((reminder) => reminder.completed))
       this.completed = { store, reminders }
       return reminders
     }
     if (this.source === 'eventkit' && remindctl !== undefined) {
-      const raw = await this.run(remindctl, ['show', 'completed', '--json', '--no-input', '--no-color'])
+      const raw = await this.run(remindctl, ['show', 'completed', ...PLAIN_FLAGS])
       return newestFirst(plainReminders(parseJson(raw, 'remindctl')))
     }
     throw new Error('Reminders cannot be read on this Mac right now.')
@@ -762,12 +760,10 @@ export class RemindersSource {
       const pk = this.remctl.lists.pkByList.get(list.id)
       if (pk === undefined) throw new Error(`RemCTL has no id for the list ${title}.`)
       const { items } = await this.workspacePages(remctl, { view: 'all', listId: Number(pk), includeCompleted: true })
-      const read = remctlReminders(items, this.remctl.lists)
-      for (const { reminder, ref } of read) this.refs.set(reminder.id, ref)
-      return { listId: list.id, reminders: topLevel(read.map(({ reminder }) => reminder)) }
+      return { listId: list.id, reminders: topLevel(this.remember(items, this.remctl.lists)) }
     }
     if (this.source === 'eventkit' && remindctl !== undefined) {
-      const raw = await this.run(remindctl, ['show', 'all', '--list-id', list.id, '--json', '--no-input', '--no-color'])
+      const raw = await this.run(remindctl, ['show', 'all', '--list-id', list.id, ...PLAIN_FLAGS])
       return { listId: list.id, reminders: topLevel(plainReminders(parseJson(raw, 'remindctl'))) }
     }
     throw new Error('Reminders cannot be read on this Mac right now.')
@@ -798,7 +794,7 @@ export class RemindersSource {
       return read.reminder
     }
     if (this.source === 'eventkit' && remindctl !== undefined) {
-      const raw = await this.run(remindctl, ['show', 'all', '--json', '--no-input', '--no-color'])
+      const raw = await this.run(remindctl, ['show', 'all', ...PLAIN_FLAGS])
       return plainReminders(parseJson(raw, 'remindctl')).find((reminder) => reminder.id === id)
     }
     throw new Error('Reminders cannot be read on this Mac right now.')

@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -24,9 +23,9 @@ import {
   resolveCliCommand,
   redactGrantedEnvValues,
 } from '../childEnv.js'
-import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { mcpBearerEnvKey } from '../mcp/oauth.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
+import { isRecord } from '../mcp/stdio.js'
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
 import { describeCommand } from './commands.js'
 import { describeMcpTool, describeTool, errorText, redactToolActivity } from './toolActivity.js'
@@ -45,34 +44,13 @@ import {
 } from './turnTimers.js'
 import { isRetryableProviderTransportError } from './retryableTransport.js'
 import { createResumedContext } from './resumedContext.js'
-import { cliShutdownStarted, terminateCliTree, trackCliChild } from './childTermination.js'
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
+import { terminateCliTree, trackCliChild } from './childTermination.js'
+import { redactEvent, spawnDetached, startTurnChild, turnCatchUp, type ChildLike, type SpawnFn } from './cliTurn.js'
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 const asNumber = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)
 
-export interface CursorSpawnOptions {
-  cwd: string
-  env: NodeJS.ProcessEnv
-}
-
-export interface CursorChildLike {
-  readonly pid?: number
-  readonly stdout: NodeJS.ReadableStream | null
-  readonly stderr: NodeJS.ReadableStream | null
-  readonly stdin: NodeJS.WritableStream | null
-  kill(signal?: NodeJS.Signals): boolean
-  on(event: 'close', listener: (code: number | null) => void): void
-  on(event: 'error', listener: (error: Error) => void): void
-}
-
-export type CursorSpawnFn = (
-  command: string,
-  args: readonly string[],
-  options: CursorSpawnOptions,
-) => CursorChildLike
+export type CursorSpawnFn = SpawnFn
 
 export interface CursorDriverOptions {
   agents: () => readonly AgentConfig[]
@@ -86,9 +64,6 @@ export interface CursorDriverOptions {
   /** Longest the CLI may wait silently on its own background work; 30 minutes by default. */
   backgroundHoldMs?: number
 }
-
-const defaultSpawn: CursorSpawnFn = (command, args, options) =>
-  spawn(command, [...args], { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
 
 // ---------------------------------------------------------------------------
 // Isolation and persona workspace
@@ -186,6 +161,24 @@ export function buildCursorMcpConfig(attached: readonly AttachedMcpServer[]): st
 // ---------------------------------------------------------------------------
 
 /** Manor's stable model ids to the effort-shaped ids exposed by `agent --list-models`. */
+const CURSOR_CLI_MODELS = new Map<string, (effort: AgentConfig['effort'], fast: string) => string>([
+  ['cursor-grok-4.6', (effort, fast) => `cursor-grok-4.6-${effort === 'max' ? 'xhigh' : effort}${fast}`],
+  ['cursor-grok-4.7', (effort, fast) => `grok-4.7-${effort === 'max' ? 'xhigh' : effort}${fast}`],
+  ['cursor-composer-2.5', (_effort, fast) => `composer-2.5${fast}`],
+  ['cursor-muse-spark-1.3', (effort) => `muse-spark-1.3-${effort}`],
+  ['cursor-muse-wonder-1.0', (effort) => `muse-wonder-1.0-${effort}`],
+  ['cursor-claude-opus-5', (effort, fast) => `claude-opus-5-thinking-${effort}${fast}`],
+  ['cursor-claude-opus-5-5', (effort, fast) => `claude-opus-5-5-${effort}${fast}`],
+  ['cursor-claude-sonnet-5-5', (effort) => `claude-sonnet-5-5-${effort}`],
+  ['cursor-gpt-5.6-luna', (effort, fast) => `gpt-5.6-luna-${effort}${fast}`],
+  ['cursor-gpt-5.6-sol', (effort, fast) => `gpt-5.6-sol-${effort}${fast}`],
+  ['cursor-claude-fable-5-1', (effort) => `claude-fable-5-1-thinking-${effort}`],
+  ['cursor-claude-fable-5-2', (effort) => `claude-fable-5-2-${effort}`],
+  ['cursor-gemini-3.8-flash', (effort) => `gemini-3.8-flash-${effort === 'xhigh' || effort === 'max' ? 'high' : effort}`],
+  ['cursor-kimi-k3', (effort) => `kimi-k3-${effort === 'medium' || effort === 'xhigh' ? 'high' : effort}`],
+  ['cursor-glm-5.2', (effort) => `glm-5.2-${effort === 'max' ? 'max' : 'high'}`],
+])
+
 export function cursorCliModel(
   model: string | undefined,
   effort: AgentConfig['effort'],
@@ -193,40 +186,7 @@ export function cursorCliModel(
 ): string | undefined {
   if (model === undefined) return undefined
   const fast = speed === 'fast' ? '-fast' : ''
-  switch (model) {
-    case 'cursor-grok-4.6':
-      return `cursor-grok-4.6-${effort === 'max' ? 'xhigh' : effort}${fast}`
-    case 'cursor-grok-4.7':
-      return `grok-4.7-${effort === 'max' ? 'xhigh' : effort}${fast}`
-    case 'cursor-composer-2.5':
-      return `composer-2.5${fast}`
-    case 'cursor-muse-spark-1.3':
-      return `muse-spark-1.3-${effort}`
-    case 'cursor-muse-wonder-1.0':
-      return `muse-wonder-1.0-${effort}`
-    case 'cursor-claude-opus-5':
-      return `claude-opus-5-thinking-${effort}${fast}`
-    case 'cursor-claude-opus-5-5':
-      return `claude-opus-5-5-${effort}${fast}`
-    case 'cursor-claude-sonnet-5-5':
-      return `claude-sonnet-5-5-${effort}`
-    case 'cursor-gpt-5.6-luna':
-      return `gpt-5.6-luna-${effort}${fast}`
-    case 'cursor-gpt-5.6-sol':
-      return `gpt-5.6-sol-${effort}${fast}`
-    case 'cursor-claude-fable-5-1':
-      return `claude-fable-5-1-thinking-${effort}`
-    case 'cursor-claude-fable-5-2':
-      return `claude-fable-5-2-${effort}`
-    case 'cursor-gemini-3.8-flash':
-      return `gemini-3.8-flash-${effort === 'xhigh' || effort === 'max' ? 'high' : effort}`
-    case 'cursor-kimi-k3':
-      return `kimi-k3-${effort === 'medium' || effort === 'xhigh' ? 'high' : effort}`
-    case 'cursor-glm-5.2':
-      return `glm-5.2-${effort === 'max' ? 'max' : 'high'}`
-    default:
-      return model
-  }
+  return CURSOR_CLI_MODELS.get(model)?.(effort, fast) ?? model
 }
 
 export function buildCursorArgs(input: TurnInput, workDir: string): string[] {
@@ -624,7 +584,7 @@ export function resolveCursorCommand(env: NodeJS.ProcessEnv = process.env): stri
 /** Subscription-authenticated Cursor Agent CLI, one headless process per turn. */
 export function createCursorDriver(options: CursorDriverOptions): Driver {
   const command = options.command ?? resolveCursorCommand()
-  const spawnFn = options.spawnFn ?? defaultSpawn
+  const spawnFn = options.spawnFn ?? spawnDetached
   const timeouts = resolveTurnTimeouts(options)
   // Both keep their startup instructions across a resume, so a changed persona is resent.
   const prepareContext = createResumedContext({ retainsCharacter: true })
@@ -641,21 +601,7 @@ export function createCursorDriver(options: CursorDriverOptions): Driver {
 
     startTurn(input: TurnInput): TurnHandle {
       const context = prepareContext(input)
-      return runTurn(
-        input,
-        composeCatchUp({
-          events: input.catchUp,
-          ...(input.catchUpSummary === undefined ? {} : { summary: input.catchUpSummary }),
-          agents: options.agents(),
-          isFullCatchUp: input.isFullCatchUp,
-          ...catchUpStyle(input),
-          repoPaths: input.repoPaths,
-          ...(input.repoAccess === undefined ? {} : { repoAccess: input.repoAccess }),
-          ...(context.contextBlock === undefined ? {} : { contextBlock: context.contextBlock }),
-          imagePaths: input.imagePaths ?? [],
-        }),
-        context,
-      )
+      return runTurn(input, turnCatchUp(input, () => options.agents(), context.contextBlock), context)
     },
   }
 
@@ -676,14 +622,13 @@ export function createCursorDriver(options: CursorDriverOptions): Driver {
       const { sourceEnv, grantedKeys } = attachedMcpEnvironment(input.mcpServers ?? [])
       const redact = (message: string) => redactGrantedEnvValues(message, sourceEnv, grantedKeys)
 
-      let child: CursorChildLike | undefined
+      let child: ChildLike | undefined
       let stopped = false
       let settled = false
       let sawTerminalLine = false
       let sawError = false
       let pendingResult: Extract<RuntimeEvent, { type: 'result' }> | undefined
       let stderr = ''
-      let buffer = ''
       let settlingTerminal = false
       let resultGrace: NodeJS.Timeout | undefined
       let termination: Promise<void> | undefined
@@ -751,12 +696,7 @@ export function createCursorDriver(options: CursorDriverOptions): Driver {
           toolIdle.see(event)
           const located = event.type === 'tool_result' && event.edits !== undefined && workDir !== undefined
             ? { ...event, edits: withEditOrigins(event.edits, workDir, input.repoPaths) } : event
-          const safeEvent =
-            located.type === 'error'
-              ? { ...located, message: redact(located.message) }
-              : located.type === 'tool_use' || located.type === 'tool_result'
-                ? redactToolActivity(located, redact)
-                : located
+          const safeEvent = redactEvent(located, redact)
           if (safeEvent.type === 'result') {
             sawTerminalLine = true
             pendingResult = safeEvent
@@ -831,51 +771,23 @@ export function createCursorDriver(options: CursorDriverOptions): Driver {
           return
         }
         if (stopped || settled) return
-        if (cliShutdownStarted()) {
-          fail('server is shutting down')
-          return
-        }
-
-        let spawned: CursorChildLike
-        try {
-          spawned = spawnFn(command, buildCursorArgs(input, workDir), { cwd: workDir, env })
-        } catch (error: unknown) {
-          fail(`could not start ${command}: ${error instanceof Error ? error.message : String(error)}`)
-          return
-        }
-        child = spawned
-        trackCliChild(spawned)
-        input.onStage?.('processStarted')
-
-        spawned.stdout?.setEncoding?.('utf8')
-        // A slow consumer pauses this stdout instead of buffering without limit.
-        queue.throttle(spawned.stdout)
-        spawned.stdout?.on('data', (chunk: string | Buffer) => {
-          buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            if (line.trim().length > 0) consume(line)
-          }
-        })
-
-        spawned.stderr?.setEncoding?.('utf8')
-        spawned.stderr?.on('data', (chunk: string | Buffer) => {
-          stderr = appendChildErrorTail(
-            stderr,
-            typeof chunk === 'string' ? chunk : chunk.toString('utf8'),
-            redact,
-          )
-        })
-
-        spawned.on('error', (error: Error) => fail(`could not start ${command}: ${error.message}`))
-        spawned.stdin?.on('error', (error: Error) => fail(`could not write to ${command} stdin: ${error.message}`))
-        spawned.on('close', (code: number | null) => {
-          void (async () => {
-            if (buffer.trim().length > 0) {
-              consume(buffer)
-              buffer = ''
-            }
+        const cwd = workDir
+        startTurnChild({
+          command,
+          spawn: () => spawnFn(command, buildCursorArgs(input, cwd), { cwd, env }),
+          prompt,
+          queue,
+          fail,
+          started: (spawned) => {
+            child = spawned
+            trackCliChild(spawned)
+            input.onStage?.('processStarted')
+          },
+          consume,
+          stderr: (text) => {
+            stderr = appendChildErrorTail(stderr, text, redact)
+          },
+          closed: async (code) => {
             if (stopped || settled) return
             if (sawTerminalLine) {
               await settleTerminal(code)
@@ -884,10 +796,8 @@ export function createCursorDriver(options: CursorDriverOptions): Driver {
             const detail = stderr.trim().length > 0 ? stderr.trim() : `exit code ${code ?? 'unknown'}`
             const resumeFailed = input.sessionId !== undefined && !parser.sawInit
             fail(resumeFailed ? `${RESUME_FAILURE_PREFIX}${detail}` : detail)
-          })()
+          },
         })
-
-        spawned.stdin?.end(prompt)
       })()
 
       return {

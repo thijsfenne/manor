@@ -69,7 +69,7 @@ export async function prepareWorkCompletion(
     const branch = await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])
     const before = await git(root, ['rev-parse', '--verify', 'HEAD']).catch(() => '')
     const tree = await captureTurnTree(root)
-    const paths = relative.map((file) => `:(literal)${file}`)
+    const paths = literals(relative)
     const tracked = before === '' ? '' : await git(root, ['ls-tree', '-r', '--name-only', '-z', before, '--', ...paths])
     const committable = new Set((tracked + '\0' + await git(root, ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...paths])).split('\0'))
     // Without --no-renames a moved file lists only its new path, and the old one stays behind on the branch.
@@ -140,7 +140,7 @@ export async function assertSameWorkResult(ready: WorkCompletion, current: WorkC
       git(previous.path, ['diff', '--quiet', from, to, '--', ...literals(files)]).then(() => true, () => false)
     if (branch !== previous.branch || kept.some((file) => !previous.files.includes(file)) ||
       (dropped.length > 0 && (previous.sourcePath !== undefined || !await same(head, previous.tree, dropped))) ||
-      (previous.before !== '' && !await git(previous.path, ['merge-base', '--is-ancestor', previous.before, head]).then(() => true, () => false)) ||
+      (previous.before !== '' && !await isAncestor(previous.path, previous.before, head)) ||
       !await same(previous.tree, tree, previous.files)) {
       throw new Error('The files changed after the result was published. Use Request changes on the result to get an updated one before confirming.')
     }
@@ -160,7 +160,7 @@ export async function approvalHolds(repo: ApprovedRepo): Promise<boolean> {
   const branch = await git(repo.path, ['symbolic-ref', '--quiet', '--short', 'HEAD']).catch(() => '')
   const head = await repoHead(repo.path)
   if (branch !== repo.branch) return false
-  if (repo.before !== '' && !await git(repo.path, ['merge-base', '--is-ancestor', repo.before, head]).then(() => true, () => false)) return false
+  if (repo.before !== '' && !await isAncestor(repo.path, repo.before, head)) return false
   const tree = await captureTurnTree(repo.path).catch(() => '')
   return tree !== '' && await git(repo.path, ['diff', '--quiet', repo.tree, tree, '--', ...literals(repo.files)]).then(() => true, () => false)
 }
@@ -359,16 +359,21 @@ async function sessionCommits(cwd: string, branch: string): Promise<Set<string>>
   return own
 }
 
-const onBranch = async (cwd: string, branch: string, hash: string) =>
-  git(cwd, ['merge-base', '--is-ancestor', hash, `refs/heads/${branch}`]).then(() => true, () => false)
+const isAncestor = (cwd: string, older: string, newer: string) =>
+  git(cwd, ['merge-base', '--is-ancestor', older, newer]).then(() => true, () => false)
+
+/** The commits among `hashes` the branch still holds, checked one at a time in order. */
+async function onBranch(cwd: string, branch: string, hashes: Iterable<string>): Promise<Set<string>> {
+  const current = new Set<string>()
+  for (const hash of hashes) {
+    if (await isAncestor(cwd, hash, `refs/heads/${branch}`)) current.add(hash)
+  }
+  return current
+}
 
 /** Reflogs retain superseded amend/rebase versions; only current branch ancestors are deliverable. */
 export async function currentSessionCommits(cwd: string, branch: string): Promise<Set<string>> {
-  const current = new Set<string>()
-  for (const hash of await sessionCommits(cwd, branch)) {
-    if (await onBranch(cwd, branch, hash)) current.add(hash)
-  }
-  return current
+  return onBranch(cwd, branch, await sessionCommits(cwd, branch))
 }
 
 /** Author, author time and subject: what a rebase carries over to each commit it replays, conflict or not. */
@@ -408,11 +413,7 @@ export async function ownCommitsSince(cwd: string, branch: string, since: number
     const owned = new Set(replayed.map((commit) => identities.get(commit)))
     for (const commit of created) if (identities.has(commit) && owned.has(identities.get(commit))) own.add(commit)
   }
-  const current = new Set<string>()
-  for (const hash of own) {
-    if (await onBranch(cwd, branch, hash)) current.add(hash)
-  }
-  return current
+  return onBranch(cwd, branch, own)
 }
 
 /** Ancestry proves landing; an explicit revert or a file restored to baseline cancels that evidence. */
@@ -423,9 +424,9 @@ export async function landedNoteCommit(cwd: string, candidate: string): Promise<
     await git(cwd, ['merge-base', '--is-ancestor', hash, 'refs/heads/main'])
     const header = (await git(cwd, ['cat-file', '-p', hash])).split('\n\n', 1)[0]!
     const parent = /^parent ([a-f0-9]+)$/m.exec(header)?.[1]
-    const files = (await git(cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z',
+    const files = names(await git(cwd, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-z',
       ...(parent === undefined ? ['--root', hash] : [parent, hash]),
-    ])).split('\0').filter(Boolean)
+    ]))
     if (files.length === 0) return undefined
     const messages = await git(cwd, ['log', '--format=%B', '--fixed-strings', `--grep=This reverts commit ${hash}.`, `${hash}..refs/heads/main`])
     if (messages.includes(`This reverts commit ${hash}.`)) return undefined
@@ -513,14 +514,12 @@ async function ownChangeBase(
     }
   }
   if (changes.length === 0) return before
-  const [approved, earlier] = await Promise.all([object, original].map((hash) => gitBytes(cwd, ['cat-file', 'blob', hash])))
   // Hunks are UTF-8 text; bytes that do not round-trip cannot be matched faithfully.
   const utf8 = ({ code, out }: { code: number; out: string }) => {
     const decoded = Buffer.from(out, 'latin1').toString('utf8')
     return code === 0 && Buffer.from(decoded).equals(Buffer.from(out, 'latin1')) ? decoded : undefined
   }
-  const text = utf8(approved!)
-  const head = utf8(earlier!)
+  const [text, head] = (await Promise.all([object, original].map((hash) => gitBytes(cwd, ['cat-file', 'blob', hash])))).map(utf8)
   if (text === undefined || head === undefined || text.endsWith('\n') !== head.endsWith('\n')) return before
   const lines = text.split('\n')
   const headLines = head.split('\n')
@@ -656,15 +655,14 @@ export async function observeWorkCompletion(held: WorkCompletion, events: readon
  * per repo. A step can only change when one of them moves, so a watcher rereads after that.
  */
 export async function stepTips(held: WorkCompletion): Promise<string> {
-  const tips = await Promise.all(held.repos.flatMap((repo) => {
+  return (await Promise.all(held.repos.flatMap((repo) => {
     const cwd = repo.sourcePath ?? repo.path
     const refs = repo.sourcePath !== undefined && repo.mergeInto !== undefined ? [repo.branch, repo.mergeInto] : [repo.branch]
     return refs.map((ref) => git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${ref}^{commit}`]).catch(() => ''))
-  }))
-  return tips.join(' ')
+  }))).join(' ')
 }
 
-const nonEmpty = (paths: string[] | undefined): string[] | undefined => paths !== undefined && paths.length > 0 ? paths : undefined
+const nonEmpty = (paths: string[]): string[] | undefined => paths.length > 0 ? paths : undefined
 
 /**
  * Each repo's Confirm steps as Git shows them while the request runs: committed on the
@@ -691,8 +689,7 @@ export async function repoSteps(held: WorkCompletion, events: readonly ThreadEve
 export async function committedRepos(held: WorkCompletion, events: readonly ThreadEvent[] = []): Promise<string[]> {
   if (held.operation === 'none') return []
   const landed = await Promise.all(held.repos.map(async (repo) => {
-    const own = { ...repo }
-    delete own.mergeInto
+    const { mergeInto: _mergeInto, ...own } = repo
     const seen = await observeWorkCompletion({ ...held, operation: 'commit', status: 'pending', committed: undefined, merged: undefined, repos: [own] }, events)
     return seen.status === 'complete' ? [repo.path] : []
   }))
@@ -784,7 +781,7 @@ async function blockedReason(held: WorkCompletion, missing: WorkCompletion['repo
       }
       // The Session committed on its branch, but the target is no longer under that commit.
       if (merge && repo.sourcePath !== undefined && (await git(folder, ['rev-list', '--count', `refs/heads/${target}..refs/heads/${repo.branch}`]).catch(() => '0')) !== '0' &&
-        !await git(folder, ['merge-base', '--is-ancestor', `refs/heads/${target}`, `refs/heads/${repo.branch}`]).then(() => true, () => false)) {
+        !await isAncestor(folder, `refs/heads/${target}`, `refs/heads/${repo.branch}`)) {
         return `${target} moved since the rebase.`
       }
     } catch {

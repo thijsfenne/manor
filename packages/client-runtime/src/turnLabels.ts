@@ -93,13 +93,10 @@ export function workSummary(activities: readonly TurnActivity[], hasEdits = fals
   const kind = (['edit', 'read', 'search', 'shell', 'other'] as const).find((candidate) => kinds.has(candidate))
   if (labels.length > 0 && kind !== undefined) {
     const joined = labels.join(', ')
-    const label = `${joined[0]!.toUpperCase()}${joined.slice(1)}`
-    return { label, kind }
+    return { label: `${joined[0]!.toUpperCase()}${joined.slice(1)}`, kind }
   }
-  return {
-    label: activities.some((activity) => activity.kind === 'reasoning') ? 'Thought it through' : 'Worked',
-    kind: activities.some((activity) => activity.kind === 'reasoning') ? 'reasoning' : 'other',
-  }
+  const thought = activities.some((activity) => activity.kind === 'reasoning')
+  return thought ? { label: 'Thought it through', kind: 'reasoning' } : { label: 'Worked', kind: 'other' }
 }
 
 function browserAction(tool: string): BrowserAction | undefined {
@@ -157,17 +154,15 @@ function clamp(detail: string): string {
   return line.length > MAX_DETAIL ? `${line.slice(0, MAX_DETAIL - 1)}…` : line
 }
 
-/** Only ever applied to something the driver told us is a path. Splitting on slashes
- *  is safe there and nowhere else — a shell command is full of them, and shortening
- *  `… && grep -rn x apps/web/src --include=*.tsx` to its last segment produced the
- *  nonsense labels ("Ran src --include=*.tsx") this replaces. */
-export const shortTarget = (path: string): string => pathTail(path)
-
 /** Where Claude Code parks a long tool output or a background task's log: a random
  *  name such as `bfbh0os7c.txt` that tells the user nothing. */
 const SCRATCH_PATH = /[\\/]\.claude[\\/]projects[\\/].*[\\/]tool-results[\\/]|^(?:[\\/]private)?[\\/]tmp[\\/]claude-\d+[\\/]/
 
-const pathTail = (path: string): string => {
+/** Only ever applied to something the driver told us is a path. Splitting on slashes
+ *  is safe there and nowhere else — a shell command is full of them, and shortening
+ *  `… && grep -rn x apps/web/src --include=*.tsx` to its last segment produced the
+ *  nonsense labels ("Ran src --include=*.tsx") this replaces. */
+export const shortTarget = (path: string): string => {
   if (SCRATCH_PATH.test(path)) return 'a scratch file'
   const parts = path.split(/[\\/]/).filter(Boolean)
   const file = parts.at(-1) ?? path
@@ -180,10 +175,10 @@ const pathTail = (path: string): string => {
 export function activityDetail(activity: ToolStep): string | undefined {
   // An edit names its own files, so it never falls back to the raw provider detail.
   if ((activity.edits?.length ?? 0) > 1) return `${activity.edits!.length} files`
-  if (activity.edits?.length === 1) return pathTail(activity.edits[0]!.path)
+  if (activity.edits?.length === 1) return shortTarget(activity.edits[0]!.path)
   if (activity.subject !== undefined) return clamp(activity.subject)
   if ((activity.targets?.length ?? 0) > 1) return `${activity.targets!.length} files`
-  if (activity.targets?.length === 1) return pathTail(activity.targets[0]!)
+  if (activity.targets?.length === 1) return shortTarget(activity.targets[0]!)
   // Whatever is left is a command, a pattern or a query: prose, not a path.
   return activity.detail === undefined ? undefined : clamp(activity.detail)
 }
@@ -245,11 +240,11 @@ const NAMED_TOOLS: Readonly<Record<string, readonly [string, string]>> = {
 /** A named tool's label, with its one useful object where the call carries one. */
 function namedLabel(activity: ToolStep, running: boolean): string | undefined {
   if (activity.tool === 'mcp__manor__deliver_file') {
-    const file = activity.detail === undefined ? '' : ` ${pathTail(activity.detail)}`
+    const file = activity.detail === undefined ? '' : ` ${shortTarget(activity.detail)}`
     return `${running ? 'Delivering' : 'Delivered'}${file || ' a file'}`
   }
   if (/^list_dir$/i.test(activity.tool)) {
-    const folder = activity.detail === undefined ? '' : ` ${pathTail(activity.detail)}`
+    const folder = activity.detail === undefined ? '' : ` ${shortTarget(activity.detail)}`
     return `${running ? 'Listing' : 'Listed'}${folder || ' a folder'}`
   }
   if (/^monitor$/i.test(activity.tool) && activity.detail !== undefined) {
@@ -286,14 +281,11 @@ function searchObject(activity: ToolStep): string | undefined {
   return ` for ${what}${query.place === undefined ? '' : ` in ${clamp(query.place)}`}`
 }
 
-const MAX_SAID = 300
-
 /** A shell call the provider described in its own words (Claude's Bash, Cursor's shell). */
 function describedShell(activity: ToolStep): string | undefined {
   if (!isShellTool(activity.tool) || activity.subject === undefined) return undefined
-  const line = activity.subject.replace(/\s+/g, ' ').trim()
-  if (line.length === 0) return undefined
-  const said = line.length > MAX_SAID ? `${line.slice(0, MAX_SAID - 1)}…` : line
+  const said = clamp(activity.subject)
+  if (said.length === 0) return undefined
   return `${said[0]!.toUpperCase()}${said.slice(1)}`
 }
 
@@ -310,22 +302,19 @@ function browserDestination(detail: string | undefined): string {
 }
 
 function browserLabel(action: BrowserAction, activity: ToolStep, running: boolean): string {
+  // Tabs with a site in hand opened it, which reads the same as navigating there.
+  if (action === 'navigate' || (action === 'tabs' && browserSite(activity.detail) !== undefined)) {
+    const destination = browserDestination(activity.detail)
+    return running ? `Opening ${destination}…` : `Opened ${destination}`
+  }
   switch (action) {
-    case 'navigate': {
-      const destination = browserDestination(activity.detail)
-      return running ? `Opening ${destination}…` : `Opened ${destination}`
-    }
     case 'snapshot': return running ? 'Reading the page…' : 'Read the page'
     case 'click': return running ? 'Clicking on the page…' : 'Clicked on the page'
     case 'type': return running ? 'Entering text…' : 'Entered text'
     case 'press': return running ? 'Using the keyboard…' : 'Used the keyboard'
     case 'scroll': return running ? 'Scrolling the page…' : 'Scrolled the page'
     case 'screenshot': return running ? 'Taking a screenshot…' : 'Took a screenshot'
-    case 'tabs': {
-      if (browserSite(activity.detail) === undefined) return running ? 'Checking browser tabs…' : 'Checked browser tabs'
-      const destination = browserDestination(activity.detail)
-      return running ? `Opening ${destination}…` : `Opened ${destination}`
-    }
+    case 'tabs': return running ? 'Checking browser tabs…' : 'Checked browser tabs'
   }
 }
 

@@ -266,7 +266,6 @@ export function Turn({
       face={faceState}
     />
   )
-  const foldable = hasFold(traced)
   // A project thread on the phone is minimal: no face, status, trace, footer or changed files on its
   // turns. While one runs, the working label stands alone at the foot of the chat, without a face.
   // A finished DM turn has no face: the face lives only in the working indicator at the foot of
@@ -425,7 +424,7 @@ export function Turn({
           canQuote={onQuoteSource !== undefined && actionSource.text.length > 0}
           hasMemory={!quiet && turn.memoryTrace !== undefined}
           hasMemoryChanges={!quiet && hasMemoryChanges(memoryChanges)}
-          trace={bubbleReplies && foldable ? (open ? 'open' : 'closed') : undefined}
+          trace={bubbleReplies && hasFold(traced) ? (open ? 'open' : 'closed') : undefined}
           onTrace={() => {
             setActionSource(null)
             setOpen((value) => !value)
@@ -976,8 +975,7 @@ function WorkRun({ steps, edits, breaks, activeTool, accent }: { steps: TurnStep
   const [open, setOpen] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const current = activeTool?.status === 'error' ? undefined : activeTool
-  const summary = workSummary(steps, edits.length > 0)
-  const label = current === undefined ? summary.label : currentLabel(current)
+  const label = current === undefined ? workSummary(steps, edits.length > 0).label : currentLabel(current)
   const trace = useMemo(() => (open ? traceRows(steps, breaks) : []), [open, steps, breaks])
   const hidden = showAll ? 0 : Math.max(trace.length - TRACE_VISIBLE, 0)
   const shown = hidden > 0 ? trace.slice(-TRACE_VISIBLE) : trace
@@ -1095,14 +1093,13 @@ function ReasoningRow({ step }: { step: ReasoningStep }) {
   )
 }
 
-const TRIGGER_CLOCK = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
 const TRIGGER_DUE = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
 
 /** The routine fire behind a DM turn, as the fold's first line; tap for the prompt. */
 function RoutineTriggerRow({ trigger }: { trigger: RoutineTrigger }) {
   const [open, setOpen] = useState(false)
   const late = trigger.dueAt !== undefined && trigger.ts - trigger.dueAt > ROUTINE_LATE_AFTER_MS
-  const label = `Routine${trigger.name === undefined ? '' : `, ${trigger.name}`}, ${TRIGGER_CLOCK.format(new Date(trigger.ts))}${
+  const label = `Routine${trigger.name === undefined ? '' : `, ${trigger.name}`}, ${CLOCK.format(new Date(trigger.ts))}${
     late && trigger.dueAt !== undefined ? `, late, due ${TRIGGER_DUE.format(new Date(trigger.dueAt))}` : ''}`
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen((value) => !value)} style={styles.stepRow}>
@@ -1463,7 +1460,6 @@ const styles = StyleSheet.create({
   chevronOpen: { transform: [{ rotate: '180deg' }] },
   bundleChevron: { marginTop: 4 },
   activity: { gap: spacing.sm },
-  rows: { gap: 6 },
   traceList: { gap: 8, marginTop: 6, marginLeft: 11, paddingRight: spacing.sm },
   traceItem: { gap: 8 },
   groupMembers: { gap: 8, marginLeft: 22 },

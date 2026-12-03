@@ -1,7 +1,7 @@
 import { z } from 'zod/v4'
 import type { ProviderUsage, UsageWindow } from '@manor/contracts'
 import { childProcessEnv } from '../childEnv.js'
-import type { ChildLike } from './claudeDriver.js'
+import type { ChildLike } from './cliTurn.js'
 import type { CodexSpawnFn } from './codexDriver.js'
 import { cliShutdownStarted, terminateCliTree, trackCliChild } from './childTermination.js'
 

@@ -53,11 +53,16 @@ interface SessionEntry {
   touchedAt: number
   /** Armed only for a settled Session: closes its browser once it sat the settled time unused, else rearms. */
   timer?: ReturnType<typeof setTimeout>
-  bounds?: unknown
   restoring?: Promise<void>
 }
 
 const emptyTabMemory: DmTabMemory = { load: () => new Map(), save: () => {} }
+
+/** Writes whose failure costs only a convenience: logged, never thrown at the page or chat. */
+function warnOnFailure(message: string, write: () => void): void {
+  try { write() }
+  catch (error: unknown) { console.warn(message, error instanceof Error ? error.message : String(error)) }
+}
 
 /**
  * One lazy set of live tabs per chat over one persistent browser profile. Exactly
@@ -101,7 +106,6 @@ export class BrowserManager {
   private budgetQueued = false
   private readonly sweep: ReturnType<typeof setInterval>
   private readonly persisted: Map<string, DmTabSnapshot>
-  private readonly saveTabs: (tabs: Map<string, DmTabSnapshot>) => void
 
   constructor(
     private readonly window: BrowserWindow,
@@ -109,7 +113,7 @@ export class BrowserManager {
     /** Where a changed tab strip goes. The renderer holds no browser state of its own. */
     private readonly onState: (state: BrowserSessionState) => void = () => {},
     private readonly actionTimeoutMs = ACTION_TIMEOUT_MS,
-    tabMemory: DmTabMemory = emptyTabMemory,
+    private readonly tabMemory: DmTabMemory = emptyTabMemory,
     private readonly onPreview: (update: BrowserPreviewUpdate) => void = () => {},
     private readonly browserHistory: BrowserHistory = emptyBrowserHistory,
     lifecycle: Partial<BrowserLifecycle> = {},
@@ -121,7 +125,6 @@ export class BrowserManager {
     this.sweep = setInterval(() => { void this.sweepTabs() }, this.lifecycle.sweepMs)
     this.sweep.unref?.()
     this.persisted = tabMemory.load()
-    this.saveTabs = (tabs) => tabMemory.save(tabs)
     let cleaned = false
     for (const [chatId, snapshot] of this.persisted) {
       const urls = snapshot.urls.map(persistableUrl)
@@ -157,7 +160,6 @@ export class BrowserManager {
           await previous?.host.setVisible(false)
         }
         if (this.visibleIntent !== intent || this.sessions.get(chatId) !== entry) return
-        entry.bounds = bounds
         this.visibleId = chatId
         await entry.host.setBounds(bounds, presentation)
         await entry.host.setVisible(true)
@@ -353,25 +355,22 @@ export class BrowserManager {
         return this.stateOf(chatId, host)
       })
     }
-    return this.withHost(async () => {
-      const host = (await this.get(chatId)).host
-      await host.newTab()
-      return this.stateOf(chatId, host)
-    })
+    return this.changeTabs(chatId, (host) => host.newTab())
   }
 
   async closeTab(tabId: string, chatId: string): Promise<BrowserSessionState> {
-    return this.withHost(async () => {
-      const host = (await this.get(chatId)).host
-      await host.closeTab(tabId)
-      return this.stateOf(chatId, host)
-    })
+    return this.changeTabs(chatId, (host) => host.closeTab(tabId))
   }
 
   async reopenClosedTab(chatId: string): Promise<BrowserSessionState> {
+    return this.changeTabs(chatId, (host) => host.reopenClosedTab())
+  }
+
+  /** A user's change to a chat's strip, outside the agent queue, answered with the strip it left. */
+  private changeTabs(chatId: string, change: (host: BrowserHost) => Promise<void>): Promise<BrowserSessionState> {
     return this.withHost(async () => {
       const host = (await this.get(chatId)).host
-      await host.reopenClosedTab()
+      await change(host)
       return this.stateOf(chatId, host)
     })
   }
@@ -513,8 +512,7 @@ export class BrowserManager {
     if (this.previewIntent !== null) await this.stopPreview(this.previewIntent.subscriptionId)
     await this.withClear(async () => {
       this.visibleIntent = null
-      const ids = [...this.sessions.keys()]
-      await Promise.all(ids.map((id) => this.closeSession(id, false)))
+      await Promise.all([...this.sessions.keys()].map((id) => this.closeSession(id, false)))
       this.webviews.close()
     })
   }
@@ -529,8 +527,7 @@ export class BrowserManager {
     if (this.previewIntent !== null) await this.stopPreview(this.previewIntent.subscriptionId)
     await this.withClear(async () => {
       this.visibleIntent = null
-      const ids = [...this.sessions.keys()]
-      await Promise.all(ids.map((id) => this.closeSession(id, true)))
+      await Promise.all([...this.sessions.keys()].map((id) => this.closeSession(id, true)))
       this.forgetAll()
       await this.browserSession.clearData()
       this.browserHistory.clearAll()
@@ -729,14 +726,12 @@ export class BrowserManager {
 
   private recordVisit(url: string, title: string): void {
     if (this.passwords.redact(url) !== url) return
-    try { this.browserHistory.record(url, this.passwords.redact(title)) }
-    catch (error: unknown) { console.warn('[manor] browser history write failed', error instanceof Error ? error.message : String(error)) }
+    warnOnFailure('[manor] browser history write failed', () => this.browserHistory.record(url, this.passwords.redact(title)))
   }
 
   private updateVisitTitle(url: string, title: string): void {
     if (this.passwords.redact(url) !== url) return
-    try { this.browserHistory.updateTitle(url, this.passwords.redact(title)) }
-    catch (error: unknown) { console.warn('[manor] browser history title update failed', error instanceof Error ? error.message : String(error)) }
+    warnOnFailure('[manor] browser history title update failed', () => this.browserHistory.updateTitle(url, this.passwords.redact(title)))
   }
 
   /** Only a settled Session's browser closes on a clock, and never while a turn holds it. */
@@ -767,10 +762,8 @@ export class BrowserManager {
   }
 
   private readonly marks = {
-    record: (url: string, favicon: string) => {
-      try { this.browserHistory.recordFavicon(url, favicon) }
-      catch (error: unknown) { console.warn('[manor] browser favicon write failed', error instanceof Error ? error.message : String(error)) }
-    },
+    record: (url: string, favicon: string) =>
+      warnOnFailure('[manor] browser favicon write failed', () => this.browserHistory.recordFavicon(url, favicon)),
     lookup: (url: string) => {
       try { return this.browserHistory.favicon(url) }
       catch { return undefined }
@@ -842,7 +835,7 @@ export class BrowserManager {
     const state = host.state()
     const urls = state.tabs.map((tab) => this.storableUrl(tab.url))
     if (urls.length === 0) {
-      if (this.persisted.delete(chatId)) this.flush()
+      this.forget(chatId)
       return
     }
     const found = state.tabs.findIndex((tab) => tab.id === state.activeTabId)
@@ -853,8 +846,7 @@ export class BrowserManager {
   }
 
   private forget(chatId: string): void {
-    if (!this.persisted.delete(chatId)) return
-    this.flush()
+    if (this.persisted.delete(chatId)) this.flush()
   }
 
   private forgetAll(): void {
@@ -864,13 +856,6 @@ export class BrowserManager {
   }
 
   private flush(): void {
-    try {
-      this.saveTabs(this.persisted)
-    } catch (error: unknown) {
-      console.warn(
-        '[manor] could not persist DM browser tabs',
-        error instanceof Error ? error.message : String(error),
-      )
-    }
+    warnOnFailure('[manor] could not persist DM browser tabs', () => this.tabMemory.save(this.persisted))
   }
 }

@@ -65,17 +65,13 @@ interface MessageFooterProps {
  * needs while reading the answer, and the one time it matters is the moment you doubt
  * the answer.
  */
-export function MessageFooter({ text, endedAt, trace, memoryChanges, onReply }: MessageFooterProps) {
+export function MessageFooter({ endedAt, ...actions }: MessageFooterProps) {
+  const { text, trace, memoryChanges } = actions
   if (text.length === 0 && trace === undefined && !hasMemoryChanges(memoryChanges)) return null
 
   return (
     <div className="mt-0.5 flex min-w-0 items-center gap-0.5">
-      <MessageActions
-        text={text}
-        trace={trace}
-        memoryChanges={memoryChanges}
-        onReply={onReply}
-      />
+      <MessageActions {...actions} />
       <span className="min-w-0 flex-1" />
       {endedAt === undefined ? null : (
         <time className="flex-none pr-1 text-meta text-dim" dateTime={new Date(endedAt).toISOString()}>
@@ -90,26 +86,14 @@ const hasMemoryChanges = (changes: MemoryChange[] | undefined): changes is Memor
   changes !== undefined && changes.some((change) => change.lines.length > 0)
 
 /** Copy, reply and memory for one bubble or, outside DMs, one whole turn. */
-export function MessageActions({
-  text,
-  trace,
-  memoryChanges,
-  onReply,
-  className = '',
-}: {
-  text: string
-  trace?: MemoryTrace
-  memoryChanges?: MemoryChange[]
-  onReply?: () => void
-  className?: string
-}) {
+function MessageActions({ text, trace, memoryChanges, onReply }: Omit<MessageFooterProps, 'endedAt'>) {
   const [copied, copy] = useCopied(text)
   // Changes already there when the row mounted are history, and history does not
   // animate. Only the writer's diff landing under an answer already on screen fades in.
   const [changesAtMount] = useState(() => hasMemoryChanges(memoryChanges))
 
   return (
-    <div className={`flex flex-none items-center gap-0.5 ${className}`}>
+    <div className="flex flex-none items-center gap-0.5">
       {text.length === 0 ? null : (
         <>
           <IconButton
@@ -131,7 +115,11 @@ export function MessageActions({
           )}
         </>
       )}
-      {trace === undefined ? null : <MemoryMark trace={trace} />}
+      {trace === undefined ? null : (
+        <CardMark icon={Brain02Icon} label={markLabel(trace)}>
+          <MemoryTraceCard trace={trace} />
+        </CardMark>
+      )}
       {hasMemoryChanges(memoryChanges) ? (
         <motion.span
           className="flex"
@@ -139,18 +127,15 @@ export function MessageActions({
           animate={{ opacity: 1 }}
           transition={LATE_MARK}
         >
-          <MemoryChangesMark changes={memoryChanges} />
+          <CardMark icon={NoteEditIcon} label={changesLabel(memoryChanges)}>
+            <MemoryChangesCard changes={memoryChanges} />
+          </CardMark>
         </motion.span>
       ) : null}
     </div>
   )
 }
 
-/**
- * The hover row beside one DM bubble: react, reply, and a menu with copy and the memory
- * the turn read or wrote. It stands while its picker, menu or card is open, so a
- * pointer leaving the bubble does not pull the row out from under a choice.
- */
 /**
  * A message's copy control: whether the tick shows, and the copy itself. A copy that did
  * not land shows no tick, which is the honest answer to "did that copy".
@@ -176,6 +161,11 @@ export const bubbleMenu = (text: string, trace: MemoryTrace | undefined, changes
   ...(changes === undefined ? [] : [{ key: 'changes' as const, label: changesLabel(changes) }]),
 ]
 
+/**
+ * The hover row beside one DM bubble: react, reply, and a menu with copy and the memory
+ * the turn read or wrote. It stands while its picker, menu or card is open, so a
+ * pointer leaving the bubble does not pull the row out from under a choice.
+ */
 export function BubbleActions({ text, trace, memoryChanges, onReply, reaction, onReact, onShowSteps }: {
   text: string
   trace?: MemoryTrace
@@ -248,36 +238,49 @@ function AnchoredCard({ anchor, open, onClose, children }: {
   onClose: () => void
   children: ReactNode
 }) {
-  const [placement, setPlacement] = useState<Placement | null>(null)
+  const placement = usePlacement(anchor, open)
   const card = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const trigger = anchor.current
-    if (!open || trigger === null) return
-    const region = trigger.closest(`[${BOUNDS_ATTRIBUTE}]`)?.getBoundingClientRect() ?? null
-    setPlacement(placeCard(trigger.getBoundingClientRect(), region, { width: window.innerWidth, height: window.innerHeight }))
-  }, [open, anchor])
   useDismiss(open, onClose, { within: [card], layoutMoved: true, escape: true, windowBlur: true })
   if (typeof document === 'undefined') return null
   return createPortal(
     <Popover
       ref={card}
       open={open && placement !== null}
-      origin={placement?.upward === false ? 'top-left' : 'bottom-left'}
-      className="fixed z-30 overflow-y-auto rounded-xl border border-line surface-floating shadow-popover"
-      style={{
-        left: placement?.left ?? 0,
-        width: placement?.width ?? CARD_WIDTH,
-        maxHeight: placement?.maxHeight,
-        ...(placement?.top === undefined ? {} : { top: placement.top }),
-        ...(placement?.bottom === undefined ? {} : { bottom: placement.bottom }),
-      }}
-      contentClassName="px-4 py-3.5"
+      {...cardFrame(placement)}
       role="dialog"
     >
       {children}
     </Popover>,
     document.body,
   )
+}
+
+/** Where an open card goes: measured from its trigger against the message region and the window. */
+function usePlacement(anchor: RefObject<HTMLButtonElement>, open: boolean): Placement | null {
+  const [placement, setPlacement] = useState<Placement | null>(null)
+  useLayoutEffect(() => {
+    const trigger = anchor.current
+    if (!open || trigger === null) return
+    const region = trigger.closest(`[${BOUNDS_ATTRIBUTE}]`)?.getBoundingClientRect() ?? null
+    setPlacement(placeCard(trigger.getBoundingClientRect(), region, { width: window.innerWidth, height: window.innerHeight }))
+  }, [open, anchor])
+  return placement
+}
+
+/** The floating frame a memory card shares, hung from a footer mark or from a menu row. */
+function cardFrame(placement: Placement | null) {
+  return {
+    origin: placement?.upward === false ? 'top-left' as const : 'bottom-left' as const,
+    className: 'fixed z-30 overflow-y-auto rounded-xl border border-line surface-floating shadow-popover',
+    style: {
+      left: placement?.left ?? 0,
+      width: placement?.width ?? CARD_WIDTH,
+      maxHeight: placement?.maxHeight,
+      ...(placement?.top === undefined ? {} : { top: placement.top }),
+      ...(placement?.bottom === undefined ? {} : { bottom: placement.bottom }),
+    },
+    contentClassName: 'px-4 py-3.5',
+  }
 }
 
 const changesLabel = (changes: MemoryChange[]) => {
@@ -327,22 +330,6 @@ export function placeCard(
   }
 }
 
-function MemoryMark({ trace }: { trace: MemoryTrace }) {
-  return (
-    <CardMark icon={Brain02Icon} label={markLabel(trace)}>
-      <MemoryTraceCard trace={trace} />
-    </CardMark>
-  )
-}
-
-function MemoryChangesMark({ changes }: { changes: MemoryChange[] }) {
-  return (
-    <CardMark icon={NoteEditIcon} label={changesLabel(changes)}>
-      <MemoryChangesCard changes={changes} />
-    </CardMark>
-  )
-}
-
 /**
  * A footer mark and the card it opens, on hover, focus or press.
  *
@@ -357,7 +344,6 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
   // Once up, the portal stays for the life of the row so the card can play itself out
   // on the way back. It is never rendered on the server, which has no document.
   const [mounted, setMounted] = useState(false)
-  const [placement, setPlacement] = useState<Placement | null>(null)
   const openTimer = useRef<number | undefined>(undefined)
   const closeTimer = useRef<number | undefined>(undefined)
 
@@ -388,17 +374,7 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
     closeTimer.current = window.setTimeout(hide, CLOSE_DELAY_MS)
   }
 
-  useLayoutEffect(() => {
-    const trigger = triggerRef.current
-    if (!open || trigger === null) return
-    const region = trigger.closest(`[${BOUNDS_ATTRIBUTE}]`)?.getBoundingClientRect() ?? null
-    setPlacement(
-      placeCard(trigger.getBoundingClientRect(), region, {
-        width: window.innerWidth,
-        height: window.innerHeight,
-      }),
-    )
-  }, [open])
+  const placement = usePlacement(triggerRef, open)
 
   useDismiss(open, hide, { layoutMoved: true, escape: true, windowBlur: true })
 
@@ -430,16 +406,7 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
               // Only where the card could not otherwise be seen at all. Blanking a
               // whole browser panel because a pointer rested on an icon in the
               // transcript is a side effect out of all proportion to a hover.
-              origin={placement?.upward === false ? 'top-left' : 'bottom-left'}
-              className="fixed z-30 overflow-y-auto rounded-xl border border-line surface-floating shadow-popover"
-              style={{
-                left: placement?.left ?? 0,
-                width: placement?.width ?? CARD_WIDTH,
-                maxHeight: placement?.maxHeight,
-                ...(placement?.top === undefined ? {} : { top: placement.top }),
-                ...(placement?.bottom === undefined ? {} : { bottom: placement.bottom }),
-              }}
-              contentClassName="px-4 py-3.5"
+              {...cardFrame(placement)}
               role="tooltip"
               id={cardId}
             >

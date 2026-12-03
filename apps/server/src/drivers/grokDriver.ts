@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { lstat, mkdir, readlink, realpath, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -25,40 +24,23 @@ import {
   resolveCliCommand,
   redactGrantedEnvValues,
 } from '../childEnv.js'
-import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { StreamParser } from './claudeDriver.js'
+import { redactEvent, spawnDetached, startTurnChild, turnCatchUp, type ChildLike, type SpawnFn } from './cliTurn.js'
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
 import { collectGeneratedImages } from './generatedImages.js'
-import { redactToolActivity } from './toolActivity.js'
 import { withEditOrigins } from './edits.js'
 import { readGrokProviderUsage } from './grokUsage.js'
 import { compactTurnInput, GROK_COMPACT_COMMAND } from './sessionCompact.js'
 import { bindIdleClock, resolveTurnTimeouts, startTurnTimers, watchInFlightTools, type TurnIdleGate } from './turnTimers.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
+import { isRecord } from '../mcp/stdio.js'
 import { createResumedContext } from './resumedContext.js'
-import { cliShutdownStarted, cliTreeGone, terminateCliTree, trackCliChild } from './childTermination.js'
+import { cliTreeGone, terminateCliTree, trackCliChild } from './childTermination.js'
 
 /** Grok's headless stream uses the Anthropic Messages event envelope. */
-export interface GrokChildLike {
-  readonly pid?: number
-  readonly stdout: NodeJS.ReadableStream | null
-  readonly stderr: NodeJS.ReadableStream | null
-  readonly stdin: NodeJS.WritableStream | null
-  kill(signal?: NodeJS.Signals): boolean
-  on(event: 'close', listener: (code: number | null) => void): void
-  on(event: 'error', listener: (error: Error) => void): void
-}
+export type GrokChildLike = ChildLike
 
-export interface GrokSpawnOptions {
-  cwd: string
-  env: NodeJS.ProcessEnv
-}
-
-export type GrokSpawnFn = (
-  command: string,
-  args: readonly string[],
-  options: GrokSpawnOptions,
-) => GrokChildLike
+export type GrokSpawnFn = SpawnFn
 
 export interface GrokDriverOptions {
   agents: () => readonly AgentConfig[]
@@ -68,15 +50,6 @@ export interface GrokDriverOptions {
   spawnFn?: GrokSpawnFn
   idleGate?: TurnIdleGate
 }
-
-const defaultSpawn: GrokSpawnFn = (command, args, options) =>
-  spawn(command, [...args], {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    // Own process group so TERM/KILL can reach background shells after Grok exits.
-    detached: true,
-  })
 
 // ---------------------------------------------------------------------------
 // Isolation
@@ -343,9 +316,6 @@ export function buildGrokArgs(input: TurnInput): string[] {
 // Turn end
 // ---------------------------------------------------------------------------
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
-
 const GROK_DONE_STOP = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal'])
 
 /**
@@ -388,17 +358,21 @@ export function grokEventLineEndedTurn(line: string): boolean {
   }
 }
 
-/** True when this assistant frame is the model's last word, not another tool loop. */
-export function grokAssistantLineFinished(line: string): boolean {
+/** The line's assistant frame when it is the main agent's, not a helper's. */
+function topLevelAssistant(line: string): Record<string, unknown> | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(line)
   } catch {
-    return false
+    return undefined
   }
-  if (!isRecord(parsed) || parsed['type'] !== 'assistant') return false
-  if (typeof parsed['parent_tool_use_id'] === 'string') return false
-  const message = parsed['message']
+  if (!isRecord(parsed) || parsed['type'] !== 'assistant' || typeof parsed['parent_tool_use_id'] === 'string') return undefined
+  return parsed
+}
+
+/** True when this assistant frame is the model's last word, not another tool loop. */
+export function grokAssistantLineFinished(line: string): boolean {
+  const message = topLevelAssistant(line)?.['message']
   if (!isRecord(message)) return false
   const stop = typeof message['stop_reason'] === 'string' ? message['stop_reason'] : undefined
   if (stop === undefined || !GROK_DONE_STOP.has(stop)) return false
@@ -414,14 +388,8 @@ export function grokAssistantLineFinished(line: string): boolean {
  * neither's end, and the process exits at its result, so what still runs stops there.
  */
 export function grokBackgroundLaunches(line: string): { toolCallId: string; title: string }[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(line)
-  } catch {
-    return []
-  }
-  if (!isRecord(parsed) || parsed['type'] !== 'assistant' || typeof parsed['parent_tool_use_id'] === 'string') return []
-  const content = isRecord(parsed['message']) ? parsed['message']['content'] : undefined
+  const message = topLevelAssistant(line)?.['message']
+  const content = isRecord(message) ? message['content'] : undefined
   if (!Array.isArray(content)) return []
   return content.flatMap((block) => {
     if (!isRecord(block) || block['type'] !== 'tool_use' || typeof block['id'] !== 'string') return []
@@ -463,7 +431,7 @@ function readEventsSince(
 export function createGrokDriver(options: GrokDriverOptions): Driver {
   const command = options.command ?? resolveCliCommand('grok')
   const timeouts = resolveTurnTimeouts(options)
-  const spawnFn = options.spawnFn ?? defaultSpawn
+  const spawnFn = options.spawnFn ?? spawnDetached
   // Both keep their startup instructions across a resume, so a changed persona is resent.
   const prepareContext = createResumedContext({ retainsCharacter: true })
 
@@ -488,21 +456,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
 
     startTurn(input: TurnInput): TurnHandle {
       const context = prepareContext(input)
-      return runTurn(
-        input,
-        composeCatchUp({
-          events: input.catchUp,
-          ...(input.catchUpSummary === undefined ? {} : { summary: input.catchUpSummary }),
-          agents: options.agents(),
-          isFullCatchUp: input.isFullCatchUp,
-          ...catchUpStyle(input),
-          repoPaths: input.repoPaths,
-          ...(input.repoAccess === undefined ? {} : { repoAccess: input.repoAccess }),
-          ...(context.contextBlock === undefined ? {} : { contextBlock: context.contextBlock }),
-          imagePaths: input.imagePaths ?? [],
-        }),
-        context,
-      )
+      return runTurn(input, turnCatchUp(input, () => options.agents(), context.contextBlock), context)
     },
   }
 
@@ -528,7 +482,6 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
       let sawError = false
       let settling = false
       let stderr = ''
-      let buffer = ''
       let settled = false
       /**
        * A failed result line arrives on stdout, and the stderr that explains it on another
@@ -703,12 +656,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
           if (event.type === 'message') lastText = event.text
           const located = event.type === 'tool_use' && event.command === undefined && event.edits !== undefined
             ? { ...event, edits: withEditOrigins(event.edits, workDir ?? input.cwd, input.repoPaths) } : event
-          const safeEvent =
-            located.type === 'error'
-              ? { ...located, message: redact(located.message) }
-              : located.type === 'tool_use' || located.type === 'tool_result'
-                ? redactToolActivity(located, redact)
-                : located
+          const safeEvent = redactEvent(located, redact)
           if (safeEvent.type === 'result' || safeEvent.type === 'error') {
             sawTerminalLine = true
             gotTerminal = true
@@ -745,7 +693,8 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
         if (grokAssistantLineFinished(line)) armResultGrace()
       }
 
-      const expire = (message: string) => {
+      /** Fails the turn; a resumed one whose CLI never sent its init frame names a dead session. */
+      const failTurn = (message: string) => {
         const resumeFailed = input.sessionId !== undefined && !parser.sawInit
         fail(resumeFailed ? `${RESUME_FAILURE_PREFIX}${message}` : message)
       }
@@ -754,7 +703,7 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
         options.idleGate,
         input.threadId,
         input.agent.id,
-        startTurnTimers(timeouts, expire),
+        startTurnTimers(timeouts, failTurn),
       )
       const toolIdle = watchInFlightTools(timers)
 
@@ -778,58 +727,30 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
           }
         }
 
-        if (cliShutdownStarted()) {
-          fail('server is shutting down')
-          return
-        }
-        let spawned: GrokChildLike
-        try {
-          spawned = spawnFn(command, buildGrokArgs(input), { cwd: workDir, env })
-        } catch (error: unknown) {
-          fail(`could not start ${command}: ${error instanceof Error ? error.message : String(error)}`)
-          return
-        }
-        child = spawned
-        trackCliChild(spawned)
-        input.onStage?.('processStarted')
-
-        if (input.sessionId !== undefined) {
-          resumeWatch = setTimeout(() => {
-            if (parser.sawInit || settled || stopped) return
-            expire('session did not start')
-          }, GROK_RESUME_INIT_MS)
-          resumeWatch.unref?.()
-        }
-
-        spawned.stdout?.setEncoding?.('utf8')
-        // A slow consumer pauses this stdout instead of buffering without limit.
-        queue.throttle(spawned.stdout)
-        spawned.stdout?.on('data', (chunk: string | Buffer) => {
-          buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
-          const lines = buffer.split('\n')
-          buffer = lines.pop() ?? ''
-          for (const line of lines) {
-            if (line.trim().length > 0) consume(line)
-          }
-        })
-
-        spawned.stderr?.setEncoding?.('utf8')
-        spawned.stderr?.on('data', (chunk: string | Buffer) => {
-          stderr = appendChildErrorTail(
-            stderr,
-            typeof chunk === 'string' ? chunk : chunk.toString('utf8'),
-            redact,
-          )
-        })
-
-        spawned.on('error', (error: Error) => fail(`could not start ${command}: ${error.message}`))
-        spawned.stdin?.on('error', (error: Error) => fail(`could not write to ${command} stdin: ${error.message}`))
-        spawned.on('close', (code: number | null) => {
-          void (async () => {
-            if (buffer.trim().length > 0) {
-              consume(buffer)
-              buffer = ''
+        const cwd = workDir
+        startTurnChild({
+          command,
+          spawn: () => spawnFn(command, buildGrokArgs(input), { cwd, env }),
+          prompt,
+          queue,
+          fail,
+          started: (spawned) => {
+            child = spawned
+            trackCliChild(spawned)
+            input.onStage?.('processStarted')
+            if (input.sessionId !== undefined) {
+              resumeWatch = setTimeout(() => {
+                if (parser.sawInit || settled || stopped) return
+                failTurn('session did not start')
+              }, GROK_RESUME_INIT_MS)
+              resumeWatch.unref?.()
             }
+          },
+          consume,
+          stderr: (text) => {
+            stderr = appendChildErrorTail(stderr, text, redact)
+          },
+          closed: async (code) => {
             childClosed = true
             releaseHeldError()
             if (finishOnClose) {
@@ -848,12 +769,9 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
               return
             }
             const detail = stderr.trim().length > 0 ? stderr.trim() : `exit code ${code ?? 'unknown'}`
-            const resumeFailed = input.sessionId !== undefined && !parser.sawInit
-            fail(resumeFailed ? `${RESUME_FAILURE_PREFIX}${detail}` : detail)
-          })()
+            failTurn(detail)
+          },
         })
-
-        spawned.stdin?.end(prompt)
       })()
 
       return {

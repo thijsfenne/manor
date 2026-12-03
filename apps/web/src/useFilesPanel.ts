@@ -8,7 +8,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type SetStateAction,
 } from 'react'
-import { AGENT_SETTINGS_WIDTH, AGENTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, LIST_PANEL_WIDTH, type RightPanelId } from './useRightPanel'
+import { AGENT_SETTINGS_WIDTH, AGENTS_PANEL_WIDTH, CHAT_STAGE_MIN_WIDTH, DOCK_PANEL_GAP, type RightPanelId } from './useRightPanel'
+import { readStoredFlag, readStoredWidth, storeLocally, useColumnResize } from './resizableChrome'
 
 export const FILES_TREE_WIDTH = 240
 export const FILES_PREVIEW_MIN_WIDTH = 320
@@ -133,7 +134,7 @@ export function expandPanel(expandedKey: string, chatId: string) {
  * width is shared: expanding Files is not a reason to open the browser over the chat.
  */
 export function usePanelExpanded(expandedKey: string, chatId?: string) {
-  const [expanded, setExpanded] = useState(() => readExpanded(expandedKey))
+  const [expanded, setExpanded] = useState(() => readStoredFlag(expandedKey))
   useEffect(() => {
     // Only a panel bound to a chat can be expanded from outside its region.
     if (chatId === undefined) return
@@ -145,11 +146,8 @@ export function usePanelExpanded(expandedKey: string, chatId?: string) {
     return () => window.removeEventListener(EXPAND_PANEL_EVENT, onExpand)
   }, [expandedKey, chatId])
   useEffect(() => {
-    try {
-      window.localStorage.setItem(expandedKey, expanded ? '1' : '0')
-    } catch {
-      // The panel still expands, the choice just does not survive a reload.
-    }
+    // The panel still expands, the choice just does not survive a reload.
+    storeLocally(expandedKey, expanded ? '1' : '0')
   }, [expandedKey, expanded])
   const toggleExpanded = useCallback(() => setExpanded((current) => !current), [])
   return { expanded, toggleExpanded }
@@ -183,18 +181,17 @@ function usePanelSize(options: PanelSizeOptions, viewportWidth: number, overlayR
   const widthKey = options.widthKey
   // The key moves when the chat or the panel does, and the width moves with it: read
   // during the render, so the first frame of another chat is already its own width.
-  const [stored, setStored] = useState(() => ({ key: widthKey, width: readWidth(widthKey, options.defaultWidth) }))
+  const [stored, setStored] = useState(() => ({ key: widthKey, width: readStoredWidth(widthKey, options.defaultWidth) }))
   let asked = stored.width
   if (stored.key !== widthKey) {
-    asked = readWidth(widthKey, options.defaultWidth)
+    asked = readStoredWidth(widthKey, options.defaultWidth)
     setStored({ key: widthKey, width: asked })
   }
   const setAsked = useCallback((next: SetStateAction<number>) => setStored((current) => ({
     key: current.key,
     width: typeof next === 'function' ? next(current.width) : next,
   })), [])
-  const [resizing, setResizing] = useState(false)
-  const resizingRef = useRef(false)
+  const { resizing, resizingRef, startResize, finishResize } = useColumnResize()
   const resizeStart = useRef({ x: 0, width: options.defaultWidth })
 
   // Resizing the thread changes whether the panel docks, not its chosen width.
@@ -212,43 +209,20 @@ function usePanelSize(options: PanelSizeOptions, viewportWidth: number, overlayR
     }
   }, [stored, options.defaultWidth])
 
-  useEffect(() => {
-    if (!resizing) return
-    const cursor = document.body.style.cursor
-    const userSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-    return () => {
-      document.body.style.cursor = cursor
-      document.body.style.userSelect = userSelect
-    }
-  }, [resizing])
-
   // A drag is a new preference, so it is clamped on the way in: what the pointer can
   // reach on this window is the most the panel may ask for later.
   const resize = useCallback((next: number) => {
     setAsked(clampPanelWidth(next, resizeAvailable, options))
   }, [options, resizeAvailable])
 
-  const finishResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    resizingRef.current = false
-    setResizing(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }, [])
-
   const onResizePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-      event.preventDefault()
-      event.currentTarget.setPointerCapture(event.pointerId)
-      const visibleWidth = event.currentTarget.parentElement!.getBoundingClientRect().width + DOCK_PANEL_GAP
-      resizeStart.current = { x: event.clientX, width: Math.min(width, visibleWidth) }
-      resizingRef.current = true
-      setResizing(true)
+      startResize(event, () => {
+        const visibleWidth = event.currentTarget.parentElement!.getBoundingClientRect().width + DOCK_PANEL_GAP
+        resizeStart.current = { x: event.clientX, width: Math.min(width, visibleWidth) }
+      })
     },
-    [width],
+    [width, startResize],
   )
 
   // The handle sits on the panel's left edge, so dragging left widens it. Every
@@ -312,22 +286,5 @@ function usePanelSize(options: PanelSizeOptions, viewportWidth: number, overlayR
       onDoubleClick: () => resize(options.defaultWidth),
       onKeyDown: onResizeKeyDown,
     },
-  }
-}
-
-function readWidth(key: string, defaultWidth: number) {
-  try {
-    const stored = Number(window.localStorage.getItem(key))
-    return Number.isFinite(stored) && stored > 0 ? stored : defaultWidth
-  } catch {
-    return defaultWidth
-  }
-}
-
-function readExpanded(expandedKey: string) {
-  try {
-    return window.localStorage.getItem(expandedKey) === '1'
-  } catch {
-    return false
   }
 }

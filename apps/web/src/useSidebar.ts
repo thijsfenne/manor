@@ -9,6 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import type { Chat } from '@manor/contracts'
+import { readStoredFlag, readStoredWidth, storeLocally, useColumnResize } from './resizableChrome'
 
 const COLLAPSED_KEY = 'manor:sidebar-collapsed'
 const WIDTH_KEY = 'manor:sidebar-width'
@@ -78,12 +79,8 @@ export const SIDEBAR_REMAINING_FLOOR = 46 + 4 + 44 + 375
  * A narrow window turns the pinned sidebar into a temporary drawer. The stored
  * preference is left alone, so widening the window restores the desktop layout.
  */
-export function sidebarOverlays(
-  viewportWidth: number,
-  sidebarWidth: number,
-  remainingFloor = SIDEBAR_REMAINING_FLOOR,
-) {
-  return viewportWidth < sidebarWidth + remainingFloor
+export function sidebarOverlays(viewportWidth: number, sidebarWidth: number) {
+  return viewportWidth < sidebarWidth + SIDEBAR_REMAINING_FLOOR
 }
 
 const RESIZE_STEP = 16
@@ -144,8 +141,8 @@ export function peekAfterMove({
  * back as left once the panel closes or the window grows.
  */
 export function useSidebar(phoneLanding = false, shortcutsActive = true, foldForPanel = false) {
-  const [pinnedCollapsed, setPinnedCollapsed] = useState(readCollapsed)
-  const [width, setWidth] = useState(readWidth)
+  const [pinnedCollapsed, setPinnedCollapsed] = useState(() => readStoredFlag(COLLAPSED_KEY))
+  const [width, setWidth] = useState(() => clampSidebarWidth(readStoredWidth(WIDTH_KEY, SIDEBAR_DEFAULT_WIDTH)))
   const [view, setView] = useState(readView)
   const [peeking, setPeeking] = useState(false)
   const [overlayOpen, setOverlayOpen] = useState(false)
@@ -165,8 +162,7 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
     setAvailableState(next)
   }, [])
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
-  const [resizing, setResizing] = useState(false)
-  const resizingRef = useRef(false)
+  const { resizing, resizingRef, startResize, finishResize } = useColumnResize()
   const resizeStart = useRef({ x: 0, width: SIDEBAR_DEFAULT_WIDTH })
   /**
    * How many overlays anchored to the panel are on screen. The project card hangs
@@ -220,27 +216,18 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
   }, [overlay])
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(COLLAPSED_KEY, pinnedCollapsed ? '1' : '0')
-    } catch {
-      // Private-mode or blocked storage: the sidebar still folds, it just forgets.
-    }
+    // Private-mode or blocked storage: the sidebar still folds, it just forgets.
+    storeLocally(COLLAPSED_KEY, pinnedCollapsed ? '1' : '0')
   }, [pinnedCollapsed])
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(WIDTH_KEY, String(width))
-    } catch {
-      // The current width still works when storage is unavailable.
-    }
+    // The current width still works when storage is unavailable.
+    storeLocally(WIDTH_KEY, String(width))
   }, [width])
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(VIEW_KEY, view)
-    } catch {
-      // The panel still switches views when storage is unavailable, it just forgets.
-    }
+    // The panel still switches views when storage is unavailable, it just forgets.
+    storeLocally(VIEW_KEY, view)
   }, [view])
 
   // Read by `holdPeek`, which has to stay stable: the overlays that claim a hold
@@ -254,18 +241,6 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
   // A peek that ended by any other road makes a pending leave moot, and an
   // unmounted sidebar waits for nothing.
   useEffect(() => clearLeaveTimer, [peeking, clearLeaveTimer])
-
-  useEffect(() => {
-    if (!resizing) return
-    const cursor = document.body.style.cursor
-    const userSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-    return () => {
-      document.body.style.cursor = cursor
-      document.body.style.userSelect = userSelect
-    }
-  }, [resizing])
 
   // Pinning the panel open ends the peek, otherwise a later fold would find
   // `peeking` still true and leave the sidebar on screen with no mouse near it.
@@ -286,32 +261,17 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
     if (overlay) setOverlayOpen(false)
   }, [overlay])
 
-  const toggleView = useCallback(() => {
-    setView((current) => (current === 'inbox' ? 'chats' : 'inbox'))
-  }, [])
-
   const showView = useCallback((next: SidebarView) => {
     setView(next)
   }, [])
 
-  const finishResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    resizingRef.current = false
-    setResizing(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }, [])
-
   const onResizePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-      event.preventDefault()
-      event.currentTarget.setPointerCapture(event.pointerId)
-      resizeStart.current = { x: event.clientX, width }
-      resizingRef.current = true
-      setResizing(true)
+      startResize(event, () => {
+        resizeStart.current = { x: event.clientX, width }
+      })
     },
-    [width],
+    [width, startResize],
   )
 
   const onResizePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -452,19 +412,10 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
     toggle,
     setAvailable,
     closeOverlay,
-    toggleView,
     showView,
     holdPeek,
     peekProps: { onMouseMove, onMouseLeave },
     resizeProps,
-  }
-}
-
-function readCollapsed() {
-  try {
-    return window.localStorage.getItem(COLLAPSED_KEY) === '1'
-  } catch {
-    return false
   }
 }
 
@@ -473,14 +424,5 @@ function readView(): SidebarView {
     return sidebarViewFrom(window.localStorage.getItem(VIEW_KEY))
   } catch {
     return 'chats'
-  }
-}
-
-function readWidth() {
-  try {
-    const stored = Number(window.localStorage.getItem(WIDTH_KEY))
-    return Number.isFinite(stored) && stored > 0 ? clampSidebarWidth(stored) : SIDEBAR_DEFAULT_WIDTH
-  } catch {
-    return SIDEBAR_DEFAULT_WIDTH
   }
 }

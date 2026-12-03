@@ -57,22 +57,7 @@ import { todosFromToolInput } from './todos.js'
 import { cliShutdownStarted, isSignallableGroupPid, terminateCliTree, trackCliChild } from './childTermination.js'
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
 
-/** The bits of a spawned process this driver touches; narrow so tests can fake it. */
-export interface ChildLike {
-  readonly pid?: number
-  readonly stdout: NodeJS.ReadableStream | null
-  readonly stderr: NodeJS.ReadableStream | null
-  readonly stdin: NodeJS.WritableStream | null
-  kill(signal?: NodeJS.Signals): boolean
-  on(event: 'close', listener: (code: number | null) => void): void
-  on(event: 'error', listener: (error: Error) => void): void
-}
-
-export type SpawnFn = (
-  command: string,
-  args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv },
-) => ChildLike
+import type { ChildLike, SpawnFn } from './cliTurn.js'
 
 export interface ClaudeDriverOptions {
   /**

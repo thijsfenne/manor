@@ -1,4 +1,4 @@
-import { memo, useContext, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { memo, useContext, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactEventHandler, type ReactNode, type RefObject } from 'react'
 import type { FaceState } from '@manor/client-runtime/face-activity'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DISCLOSURE } from '../motion'
@@ -493,6 +493,17 @@ function TranscriptImage({ image, frame = '', fit = 'object-cover', gallery, num
   // then fits it to the column, and the ratio gives the height before a byte loads.
   // A marked picture is read at its own shape, not cropped to a square that may cut a pin.
   const natural = gallery === undefined || wide
+  const picture = (onLoad?: ReactEventHandler<HTMLImageElement>) => (
+    <img
+      src={src}
+      alt={image.name}
+      className={`block h-full w-full ${fit}`}
+      loading="lazy"
+      decoding="async"
+      onLoad={onLoad}
+      onError={() => setFailed(true)}
+    />
+  )
   return (
     <div
       className={natural ? `relative min-h-10 max-w-full overflow-hidden rounded-lg ${frame}` : `relative flex-none overflow-hidden rounded-lg ${compact ? 'h-10 w-10' : 'h-15 w-15'}`}
@@ -512,18 +523,10 @@ function TranscriptImage({ image, frame = '', fit = 'object-cover', gallery, num
         </button>
       ) : onOpen !== undefined ? (
         <button type="button" aria-label={`Open ${image.name}`} className="absolute inset-0 h-full w-full cursor-zoom-in border-0 bg-transparent p-0" onClick={onOpen}>
-          <img
-            src={src}
-            alt={image.name}
-            className={`block h-full w-full ${fit}`}
-            loading="lazy"
-            decoding="async"
-            onLoad={(event) => {
-              const { naturalWidth: width, naturalHeight: height } = event.currentTarget
-              if (image.width === undefined && width > 0 && height > 0) setLoaded({ width, height })
-            }}
-            onError={() => setFailed(true)}
-          />
+          {picture((event) => {
+            const { naturalWidth: width, naturalHeight: height } = event.currentTarget
+            if (image.width === undefined && width > 0 && height > 0) setLoaded({ width, height })
+          })}
         </button>
       ) : (
         <ZoomableImage
@@ -532,16 +535,7 @@ function TranscriptImage({ image, frame = '', fit = 'object-cover', gallery, num
           frame="absolute inset-0 h-full w-full"
           className={`h-full w-full ${fit}`}
           {...(gallery === undefined ? {} : { gallery })}
-          thumbnail={
-            <img
-              src={src}
-              alt={image.name}
-              className={`block h-full w-full ${fit}`}
-              loading="lazy"
-              decoding="async"
-              onError={() => setFailed(true)}
-            />
-          }
+          thumbnail={picture()}
         />
       )}
       {number === undefined ? null : <ImageNumberBadge number={number} />}

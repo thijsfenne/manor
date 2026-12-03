@@ -40,6 +40,7 @@ import {
   type SplitStage,
 } from './splitStage'
 import { setCollapsed, useCollapsed } from './chatCollapsed'
+import { storeLocally, useColumnResize } from './resizableChrome'
 import type { WorkspaceView } from './components/Sidebar'
 import { useSplitDrag, type SplitDragItem } from './components/SplitDrag'
 import { chatOf, isProjectThread, projectSessionOverview, sessionThreadOf } from './state'
@@ -71,30 +72,14 @@ function readRatio(): number {
  */
 export function useSplitRatio(stageWidth: number) {
   const [asked, setAsked] = useState(readRatio)
-  const [resizing, setResizing] = useState(false)
-  const resizingRef = useRef(false)
+  const { resizing, resizingRef, startResize, finishResize } = useColumnResize()
   const resizeStart = useRef({ x: 0, ratio: SPLIT_DEFAULT_RATIO })
   const ratio = clampSplitRatio(asked, stageWidth)
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(RATIO_KEY, String(asked))
-    } catch {
-      // The current split still works when storage is unavailable, it just forgets.
-    }
+    // The current split still works when storage is unavailable, it just forgets.
+    storeLocally(RATIO_KEY, String(asked))
   }, [asked])
-
-  useEffect(() => {
-    if (!resizing) return
-    const cursor = document.body.style.cursor
-    const userSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-    return () => {
-      document.body.style.cursor = cursor
-      document.body.style.userSelect = userSelect
-    }
-  }, [resizing])
 
   const resize = useCallback(
     (next: number) => {
@@ -103,24 +88,13 @@ export function useSplitRatio(stageWidth: number) {
     [stageWidth],
   )
 
-  const finishResize = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    resizingRef.current = false
-    setResizing(false)
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }, [])
-
   const onResizePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (event.button !== 0) return
-      event.preventDefault()
-      event.currentTarget.setPointerCapture(event.pointerId)
-      resizeStart.current = { x: event.clientX, ratio }
-      resizingRef.current = true
-      setResizing(true)
+      startResize(event, () => {
+        resizeStart.current = { x: event.clientX, ratio }
+      })
     },
-    [ratio],
+    [ratio, startResize],
   )
 
   const onResizePointerMove = useCallback(

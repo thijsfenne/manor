@@ -33,10 +33,7 @@ const COMPACT_NOTES = new Set([
  * edits around it. Filtering it here would make that accordion an incomplete record.
  */
 export function shownSegments(segments: TurnSegment[]): TurnSegment[] {
-  return segments.flatMap<TurnSegment>((segment) => {
-    if (segment.kind !== 'work') return [segment]
-    return segment.steps.length === 0 ? [] : [segment]
-  })
+  return segments.filter((segment) => segment.kind !== 'work' || segment.steps.length > 0)
 }
 
 /**
@@ -426,7 +423,6 @@ export function hasStatus(turn: TurnRow): boolean {
 export function turnSummary(turn: TurnRow, traceOpen = false): string {
   // The trace's own calls; a subagent's steps are counted on its row.
   const stepCount = turn.activities.filter((step) => isToolStep(step) && step.parentToolCallId === undefined).length
-  const steps = `${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`
   if (turn.live?.state === 'running') {
     if (isCompacting(turn) && !traceOpen) return COMPACTING_STATUS
     if (isWaiting(turn)) return 'Waiting for you…'
@@ -444,7 +440,7 @@ export function turnSummary(turn: TurnRow, traceOpen = false): string {
   const worked = workedLabel(turn.startedAt, turn.endedAt)
   if (worked !== undefined) return `Worked for ${worked}`
   if (stepCount === 0) return traceCountOf(turn.segments) === 0 ? '' : 'Thought it through'
-  return steps
+  return `${stepCount} ${stepCount === 1 ? 'step' : 'steps'}`
 }
 
 /**
@@ -579,11 +575,10 @@ export type TraceFamily = 'read' | 'search' | 'same'
 
 function familyOf(step: ToolStep): { family: TraceFamily; identity: string } | undefined {
   if (step.status === 'error' || isTaskTool(step.tool) || isMemoryWrite(step) || isBrowserTool(step.tool)) return undefined
-  if ((step.edits?.length ?? 0) > 0) return undefined
+  // A call with landed edits is an edit by kind, so it never joins a group.
   const kind = activityKind(step)
   if (kind === 'edit') return undefined
-  if (kind === 'read') return { family: 'read', identity: 'read' }
-  if (kind === 'search') return { family: 'search', identity: 'search' }
+  if (kind === 'read' || kind === 'search') return { family: kind, identity: kind }
   // Word for word the same line: four database calls show "Used the database ×4",
   // and the opened group still lists each call with its own command.
   return { family: 'same', identity: `same:${settledLabel(step)}` }
@@ -638,9 +633,8 @@ export function groupLabel(group: Extract<TraceRow, { kind: 'group' }>): string 
     return `Searched ${group.steps.length} times${places.length === 0 ? '' : ` in ${places.join(', ')}`}`
   }
   const objects = groupObjects(group.steps)
-  const verb = 'Read'
-  if (objects.length === 0) return group.family === 'read' ? `Read ${group.steps.length} files` : `Searched ${group.steps.length} times`
-  return `${verb} ${objects.join(', ')}`
+  if (objects.length === 0) return `Read ${group.steps.length} files`
+  return `Read ${objects.join(', ')}`
 }
 
 /** What one step's row opens onto: the exact command, every full path, and why it failed. */
