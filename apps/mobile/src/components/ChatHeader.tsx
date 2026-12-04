@@ -47,7 +47,8 @@ interface ChatHeaderProps {
   agents: AgentConfig[]
   /** A view-only pair thread's two speakers, each face beside its own name in the title. */
   pair?: readonly AgentConfig[]
-  onBack: () => void
+  /** Absent on a phone limited to one DM: there is nowhere to go back to. */
+  onBack?: () => void
   /** Absent in a view-only pair thread, where the faces identify speakers but expose no controls. */
   onAgents?: () => void
   /** A Session's subagents; absent until there is one, which drops the button with it. DMs and project threads never pass it. */
@@ -71,7 +72,8 @@ interface ChatHeaderProps {
     agent: AgentConfig
     open: boolean
     progress: SharedValue<number>
-    onOverview: () => void
+    /** Absent on a phone limited to her DM: the overview edits her, which only the owner does. */
+    onOverview?: () => void
     onCloseOverview: () => void
     onFiles: () => void
   }
@@ -112,7 +114,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
       <View pointerEvents="box-none" style={styles.host}>
         <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} />
         <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
-          <GlassIconButton accessibilityLabel="Back to Sessions" icon={ArrowLeft01Icon} onPress={onBack} />
+          <GlassIconButton accessibilityLabel="Back to Sessions" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />
           <View pointerEvents="box-none" style={styles.centre}>
             <GlassPressable
               accessibilityLabel={`${threadMark.name}, project settings`}
@@ -154,11 +156,13 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
         {/* Twice the reach: text passing under the face and the name's pill must not stay readable. */}
         <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + 2 * SCRIM_REACH} />
         <View pointerEvents="box-none" style={[styles.dm, { marginTop: insets.top }]}>
-          <DmIdentity agent={agent} open={dm.open} progress={dm.progress} {...(dm.open ? {} : { onPress: dm.onOverview })} />
+          <DmIdentity agent={agent} open={dm.open} progress={dm.progress} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
           <View pointerEvents="box-none" style={styles.dmButtons}>
             {dm.open
               ? <GlassIconButton accessibilityLabel="Close overview" icon={Cancel01Icon} onPress={dm.onCloseOverview} />
-              : <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={onBack} />}
+              : onBack === undefined
+                ? <View style={styles.dmButtonGap} />
+                : <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />}
             <GlassIconButton accessibilityLabel="Library" icon={Files01Icon} onPress={dm.onFiles} />
           </View>
         </View>
@@ -170,7 +174,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
     <View pointerEvents="box-none" style={styles.host}>
       <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} />
       <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
-        <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={onBack} />
+        {onBack === undefined ? <View style={styles.dmButtonGap} /> : <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />}
 
         <View pointerEvents="none" style={styles.titles}>
           <View style={styles.identity}>
@@ -249,5 +253,7 @@ const styles = StyleSheet.create({
   projectPill: { height: 44, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg },
   pillName: { flexShrink: 1, color: colors.text, fontFamily: fonts.sansMedium, fontSize: 16, letterSpacing: -0.2 },
   dm: { height: DM_HEADER_HEIGHT },
+  /** Holds back's place, so Library stays on the right. */
+  dmButtonGap: { width: 44, height: 44 },
   dmButtons: { position: 'absolute', top: DM_BUTTON_TOP, right: 0, left: 0, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.lg },
 })

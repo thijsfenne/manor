@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { encode } from 'uqr'
-import { appPairingLink, parsePairingLink, type PairedDevice, type PairingLink, type PhoneAccess, type TailscaleStatus } from '@manor/contracts'
+import { appPairingLink, parsePairingLink, type AgentConfig, type PairedDevice, type PairingLink, type PhoneAccess, type TailscaleStatus } from '@manor/contracts'
 import { copyText } from '../../clipboard'
 import { relativeTime } from '../../relativeTime'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { Button } from '../ui/Button'
+import { formInputClass } from '../ui/FormField'
 import { RequestNotice } from '../ui/RequestNotice'
+import { Select } from '../ui/Select'
 import { Switch } from '../ui/Switch'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 
 const OFFLINE = 'Nothing was sent, the connection is down. Try again once it is back.'
+/** The Limit to choice for a device with the run of the house. */
+const WHOLE_HOUSE = 'all'
 
 /** What the switch row says under its label, per Tailscale state. */
 function tailscaleLine(status: TailscaleStatus): string {
@@ -113,12 +117,17 @@ function PairingPanel({ link, pairedName, onDone }: { link: PairingLink; pairedN
   )
 }
 
-function deviceLine(device: PairedDevice): string {
+function deviceLine(device: PairedDevice, agents: readonly AgentConfig[]): string {
   const paired = `Paired ${new Date(device.pairedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`
-  if (device.connected) return `${paired}, connected now`
-  if (device.lastSeenAt === null) return `${paired}, not seen since`
-  const ago = relativeTime(device.lastSeenAt)
-  return `${paired}, last seen ${ago === 'now' ? 'just now' : `${ago} ago`}`
+  const seen = (() => {
+    if (device.connected) return `${paired}, connected now`
+    if (device.lastSeenAt === null) return `${paired}, not seen since`
+    const ago = relativeTime(device.lastSeenAt)
+    return `${paired}, last seen ${ago === 'now' ? 'just now' : `${ago} ago`}`
+  })()
+  if (device.agentId === undefined) return seen
+  const agent = agents.find((candidate) => candidate.id === device.agentId)?.name ?? 'a removed agent'
+  return `${seen}. ${device.personName === undefined ? 'Only' : `${device.personName}, only`} with ${agent}`
 }
 
 /** A paired browser's way out. Only there: the local desktop app has nobody to sign out. */
@@ -137,8 +146,10 @@ function ForgetGroup({ onForget }: { onForget: () => void }) {
  * link with its QR code, the devices that paired, each with Revoke, and in a paired
  * browser the way to forget this Mac.
  */
-export function PhonePage({ access, pairingLink, account, notice, requestEvents, onRequest, onSetServing, onCreateLink, onRevoke, onDismissNotice }: {
+export function PhonePage({ access, pairingLink, agents, account, notice, requestEvents, onRequest, onSetServing, onCreateLink, onRevoke, onDismissNotice }: {
   access: PhoneAccess | null
+  /** The agents a device can be limited to: those with a DM. */
+  agents: readonly AgentConfig[]
   /** Present only where sign-in is on; the local desktop app has nobody to sign out. */
   account?: { onForget: () => void }
   pairingLink: PairingLink | null
@@ -146,7 +157,7 @@ export function PhonePage({ access, pairingLink, account, notice, requestEvents,
   requestEvents: RequestEvents
   onRequest: () => void
   onSetServing: (on: boolean, requestId: string) => boolean
-  onCreateLink: (requestId: string) => boolean
+  onCreateLink: (requestId: string, limit?: { agentId: string; personName?: string }) => boolean
   onRevoke: (deviceId: string, requestId: string) => boolean
   onDismissNotice: () => void
 }) {
@@ -159,6 +170,8 @@ export function PhonePage({ access, pairingLink, account, notice, requestEvents,
   // later revoke of that device does not bring the spent code back.
   const [shown, setShown] = useState<{ before: ReadonlySet<string>; usedBy: string | null } | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
+  const [limitTo, setLimitTo] = useState(WHOLE_HOUSE)
+  const [personName, setPersonName] = useState('')
   const forget = account === undefined ? null : <ForgetGroup onForget={account.onForget} />
 
   // Tailscale can change outside Manor, so coming back to the window asks again.
@@ -190,7 +203,9 @@ export function PhonePage({ access, pairingLink, account, notice, requestEvents,
     setProblem(null)
     onDismissNotice()
     const before = new Set(devices.map((device) => device.id))
-    if (!pairing.start((requestId) => onCreateLink(requestId), { ...inPlace, onAck: () => setShown({ before, usedBy: null }) })) failed(OFFLINE)
+    const person = personName.trim().slice(0, 40)
+    const limit = limitTo === WHOLE_HOUSE ? undefined : { agentId: limitTo, ...(person === '' ? {} : { personName: person }) }
+    if (!pairing.start((requestId) => onCreateLink(requestId, limit), { ...inPlace, onAck: () => setShown({ before, usedBy: null }) })) failed(OFFLINE)
   }
   const revoke = (deviceId: string) => {
     setProblem(null)
@@ -203,6 +218,11 @@ export function PhonePage({ access, pairingLink, account, notice, requestEvents,
     }
   }
 
+  // Only an agent with a DM: a Session persona has none to be limited to.
+  const limitOptions = [
+    { value: WHOLE_HOUSE, label: 'All of Manor' },
+    ...agents.filter((agent) => agent.placement !== 'session').map((agent) => ({ value: agent.id, label: agent.name })),
+  ]
   const newDevice = shown === null || shown.usedBy !== null ? undefined : devices.find((device) => !shown.before.has(device.id))
   if (shown !== null && newDevice !== undefined) setShown({ ...shown, usedBy: newDevice.name })
   const shownNotice = problem === null ? notice : { kind: 'error' as const, text: problem }
@@ -221,6 +241,16 @@ export function PhonePage({ access, pairingLink, account, notice, requestEvents,
       </SettingsGroup>
 
       <SettingsGroup title="Pair">
+        <SettingsRow label="Limit to" description="A limited phone only talks to this agent, in your DM with it, and sees nothing else of Manor.">
+          <div className="w-[200px]">
+            <Select label="Limit to" value={limitTo} options={limitOptions} onChange={setLimitTo} />
+          </div>
+        </SettingsRow>
+        {limitTo === WHOLE_HOUSE ? null : (
+          <SettingsRow label="Who uses it" description="The agent hears this name with every message from that phone, so it does not take them for you.">
+            <input aria-label="Who uses it" className={formInputClass.replace('w-full', 'w-[200px]')} maxLength={40} placeholder="Name" value={personName} onChange={(event) => setPersonName(event.target.value)} />
+          </SettingsRow>
+        )}
         <SettingsRow label="Pair phone" description="Makes a one-time link and QR code. It works for 10 minutes, on one device.">
           <Button size="small" disabled={pairing.pending} onClick={createLink}>{shown === null ? 'Make link' : 'New link'}</Button>
         </SettingsRow>
@@ -233,7 +263,7 @@ export function PhonePage({ access, pairingLink, account, notice, requestEvents,
         {devices.length === 0 ? (
           <p className="m-0 py-3 text-label text-dim">No devices yet.</p>
         ) : devices.map((device) => (
-          <SettingsRow key={device.id} label={device.name} description={deviceLine(device)}>
+          <SettingsRow key={device.id} label={device.name} description={deviceLine(device, agents)}>
             <Button size="small" disabled={revokingId !== null} onClick={() => revoke(device.id)}>
               {revokingId === device.id ? 'Revoking…' : 'Revoke'}
             </Button>

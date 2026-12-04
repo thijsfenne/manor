@@ -498,6 +498,11 @@ export interface WorkspaceState {
   subagentPolicy: SubagentPolicy | null
   /** The user as the rail shows them; null until the server's connect message lands. */
   profile: UserProfile | null
+  /**
+   * Set when this device is limited to one agent: the DM it may open, and nothing else
+   * of the house reaches it. Null on every device with the run of the house.
+   */
+  deviceScope: { agentId: string; chatId: string } | null
   /** Household settings; null until the server's connect message lands. */
   houseSettings: HouseSettings | null
   /** The Mac's one simulator view; null until a Simulator panel first asked. */
@@ -722,6 +727,7 @@ export const emptyWorkspace: WorkspaceState = {
   backgroundWork: {},
   subagentPolicy: null,
   profile: null,
+  deviceScope: null,
   houseSettings: null,
   simulator: null,
   contextFiles: null,
@@ -1604,6 +1610,11 @@ export function reduce(
 
     case 'profile':
       return { ...state, profile: msg.profile }
+
+    case 'device_scope':
+      return state.deviceScope?.agentId === msg.agentId && state.deviceScope.chatId === msg.chatId
+        ? state
+        : { ...state, deviceScope: { agentId: msg.agentId, chatId: msg.chatId } }
 
     case 'house_settings':
       return { ...state, houseSettings: msg.settings }

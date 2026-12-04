@@ -1,18 +1,16 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 import WebSocket from 'ws'
+import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
 
 /**
  * The stranger's first launch, end to end: the real server process on a home folder
  * that holds nothing, no settings beyond where to listen, the mock driver standing in
  * for a provider. It guards the wiring in `main.ts` that the unit tests cannot see.
  */
-const serverDir = fileURLToPath(new URL('..', import.meta.url))
 let server: ChildProcess | undefined
 let home: string | undefined
 afterEach(() => {
@@ -46,27 +44,7 @@ const LAUNCHES = [
   },
 ] as const
 
-/**
- * A checkout can hold the developer's own `apps/server/.env`, and the server started
- * from source reads it. Every key that file names is passed in empty, which wins over
- * the file, so the run is a stranger's first launch whoever's checkout it is in, and
- * it never reaches for that developer's database, vault or accounts.
- */
-function withoutCheckoutSettings(): NodeJS.ProcessEnv {
-  let text = ''
-  try { text = readFileSync(path.join(serverDir, '.env'), 'utf8') } catch { return {} }
-  const keys = text.split('\n').flatMap((line) => /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line)?.[1] ?? [])
-  return Object.fromEntries(keys.map((key) => [key, '']))
-}
 
-const freePort = () => new Promise<number>((resolve, reject) => {
-  const probe = createServer()
-  probe.once('error', reject)
-  probe.listen(0, '127.0.0.1', () => {
-    const address = probe.address()
-    probe.close(() => (typeof address === 'object' && address !== null ? resolve(address.port) : reject(new Error('no port'))))
-  })
-})
 
 type Door = { socket: WebSocket } | { refused: number }
 const knock = (port: number, token?: string) => new Promise<Door>((resolve, reject) => {

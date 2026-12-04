@@ -17,6 +17,8 @@ export const PairingCodeSchema = z.string().regex(SECRET)
 /** `<device id>.<secret>`; the server keeps only a hash of the secret. */
 export const DeviceTokenSchema = z.string().regex(/^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/)
 export const DeviceNameSchema = z.string().trim().min(1).max(80)
+/** Who uses a device limited to one agent, as the agent hears it. */
+export const DevicePersonNameSchema = z.string().trim().min(1).max(40)
 
 export const PairRedeemRequestSchema = z.object({ code: PairingCodeSchema, name: DeviceNameSchema })
 export const PairRedeemResponseSchema = z.object({ token: DeviceTokenSchema, deviceId: z.guid() })
@@ -30,6 +32,9 @@ export const PairedDeviceSchema = z.object({
   pairedAt: z.number().int().nonnegative(),
   lastSeenAt: z.number().int().nonnegative().nullable(),
   connected: z.boolean(),
+  /** The one agent this device may talk to, in her DM only; absent for a device with the run of the house. */
+  agentId: z.string().optional(),
+  personName: DevicePersonNameSchema.optional(),
 })
 export type PairedDevice = z.infer<typeof PairedDeviceSchema>
 

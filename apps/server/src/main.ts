@@ -10,6 +10,7 @@ import { z } from 'zod/v4'
 import {
   BrowserToolNameSchema,
   ClientMessageSchema,
+  type ClientMessage,
   DELIVERED_VIEWPORTS,
   GOAL_COMMIT_BODY_MAX,
   GOAL_COMMIT_SUBJECT_MAX,
@@ -43,8 +44,9 @@ import { gitBinary } from './gitBinary.js'
 import { createDirectoryChannel } from './directoryChannel.js'
 import { stopAllCliChildren } from './drivers/childTermination.js'
 import { RuntimeDiagnostics, handleDiagnostics } from './runtimeDiagnostics.js'
-import { PairedDevices, handlePairingRequest, handlesPairingRequest } from './pairedDevices.js'
+import { PairedDevices, handlePairingRequest, handlesPairingRequest, type DeviceScope } from './pairedDevices.js'
 import { createPhoneAccess, refusesForwarded } from './phoneAccess.js'
+import { guestInstruction, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
 import { createTailscaleRunner, createTailscaleServe } from './tailscale.js'
 import { ensureLocalAccessToken, isLocalAccessToken } from './localAccess.js'
 import { createGate, createUpgradeGuard, rejectUpgrade } from './auth.js'
@@ -349,7 +351,7 @@ async function main(): Promise<void> {
   // Fed by the desktop shell's socket; a plain browser or the phone never reports, so
   // without a shell every push goes out as before.
   const presence = createDesktopPresence()
-  const push = createPushNotifier({ store, agents, presence })
+  const push = createPushNotifier({ store, agents, presence, limitOf: (token) => devices.scopeOfPushToken(token)?.agentId })
   if (roster.length === 0) console.warn('[manor] the roster is empty: no persona can be mentioned')
 
   // Same live-cell shape as the roster, for the same reason: a server registered from
@@ -791,16 +793,47 @@ async function main(): Promise<void> {
   // question no longer holding its turn.
   const withLiveWaits = (directory: Extract<ServerMessage, { type: 'directory' }>) =>
     ({ ...directory, awaitingInput: interactions.pendingAsks() })
+  // Sockets of devices limited to one agent: null until their DM is known, and they hear
+  // nothing before. Each frame they get passes `scopeOutbound`, and never the directory
+  // channel, whose patches are kept for the whole listing.
+  const scopes = new Map<WebSocket, ScopedSocket | null>()
+  const sendScoped = (client: WebSocket, scope: ScopedSocket, message: ServerMessage, direct: boolean) => {
+    // Its agent was removed or moved to Sessions: the device keeps nothing open. A new
+    // connection is refused in `openScope` for the same reason.
+    if (message.type === 'roster' && !message.agents.some((agent) => agent.id === scope.agentId && agent.placement !== 'session')) {
+      // Unscoped first, so a frame it sent before the close lands nowhere.
+      scopes.set(client, null)
+      client.close(1008, 'Its agent is unavailable')
+      return
+    }
+    const allowed = scopeOutbound(scope, message, direct)
+    if (allowed !== undefined) sendSocketPayload(client, JSON.stringify(allowed), allowed.type === 'snapshot' ? 'snapshot' : 'frame')
+  }
+  /** The DM a limited device reaches, made on its first connection when its agent has none yet. */
+  const openScope = async (limit: DeviceScope): Promise<ScopedSocket> => {
+    const agent = roster.find((candidate) => candidate.id === limit.agentId && candidate.placement !== 'session')
+    if (agent === undefined) throw new Error('its agent no longer exists')
+    const dm = await store.createChat({ kind: 'dm', memberIds: [agent.id], title: agent.name })
+    // An empty DM may be the one just made; the owner's lists learn of it.
+    if (dm.lastMessagePreview === null) void service.broadcastDirectory().catch(() => undefined)
+    return { agentId: agent.id, chatId: dm.id, ...(limit.personName === undefined ? {} : { personName: limit.personName }), turns: new Set() }
+  }
   const send = (message: ServerMessage) => {
     const outgoing = forClient(message)
     if (outgoing.type === 'directory') {
       const live = withLiveWaits(outgoing)
-      for (const client of clients) sendSocketPayload(client, directories.payload(client, live))
+      for (const client of clients) {
+        const scope = scopes.get(client)
+        if (scope === undefined) sendSocketPayload(client, directories.payload(client, live))
+        else if (scope !== null) sendScoped(client, scope, live, false)
+      }
       return
     }
     const payload = JSON.stringify(outgoing)
     for (const client of clients) {
-      sendSocketPayload(client, payload, message.type === 'snapshot' ? 'snapshot' : 'frame')
+      const scope = scopes.get(client)
+      if (scope === undefined) sendSocketPayload(client, payload, message.type === 'snapshot' ? 'snapshot' : 'frame')
+      else if (scope !== null) sendScoped(client, scope, outgoing, false)
     }
   }
 
@@ -1436,6 +1469,13 @@ async function main(): Promise<void> {
   const tokenGate = createGate(auth.config, localAccessToken === undefined
     ? {}
     : { verify: (token) => Promise.resolve(isLocalAccessToken(token, localAccessToken) || devices.verify(token) !== undefined) })
+  // Diagnostics describe the whole house, so a device limited to one agent is no owner here.
+  const ownerGate = createGate(auth.config, localAccessToken === undefined
+    ? {}
+    : { verify: (token) => {
+        const deviceId = devices.verify(token)
+        return Promise.resolve(isLocalAccessToken(token, localAccessToken) || (deviceId !== undefined && devices.scope(deviceId) === undefined))
+      } })
   const phone = createPhoneAccess({
     devices,
     tailscale: createTailscaleServe({ run: createTailscaleRunner(), port: PORT }),
@@ -1444,6 +1484,8 @@ async function main(): Promise<void> {
     // Simulator stream paths carry no device identity, so a revoke voids them all; the
     // clients still paired ask for fresh ones.
     onRevoked: () => simulatorProxy.revokeAll(),
+    // A DM is the whole of a limited device's reach, and a Session persona has none.
+    agentExists: (agentId) => roster.some((agent) => agent.id === agentId && agent.placement !== 'session'),
   })
   const http = createServer((request, response) => {
     if (refusesForwarded(request, { authOff: auth.config.mode === 'off', isMcp: (url) => mcpHost.handles(url) })) {
@@ -1452,7 +1494,7 @@ async function main(): Promise<void> {
       return
     }
     if (request.method === 'GET' && request.url === '/diagnostics') {
-      void handleDiagnostics(request, response, tokenGate, () => diagnostics.report(drivers.byProvider, mcpServers(), browser.isReady()))
+      void handleDiagnostics(request, response, ownerGate, () => diagnostics.report(drivers.byProvider, mcpServers(), browser.isReady()))
       return
     }
     if (request.method === 'GET' && request.url === '/health') {
@@ -1675,8 +1717,28 @@ async function main(): Promise<void> {
 
   wss.on('connection', (socket, request) => {
     directories.connect(socket, request.url)
+    const token = new URL(request.url ?? '/', 'http://manor.invalid').searchParams.get('token')
+    // A device limited to one agent hears nothing until its DM is known, then only that
+    // DM. Marked before it joins `clients`: attaching it already broadcasts.
+    const deviceId = token === null ? undefined : devices.verify(token)
+    const limit = deviceId === undefined ? undefined : devices.scope(deviceId)
+    if (limit !== undefined) scopes.set(socket, null)
     clients.add(socket)
-    phone.attach(socket, new URL(request.url ?? '/', 'http://manor.invalid').searchParams.get('token'), request.headers.host)
+    phone.attach(socket, token, request.headers.host)
+    let scopeReady: Promise<ScopedSocket | undefined> = Promise.resolve(undefined)
+    if (limit !== undefined) {
+      scopeReady = openScope(limit)
+        .then((scope) => {
+          if (!clients.has(socket)) return undefined
+          scopes.set(socket, scope)
+          return scope
+        })
+        .catch((error: unknown) => {
+          console.warn('[manor] a limited device could not reach its agent:', error instanceof Error ? error.message : 'unknown error')
+          socket.close(1008, 'Its agent is unavailable')
+          return undefined
+        })
+    }
     usage.setClientCount(clients.size)
     providerUpdates.setClientCount(clients.size)
     providerConnections.setClientCount(clients.size)
@@ -1685,54 +1747,102 @@ async function main(): Promise<void> {
     const browserHost = { send: (payload: string) => sendSocketPayload(socket, payload) }
     const reply = (message: ServerMessage) => {
       const outgoing = forClient(message)
+      if (limit !== undefined) {
+        const scope = scopes.get(socket)
+        if (scope !== null && scope !== undefined) sendScoped(socket, scope, outgoing, true)
+        return
+      }
       const payload = outgoing.type === 'directory' ? directories.payload(socket, withLiveWaits(outgoing)) : JSON.stringify(outgoing)
       sendSocketPayload(socket, payload, message.type === 'snapshot' ? 'snapshot' : 'frame')
     }
+    /**
+     * A request can never end in silence, the same rule turns already live under. Every
+     * dialog in the app waits for the change it asked for to come back, so a handler that
+     * throws and only logs leaves a button reading "Saving…" forever. The notice both
+     * frees the dialog and says what went wrong.
+     */
+    const failed = (data: ClientMessage) => (error: unknown) => {
+      console.error(`[manor] ${data.type} failed`, error)
+      reply({
+        type: 'notice',
+        kind: 'error',
+        text: `That request (${data.type}) failed: ${error instanceof Error ? error.message : 'the server gave no reason'}`,
+        ...('requestId' in data && data.requestId !== undefined ? { requestId: data.requestId } : {}),
+      })
+    }
+    /** A limited device's frame: refused unless it stays inside its DM. */
+    const handleScoped = (scope: ScopedSocket, data: ClientMessage) => {
+      if (scopes.get(socket) !== scope) return
+      // Of push addresses, only its own: the house's list holds the owner's too.
+      const refused = scopeRefusal(scope, data)
+        ?? (data.type === 'unregister_push_token' && devices.pushToken(deviceId!) !== data.token ? SCOPE_REFUSAL : undefined)
+      if (refused !== undefined) {
+        reply({ type: 'notice', kind: 'error', text: refused, ...('requestId' in data && data.requestId !== undefined ? { requestId: data.requestId } : {}) })
+        return
+      }
+      if (data.type === 'ping') {
+        reply({ type: 'ack', requestId: data.requestId })
+        return
+      }
+      if (data.type === 'register_push_token') phone.notePushToken(socket, data.token)
+      void service.handle(data, reply, data.type === 'send_message' ? guestInstruction(scope) : undefined).catch(failed(data))
+    }
 
-    // First, ahead of the directory: what a client draws for a chat depends on it.
-    reply(service.hostCapabilities())
-    // The client picks a chat from this and asks for its snapshot.
-    void service
-      .directory()
-      .then(reply)
-      .catch((error: unknown) => console.error('[manor] could not send the directory', error))
+    if (limit !== undefined) {
+      // Its DM, its agent and nothing of the rest of the house.
+      void scopeReady.then((scope) => {
+        if (scope === undefined) return
+        reply({ type: 'device_scope', agentId: scope.agentId, chatId: scope.chatId })
+        reply(service.hostCapabilities())
+        reply(service.roster())
+        return service.directory().then(reply)
+      }).catch((error: unknown) => console.error('[manor] could not greet a limited device', error))
+    } else {
+      // First, ahead of the directory: what a client draws for a chat depends on it.
+      reply(service.hostCapabilities())
+      // The client picks a chat from this and asks for its snapshot.
+      void service
+        .directory()
+        .then(reply)
+        .catch((error: unknown) => console.error('[manor] could not send the directory', error))
 
-    // The household goes out beside it, not inside the snapshot: one roster is shared
-    // by every chat, and every later change arrives as another one of these.
-    reply(service.roster())
-    // The rail's face of the user; household state like the roster, changed only by a save.
-    reply(service.profile())
-    // Household settings, sent and changed the same way as the profile.
-    reply(service.houseSettings())
-    // Beside the roster and for the same reason: routines are household state, and a
-    // routine outlives whichever chat happens to be open.
-    void service
-      .routines()
-      .then(reply)
-      .catch((error: unknown) => console.error('[manor] could not send the routines', error))
-    reply(service.registry())
-    reply(service.mcpHostStatuses())
-    void service
-      .skillRegistry()
-      .then(reply)
-      .catch((error: unknown) => console.error('[manor] could not send the skill registry', error))
-    // Last known, possibly stale and stamped as such. The zero-to-one client edge
-    // has already asked for a fresh one; this is what fills the panel meanwhile.
-    reply(usage.message())
-    reply(providerUpdates.message())
-    reply(providerConnections.message())
-    // A capability, not content: the client needs it to decide whether the Knowledge
-    // tab exists at all, and asks for the note list only once that tab is opened.
-    reply(service.vaultStatus())
-    reply(service.mymindStatus())
-    // Where the Composio key comes from, never the key: the Connectors page offers the form on none.
-    reply(composioKey.status())
-    reply(service.sessionCommits())
-    // A capability like the vault status: `off` hides the Mail door, anything else carries the cached cards.
-    void service
-      .mailState()
-      .then(reply)
-      .catch((error: unknown) => console.error('[manor] could not send the mail state', error))
+      // The household goes out beside it, not inside the snapshot: one roster is shared
+      // by every chat, and every later change arrives as another one of these.
+      reply(service.roster())
+      // The rail's face of the user; household state like the roster, changed only by a save.
+      reply(service.profile())
+      // Household settings, sent and changed the same way as the profile.
+      reply(service.houseSettings())
+      // Beside the roster and for the same reason: routines are household state, and a
+      // routine outlives whichever chat happens to be open.
+      void service
+        .routines()
+        .then(reply)
+        .catch((error: unknown) => console.error('[manor] could not send the routines', error))
+      reply(service.registry())
+      reply(service.mcpHostStatuses())
+      void service
+        .skillRegistry()
+        .then(reply)
+        .catch((error: unknown) => console.error('[manor] could not send the skill registry', error))
+      // Last known, possibly stale and stamped as such. The zero-to-one client edge
+      // has already asked for a fresh one; this is what fills the panel meanwhile.
+      reply(usage.message())
+      reply(providerUpdates.message())
+      reply(providerConnections.message())
+      // A capability, not content: the client needs it to decide whether the Knowledge
+      // tab exists at all, and asks for the note list only once that tab is opened.
+      reply(service.vaultStatus())
+      reply(service.mymindStatus())
+      // Where the Composio key comes from, never the key: the Connectors page offers the form on none.
+      reply(composioKey.status())
+      reply(service.sessionCommits())
+      // A capability like the vault status: `off` hides the Mail door, anything else carries the cached cards.
+      void service
+        .mailState()
+        .then(reply)
+        .catch((error: unknown) => console.error('[manor] could not send the mail state', error))
+    }
 
     socket.on('message', (raw) => {
       let parsed: unknown
@@ -1753,6 +1863,12 @@ async function main(): Promise<void> {
         return
       }
       if (!message.success) return
+      if (limit !== undefined) {
+        const data = message.data
+        // In arrival order: every frame waits on the same promise.
+        void scopeReady.then((scope) => { if (scope !== undefined) handleScoped(scope, data) })
+        return
+      }
       if (message.data.type === 'ping') {
         reply({ type: 'ack', requestId: message.data.requestId })
         return
@@ -1818,28 +1934,12 @@ async function main(): Promise<void> {
       }
       if (message.data.type === 'register_push_token') phone.notePushToken(socket, message.data.token)
       const handled = phone.handles(message.data) ? phone.handle(socket, message.data, reply) : service.handle(message.data, reply)
-      void handled.catch((error: unknown) => {
-        console.error(`[manor] ${message.data.type} failed`, error)
-        // A request can never end in silence, the same rule turns already live under.
-        // Every dialog in the app waits for the change it asked for to come back, so a
-        // handler that throws and only logs leaves a button reading "Saving…" forever,
-        // with the reason visible to nobody but whoever thinks to open a log file. The
-        // notice both frees the dialog and says what went wrong.
-        reply({
-          type: 'notice',
-          kind: 'error',
-          text: `That request (${message.data.type}) failed: ${
-            error instanceof Error ? error.message : 'the server gave no reason'
-          }`,
-          ...('requestId' in message.data && message.data.requestId !== undefined
-            ? { requestId: message.data.requestId }
-            : {}),
-        })
-      })
+      void handled.catch(failed(message.data))
     })
 
     const drop = () => {
       clients.delete(socket)
+      scopes.delete(socket)
       phone.detach(socket)
       presence.drop(socket)
       browser.unregister(browserHost)

@@ -2,7 +2,7 @@ export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyMode
 import { CATALOG_DRIVERS, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
-import { PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
+import { DevicePersonNameSchema, PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
 export * from './slackRichText.js'
 export * from './searchText.js'
 export * from './connectCard.js'
@@ -4759,7 +4759,13 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // Settings → Phone: Tailscale HTTPS and the paired devices. The reply is `phone_access`.
   z.object({ type: z.literal('get_phone_access'), ...optionalRequestId }),
   // A one-time pairing link; the reply `pairing_link` goes to the asking socket only.
-  z.object({ type: z.literal('create_pairing_link'), ...optionalRequestId }),
+  // With `agentId` the device it pairs is limited to that agent's DM; `personName` says who uses it.
+  z.object({
+    type: z.literal('create_pairing_link'),
+    agentId: z.string().min(1).optional(),
+    personName: DevicePersonNameSchema.optional(),
+    ...optionalRequestId,
+  }),
   // Forgets one paired device and closes its open connections at once.
   z.object({ type: z.literal('revoke_device'), deviceId: z.guid(), ...optionalRequestId }),
   // Adds or removes Manor's own `tailscale serve` mapping, and nothing else.
@@ -5409,6 +5415,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('phone_access'), access: PhoneAccessSchema, ...optionalRequestId }),
   // Reply to create_pairing_link. The code inside is shown once and never stored.
   z.object({ type: z.literal('pairing_link'), ...PairingLinkSchema.shape, ...optionalRequestId }),
+  // To a device limited to one agent, first on its socket: the one chat it may open.
+  // Nothing else in the house reaches that socket. An older phone drops the unknown type.
+  z.object({ type: z.literal('device_scope'), agentId: z.string(), chatId: z.string() }),
   MyMindConnectionStatusSchema.extend({ type: z.literal('mymind_status') }),
   z.object({
     type: z.literal('mymind_objects'),

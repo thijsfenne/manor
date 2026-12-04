@@ -204,6 +204,7 @@ export function SettingsHost({
           <PhonePage
             access={workspace.phoneAccess}
             pairingLink={workspace.pairingLink}
+            agents={workspace.agents}
             {...(account === undefined ? {} : { account })}
             requestEvents={manor.requestEvents}
             onRequest={manor.requestPhoneAccess}

@@ -27,7 +27,7 @@ import { defaultSingleRuntime, effectiveDriver, isAutoPending, readSingleRuntime
 import type { ChangeableAnswer, OpenAsk, PendingDocument, QuietWorkspace, RelayExchange, Row, SessionLink, ThreadShape, TurnConsultation, TurnRow, WorkHandoffRow } from '@manor/client-runtime/state'
 import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedIndexOf, NO_OPEN_THREAD_BUNDLES, openThreadBundleAt, setThreadBundleOpen, threadBundleOpen, threadBundleOpenItems, threadStretch, onlyConsulted, runtimeStartedAgentIds, sessionReadyRow, sessionThreadOf, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, type ScreenSpan } from '@manor/client-runtime/state'
 import { actionNotice } from '@manor/client-runtime/notices'
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
 import { dateDividers, joinsBubbleAbove } from '@manor/client-runtime/date-dividers'
 import { historyStart, olderHistoryKey } from '@manor/client-runtime/history-window'
@@ -100,7 +100,14 @@ export default function ChatScreen() {
   // Keyed on the chat, so everything the screen holds about one conversation — its
   // draft, its sheets, where it was scrolled — belongs to that conversation and never
   // carries over to another one the router happens to hand this route.
-  return <ConnectGate><ChatContent chatId={chatId} key={chatId} /></ConnectGate>
+  return <ConnectGate><OnlyItsChat chatId={chatId}><ChatContent chatId={chatId} key={chatId} /></OnlyItsChat></ConnectGate>
+}
+
+/** A phone limited to one agent never shows another chat, not from a link or a kept route either. */
+function OnlyItsChat({ chatId, children }: { chatId: string; children: ReactNode }) {
+  const scope = useWorkspaceData().workspace.deviceScope
+  if (scope !== null && scope.chatId !== chatId) return <Redirect href={{ pathname: '/chat/[id]', params: { id: scope.chatId } }} />
+  return children
 }
 
 /** The round "Jump to latest" button. */
@@ -822,10 +829,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   }
 
   // Named once, so a row the list redraws for its context alone keeps its props and `memo` holds.
+  const limited = workspace.deviceScope !== null
   const openAgentRelay = useCallback((pairChatId: string) => {
+    // A limited phone reaches no chat between agents; its server refuses one.
+    if (limited) return
     openChat(pairChatId)
     router.push({ pathname: '/chat/[id]', params: { id: pairChatId } })
-  }, [openChat])
+  }, [limited, openChat])
   const quoteSource = useCallback(
     (source: QuoteSelectionSource) => setQuoteSelection({ ...source, text: plainDraftText(source.text) }),
     [setQuoteSelection],
@@ -875,11 +885,14 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       onPress: () => setSheet('model'),
     }
   }
-  const composerModel = singleChat
-    ? composerModelOf(singleVoice, singleOverride)
-    : dmAgent !== undefined && sessionDmAgent === undefined
-      ? composerModelOf(dmAgent, dmOverride)
-      : undefined
+  // A limited phone cannot change the agent's model, so it gets no chip that opens a sheet.
+  const composerModel = limited
+    ? undefined
+    : singleChat
+      ? composerModelOf(singleVoice, singleOverride)
+      : dmAgent !== undefined && sessionDmAgent === undefined
+        ? composerModelOf(dmAgent, dmOverride)
+        : undefined
   const subtitle = pairTitle === undefined ? (connection === null ? lead : `${lead}, ${connection}`) : (connection ?? 'Between agents')
   const topInset = headerFloor + spacing.lg
 
@@ -963,12 +976,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           agent: dmAgent,
           open: agentOpen,
           progress: agentProgress,
-          onOverview: () => setAgentOpen(true),
+          ...(limited ? {} : { onOverview: () => setAgentOpen(true) }),
           onCloseOverview: () => setAgentOpen(false),
           onFiles: () => router.push({ pathname: '/files/[chatId]', params: { chatId } }),
         } })}
         {...(chat?.kind === 'dm' || projectThread || subagents.length === 0 ? {} : { onSubagents: () => setSheet('subagents'), subagentsRunning })}
-        onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+        {...(limited ? {} : { onBack: () => (router.canGoBack() ? router.back() : router.replace('/')) })}
         subtitle={subtitle}
         {...(chat?.kind === 'project' && project !== undefined && startedBy === undefined ? { project } : {})}
         projectThread={projectThread}
@@ -1913,6 +1926,14 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
   if (row.kind === 'event') {
     if (row.event.type === 'user_message') return renderUserEvent(row)
     if (row.event.type === 'agent_relay') {
+      // A phone limited to one agent gets this breadcrumb without who it was or a way in.
+      if (row.event.pairChatId === '') {
+        return (
+          <View style={styles.relayColumn}>
+            <Text style={styles.relayMarkerText}>{`${relayMarkerAction(row.event.phase, exchange)} another agent`}</Text>
+          </View>
+        )
+      }
       if (consultationMarker !== undefined && exchange === undefined) {
         return (
           <ConsultedAgents

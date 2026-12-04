@@ -2,7 +2,7 @@ import BotIcon from '@hugeicons/core-free-icons/BotIcon'
 import { EmptyState } from '@/components/EmptyState'
 import type { AgentConfig } from '@manor/contracts'
 import { chatList, chatListPins, type ChatListRow } from '@manor/client-runtime/state'
-import { router, useFocusEffect, useIsFocused } from 'expo-router'
+import { Redirect, router, useFocusEffect, useIsFocused } from 'expo-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
@@ -15,7 +15,7 @@ import { SectionScaffold } from '@/components/SectionScaffold'
 import { UsageButton } from '@/components/UsageButton'
 import { Text } from '@/components/Text'
 import { relativeTime } from '@/lib/time'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useWorkspace, useWorkspaceData } from '@/providers/WorkspaceProvider'
 import { useListed } from '@/lib/listed'
 import { benchMark } from '@/lib/bench'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
@@ -29,7 +29,14 @@ const CHIEF_FACE_SIZE = 96
 const PINNED_FACE_SIZE = 72
 
 export default function DirectScreen() {
-  return <ConnectGate><SectionScaffold title="Agents" trailing={<UsageButton />}><DirectList /></SectionScaffold></ConnectGate>
+  return <ConnectGate><DirectOrLimited /></ConnectGate>
+}
+
+/** A phone limited to one agent has no list: it opens her DM and stays there. */
+function DirectOrLimited() {
+  const scope = useWorkspaceData().workspace.deviceScope
+  if (scope !== null) return <Redirect href={{ pathname: '/chat/[id]', params: { id: scope.chatId } }} />
+  return <SectionScaffold title="Agents" trailing={<UsageButton />}><DirectList /></SectionScaffold>
 }
 
 /**

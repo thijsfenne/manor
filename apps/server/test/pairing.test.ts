@@ -41,6 +41,28 @@ describe('pairing codes', () => {
   })
 })
 
+describe('a device limited to one agent', () => {
+  it('keeps the limit its link carried, and only that device has it', () => {
+    const { devices } = devicesAt()
+    const limited = devices.redeem(devices.createCode({ agentId: 'agent-1', personName: 'Guest' }).code, 'Guest phone')!
+    const owner = devices.redeem(devices.createCode().code, 'Owner phone')!
+
+    expect(devices.scope(limited.deviceId)).toEqual({ agentId: 'agent-1', personName: 'Guest' })
+    expect(devices.scope(owner.deviceId)).toBeUndefined()
+    expect(devices.list().find((device) => device.id === limited.deviceId)).toMatchObject({ agentId: 'agent-1', personName: 'Guest' })
+    expect(devices.list().find((device) => device.id === owner.deviceId)).not.toHaveProperty('agentId')
+
+    devices.notePushToken(limited.deviceId, 'ExpoPushToken[guest]')
+    devices.notePushToken(owner.deviceId, 'ExpoPushToken[owner]')
+    expect(devices.scopeOfPushToken('ExpoPushToken[guest]')?.agentId).toBe('agent-1')
+    expect(devices.scopeOfPushToken('ExpoPushToken[owner]')).toBeUndefined()
+
+    // One phone paired twice, once with the run of the house: its address counts as limited.
+    devices.notePushToken(owner.deviceId, 'ExpoPushToken[guest]')
+    expect(devices.scopeOfPushToken('ExpoPushToken[guest]')?.agentId).toBe('agent-1')
+  })
+})
+
 describe('device tokens', () => {
   it('are stored as a hash only, and stop working on revoke', () => {
     const { devices, db } = devicesAt()

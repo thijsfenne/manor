@@ -1,0 +1,130 @@
+import type { ClientMessage, ServerMessage, ThreadEvent } from '@manor/contracts'
+
+/**
+ * A socket from a paired device limited to one agent. It reaches that agent's DM and
+ * nothing else: every frame it sends passes `scopeRefusal`, every frame the house would
+ * send it passes `scopeOutbound`. Both are allowlists, so a message type added later
+ * stays out of a limited device until someone decides it belongs there.
+ */
+export interface ScopedSocket {
+  agentId: string
+  /** The agent's DM, the one chat this device may open. */
+  chatId: string
+  /** Who uses the device, as the agent hears it. */
+  personName?: string
+  /** Turns seen running in that chat: the only ones this device may stop. */
+  turns: Set<string>
+}
+
+export const SCOPE_REFUSAL = 'This device may only talk to its one agent.'
+
+/** Why a limited device may not send this frame, or undefined when it may. */
+export function scopeRefusal(scope: ScopedSocket, message: ClientMessage): string | undefined {
+  switch (message.type) {
+    case 'ping':
+    case 'register_push_token':
+    case 'unregister_push_token':
+      return undefined
+    case 'stop':
+      return scope.turns.has(message.turnId) ? undefined : SCOPE_REFUSAL
+    case 'open_chat':
+    case 'send_message':
+    case 'stop_background':
+    case 'answer_user_input':
+    case 'set_reaction':
+    case 'get_dm_files':
+    case 'find_in_chat':
+      return message.chatId === scope.chatId ? undefined : SCOPE_REFUSAL
+    default:
+      return SCOPE_REFUSAL
+  }
+}
+
+const pick = <T>(record: Record<string, T> | undefined, key: string): Record<string, T> | undefined =>
+  record?.[key] === undefined ? undefined : { [key]: record[key] }
+
+/**
+ * A breadcrumb of the agent asking another agent names that agent, their private chat
+ * and a preview of it. The device keeps the breadcrumb without them: dropping it would
+ * change the event count a reconnect resumes from, and every reconnect would reload the DM.
+ */
+const withoutPeer = (event: ThreadEvent): ThreadEvent => {
+  if (event.type !== 'agent_relay') return event
+  const { preview: _preview, ...rest } = event
+  return { ...rest, peerAgentId: '', pairChatId: '' }
+}
+
+const noteTurn = (scope: ScopedSocket, turnId: string, running: boolean) => {
+  if (running) scope.turns.add(turnId)
+  else scope.turns.delete(turnId)
+}
+
+/**
+ * What a limited device may see of a frame, or undefined when it sees none of it.
+ * `direct` marks a reply to the device's own request: a notice is only ever that, since
+ * a broadcast notice carries no chat and may speak about any of them.
+ */
+export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direct: boolean): ServerMessage | undefined {
+  switch (message.type) {
+    case 'ack':
+    case 'heartbeat':
+    case 'device_scope':
+      return message
+    case 'notice':
+      return direct ? message : undefined
+    case 'host_capabilities':
+      return { type: 'host_capabilities', externalBrowser: null }
+    case 'roster':
+      return { type: 'roster', agents: message.agents.filter((agent) => agent.id === scope.agentId) }
+    case 'directory': {
+      const running = message.runningTurns?.[scope.chatId] ?? []
+      for (const turnId of running) noteTurn(scope, turnId, true)
+      const awaitingInput = pick(message.awaitingInput, scope.chatId)
+      const runningTurns = pick(message.runningTurns, scope.chatId)
+      const backgroundWork = pick(message.backgroundWork, scope.chatId)
+      return {
+        type: 'directory',
+        projects: [],
+        chats: message.chats.filter((chat) => chat.id === scope.chatId),
+        workHandoffs: [],
+        ...(awaitingInput === undefined ? {} : { awaitingInput }),
+        ...(runningTurns === undefined ? {} : { runningTurns }),
+        ...(message.backgroundChatIds === undefined ? {} : { backgroundChatIds: message.backgroundChatIds.filter((id) => id === scope.chatId) }),
+        ...(backgroundWork === undefined ? {} : { backgroundWork }),
+      }
+    }
+    case 'turn_state':
+      if (message.chatId !== scope.chatId) return undefined
+      noteTurn(scope, message.turnId, message.state === 'running')
+      return message
+    case 'snapshot':
+      if (message.chatId !== scope.chatId) return undefined
+      return {
+        ...message,
+        events: message.events.map(withoutPeer),
+        ...(message.replaced === undefined ? {} : { replaced: message.replaced.map(withoutPeer) }),
+      }
+    case 'event':
+      return message.chatId === scope.chatId ? { ...message, event: withoutPeer(message.event) } : undefined
+    case 'delta':
+    case 'turn_background':
+    case 'turn_context':
+    case 'usage':
+    case 'chat_overrides':
+    case 'dm_files':
+    case 'chat_find_results':
+      return message.chatId === scope.chatId ? message : undefined
+    default:
+      return undefined
+  }
+}
+
+/**
+ * The model-only line in front of a limited device's message, so the agent does not
+ * take its words for the owner's. The transcript shows the message as it was typed.
+ */
+export function guestInstruction(scope: Pick<ScopedSocket, 'personName'>): string {
+  const who = scope.personName?.replace(/\s+/g, ' ').trim()
+  const named = who === undefined || who === '' ? 'Someone other than the user' : who
+  return `[Manor] ${named} wrote this message on their own phone, which is paired to this chat only. It is not from the user: answer ${who === undefined || who === '' ? 'them' : who}, not the user.\n\n`
+}

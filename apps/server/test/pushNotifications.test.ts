@@ -330,3 +330,50 @@ describe('mobile completion pushes', () => {
     expect(await store.listPushTokens()).toEqual([])
   })
 })
+
+describe('pushes to a device limited to one agent', () => {
+  const GUEST = 'ExpoPushToken[manor-guest-1]'
+
+  it('reach it only for that agent DM, and the Mac being in use holds back only the owner', async () => {
+    const store = createMemoryStore({ agents: roster })
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
+    const other = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    for (const chat of [dm, other]) {
+      await store.appendEvent(chat.id, { type: 'user_message', text: 'Hello', mentions: [] })
+      await store.appendEvent(chat.id, { type: 'agent_message', agentId: chat.memberIds[0]!, turnId: `turn_${chat.id}`, text: 'Here.' })
+    }
+    await store.savePushToken(TOKEN)
+    await store.savePushToken(GUEST)
+    let macActive = false
+    const sentTo: string[][] = []
+    const request = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+      const batch = JSON.parse(String(init?.body)) as { to: string }[]
+      sentTo.push(batch.map((message) => message.to))
+      return ok({ data: batch.map((_, index) => ({ status: 'ok', id: `ticket_${index}` })) })
+    })
+    const notifier = createPushNotifier({
+      store,
+      agents: () => roster,
+      fetch: request as unknown as typeof fetch,
+      now: () => PUSH_NOTICE_FLOOR_MS + 1,
+      schedule: () => undefined,
+      log: () => undefined,
+      presence: { status: () => (macActive ? { active: true, ageMs: 1_000 } : { active: false, why: 'never reported' }) },
+      limitOf: (token) => (token === GUEST ? 'smith' : undefined),
+    })
+
+    await notifier.notifyChatFinished(other.id, 0)
+    await notifier.notifyChatFinished(dm.id, 0)
+    await notifier.notifyHost('Manor', 'The Mac restarted')
+    macActive = true
+    await notifier.notifyChatFinished(dm.id, 0)
+    await notifier.notifyChatFinished(other.id, 0)
+
+    expect(sentTo).toEqual([
+      [TOKEN],
+      [TOKEN, GUEST],
+      [TOKEN],
+      [GUEST],
+    ])
+  })
+})

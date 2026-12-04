@@ -13,12 +13,27 @@ const secret = () => randomBytes(32).toString('base64url')
 const digest = (value: string): Buffer => createHash('sha256').update(value).digest()
 const sameDigest = (a: Buffer, b: Buffer): boolean => a.length === b.length && timingSafeEqual(a, b)
 
+/** A device limited to one agent: it reaches that agent's DM and nothing else. */
+export interface DeviceScope {
+  agentId: string
+  /** Who uses the device, so the agent does not take them for the owner. */
+  personName?: string
+}
+
 export interface PairedDeviceRow {
   id: string
   name: string
   pairedAt: number
   lastSeenAt: number | null
+  agentId?: string
+  personName?: string
 }
+
+const scopeOf = (row: Record<string, unknown>): DeviceScope | undefined =>
+  row.agent_id === null || row.agent_id === undefined ? undefined : {
+    agentId: String(row.agent_id),
+    ...(row.person_name === null || row.person_name === undefined ? {} : { personName: String(row.person_name) }),
+  }
 
 /**
  * The devices other than this Mac that may open Manor: a phone or a browser, each
@@ -28,16 +43,20 @@ export interface PairedDeviceRow {
  * the secret. Both are compared in constant time.
  */
 export class PairedDevices {
-  private codes: { hash: Buffer; expiresAt: number }[] = []
+  private codes: { hash: Buffer; expiresAt: number; scope?: DeviceScope }[] = []
 
   constructor(private readonly db: DatabaseSync, private readonly now: () => number = Date.now) {}
 
-  /** A fresh one-time code. The caller shows it once; nothing keeps it in clear. */
-  createCode(): { code: string; expiresAt: number } {
+  /**
+   * A fresh one-time code. The caller shows it once; nothing keeps it in clear. With a
+   * scope, the device that spends it is limited to that agent from its first request.
+   */
+  createCode(scope?: DeviceScope): { code: string; expiresAt: number } {
     const at = this.now()
     const code = secret()
     const expiresAt = at + PAIRING_CODE_TTL_MS
-    this.codes = [...this.codes.filter((entry) => entry.expiresAt > at), { hash: digest(code), expiresAt }].slice(-MAX_LIVE_CODES)
+    const entry = { hash: digest(code), expiresAt, ...(scope === undefined ? {} : { scope }) }
+    this.codes = [...this.codes.filter((live) => live.expiresAt > at), entry].slice(-MAX_LIVE_CODES)
     return { code, expiresAt }
   }
 
@@ -52,8 +71,8 @@ export class PairedDevices {
     this.codes = this.codes.filter((entry) => entry !== match && entry.expiresAt > at)
     const deviceId = randomUUID()
     const deviceSecret = secret()
-    this.db.prepare('INSERT INTO paired_devices (id, name, secret_hash, paired_at, last_seen_at) VALUES (?, ?, ?, ?, ?)')
-      .run(deviceId, name, digest(deviceSecret).toString('hex'), at, at)
+    this.db.prepare('INSERT INTO paired_devices (id, name, secret_hash, paired_at, last_seen_at, agent_id, person_name) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(deviceId, name, digest(deviceSecret).toString('hex'), at, at, match.scope?.agentId ?? null, match.scope?.personName ?? null)
     return { token: `${deviceId}.${deviceSecret}`, deviceId }
   }
 
@@ -71,17 +90,31 @@ export class PairedDevices {
     this.db.prepare('UPDATE paired_devices SET last_seen_at = ? WHERE id = ?').run(this.now(), deviceId)
   }
 
+  /** The agent a device is limited to, or undefined for a device with the run of the house. */
+  scope(deviceId: string): DeviceScope | undefined {
+    const row = this.db.prepare('SELECT agent_id, person_name FROM paired_devices WHERE id = ?').get(deviceId)
+    return row === undefined ? undefined : scopeOf(row)
+  }
+
+  /** The scope of the device that registered this push address, if it is a limited one. */
+  scopeOfPushToken(token: string): DeviceScope | undefined {
+    // Fails closed: an address a limited row also holds is that limited device's.
+    const row = this.db.prepare('SELECT agent_id, person_name FROM paired_devices WHERE push_token = ? ORDER BY agent_id IS NULL LIMIT 1').get(token)
+    return row === undefined ? undefined : scopeOf(row)
+  }
+
   name(deviceId: string): string | undefined {
     const row = this.db.prepare('SELECT name FROM paired_devices WHERE id = ?').get(deviceId)
     return row === undefined ? undefined : String(row.name)
   }
 
   list(): PairedDeviceRow[] {
-    return this.db.prepare('SELECT id, name, paired_at, last_seen_at FROM paired_devices ORDER BY paired_at DESC').all().map((row) => ({
+    return this.db.prepare('SELECT id, name, paired_at, last_seen_at, agent_id, person_name FROM paired_devices ORDER BY paired_at DESC').all().map((row) => ({
       id: String(row.id),
       name: String(row.name),
       pairedAt: Number(row.paired_at),
       lastSeenAt: row.last_seen_at === null ? null : Number(row.last_seen_at),
+      ...scopeOf(row),
     }))
   }
 

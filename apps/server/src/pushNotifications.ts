@@ -49,6 +49,12 @@ export interface PushNotifierOptions {
   presence?: Pick<DesktopPresence, 'status'>
   /** One line per push decision, sent or held back; the trace for checking it on a real phone. */
   log?: (line: string) => void
+  /**
+   * The agent a push address's device is limited to, undefined for the owner's devices.
+   * A limited device hears only about that agent's DM, and the Mac's presence does not
+   * hold it back: the owner sitting at the Mac says nothing about the person holding it.
+   */
+  limitOf?: (token: string) => string | undefined
 }
 
 export interface PushNotifier {
@@ -140,6 +146,40 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
     }
   }
 
+  /** The owner's addresses and the limited ones that may hear about this chat (none for a host notice). */
+  const audience = async (tokens: readonly string[], chatId: string | undefined) => {
+    const owner: string[] = []
+    const guests: string[] = []
+    let chat: Awaited<ReturnType<Store['getChat']>> | null = null
+    for (const token of tokens) {
+      const agentId = options.limitOf?.(token)
+      if (agentId === undefined) { owner.push(token); continue }
+      if (chatId === undefined) continue
+      chat ??= await options.store.getChat(chatId)
+      if (chat?.kind === 'dm' && chat.memberIds[0] === agentId) guests.push(token)
+    }
+    return { owner, guests }
+  }
+
+  /**
+   * Both of `allowed`'s passes for one notice: the owner's addresses wait on the Mac,
+   * the limited ones only on their chat. Undefined when nobody is left to tell.
+   */
+  const recipients = async (kind: string, chatId: string | undefined, load: () => Promise<PushNotice | null>) => {
+    const tokens = await options.store.listPushTokens()
+    // Until a phone opts in, completion adds no transcript read to every turn.
+    if (tokens.length === 0) return
+    const target = `chat=${chatId ?? '-'}`
+    const { owner, guests } = await audience(tokens, chatId)
+    const ownerFirst = owner.length > 0 && allowed(kind, target, owner.length, false)
+    if (!ownerFirst && guests.length === 0) return
+    const notice = await load()
+    if (notice === null) return
+    const to = [...(ownerFirst && allowed(kind, target, owner.length, true) ? owner : []), ...guests]
+    if (guests.length > 0) log(`[manor] push kind=${kind} ${target} limited devices=${guests.length} sending`)
+    if (to.length > 0) await deliver(notice, to)
+  }
+
   const deliver = async (notice: PushNotice, tokens: readonly string[]) => {
     for (let at = 0; at < tokens.length; at += PUSH_BATCH_SIZE) {
       const batch = tokens.slice(at, at + PUSH_BATCH_SIZE)
@@ -181,29 +221,13 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
   return {
     async notifyChatFinished(chatId, startedAt, finish) {
       if (finish?.alert !== true && now() - startedAt < PUSH_NOTICE_FLOOR_MS) return
-      const tokens = await options.store.listPushTokens()
-      // Until a phone opts in, completion adds no transcript read to every turn.
-      if (tokens.length === 0) return
-      const target = `chat=${chatId}`
-      if (!allowed('chat-finished', target, tokens.length, false)) return
-      const notice = await completionNotice(options.store, options.agents(), chatId, startedAt)
-      if (notice === null || !allowed('chat-finished', target, tokens.length, true)) return
-      await deliver(notice, tokens)
+      await recipients('chat-finished', chatId, () => completionNotice(options.store, options.agents(), chatId, startedAt))
     },
     async notifyAwaitingInput(chatId, agentId, questions) {
-      const tokens = await options.store.listPushTokens()
-      if (tokens.length === 0) return
-      const target = `chat=${chatId}`
-      if (!allowed('awaiting-input', target, tokens.length, false)) return
-      const notice = await awaitingInputNotice(options.store, options.agents(), chatId, agentId, questions)
-      if (notice === null || !allowed('awaiting-input', target, tokens.length, true)) return
-      await deliver(notice, tokens)
+      await recipients('awaiting-input', chatId, () => awaitingInputNotice(options.store, options.agents(), chatId, agentId, questions))
     },
     async notifyHost(title, body) {
-      const tokens = await options.store.listPushTokens()
-      if (tokens.length === 0) return
-      if (!allowed('host-notice', 'chat=-', tokens.length, true)) return
-      await deliver({ title, body }, tokens)
+      await recipients('host-notice', undefined, () => Promise.resolve({ title, body }))
     },
   }
 }

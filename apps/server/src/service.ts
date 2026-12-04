@@ -1158,7 +1158,8 @@ export class ManorService {
    * snapshot, its directory listing, or the notice saying its request went nowhere);
    * everything durable goes out to all of them.
    */
-  async handle(message: ClientMessage, sendReply: (message: ServerMessage) => void): Promise<void> {
+  /** `guestInstruction` comes only from the server: the model-only line for a limited device's message. */
+  async handle(message: ClientMessage, sendReply: (message: ServerMessage) => void, guestInstruction?: string): Promise<void> {
     const { store, autoRules = createAutoRulesFile() } = this.options
     const requestId = 'requestId' in message ? message.requestId : undefined
     const reply = (response: ServerMessage) => {
@@ -1395,7 +1396,7 @@ export class ManorService {
       case 'restore_outbound_draft':
       case 'outbound_thread_read':
       case 'set_chat_override':
-        await this.chatModule.handle(message, reply, ack)
+        await this.chatModule.handle(message, reply, ack, guestInstruction)
         return
       case 'list_composio_apps':
       case 'connect_composio_app':

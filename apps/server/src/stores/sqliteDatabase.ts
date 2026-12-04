@@ -45,6 +45,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '021_canvas_frames_without_chat.sql' },
   { file: '022_canvas_designs.sql' },
   { file: '023_trigger_events.sql' },
+  { file: '024_device_scope.sql', before: addDeviceScope },
 ]
 
 /** The `user_version` the last migration sets. */
@@ -117,6 +118,13 @@ export function openSqlite(filename: string, options: { migrate?: boolean } = {}
     })
   }
   return db
+}
+
+/** The two columns that limit a paired device to one agent, added only where missing. */
+function addDeviceScope(db: SqliteDatabase): void {
+  const columns = new Set(db.prepare('PRAGMA table_info(paired_devices)').all().map((row) => String(row.name)))
+  for (const column of ['agent_id', 'person_name'])
+    if (!columns.has(column)) db.exec(`ALTER TABLE paired_devices ADD COLUMN ${column} TEXT`)
 }
 
 /** Placement cannot be decided for a persona that still sits in a group or owns a routine. */

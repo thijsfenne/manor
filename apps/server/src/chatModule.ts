@@ -138,6 +138,7 @@ export class ChatModule {
     message: ChatMessage,
     reply: (message: ServerMessage) => void,
     ack: () => void,
+    guestInstruction?: string,
   ): Promise<void> {
     switch (message.type) {
       case 'get_chat_summary': {
@@ -234,6 +235,7 @@ export class ChatModule {
             message.replyTo,
             placed.quotes,
             message.documents ?? [],
+            guestInstruction,
           ),
         )
         return

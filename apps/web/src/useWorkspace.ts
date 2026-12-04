@@ -277,7 +277,8 @@ export interface Manor {
   /** Turns Manor's Tailscale HTTPS mapping on or off; the broadcast carries the new state. */
   setTailscaleServe: (on: boolean, requestId?: string) => boolean
   /** Asks for a one-time pairing link, into `workspace.pairingLink`. */
-  createPairingLink: (requestId?: string) => boolean
+  /** With an agent, the device that pairs reaches only her DM; `personName` says who uses it. */
+  createPairingLink: (requestId?: string, limit?: { agentId: string; personName?: string }) => boolean
   /** Removes a paired device and closes its open connection. */
   revokeDevice: (deviceId: string, requestId?: string) => boolean
   /** Shows a listed log file in Finder on the Mac. */
@@ -1226,7 +1227,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
   const createPairingLink = useCallback(
-    (requestId?: string) => send({ type: 'create_pairing_link', ...(requestId === undefined ? {} : { requestId }) }),
+    (requestId?: string, limit?: { agentId: string; personName?: string }) =>
+      send({ type: 'create_pairing_link', ...limit, ...(requestId === undefined ? {} : { requestId }) }),
     [send],
   )
   const revokeDevice = useCallback(

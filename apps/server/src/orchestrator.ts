@@ -685,10 +685,12 @@ export class Orchestrator {
     replyTo?: MessageReply,
     quotes: InlineQuote[] = [],
     uploads: DocumentUpload[] = [],
+    /** A model-only line in front of the text; a message that carries one is never a composer command. */
+    instruction?: string,
   ): Promise<void> {
     const chat = this.runtimeFor(chatId)
-    const message = { text, images, pageContexts, files, replyTo, quotes, uploads }
-    const command = origin === undefined ? chatCommandOf(message) : undefined
+    const message = { text, images, pageContexts, files, replyTo, quotes, uploads, ...(instruction === undefined ? {} : { instruction }) }
+    const command = origin === undefined && instruction === undefined ? chatCommandOf(message) : undefined
     // Reserve arrival order before asynchronous quote/routing validation.
     chat.inflight += 1
     const accepted = chat.acceptanceTail.then(() => command === undefined

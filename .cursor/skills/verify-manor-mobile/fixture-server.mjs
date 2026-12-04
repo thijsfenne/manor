@@ -1492,13 +1492,15 @@ const listings = new Map([
 //          Manor thread, each shaped like real turns (tool calls, diffs, usage).
 //   faces  the same house plus one agent per face shape in each finish (45 rows in the Agents
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
+//   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
+//          by a `device_scope` frame first, as the Mac sends it to such a device.
 // Record ids never change, so transcripts, reactions and handles keep working. Everything
 // is applied in place to the data built above, before the server starts, and what it sends
 // still passes `ServerMessageSchema.parse` in `send()`.
 // ───────────────────────────────────────────────────────────────────────────────────────
 const DATA_VARIANT = process.env.MANOR_MOBILE_VERIFY_DATA ?? ''
-if (!['', 'worst', 'empty', 'large', 'faces'].includes(DATA_VARIANT)) {
-  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large" or "faces", not "${DATA_VARIANT}".`)
+if (!['', 'worst', 'empty', 'large', 'faces', 'limited'].includes(DATA_VARIANT)) {
+  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large", "faces" or "limited", not "${DATA_VARIANT}".`)
   process.exit(1)
 }
 
@@ -1534,6 +1536,27 @@ function applyEmptyData() {
   plugins.servers.servers.length = 0
   plugins.skills.skills.length = 0
   plugins.suggestions.suggestions.length = 0
+}
+
+const LIMITED_SCOPE = { type: 'device_scope', agentId: 'agent-marlow', chatId: 'chat-dm-marlow' }
+
+function applyLimitedData() {
+  projects.length = 0
+  directory.workHandoffs.length = 0
+  directory.subagents = []
+  directory.backgroundChatIds = []
+  directory.backgroundWork = {}
+  directory.awaitingInput = {}
+  directory.chats.splice(0, directory.chats.length, ...directory.chats.filter((chat) => chat.id === LIMITED_SCOPE.chatId))
+  roster.agents.splice(0, roster.agents.length, ...roster.agents.filter((agent) => agent.id === LIMITED_SCOPE.agentId))
+  for (const chatId of Object.keys(activeTurns)) if (chatId !== LIMITED_SCOPE.chatId) delete activeTurns[chatId]
+  // As the Mac sends them to such a phone: breadcrumbs of asking another agent, unnamed.
+  for (const event of snapshots[LIMITED_SCOPE.chatId]) {
+    if (event.type !== 'agent_relay') continue
+    event.peerAgentId = ''
+    event.pairChatId = ''
+    delete event.preview
+  }
 }
 
 function applyWorstData() {
@@ -1849,6 +1872,7 @@ function applyFacesData() {
 if (DATA_VARIANT === 'faces') applyFacesData()
 if (DATA_VARIANT === 'worst') applyWorstData()
 if (DATA_VARIANT === 'empty') applyEmptyData()
+if (DATA_VARIANT === 'limited') applyLimitedData()
 if (DATA_VARIANT === 'large') applyLargeData()
 
 function send(socket, message) {
@@ -2044,18 +2068,26 @@ const server = new WebSocketServer({ server: http, path: '/ws' })
 http.listen(PORT, HOST)
 
 server.on('connection', (socket, request) => {
-  const listing = named(directory)
-  const since = new URL(request.url ?? '/', 'http://fixture.invalid').searchParams.get('since')
-  send(socket, since === listing.listing
-    ? { type: 'directory_patch', listing: listing.listing, projects: { changed: [] }, chats: { changed: [] }, workHandoffs: { changed: [] }, ...(listing.subagents === undefined ? {} : { subagents: { changed: [] } }), runningTurns: listing.runningTurns ?? {}, ...(listing.awaitingInput === undefined ? {} : { awaitingInput: listing.awaitingInput }), ...(listing.backgroundChatIds === undefined ? {} : { backgroundChatIds: listing.backgroundChatIds, backgroundWork: listing.backgroundWork }) }
-    : listing)
-  send(socket, roster)
-  send(socket, routines)
-  send(socket, plugins.servers)
-  send(socket, plugins.skills)
-  send(socket, { type: 'host_capabilities', externalBrowser: null })
-  send(socket, providerUsage)
-  for (const status of hostStatuses()) send(socket, status)
+  if (DATA_VARIANT === 'limited') {
+    // A phone limited to one agent hears its scope first, then only these frames, as from the Mac.
+    send(socket, LIMITED_SCOPE)
+    send(socket, { type: 'host_capabilities', externalBrowser: null })
+    send(socket, roster)
+    send(socket, named(directory))
+  } else {
+    const listing = named(directory)
+    const since = new URL(request.url ?? '/', 'http://fixture.invalid').searchParams.get('since')
+    send(socket, since === listing.listing
+      ? { type: 'directory_patch', listing: listing.listing, projects: { changed: [] }, chats: { changed: [] }, workHandoffs: { changed: [] }, ...(listing.subagents === undefined ? {} : { subagents: { changed: [] } }), runningTurns: listing.runningTurns ?? {}, ...(listing.awaitingInput === undefined ? {} : { awaitingInput: listing.awaitingInput }), ...(listing.backgroundChatIds === undefined ? {} : { backgroundChatIds: listing.backgroundChatIds, backgroundWork: listing.backgroundWork }) }
+      : listing)
+    send(socket, roster)
+    send(socket, routines)
+    send(socket, plugins.servers)
+    send(socket, plugins.skills)
+    send(socket, { type: 'host_capabilities', externalBrowser: null })
+    send(socket, providerUsage)
+    for (const status of hostStatuses()) send(socket, status)
+  }
 
   socket.on('message', (raw) => {
     let message
