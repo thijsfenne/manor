@@ -17,4 +17,8 @@ describe('pagerSettle', () => {
     expect(pagerSettle(0.6, -100, false, 0)).toBe(1)
     expect(pagerSettle(0.4, -100, false, 0)).toBe(0)
   })
+  it('lands on the second page only past a given threshold', () => {
+    expect(pagerSettle(0.6, 100, false, 1, 2 / 3)).toBe(0)
+    expect(pagerSettle(0.7, 100, false, 1, 2 / 3)).toBe(1)
+  })
 })

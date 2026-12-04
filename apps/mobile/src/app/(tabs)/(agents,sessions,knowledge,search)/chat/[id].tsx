@@ -50,7 +50,9 @@ import { cardsShownInThread, workCardOut } from '@/lib/workDock'
 import { Attachments, ImageViewer } from '@/components/Attachments'
 import { ConnectGate } from '@/components/ConnectGate'
 import { Blobatar } from '@/components/Blobatar'
+import { AgentOverlay } from '@/components/AgentOverlay'
 import { ChatHeader, CHAT_HEADER_HEIGHT } from '@/components/ChatHeader'
+import { DM_HEADER_HEIGHT } from '@/components/DmIdentity'
 import { Composer, type ComposerProps } from '@/components/Composer'
 import { DiffSheet } from '@/components/DiffSheet'
 import { EdgeScrim } from '@/components/EdgeScrim'
@@ -213,7 +215,11 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // The overview as the page right of the thread: a swipe to the left or the Sessions button.
   // While it shows, the thread is out of sight as under a pushed screen.
   const [overviewOpen, setOverviewOpen] = useState(false)
-  const transcriptCovered = covered || overviewOpen
+  // A DM's agent overview, slid up over the chat from the header's face (`AgentOverlay`);
+  // the header's face and name follow the same progress.
+  const [agentOpen, setAgentOpen] = useState(false)
+  const agentProgress = useSharedValue(0)
+  const transcriptCovered = covered || overviewOpen || agentOpen
   // The footer is an overlay that sticks to the keyboard, and its measured height is
   // the list's bottom inset, so the newest message always rests just above the
   // composer: with the keyboard down, up, or mid-flight. The keyboard controller
@@ -236,12 +242,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // open chat again, so a run finishing in the chat he left is not settled as read.
   // Losing focus gives the selection up, unless the screen above already took it: from
   // the inbox no chat is open, so this one can show unread and a reconnect leaves it be.
-  // The project's overview over the thread gives the selection up the same way.
+  // The project's overview over the thread, and a DM's agent overview over the chat, give
+  // the selection up the same way.
   useFocusEffect(useCallback(() => {
-    if (chatId === undefined || overviewOpen) return
+    if (chatId === undefined || overviewOpen || agentOpen) return
     openChat(chatId)
     return () => leaveChat(chatId)
-  }, [chatId, overviewOpen, leaveChat, openChat]))
+  }, [chatId, overviewOpen, agentOpen, leaveChat, openChat]))
 
   // The reply and the quote are set from the transcript, so they live here. What is
   // typed and staged lives in `ChatComposer`, and all of it shares one stored draft.
@@ -670,7 +677,11 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     () => cardsOut !== null && cardsOut.chatId === chatId ? cardsShownInThread(openCardKeys, cardsOut.keys) : null,
     [cardsOut, chatId, openCardKeys],
   )
-  const headerFloor = insets.top + CHAT_HEADER_HEIGHT
+  // A DM's header is her face with her name on its chin, taller than the others' row.
+  const headerHeight = chat?.kind === 'dm' && roster[0] !== undefined ? DM_HEADER_HEIGHT : CHAT_HEADER_HEIGHT
+  // An agent deleted while her overview shows takes the overview with her.
+  if (agentOpen && headerHeight !== DM_HEADER_HEIGHT) setAgentOpen(false)
+  const headerFloor = insets.top + headerHeight
   // The card whose Request changes field is being written stands in the composer's place.
   // Only on the screen in front, which is where the field's keyboard is.
   const dockedId = useDockedWorkChanges()
@@ -870,7 +881,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       ? composerModelOf(dmAgent, dmOverride)
       : undefined
   const subtitle = pairTitle === undefined ? (connection === null ? lead : `${lead}, ${connection}`) : (connection ?? 'Between agents')
-  const topInset = insets.top + CHAT_HEADER_HEIGHT + spacing.lg
+  const topInset = headerFloor + spacing.lg
 
   const connected = status === 'live'
 
@@ -904,6 +915,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     >
     <View ref={screenRef} style={styles.screen}>
       <LandedMessageContext.Provider value={landedMessage}>
+      {/* Out of reach for a screen reader while her overview covers it; the header stays. */}
+      <View accessibilityElementsHidden={agentOpen} importantForAccessibility={agentOpen ? 'no-hide-descendants' : 'auto'} style={styles.fill}>
       <ThreadSwipeArea>
       <LiveTranscript
         chatId={chatId}
@@ -937,6 +950,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         {...(chat?.kind === 'dm' ? { arrival: { motion: arrivalMotion, still, followEnd: !showJump, flightId: fieldFlight?.id ?? 0 } } : {})}
       />
       </ThreadSwipeArea>
+      </View>
       </LandedMessageContext.Provider>
 
       <ChatHeader
@@ -947,7 +961,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         {...(isPair || singleChat || chat?.kind === 'side' || chat?.kind === 'dm' ? {} : { onAgents: () => setSheet('agents') })}
         {...(dmAgent === undefined ? {} : { dm: {
           agent: dmAgent,
-          onOverview: () => router.push({ pathname: '/agent/[chatId]', params: { chatId } }),
+          open: agentOpen,
+          progress: agentProgress,
+          onOverview: () => setAgentOpen(true),
+          onCloseOverview: () => setAgentOpen(false),
           onFiles: () => router.push({ pathname: '/files/[chatId]', params: { chatId } }),
         } })}
         {...(chat?.kind === 'dm' || projectThread || subagents.length === 0 ? {} : { onSubagents: () => setSheet('subagents'), subagentsRunning })}
@@ -968,7 +985,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         <Animated.View
           entering={glassRise}
           exiting={glassSink}
-          style={[styles.settledBanner, { top: insets.top + CHAT_HEADER_HEIGHT + spacing.xs }]}
+          style={[styles.settledBanner, { top: headerFloor + spacing.xs }]}
         >
           <GlassSurface fallbackStyle={styles.floatingFallback} radius={22} style={styles.settledPill}>
             <Text style={styles.settledText}>Settled</Text>
@@ -989,6 +1006,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
 
       <KeyboardFooter enabled={keyboardUp && !isPair} padded={false} sink={keyboardSink} style={styles.footer}>
       <View
+        accessibilityElementsHidden={agentOpen}
+        importantForAccessibility={agentOpen ? 'no-hide-descendants' : 'auto'}
         onLayout={(event) => {
           // A card in the composer's place overlays its own slot in the thread, so the list
           // keeps the composer's floor and nothing in it moves, there or on the way back.
@@ -1208,6 +1227,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       </KeyboardFooter>
       {fieldFlight === null || userBubbleTint === undefined ? null : (
         <SendFlightField flight={fieldFlight} key={fieldFlight.id} motion={arrivalMotion} tint={userBubbleTint} />
+      )}
+      {dmAgent === undefined ? null : (
+        <AgentOverlay agent={dmAgent} chatId={chatId} onOpenChange={setAgentOpen} open={agentOpen} progress={agentProgress} />
       )}
 
       {isPair || singleChat || chat?.kind === 'side' || chat?.kind === 'dm' ? null : <RuntimeSheet
@@ -2136,6 +2158,7 @@ const styles = StyleSheet.create({
   relayMarkerName: { flexShrink: 1 },
   relayColumn: { alignItems: 'center' },
   error: { color: colors.danger },
+  fill: { flex: 1 },
   footer: { position: 'absolute', right: 0, bottom: 0, left: 0 },
   // Hangs from the top of the pill row, so it rests above the pill or, without one, just
   // above the Session bar; full width only to centre the button, touches pass through.

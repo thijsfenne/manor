@@ -1,6 +1,7 @@
 import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
 import ArrowLeftRightIcon from '@hugeicons/core-free-icons/ArrowLeftRightIcon'
 import AtomicPowerIcon from '@hugeicons/core-free-icons/AtomicPowerIcon'
+import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon'
 import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02Icon'
 import CheckListIcon from '@hugeicons/core-free-icons/CheckListIcon'
 import Files01Icon from '@hugeicons/core-free-icons/Files01Icon'
@@ -10,11 +11,13 @@ import { isHomeRoom, knownAgentIds, type SessionsDot } from '@manor/client-runti
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import type { AgentConfig, DriverName, Project } from '@manor/contracts'
 import { StyleSheet, View } from 'react-native'
+import type { SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { AgentStack } from '@/components/AgentStack'
 import { AiBotHeadLookingIcon } from '@/components/customIcons'
 import { Blobatar } from '@/components/Blobatar'
+import { DM_BUTTON_TOP, DM_HEADER_HEIGHT, DmIdentity } from '@/components/DmIdentity'
 import { EdgeScrim, SCRIM_REACH } from '@/components/EdgeScrim'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassPressable } from '@/components/GlassPressable'
@@ -25,7 +28,7 @@ import { SessionsDotMark } from '@/components/SessionsDotMark'
 import { Text } from '@/components/Text'
 import { colors, fonts, spacing } from '@/theme'
 
-/** The control row's height under the status bar, which the transcript pads for. */
+/** The control row's height under the status bar, which the transcript pads for. A DM's is `DM_HEADER_HEIGHT`. */
 export const CHAT_HEADER_HEIGHT = 60
 
 interface ChatHeaderProps {
@@ -60,10 +63,18 @@ interface ChatHeaderProps {
   /** Settles an open Session, as the Mac's Settle; absent for a settled chat and anything that is not a Session. */
   onSettle?: () => void
   /**
-   * A DM's one persona. Her face, name and role sit in the middle and open her overview;
-   * her files sit on the right. Title, subtitle, role and driver are not drawn then.
+   * A DM's one persona. Her face and name sit in the middle and open her overview, which
+   * the chat slides up under them (`open`, with `progress` driving the slide); her files
+   * sit on the right. Title, subtitle, role and driver are not drawn then.
    */
-  dm?: { agent: AgentConfig; onOverview: () => void; onFiles: () => void }
+  dm?: {
+    agent: AgentConfig
+    open: boolean
+    progress: SharedValue<number>
+    onOverview: () => void
+    onCloseOverview: () => void
+    onFiles: () => void
+  }
 }
 
 /**
@@ -132,32 +143,24 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
     )
   }
 
-  // A DM is one persona (2026-11-19): her face, name and role in the middle open her
-  // overview, and her files sit on the right. The model stays on the composer's chip.
+  // A DM is one persona (2026-12-04): her face large in the middle with her name on a
+  // glass pill over its chin, back on the left and her files on the right, both centred
+  // on the face. The face opens her overview, which slides up under it, so while that
+  // shows the face stays and back closes the overview. The model stays on the composer's chip.
   if (dm !== undefined) {
     const { agent } = dm
     return (
       <View pointerEvents="box-none" style={styles.host}>
-        <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} />
-        <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
-          <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={onBack} />
-          <View pointerEvents="box-none" style={styles.centre}>
-            <GlassPressable
-              accessibilityLabel={agent.role === '' ? `${agent.name}, overview` : `${agent.name}, ${agent.role}, overview`}
-              fallbackStyle={styles.floatingFallback}
-              hitSlop={6}
-              onPress={dm.onOverview}
-              radius={22}
-              style={styles.pill}
-            >
-              <View style={styles.agentPill}>
-                <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} finish={agent.avatarFinish} tone={agent.avatarTone} size={28} src={agent.avatar} />
-                <Text numberOfLines={1} style={styles.pillName}>{agent.name}</Text>
-                {agent.role === '' ? null : <Text numberOfLines={1} style={styles.pillRole}>{agent.role}</Text>}
-              </View>
-            </GlassPressable>
+        {/* Twice the reach: text passing under the face and the name's pill must not stay readable. */}
+        <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + 2 * SCRIM_REACH} />
+        <View pointerEvents="box-none" style={[styles.dm, { marginTop: insets.top }]}>
+          <DmIdentity agent={agent} open={dm.open} progress={dm.progress} {...(dm.open ? {} : { onPress: dm.onOverview })} />
+          <View pointerEvents="box-none" style={styles.dmButtons}>
+            {dm.open
+              ? <GlassIconButton accessibilityLabel="Close overview" icon={Cancel01Icon} onPress={dm.onCloseOverview} />
+              : <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={onBack} />}
+            <GlassIconButton accessibilityLabel="Library" icon={Files01Icon} onPress={dm.onFiles} />
           </View>
-          <GlassIconButton accessibilityLabel="Library" icon={Files01Icon} onPress={dm.onFiles} />
         </View>
       </View>
     )
@@ -245,7 +248,6 @@ const styles = StyleSheet.create({
   centre: { flex: 1, minWidth: 0, alignItems: 'center' },
   projectPill: { height: 44, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.lg },
   pillName: { flexShrink: 1, color: colors.text, fontFamily: fonts.sansMedium, fontSize: 16, letterSpacing: -0.2 },
-  // Name and role as two elements, the role muted: the design system joins no labels with a dot.
-  agentPill: { height: 44, maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.sm, paddingRight: spacing.lg },
-  pillRole: { flexShrink: 2, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, letterSpacing: -0.2 },
+  dm: { height: DM_HEADER_HEIGHT },
+  dmButtons: { position: 'absolute', top: DM_BUTTON_TOP, right: 0, left: 0, flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.lg },
 })

@@ -1,4 +1,4 @@
-import { GlassContainer, GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable, type GlassColorScheme, type GlassContainerProps, type GlassStyle } from 'expo-glass-effect'
+import { GlassContainer, GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable, type GlassColorScheme, type GlassContainerProps, type GlassEffectStyleConfig, type GlassStyle } from 'expo-glass-effect'
 import type { ReactNode } from 'react'
 import { Platform, StyleSheet, View, type ColorValue, type StyleProp, type ViewProps, type ViewStyle } from 'react-native'
 
@@ -27,7 +27,8 @@ interface GlassSurfaceProps extends Omit<ViewProps, 'style'> {
   style?: StyleProp<ViewStyle>
   /** The material's own radius; native glass needs this to draw its rim correctly. */
   radius: number
-  glassStyle?: GlassStyle
+  /** A config with `animate` lets the material itself melt away to `none` and back, which an opacity cannot do. */
+  glassStyle?: GlassStyle | GlassEffectStyleConfig
   tintColor?: string
   interactive?: boolean
   /** Flat fallback fill used when the native material is unavailable. */
