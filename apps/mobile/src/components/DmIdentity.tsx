@@ -8,9 +8,9 @@ import { Text } from '@/components/Text'
 import { colors, fonts } from '@/theme'
 
 /** The face at the top of a DM and of her overview. */
-const FACE = 64
+const FACE = 80
 /** The name's line rides up over the face's chin by this much. */
-const CHIN = 14
+const CHIN = 18
 const PILL_HEIGHT = 30
 const PILL_PAD = 12
 /** How far the name sinks once its pill has gone, clear of the face. */
