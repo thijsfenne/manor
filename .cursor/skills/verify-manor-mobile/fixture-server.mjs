@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { CONTEXT_CLEARED_NOTE, ServerMessageSchema, chatCommandOf } from '../../../packages/contracts/src/index.ts'
+import { AVATAR_FINISHES, CONTEXT_CLEARED_NOTE, ServerMessageSchema, chatCommandOf } from '../../../packages/contracts/src/index.ts'
 import { WebSocketServer } from 'ws'
 
 /**
@@ -1490,13 +1490,15 @@ const listings = new Map([
 //          settled Sessions with 560 full result cards in the directory, a Session of about
 //          4,000 events (`Lange sessie`), 8,000 older events in Smith's DM and 2,000 in the
 //          Manor thread, each shaped like real turns (tool calls, diffs, usage).
+//   faces  the same house plus one agent per face shape in each finish (45 rows in the Agents
+//          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
 // Record ids never change, so transcripts, reactions and handles keep working. Everything
 // is applied in place to the data built above, before the server starts, and what it sends
 // still passes `ServerMessageSchema.parse` in `send()`.
 // ───────────────────────────────────────────────────────────────────────────────────────
 const DATA_VARIANT = process.env.MANOR_MOBILE_VERIFY_DATA ?? ''
-if (!['', 'worst', 'empty', 'large'].includes(DATA_VARIANT)) {
-  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty" or "large", not "${DATA_VARIANT}".`)
+if (!['', 'worst', 'empty', 'large', 'faces'].includes(DATA_VARIANT)) {
+  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large" or "faces", not "${DATA_VARIANT}".`)
   process.exit(1)
 }
 
@@ -1831,6 +1833,20 @@ function applyLargeData() {
   }
 }
 
+/** One agent per face shape in each finish, the triangle and the fur first, after the house's own agents. */
+function applyFacesData() {
+  // Plain Node cannot load the shape catalogue (the face library imports without extensions), so the ids are repeated here.
+  const shapes = ['triangle', 'round', 'organic', 'boxy', 'capsule', 'nub', 'cloud', 'droplet', 'hexagon', 'sun', 'clover', 'flower', 'star', 'heart', 'ghost']
+  const smith = roster.agents.find((agent) => agent.id === 'agent-smith')
+  for (const finish of ['fluffy', ...AVATAR_FINISHES.filter((each) => each !== 'fluffy')]) {
+    for (const shape of shapes) {
+      const name = `${shape[0].toUpperCase()}${shape.slice(1)} ${finish}`
+      roster.agents.push({ ...smith, id: `agent-face-${finish}-${shape}`, name, role: 'Face', description: name, color: '#EBD03B', avatarShape: shape, avatarFinish: finish, avatarTone: 0.9 })
+    }
+  }
+}
+
+if (DATA_VARIANT === 'faces') applyFacesData()
 if (DATA_VARIANT === 'worst') applyWorstData()
 if (DATA_VARIANT === 'empty') applyEmptyData()
 if (DATA_VARIANT === 'large') applyLargeData()

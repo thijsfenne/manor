@@ -377,7 +377,7 @@
 
 /*
  * A finish's layers that read a custom property through `style`: the lit lip under a
- * shaded eye, and the fur's crease, hairs, shade and head beneath its light.
+ * shaded eye, and the fur's hairs, shade and head beneath its light.
  */
 .mo-eye path[style],
 .mo-fur [style] {

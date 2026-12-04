@@ -12,11 +12,12 @@ const hexes = (markup: string) => new Set(markup.match(/#[0-9a-f]{6}\b/gi))
 describe('the clay finish', () => {
   it('keeps the flat default output fixed', () => {
     // FNV-1a over fifty default faces, retaken when white, grey, muted and dusk joined the tone bands
-    // and moved some seeded tones, and again when the triangle was redrawn and its eyes sized. A change
-    // to the layout ranges or to a silhouette moves it; a change to a finish must not.
+    // and moved some seeded tones, when the triangle was redrawn and its eyes sized, and when its eyes
+    // were seated high in it. A change to the layout ranges or to a silhouette moves it; a change
+    // to a finish must not.
     let hash = 2166136261
     for (let i = 0; i < 50; i++) for (const c of blobatar(`p${i}`, { size: 24 })) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0
-    expect(hash.toString(16)).toBe('6307bc29')
+    expect(hash.toString(16)).toBe('9b6b0e31')
     expect(blobatar('Wren', { shading: undefined, idPrefix: 'x' })).toBe(blobatar('Wren'))
   })
 
@@ -137,13 +138,23 @@ describe('the fluffy finish', () => {
     const small = blobatar('Wren', { shading: 'fluffy', size: FUR.small })
     const middle = blobatar('Wren', { shading: 'fluffy', size: FUR.mid })
     const large = blobatar('Wren', { shading: 'fluffy', size: 88 })
-    expect([passes(small), passes(middle), passes(large)]).toEqual([FUR.fringeSmall.length, 3, FUR.fringe.length])
+    expect([passes(small), passes(middle), passes(large)]).toEqual([FUR.fringeSmall.length, FUR.fringe.length - 1, FUR.fringe.length])
     expect(small).not.toContain('<image')
     expect(large).toContain(`href="${PILE}"`)
+    // A small face is the feathered edge alone: whole strokes, no fibres.
+    expect(small).not.toContain('stroke-dasharray')
+    expect(large.match(/stroke-dasharray/g)?.length).toBe(FUR.fringe.filter((pass) => pass.dash.length > 0).length)
     // Every pass repeats the head's own parts, so the busy morph can reshape it with them.
     const cloud = blobatar('Wren', { shading: 'fluffy', size: 88, shape: 'cloud' })
     const parts = cloud.slice(cloud.indexOf('<clipPath'), cloud.indexOf('</clipPath>')).match(/<(path|circle)/g)?.length
     for (const pass of cloud.match(/<g data-fringe="".*?<\/g>/g) ?? []) expect(pass.match(/<(path|circle)/g)?.length).toBe(parts)
+  })
+
+  it('draws each eye as plain ink, with nothing round it', () => {
+    const face = blobatar('Wren', { shading: 'fluffy', size: 88, idPrefix: 'e' })
+    const eyes = face.slice(face.lastIndexOf('<g fill='))
+    expect(eyes.match(/<path/g)?.length).toBe(2)
+    expect(eyes).not.toMatch(/url\(|stroke|opacity/)
   })
 
   it('keeps an animated face free of its colours, which follow the pose', () => {

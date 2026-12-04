@@ -285,7 +285,7 @@ interface Face {
   finish: AvatarFinish
   /** The fur's colours, on a fluffy face with a head colour; every fur layer reads them. */
   fur: FurTones | undefined
-  /** Whether the eyes wear their finish's sheen: dark ink on a clay or fluffy face past its small size. */
+  /** Whether the eyes wear clay's sheen: dark ink on a clay face past its small size. A fluffy eye is plain ink. */
   sheen: boolean
   pose: Pose
   /** Seeded timings, in milliseconds and box units, straight from the library. */
@@ -348,8 +348,8 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
   }
   const head = vars['--mo-head'] ?? bodyFill
   const fur = finish === 'fluffy' && head !== undefined ? furTones(head) : undefined
-  // The finish's own small size, under which its eyes are plain; a flat face has no sheen.
-  const shaded = finish === 'clay' ? size > CLAY.small : finish === 'fluffy' && size > FUR.small
+  // Under clay's small size its eyes are plain; a flat or fluffy face has no sheen at any size.
+  const shaded = finish === 'clay' && size > CLAY.small
   return {
     size,
     // The custom properties carry a tinting pose's colours; the markup keeps the resting pair.
@@ -654,42 +654,19 @@ function Eyes({ face }: { face: Face }) {
 /**
  * One eye as her finish draws it, inside whatever layer moves the eye, so every layer
  * of it poses and blinks with the eye. `fill` is the ink, absent where a group around
- * it carries the ink. A fluffy eye past `FUR.small` is a bead pressed into the pile:
- * the crease above it and the lit lip under it are the eye itself, moved.
+ * it carries the ink. Only a clay eye wears anything over its ink.
  */
 function EyeInk({ d, face, fill }: { d: string; face: Face; fill?: string | undefined }) {
-  const fur = face.fur !== undefined && !furPlan(face.size).small ? face.fur : undefined
-  const { crease, lip } = FUR.eye
   return (
     <>
-      {fur ? (
-        <>
-          <Path d={d} fill="none" opacity={crease.opacity} stroke={fur.deep} strokeWidth={crease.width} transform={`translate(${crease.dx} ${crease.dy})`} />
-          <Path d={d} fill={fur.tip} opacity={lip.opacity} stroke={fur.tip} strokeWidth={lip.width} transform={`translate(${lip.dx} ${lip.dy})`} />
-        </>
-      ) : null}
       <Path d={d} {...(fill === undefined ? {} : { fill })} />
-      {face.sheen ? <Sheen d={d} finish={face.finish} /> : null}
+      {face.sheen ? <Sheen d={d} /> : null}
     </>
   )
 }
 
-/**
- * The soft sheen inside a dark eye, in the box of whatever it fills: the web's
- * `CLAY.sheen`, or on a fluffy face the narrow glow of `FUR.eye.sheen`.
- */
-function SheenGlow({ id, finish }: { id: string; finish: AvatarFinish }) {
-  if (finish === 'fluffy') {
-    // Stated as an ellipse in box fractions: the native side applies a gradient transform
-    // after it has resolved the box, so the web's translate and scale would move it off the eye.
-    const sheen = FUR.eye.sheen
-    return (
-      <RadialGradient cx={sheen.cx} cy={sheen.cy} id={id} rx={sheen.rx} ry={sheen.ry}>
-        <Stop offset={0} stopColor="white" stopOpacity={sheen.opacity} />
-        <Stop offset={1} stopColor="white" stopOpacity={0} />
-      </RadialGradient>
-    )
-  }
+/** The soft sheen inside a dark clay eye, in the box of whatever it fills: the web's `CLAY.sheen`. */
+function SheenGlow({ id }: { id: string }) {
   const { sheen } = CLAY
   return (
     <RadialGradient cx={sheen.cx} cy={sheen.cy} id={id} r={sheen.r}>
@@ -699,12 +676,12 @@ function SheenGlow({ id, finish }: { id: string; finish: AvatarFinish }) {
   )
 }
 
-function Sheen({ d, finish }: { d: string; finish: AvatarFinish }) {
+function Sheen({ d }: { d: string }) {
   const id = useId().replace(/[^\w-]/g, '')
   return (
     <>
       <Defs>
-        <SheenGlow finish={finish} id={id} />
+        <SheenGlow id={id} />
       </Defs>
       <Path d={d} fill={`url(#${id})`} />
     </>
@@ -793,8 +770,9 @@ function Shapes({ face, morph }: { face: Face; morph: Morph | undefined }) {
  * in the same order: the fringe, the flat fill, then inside one clip of all the head's
  * parts the light, the inner shade, the rim and the pile.
  *
- * The fringe is the head's own parts stroked with a dash under the fill, so a working
- * face morphs every pass with the outline, and the clip follows the way clay's does.
+ * The fringe is the head's own parts stroked under the fill, whole to feather the edge
+ * and dashed into fibres, so a working face morphs every pass with the outline, and the
+ * clip follows the way clay's does.
  * The inner shade is clay's stepped one, with no blur. `furPlan` sheds detail on a list
  * face: a mid face drops the loosest pass and takes fewer steps, and a small one is the
  * coarse fringe, the fill and the light alone.
@@ -847,7 +825,7 @@ function FurBody({ face, fur, morph }: { face: Face; fur: FurTones; morph: Morph
           fill="none"
           key={pass.width}
           stroke={fur.hair}
-          strokeDasharray={pass.dash}
+          {...(pass.dash.length === 0 ? {} : { strokeDasharray: pass.dash })}
           strokeOpacity={pass.opacity}
           strokeWidth={pass.width}
           {...(pass.comb === 0 ? {} : { transform: `translate(${comb.dx * pass.comb} ${comb.dy * pass.comb})` })}
@@ -1073,28 +1051,15 @@ function WorkEye({ face, size, side, core, step, stage, clock }: {
 }) {
   const id = useId().replace(/[^\w-]/g, '')
   const box = useAnimatedProps(() => eyeBoxAt(stage.get(), side, clock.get()))
-  // A fluffy eye keeps its crease and lip at work: the same rect, moved as `EyeInk` moves the path.
-  const fur = face.fur !== undefined && !furPlan(face.size).small ? face.fur : undefined
-  const { crease, lip } = FUR.eye
   return (
     <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
       <Defs>
         <ClipPath id={`${id}c`}>
           <MorphPath step={step} steps={core} />
         </ClipPath>
-        {face.sheen ? <SheenGlow finish={face.finish} id={`${id}s`} /> : null}
+        {face.sheen ? <SheenGlow id={`${id}s`} /> : null}
       </Defs>
       <G clipPath={`url(#${id}c)`} {...(face.eyeFill === undefined ? {} : { fill: face.eyeFill })}>
-        {fur ? (
-          <>
-            <G transform={`translate(${crease.dx} ${crease.dy})`}>
-              <AnimatedRect animatedProps={box} fill="none" opacity={crease.opacity} stroke={fur.deep} strokeWidth={crease.width} />
-            </G>
-            <G transform={`translate(${lip.dx} ${lip.dy})`}>
-              <AnimatedRect animatedProps={box} fill={fur.tip} opacity={lip.opacity} stroke={fur.tip} strokeWidth={lip.width} />
-            </G>
-          </>
-        ) : null}
         <AnimatedRect animatedProps={box} />
         {face.sheen ? <AnimatedRect animatedProps={box} fill={`url(#${id}s)`} /> : null}
       </G>

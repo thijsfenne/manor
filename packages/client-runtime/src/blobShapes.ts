@@ -29,19 +29,25 @@ export const WORKING_GAZE = { 'gaze.x': 0.05, 'gaze.y': 0 } as const
  * Identity still comes from the name, chosen silhouette and accent colour. These
  * pins only keep the body and eyes in the same compact visual family on web and
  * native instead of letting the name randomise their proportions too.
+ *
+ * The eyes are a matched pair of upright ovals: the same size, level with each other
+ * (`eye.dy`) and neither one leaning (`eye.lean`, `eye.lean2`). At rest they look
+ * straight ahead (`gaze.x`), so the pair sits on the middle of every silhouette.
  */
 export const BLOB_FACE_TRAITS = {
   'body.r': 0.999,
   'body.ratio': 0.999,
   'body.n': 0.632,
   'eye.rx': 0.999,
-  'eye.ratio': 0.65,
+  'eye.ratio': 0,
   'eye.scale': 0.5,
   'eye.stretch': 0.5,
   'eye.n': 0,
   'eye.gap': 0,
-  'eye.lean': 0.487,
-  'gaze.x': 0.999,
+  'eye.dy': 0.5,
+  'eye.lean': 0.5,
+  'eye.lean2': 0.5,
+  'gaze.x': 0.5,
   'gaze.y': 0,
 } as const
 

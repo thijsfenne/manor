@@ -29,6 +29,12 @@ export interface Body {
   sides?: number; round?: number;
 }
 export interface Ellipse { cx: number; cy: number; rx: number; ry: number }
+/**
+ * The region a silhouette gives its eyes. `seated` holds the pair at the height of its
+ * centre, with no gaze up or down and no lift, for a silhouette with one right height
+ * for them. They still glance sideways.
+ */
+export interface Face extends Ellipse { seated?: boolean }
 export interface Deco {
   petals: { cx: number; cy: number; r: number }[];
   /** Extra outlines unioned with the core body, already traced. */
@@ -46,7 +52,7 @@ export interface Shape {
    * which is what every silhouette that is convex around its own centre wants,
    * and half the roster is.
    */
-  face?(b: Body): Ellipse;
+  face?(b: Body): Face;
   decorate?(t: Traits, b: Body, out: Deco): void;
   /**
    * The core path. Omitted, `superellipse` — free to default to, because the
@@ -169,7 +175,8 @@ const DRAWN = 0.92 / BODY;
  * A triangle with two straight flanks and a flat base, its three corners eased in
  * early and then turned tightly, the way a squircle corner is, so the points stay
  * pointy without a hard edge. It reads as a triangle at a small size and stays
- * friendly. The eyes sit just below the middle.
+ * friendly. The eyes are seated four tenths of the way down from the apex, where it
+ * is wide enough to hold them.
  *
  * The eyes are sized from the body, so the body here is larger than the outline,
  * which is drawn at `DRAWN` of it: the eyes come out slightly smaller than the round
@@ -183,7 +190,7 @@ const DRAWN = 0.92 / BODY;
  */
 export const triangle: Shape = {
   name: "triangle", core: BODY,
-  face: b => ({ cx: b.cx, cy: b.cy + b.ry * 0.38, rx: b.rx * 0.9, ry: b.ry * 0.85 }),
+  face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.16, rx: b.rx * 0.9, ry: b.ry * 0.6, seated: true }),
   path: ({ cx, cy, rx: wide, ry: tall }) => {
     const [rx, ry] = [wide * DRAWN, tall * DRAWN];
     const [half, base] = [46.58, 32.82];

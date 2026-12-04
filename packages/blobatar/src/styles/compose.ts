@@ -12,13 +12,13 @@ import { superellipse } from "../shape";
 import { fur, furTones } from "../fur";
 import { CLAY, clay, clayTones, paint, sheenInk, type Finish } from "../shading";
 import type { Traits } from "../traits";
-import type { Body, Deco, Ellipse, Shape } from "./shapes";
+import type { Body, Deco, Ellipse, Face, Shape } from "./shapes";
 
 export interface Eye {
   cx: number; cy: number; rx: number; ry: number; n: number; rot: number;
 }
 
-export type Fit = (t: Traits, b: Body, face: Ellipse) => Eye[];
+export type Fit = (t: Traits, b: Body, face: Face) => Eye[];
 
 /**
  * Fits the eye cluster against the silhouette's face region on both axes. The eyes
@@ -36,15 +36,17 @@ export const faceFit: Fit = (t, b, face) => {
   const tall = er0 * ratio * Math.max(1, scale * stretch);
   const gap0 = wide + rx * 0.03 + clearance;
 
+  // A seated pair keeps the height of its face's centre: no gaze up or down, and no lift below.
+  const free = face.seated ? 0 : 1;
   const gx = t.jitter("gaze.x", 0.09) * face.rx;
-  const gaze = t.num("gaze.y", -0.2, 0.08) * face.ry;
+  const gaze = t.num("gaze.y", -0.2, 0.08) * face.ry * free;
   const dy = t.jitter("eye.dy", 0.04) * face.ry;
   const reach = Math.hypot(wide, tall);
   const across = (Math.abs(gx) + gap0 + reach) / face.rx;
   // About half the seeds carry their eyes higher, by up to 0.18 of the face; the
   // rest keep them where the gaze puts them. The lift spends only the headroom the
   // face has left, so a lifted pair never shrinks to fit.
-  const lift = Math.max(0, t.num("eye.lift", -0.18, 0.18)) * face.ry;
+  const lift = Math.max(0, t.num("eye.lift", -0.18, 0.18)) * face.ry * free;
   const room = face.ry * Math.sqrt(Math.max(0, 0.81 - across * across)) - Math.abs(dy) - reach;
   const gy = Math.min(gaze, Math.max(gaze - lift, -room));
   // Fitted from the unlifted gaze, so the lift never changes the eyes' size either way.
@@ -139,6 +141,7 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
       l.extra.map(d => `<path d="${d}"/>`).join("") +
       `<path d="${outline}"/>`;
     const sheen = !!p.eye && sheenInk(p.eye);
+    const plain = (e: Eye) => [`<path d="${superellipse(e)}"/>`];
     // A still face is painted from the palette it wears. An animated one reads its
     // colours from the custom properties, and keeps only what may not move with them.
     const dressed = finish?.kind === "fluffy" ? fluffy(finish) : finish && clayed(finish);
@@ -160,15 +163,15 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
     function fluffy(finish: Finish) {
       const tones = furTones(p.head!);
       const done = fur({ id: finish.id, size: finish.size, flags: tones, ...(mo ? {} : { tones }) }, shapes);
-      // Marked so the stylesheet can ease the fur's own colours with the head's.
-      return { ...done, eye: (e: Eye) => done.eye(e, sheen), cls: ` class="mo-fur"` };
+      // Marked so the stylesheet can ease the fur's own colours with the head's. The eyes are plain ink.
+      return { ...done, eye: plain, cls: ` class="mo-fur"` };
     }
     // The finish's eye layers ride inside the eye's own group, so they pose and travel
     // with it. There they are one child with the eye: the stylesheet blinks each child
     // of an eye about its own centre, and a layer blinking apart from its eye leaves a
     // sliver on a closed one.
     const eye = (e: Eye, i: number) => {
-      const layers = dressed ? dressed.eye(e) : [`<path d="${superellipse(e)}"/>`];
+      const layers = (dressed ? dressed.eye : plain)(e);
       const path = mo && layers.length > 1 ? `<g>${layers.join("")}</g>` : layers.join("");
       return mo
         ? `<g class="mo-eye" style="--mo-wrap:${i ? 1 : -1};--mo-lean:${r2(e.rot)};transform-origin:${r2(e.cx)}px ${r2(e.cy)}px">${path}</g>`

@@ -390,7 +390,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   holding.get(host)?.()
 
   // Each eye is one shape, drawn up to three times under the clay finish (a lit lip a little
-  // lower, the eye, a sheen) and up to four in fur, which adds a crease above.
+  // lower, the eye, a sheen). A flat or fluffy eye is the one path.
   const pairs = [...drawn.querySelectorAll<SVGGElement>('.mo-eye')].map((eye) => {
     const paths = [...eye.querySelectorAll<SVGPathElement>('path')]
     return { paths, main: paths.find((path) => !path.hasAttribute('fill') && !path.hasAttribute('style')) ?? paths[0] }

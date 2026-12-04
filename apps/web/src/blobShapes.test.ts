@@ -2,7 +2,7 @@ import { _layout, blobatar } from '@manor/blobatar'
 import { inside } from '@manor/client-runtime/busy-face'
 import { outlinePoints } from '@manor/client-runtime/face-gesture'
 import { describe, expect, it } from 'vitest'
-import { BLOB_FACE_TRAITS, BLOB_SHAPES, blobShapeOf } from './blobShapes'
+import { BLOB_FACE_TRAITS, BLOB_SHAPES, WORKING_GAZE, blobShapeOf } from './blobShapes'
 
 /** What the library actually built at this trait position. */
 const shapeAt = (trait: number) => _layout('any name', { traits: { shape: trait } }).shape
@@ -16,23 +16,49 @@ describe('blobatar shapes', () => {
       'body.ratio': 0.999,
       'body.n': 0.632,
       'eye.rx': 0.999,
-      'eye.ratio': 0.65,
+      'eye.ratio': 0,
       'eye.scale': 0.5,
       'eye.stretch': 0.5,
       'eye.n': 0,
       'eye.gap': 0,
-      'eye.lean': 0.487,
-      'gaze.x': 0.999,
+      'eye.dy': 0.5,
+      'eye.lean': 0.5,
+      'eye.lean2': 0.5,
+      'gaze.x': 0.5,
       'gaze.y': 0,
     })
   })
 
-  it('keeps the resting eyes the same size', () => {
-    for (const name of ['Jeeves', 'Smith', 'Wren']) {
-      const [left, right] = _layout(name, { traits: BLOB_FACE_TRAITS }).eyes
+  it('rests the eyes as a level, matched pair of upright ovals on the middle of every silhouette', () => {
+    for (const shape of BLOB_SHAPES) {
+      for (const name of ['Jeeves', 'Smith', 'Wren']) {
+        const { face, eyes: [left, right] } = _layout(name, { traits: BLOB_FACE_TRAITS, shape: shape.id })
+        const at = `${shape.id} on ${name}`
 
-      expect(right?.rx).toBeCloseTo(left?.rx ?? 0)
-      expect(right?.ry).toBeCloseTo(left?.ry ?? 0)
+        expect(((left?.cx ?? 0) + (right?.cx ?? 0)) / 2, at).toBeCloseTo(face.cx)
+        expect(right?.cy, at).toBe(left?.cy)
+        expect(right?.rx, at).toBeCloseTo(left?.rx ?? 0)
+        expect(right?.ry, at).toBeCloseTo(left?.ry ?? 0)
+        expect([left?.rot, right?.rot], at).toEqual([0, 0])
+        expect((left?.ry ?? 0) / (left?.rx ?? 1), at).toBeCloseTo(1.55)
+      }
+    }
+  })
+
+  it('seats the eyes of a triangle on its axis, four tenths down from the apex', () => {
+    for (const name of ['Jeeves', 'Smith', 'Wren']) {
+      const { body, eyes: [left, right] } = _layout(name, { traits: BLOB_FACE_TRAITS, shape: 'triangle' })
+      // Where the drawn outline starts and ends, measured off its path.
+      const ys = outlinePoints([blobatar(name, { traits: BLOB_FACE_TRAITS, shape: 'triangle' }).match(/<path d="([^"]+)"/)?.[1] ?? ''], []).map(([, y]) => y)
+      const [top, bottom] = [Math.min(...ys), Math.max(...ys)]
+
+      expect(((left?.cx ?? 0) + (right?.cx ?? 0)) / 2).toBeCloseTo(body.cx)
+      expect(((left?.cy ?? 0) - top) / (bottom - top)).toBeCloseTo(0.4, 1)
+
+      // Still and working, the pair glances aside from that seat without leaving its height.
+      const glance = _layout(name, { traits: { ...BLOB_FACE_TRAITS, ...WORKING_GAZE }, shape: 'triangle' }).eyes
+      expect(((glance[0]?.cx ?? 0) + (glance[1]?.cx ?? 0)) / 2).toBeLessThan(body.cx - 1)
+      expect(glance[0]?.cy).toBeCloseTo(left?.cy ?? 0)
     }
   })
 
