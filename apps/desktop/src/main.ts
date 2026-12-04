@@ -44,7 +44,7 @@ import { allowsBrowserPagePermission, allowsRendererPermission } from './permiss
 import { loadRenderer } from './rendererLoad'
 import { listLocalServers } from './localServers'
 import { DEFAULT_RENDERER_URL, isAllowedRendererNavigation, resolveRendererUrl } from './rendererUrl'
-import { bundledServerEntry, manorAnswers, startBundledServer, waitForManor } from './bundledServer'
+import { bundledServerEntry, serverElsewhere, startBundledServer, waitForManor } from './bundledServer'
 import { createQuitGuard, readWorking } from './quitGuard'
 import { EmbeddedDriver, embeddedDriverPath } from './embeddedDriver'
 import { registerPermissionsIpc } from './systemPermissions'
@@ -219,17 +219,17 @@ app.on('web-contents-created', (_event, contents) => {
 })
 
 /**
- * Makes sure there is a server to show. Told where one is, or finding one on the
- * usual port (a checkout, a LaunchAgent), the app is only its window. Otherwise it
- * starts the copy it carries and stops it again on quit. False when that failed and
- * the app is on its way out.
+ * Makes sure there is a server to show. Told where one is, finding one on the usual
+ * port (a checkout, a LaunchAgent), or with the stable LaunchAgent loaded but not
+ * listening yet, the app is only its window. Otherwise it starts the copy it carries
+ * and stops it again on quit. False when that failed and the app is on its way out.
  */
 async function ensureServer(): Promise<boolean> {
   // `MANOR_DESKTOP_SERVER=bundled` starts the app's own copy even beside a running
   // server, on another port: a second, separate Manor, which is also how the
   // packaged app is tested on a Mac that already runs one.
   const own = process.env.MANOR_DESKTOP_SERVER === 'bundled'
-  if (!own && (process.env.MANOR_DESKTOP_URL !== undefined || await manorAnswers(DEFAULT_RENDERER_URL))) return true
+  if (!own && await serverElsewhere({ origin: DEFAULT_RENDERER_URL, told: process.env.MANOR_DESKTOP_URL !== undefined })) return true
   const entry = bundledServerEntry(process.resourcesPath)
   // A build without the bundle (`pnpm dev`) keeps waiting for a server somebody starts.
   if (entry === null) return true

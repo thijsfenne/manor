@@ -46,6 +46,36 @@ export async function waitForManor(origin: string, timeoutMs: number, fetchFn: t
   }
 }
 
+/**
+ * Whether launchd holds the stable LaunchAgent (`install-stable-agent.sh`). Loaded is
+ * the signal, not running: at login launchd loads the job at once but can hold its
+ * first spawn for minutes, and `pnpm stable:stop` unloads it while its plist stays.
+ */
+type RunLaunchctl = (command: string, args: string[], options: { timeout: number }, done: (error: Error | null) => void) => unknown
+
+export function stableAgentLoaded(run: RunLaunchctl = execFile): Promise<boolean> {
+  return new Promise((resolve) => {
+    run('/bin/launchctl', ['print', `gui/${os.userInfo().uid}/com.thijsfenne.manor`], { timeout: 2_000 }, (error) => resolve(error === null))
+  })
+}
+
+/**
+ * Whether the app should be a window on a server it does not start: one it was told
+ * about, one that already answers, or the stable LaunchAgent's. At login the app can
+ * open before that agent's server listens. Starting its own copy then takes the
+ * database, leaves the agent failing in its KeepAlive loop, and runs without the
+ * checkout's `.env`; the window's own wait screen opens the app once the agent answers.
+ */
+export async function serverElsewhere(options: {
+  origin: string
+  told: boolean
+  answers?: (origin: string) => Promise<boolean>
+  agentLoaded?: () => Promise<boolean>
+}): Promise<boolean> {
+  if (options.told || await (options.answers ?? manorAnswers)(options.origin)) return true
+  return (options.agentLoaded ?? stableAgentLoaded)()
+}
+
 type RunShell =(shell: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string>
 
 const runShell: RunShell = (shell, args, env) => new Promise((resolve, reject) => {

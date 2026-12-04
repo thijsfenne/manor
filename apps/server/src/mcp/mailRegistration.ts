@@ -1,6 +1,7 @@
 import type { McpServerConfig, McpServerDraft } from '@manor/contracts'
 import type { Store } from '../store.js'
 import { probeMcpServer } from './probe.js'
+import { NODE_RUNTIME_ENV_KEY } from './browserAttachment.js'
 import { mailMcpDraft } from './mailAttachment.js'
 
 /**
@@ -40,7 +41,10 @@ export function derivedRowDraft(existing: McpServerConfig, derived: McpServerDra
   return {
     ...derived,
     id: existing.id,
-    envKeys: [...new Set([...derived.envKeys, ...existing.envKeys])],
+    // The runtime key belongs to the runtime that derived the row, never to the user. Kept
+    // from a row the desktop app's own server derived, it made a checkout server's probe
+    // fail on a key it does not have, so the row stayed on the app's binary (2026-12-04).
+    envKeys: [...new Set([...derived.envKeys, ...existing.envKeys.filter((key) => key !== NODE_RUNTIME_ENV_KEY)])],
   }
 }
 

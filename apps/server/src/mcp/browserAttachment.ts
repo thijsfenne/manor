@@ -18,8 +18,9 @@ export const BUILT_IN_BROWSER_MCP_NAME = 'browser'
  * Node only while `ELECTRON_RUN_AS_NODE` is set; without it the connector would open
  * a second app window instead of serving. Run by a plain Node it is nothing.
  */
+export const NODE_RUNTIME_ENV_KEY = 'ELECTRON_RUN_AS_NODE'
 export const nodeRuntimeEnvKeys = (env: NodeJS.ProcessEnv = process.env): string[] =>
-  env['ELECTRON_RUN_AS_NODE'] === '1' ? ['ELECTRON_RUN_AS_NODE'] : []
+  env[NODE_RUNTIME_ENV_KEY] === '1' ? [NODE_RUNTIME_ENV_KEY] : []
 
 /** Keep only Node preload flags needed to execute the TypeScript MCP entrypoint. */
 export function inheritedLoaderArgs(execArgv: readonly string[]): string[] {

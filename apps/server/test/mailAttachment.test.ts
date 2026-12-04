@@ -36,6 +36,22 @@ describe('derivedRowDraft', () => {
       'MANOR_MAIL_IMAP_HOST',
     ])
   })
+
+  it('drops the desktop runtime key when a plain Node server re-derives the row', () => {
+    const derived = remindersMcpDraft({ execPath: '/usr/bin/node', execArgv: [], entryPath: '/tmp/remindersMcp.ts' })
+    const fromApp = {
+      ...derived,
+      id: 'mcp_1',
+      command: '/Applications/Manor.app/Contents/MacOS/Manor',
+      tools: ['list_reminders'],
+      readOnlyTools: [],
+      schemaChars: 1,
+      envKeys: [...derived.envKeys, 'ELECTRON_RUN_AS_NODE'],
+    }
+    expect(derivedRowDraft(fromApp, derived).envKeys).not.toContain('ELECTRON_RUN_AS_NODE')
+    expect(derivedRowDraft(fromApp, { ...derived, envKeys: [...derived.envKeys, 'ELECTRON_RUN_AS_NODE'] }).envKeys)
+      .toContain('ELECTRON_RUN_AS_NODE')
+  })
 })
 
 describe('derivedRowCurrent', () => {

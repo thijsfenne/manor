@@ -773,6 +773,13 @@ export function withMemoryRule(
  * gives the model the missing half of that contract: on a task that does need a
  * connection it can distinguish "not needed" from "expected but unavailable", and
  * must not quietly replace a failed lookup with memory.
+ *
+ * A Claude turn is a fresh CLI process that does not wait for connectors
+ * (`LAZY_MCP_ENV`). On a resumed session the CLI then lists a slow connector's tools
+ * as no longer available and, seconds later, as available again. Read with the plain
+ * "no tools, say unavailable" rule, that is a broken connection, and agents reported
+ * exactly that (2026-12-04), so Claude gets its own rule: load with ToolSearch, which
+ * waits for the server, and report a failure only when that load or the call fails.
  */
 export function withMcpConnections(
   agent: AgentConfig,
@@ -784,7 +791,10 @@ export function withMcpConnections(
     CONNECTIONS_HEADING,
     ...lines,
     'Use a connection only when the request genuinely requires it.',
-    'If this request requires a named connection but none of its tools are available, say that the connection is unavailable. Do not answer the lookup from memory or imply it succeeded.',
+    agent.driver === 'claude'
+      ? 'Connections start in the background at the start of every turn, so one may be listed as still connecting or its tools as no longer available. That is startup, not a failure. If this request requires a named connection whose tool you do not have yet, load it with ToolSearch, which waits for the connection, and say that the connection is unavailable only when that load or the call itself fails.'
+      : 'If this request requires a named connection but none of its tools are available, say that the connection is unavailable.',
+    'Do not answer the lookup from memory or imply it succeeded.',
     'Do not mention connection startup or availability on requests that do not need that connection.',
   ].join('\n')
   return { ...agent, character: `${agent.character}\n\n${block}` }

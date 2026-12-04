@@ -1589,6 +1589,18 @@ describe('withMcpConnections', () => {
     expect({ ...applied, character: '' }).toEqual({ ...specialist, character: '' })
   })
 
+  it('tells Claude that a connector listed as gone at turn start is still starting', () => {
+    const claude = withMcpConnections({ ...specialist, driver: 'claude' }, [gmail]).character
+    expect(claude).toContain('That is startup, not a failure.')
+    expect(claude).toContain('whose tool you do not have yet, load it with ToolSearch')
+    expect(claude).toContain('only when that load or the call itself fails')
+    expect(claude).not.toContain('but none of its tools are available')
+    expect(claude).toContain('Do not answer the lookup from memory')
+    const codex = withMcpConnections({ ...specialist, driver: 'codex' }, [gmail]).character
+    expect(codex).toContain('but none of its tools are available, say that the connection is unavailable')
+    expect(codex).not.toContain('ToolSearch')
+  })
+
   it('adds no ambient prompt when the persona has no connections', () => {
     expect(withMcpConnections(specialist, [])).toBe(specialist)
   })

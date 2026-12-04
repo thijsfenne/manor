@@ -9,6 +9,8 @@ import {
   bundledServerEnv,
   choosePort,
   loginShellPath,
+  serverElsewhere,
+  stableAgentLoaded,
   manorAnswers,
   waitForManor,
   startBundledServer,
@@ -103,6 +105,26 @@ describe('what the bundled server is started with', () => {
     expect(await waitForManor('http://localhost:1', 1_000, late, 1)).toBe(true)
     expect(asked).toBe(3)
     expect(await waitForManor('http://localhost:1', 20, async () => { throw new Error('refused') }, 5)).toBe(false)
+  })
+
+  it('stays a window on the stable LaunchAgent while launchd holds it, even before it answers', async () => {
+    const silent = async () => false
+    expect(await serverElsewhere({ origin: 'http://localhost:1', told: false, answers: silent, agentLoaded: async () => true })).toBe(true)
+    // No agent, or one `stable:stop` unloaded: the app starts its own copy.
+    expect(await serverElsewhere({ origin: 'http://localhost:1', told: false, answers: silent, agentLoaded: async () => false })).toBe(false)
+    // Told where the server is, or finding it answering, launchd is never asked.
+    const unasked = async () => { throw new Error('asked launchd') }
+    expect(await serverElsewhere({ origin: 'http://localhost:1', told: true, answers: silent, agentLoaded: unasked })).toBe(true)
+    expect(await serverElsewhere({ origin: 'http://localhost:1', told: false, answers: async () => true, agentLoaded: unasked })).toBe(true)
+  })
+
+  it('reads the agent as loaded only when launchctl knows the job', async () => {
+    const seen: string[][] = []
+    const known = await stableAgentLoaded((command, args, _options, done) => { seen.push([command, ...args]); done(null) })
+    expect(known).toBe(true)
+    expect(seen[0]?.slice(0, 2)).toEqual(['/bin/launchctl', 'print'])
+    expect(seen[0]?.[2]).toMatch(/^gui\/\d+\/com\.thijsfenne\.manor$/)
+    expect(await stableAgentLoaded((_command, _args, _options, done) => { done(new Error('Could not find service')) })).toBe(false)
   })
 })
 
