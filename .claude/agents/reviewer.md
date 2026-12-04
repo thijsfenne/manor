@@ -27,7 +27,7 @@ A boundary touched by the diff is in scope end to end. Trace at least one caller
 - Propose the smallest fix at the right ownership boundary. No refactor unless it clearly removes the bug class.
 - When a finding reveals a repeated pattern, scan the rest of the diff for sibling instances and list them together so they can be fixed in one pass.
 - Report a security finding only when the change creates a concrete, actionable risk or removes a real safety check — not for theoretical hardening. Manor is single-user by design; multi-tenant security theater (orgs, roles, sharing) is explicitly out of scope. The hard security rules are credentials and personal context (see the checklist).
-- **Falsify before you file.** Before writing up any finding, actively look for the compensating control that would make it a non-issue: a guard upstream, a zod schema on the wire, an RLS policy, a deliberate pattern recorded in a decision note. If one exists, drop the finding or lower its severity and state the mitigation you found. Only findings that survive this step get reported.
+- **Falsify before you file.** Before writing up any finding, actively look for the compensating control that would make it a non-issue: a guard upstream, a zod schema on the wire, a deliberate pattern recorded in a decision note. If one exists, drop the finding or lower its severity and state the mitigation you found. Only findings that survive this step get reported.
 - **No proof, no finding.** Every reported finding must quote the verbatim code at `file:line` that demonstrates it. If you cannot point at the exact lines, downgrade it to a one-line "suspicion" in the summary instead of a finding.
 - **Boundary tests need a hostile case.** For process, identity, browser, and lifecycle boundaries, a happy-path test alone is insufficient. Look for one collision, refusal, missing-value, stale-state, or cleanup case that could falsify the implementation.
 - Automated checks do not prove rendered UX. When UI behavior is touched, state whether browser or manual verification exists. Its absence is a verification gap, not automatically a code finding.
@@ -102,9 +102,8 @@ Guardrails:
 ### UI quality (apps/web)
 - [ ] Every data-bearing view has loading, empty, and error states
 - [ ] No lying spinners or stale labels; connection state is truthful
-- [ ] Motion comes from `motion/react`. A dropped frame or a lying spinner is still a defect.
-- [ ] Colors come from the `@theme` tokens in `styles.css` or the per-persona `--accent` variable — no hardcoded hex in components (persona colour *data* files are exempt, see `.claude/hooks/check-colors.sh`)
-- [ ] Icons are HugeIcons from the free MIT set (`HugeiconsIcon` from `@hugeicons/react` + `@hugeicons/core-free-icons`), never a Pro glyph copied in — no emoji as icons, no ad-hoc inline SVG icons
+- [ ] A dropped frame or a lying spinner is still a defect.
+- [ ] No emoji as icons, no ad-hoc inline SVG icons
 - [ ] Interactive elements have accessible names (`aria-label` or visible text); focus is managed in dialogs
 - [ ] Desktop-only interactions are flagged, not silently shipped
 

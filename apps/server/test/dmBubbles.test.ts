@@ -47,7 +47,7 @@ describe('DM bubbles in the turn stream', () => {
     expect(said(outside.stored)).toEqual([{ messageId: 'attempt:message_1', text: twoPieces }])
     expect(outside.outcome).toMatchObject({ text: twoPieces })
 
-    const answer = 'It is at 9:12.\n\nThe later one skips Haarlem.'
+    const answer = 'It is at 9:12.\n\nThe later one skips the coast.'
     const whole = await run([{ type: 'message', messageId: 'message_1', text: answer }, { type: 'result', text: answer }], true)
     expect(said(whole.stored)).toEqual([{ messageId: 'attempt:message_1', text: answer }])
   })
