@@ -1,6 +1,6 @@
 import type { AgentConfig } from '@manor/contracts'
 import { personaOf, type Persona } from '@manor/client-runtime/state'
-import { turnFace } from '@manor/client-runtime/face-activity'
+import { turnFace, type FaceState } from '@manor/client-runtime/face-activity'
 import { dmWorkingLabel, type DmWorking } from '@manor/client-runtime/turn-trace'
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -32,6 +32,18 @@ const FACE_SIZE = 32
 export const DM_FACE_ROOM = FACE_SIZE + spacing.xl
 
 /**
+ * What a DM's face shows while she works: waiting on a colleague, thinking before a
+ * turn has drawn anything, and otherwise whatever her turn is doing. Her face in the
+ * header shows the same.
+ */
+export function dmWorkingAsk(working: DmWorking): FaceState | undefined {
+  return working.kind === 'consult' ? 'waiting' : working.kind === 'turn' ? turnFace(working.turn) : 'thinking'
+}
+
+/** The band a DM's faces play the working loop in, so her face in the header and the one here move as one. */
+export const dmBand = (chatId: string) => `dm:${chatId}`
+
+/**
  * A DM's face comes in like a typing bubble: from a little under half size at its foot on
  * the left, on the arrival spring, while the rows above make room for it. Under Reduce
  * Motion it only fades.
@@ -59,11 +71,13 @@ const faceOut = FadeOut.duration(120).reduceMotion(ReduceMotion.Never)
  * A project thread speaks as the project and has no face: on the phone (`bare`) it is
  * this same indicator with the label alone.
  */
-export function DmWorkingIndicator({ working, persona, agents, bare = false }: {
+export function DmWorkingIndicator({ working, persona, agents, bare = false, inStep }: {
   working: DmWorking
   persona: Persona
   agents: AgentConfig[]
   bare?: boolean
+  /** Plays the working loop in step with the other faces of this band; see `dmBand`. */
+  inStep?: string
 }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -74,9 +88,8 @@ export function DmWorkingIndicator({ working, persona, agents, bare = false }: {
     ? `Waiting for ${personaOf(agents, working.peerAgentId).name}…`
     : dmWorkingLabel(working.kind === 'turn' ? working.turn : undefined, now)
   const shown = useHeldLabel(label)
-  // The face says what the words say: waiting on a colleague, thinking before a turn has
-  // drawn anything, and otherwise whatever her turn is doing.
-  const face = useFaceState(working.kind === 'consult' ? 'waiting' : working.kind === 'turn' ? turnFace(working.turn) : 'thinking', undefined, true)
+  // The face says what the words say.
+  const face = useFaceState(dmWorkingAsk(working), undefined, true)
   return (
     <Animated.View
       accessibilityLabel={bare ? shown : `${persona.name}: ${shown}`}
@@ -91,6 +104,7 @@ export function DmWorkingIndicator({ working, persona, agents, bare = false }: {
             animate
             working
             face={face}
+            {...(inStep === undefined ? {} : { inStep })}
             color={persona.color}
             name={persona.name}
             shape={persona.avatarShape}

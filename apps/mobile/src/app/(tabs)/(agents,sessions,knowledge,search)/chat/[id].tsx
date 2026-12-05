@@ -20,6 +20,7 @@ import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor
 import { normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
 import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
+import type { FaceState } from '@manor/client-runtime/face-activity'
 import { chatSubagents, chatWaitsOnBackground, dmWorking, runningSubagents } from '@manor/client-runtime/turn-trace'
 import { chatFallbackTargets, composerRecipients, composerShowsRecipients, replyFallbackTargets, roomAgents } from '@manor/client-runtime/mentions'
 import { chatChangedFiles, resolveMarkdownRepoLink } from '@manor/client-runtime/changed-files'
@@ -42,7 +43,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ARRIVAL_SPENT_MS, ArrivalRow, FIELD_FLIGHT_MS, SendFlightField, armArrival, claimFlight, disarmArrival, requestFlight, useArrivalMotion, useSlideStyle, type ArrivalMotion, type FieldFlight } from '@/components/ArrivalMotion'
 import { AskCard } from '@/components/AskCard'
 import { SecretCard } from '@/components/SecretCard'
-import { DM_FACE_ROOM, DmWorkingIndicator } from '@/components/DmWorkingIndicator'
+import { DM_FACE_ROOM, DmWorkingIndicator, dmBand, dmWorkingAsk } from '@/components/DmWorkingIndicator'
+import { useFaceState } from '@/lib/useFaceState'
 import { carryPendingKeys } from '@/lib/listKeys'
 import { NO_ARRIVALS, tailArrivals } from '@/lib/arrival'
 import type { TextInput } from '@/components/TextInput'
@@ -841,6 +843,11 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [setQuoteSelection],
   )
 
+  // Her face in the header works exactly while the face at the foot of the DM does, shows
+  // what it shows and plays the loop in step with it. The transcript knows, from the live thread.
+  const [dmWork, setDmWork] = useState<{ on: boolean; asked: FaceState | undefined }>({ on: false, asked: undefined })
+  const onDmWork = useCallback((on: boolean, asked: FaceState | undefined) => setDmWork((current) => (current.on === on && current.asked === asked ? current : { on, asked })), [])
+  const dmFace = useFaceState(dmWork.asked, undefined, dmWork.on)
   if (chatId === undefined) return null
 
   /**
@@ -850,10 +857,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
    * the identity.
    */
   const dmAgent = chat?.kind === 'dm' ? roster[0] : undefined
-  // Her face in the header plays the working loop while her turn runs, as her row in the
-  // Agents list does, and rests while a question of hers or of a helper waits on the user.
-  const dmActivity = chatId === undefined ? undefined : workspace.activity[chatId]
-  const dmBusy = dmActivity !== undefined && dmActivity.runningTurns.length > 0 && dmActivity.awaitingInput.length === 0 && subagentQuestion === null
   // Auto never claims a DM (the server skips it), so its pin reads as Auto off: the
   // labels and the sheet then name the model the agent runs on.
   const dmOverride = { ...(dmAgent === undefined ? undefined : thread.overrides[dmAgent.id]), auto: false }
@@ -936,6 +939,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       <View accessibilityElementsHidden={agentOpen} importantForAccessibility={agentOpen ? 'no-hide-descendants' : 'auto'} style={styles.fill}>
       <ThreadSwipeArea>
       <LiveTranscript
+        onDmWork={onDmWork}
         chatId={chatId}
         listRef={listRef}
         sessionLive={sessionLive}
@@ -983,7 +987,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           ...(limited ? {} : { onOverview: () => setAgentOpen(true) }),
           onCloseOverview: () => setAgentOpen(false),
           onFiles: () => router.push({ pathname: '/files/[chatId]', params: { chatId } }),
-          working: dmBusy,
+          working: dmWork.on,
+          face: dmFace,
+          inStep: dmBand(chatId ?? ''),
           onEdit: () => router.push({ pathname: '/agent/[chatId]/face', params: { chatId } }),
         } })}
         {...(chat?.kind === 'dm' || projectThread || subagents.length === 0 ? {} : { onSubagents: () => setSheet('subagents'), subagentsRunning })}
@@ -1402,6 +1408,8 @@ function ChatComposer({ chatId, recipientsOf, onSend, ...composer }: ChatCompose
 
 interface LiveTranscriptProps {
   chatId: string
+  /** Tells the header whether her face at the foot works, and what it shows. */
+  onDmWork: (on: boolean, asked: FaceState | undefined) => void
   listRef: RefObject<LegendListRef | null>
   sessionLive: SessionLive
   projectThread: boolean
@@ -1454,7 +1462,7 @@ interface TranscriptArrival {
 function LiveTranscript({
   chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openBundles, onBundleOpen, connected, covered, links, draftActions,
   repoFiles, userBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
-  onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival,
+  onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
   const { workspace } = useWorkspaceData()
   const thread = useLiveThread(chatId)
@@ -1508,6 +1516,9 @@ function LiveTranscript({
     const state = dmWorking(rows, runningChatIds)
     return projectThread && state?.kind === 'consult' ? undefined : state
   }, [chatKind, projectThread, rows, runningChatIds])
+  const dmWorkOn = working !== undefined && !projectThread
+  const dmWorkAsk = working === undefined || projectThread ? undefined : dmWorkingAsk(working)
+  useEffect(() => onDmWork(dmWorkOn, dmWorkAsk), [dmWorkOn, dmWorkAsk, onDmWork])
   // What came in at the end since the last pass, worked out while rendering like the list
   // keys above, so a new row mounts knowing how it arrives. A message, a reply's first
   // words and the working face each arm the slide once; a reply growing as it streams does not.
@@ -1672,6 +1683,7 @@ function LiveTranscript({
           persona={personaOf(agents, working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : projectThread ? SINGLE_CHAT_VOICE.id : chat?.memberIds[0] ?? 'unknown')}
           working={working}
           bare={projectThread}
+          {...(projectThread ? {} : { inStep: dmBand(chatId) })}
         />
       )}
       recycleItems={false}

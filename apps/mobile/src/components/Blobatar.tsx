@@ -1,6 +1,6 @@
 import { accentHue } from '@manor/client-runtime/accent-hue'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '@manor/client-runtime/blob-shapes'
-import { DOT, DOTS_RATE, WAKE, loopSteps, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type MoveId, type Step } from '@manor/client-runtime/busy-face'
+import { DOT, DOTS_RATE, WAKE, type Dot as MeltDot, type DotsPlan, type EyePose, type Key } from '@manor/client-runtime/busy-face'
 import { EYE_MOVE_MS, FACE_LOOK, towardStops, type FaceLook, type FaceState } from '@manor/client-runtime/face-activity'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
 import { CLAY, FUR, PILE, clayTones, furPlan, furTones, palette, pileOpacity, sheenInk, traits as seedTraits, type FurTones, type Glow, type Tones } from '@manor/blobatar'
@@ -34,6 +34,7 @@ import Animated, {
 import Svg, { Circle, ClipPath, Defs, G, Image as SvgImage, Path, RadialGradient, Rect, Stop } from 'react-native-svg'
 
 import { keyOffsets } from '@/lib/busyFrames'
+import { joinBeat, type Beat } from '@/lib/loopBeat'
 import { eyeFrames, gestureFrames, type Layer } from '@/lib/faceFrames'
 import { drawnAt, eyeBoxAt, held, meltAt, meltPlan, morphStep, moveKeys, placeAt, rigOf, topAt, walkTo, type Keys, type Melted, type Rig } from '@/lib/loopFrames'
 import { colors } from '@/theme'
@@ -103,6 +104,12 @@ interface BlobatarProps {
    * plays the loop. A portrait, or a reader who asks for reduced motion, shows none of it.
    */
   face?: FaceState
+  /**
+   * Faces given the same key play the working loop in step, the same move at the same
+   * moment, as her face in a DM's header and the one at its foot do. Absent, the face
+   * keeps its own time.
+   */
+  inStep?: string
 }
 
 /** What the working face plays: the loop, the dots she writes behind, or the walk home at the end of her turn. */
@@ -117,7 +124,7 @@ type Play = 'loop' | 'dots' | 'home'
  * native side without a worklet per frame, which is what lets a transcript full of
  * faces scroll at speed. Only a face at work costs more; see `WorkFace`.
  */
-export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state }: BlobatarProps) {
+export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state, inStep }: BlobatarProps) {
   const still = useReducedMotion()
   const full = animate === true
   const hue = accentHue(color)
@@ -169,7 +176,7 @@ export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, fi
 
   const chosen = work !== undefined ? (
     // Another size or shape is another face at work: it starts over, so one never plays across two rigs.
-    <WorkFace face={work.face} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
+    <WorkFace band={inStep} face={work.face} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
   ) : moment !== undefined ? (
     <StateFace face={face} look={moment} size={size} />
   ) : full ? (
@@ -1100,17 +1107,10 @@ function leaveMotion(from: Melted, unit: number) {
   }
 }
 
-/** Each face that starts to work takes the next order of moves, from somewhere new on every launch. */
-let rounds = Math.floor(Math.random() * 0x10000)
-
 /** What a working face remembers between renders, off the UI thread. */
 interface Run {
   /** Counts what the face was last asked to do, so what an earlier request still had coming is dropped. */
   ask: number
-  /** The moves left of this round, the last one played, and which round is next. */
-  queue: Step[]
-  last: MoveId | undefined
-  round: number | undefined
   /** When the dots came on, while they are. */
   wrote: number | undefined
   /** The dots on their way out, as the pass home that takes them there. */
@@ -1139,8 +1139,10 @@ function settle(state: Run) {
  * read off them as a view transform, each eye as the geometry of a rect, and the
  * outline as a step of its morph, every frame, by worklets. A change of plan is a walk
  * from what the keys draw at that moment, made on the same thread, so nothing jumps.
- * The JS thread only says what comes next: a move, once every few seconds, and it may
- * be late, because every move ends in the working pose and holds it.
+ * The JS thread only says what comes next: a move, once every few seconds, called by
+ * the face's band (see `joinBeat`) so faces in one band move together. It may be late,
+ * because every move ends in the working pose and holds it; a face still walking, or
+ * behind its dots, sits that move out and holds the pose until the next.
  *
  * The dots stay the declared keyframes they were, on layers inside the body's
  * transform: the body's scale about its middle, three dots, and a wrapper per eye that
@@ -1151,11 +1153,13 @@ function settle(state: Run) {
  *
  * She does not breathe, bob, glance or blink here; the loop is all of it.
  */
-function WorkFace({ face, rig, size, play, onHome }: {
+function WorkFace({ face, rig, size, play, band, onHome }: {
   face: Face
   rig: Rig
   size: number
   play: Play
+  /** Faces of one band play the same moves together; absent, the face is a band of its own. */
+  band: string | undefined
   /** The face has walked home, and may be swapped for the one at rest. */
   onHome: () => void
 }) {
@@ -1172,7 +1176,7 @@ function WorkFace({ face, rig, size, play, onHome }: {
     return { transform: [{ translateX: place.x }, { translateY: place.y }, { rotate: `${place.lean.toFixed(3)}deg` }, { scale: place.scale }] }
   })
 
-  const run = useRef<Run>({ ask: 0, queue: [], last: undefined, round: undefined, wrote: undefined, leaving: undefined, landed: false, after: undefined })
+  const run = useRef<Run>({ ask: 0, wrote: undefined, leaving: undefined, landed: false, after: undefined })
   const home = useEffectEvent(onHome)
   // The dots: playing, or on their way out from where they were.
   const [melt, setMelt] = useState<'on' | Melted>()
@@ -1199,28 +1203,9 @@ function WorkFace({ face, rig, size, play, onHome }: {
         }))
       })()
     }
-    /** Plays the next move of the round and the breath after it, then the one after that. */
-    const advance = (asked: number) => {
-      if (state.ask !== asked) return
-      state.round ??= rounds++
-      if (state.queue.length === 0) state.queue = loopSteps(state.round++, state.last)
-      const next = state.queue.shift()!
-      state.last = next.move
-      const keys = moveKeys(rig, next.move)
-      const seconds = keys.seconds + next.rest
-      runOnUI(() => {
-        'worklet'
-        stage.set(keys)
-        clock.set(0)
-        clock.set(withTiming(seconds, { duration: seconds * 1000, easing: Easing.linear }, (finished) => {
-          'worklet'
-          if (finished === true) runOnJS(advance)(asked)
-        }))
-      })()
-    }
-
-    // What is next waits for this walk, and for dots that are on or on their way out; see `settle`.
-    state.after = play === 'dots' ? undefined : play === 'home' ? () => { if (state.ask === mine) home() } : () => advance(mine)
+    // Going home waits for this walk, and for dots that are on or on their way out; see `settle`.
+    // The loop's moves come from the band.
+    state.after = play === 'home' ? () => { if (state.ask === mine) home() } : undefined
     walk(play === 'home' ? rig.home : rig.work)
     // The dots are declared keyframes, which React has to draw: on when she starts to
     // write, and out from where the plan has them when she stops.
@@ -1267,6 +1252,23 @@ function WorkFace({ face, rig, size, play, onHome }: {
   }, [melt])
 
   useEffect(() => () => cancelAnimation(clock), [clock])
+
+  // A move the band calls plays only on a face at rest in the working pose: one still
+  // walking, writing or swelling back out of its dots holds the pose until the next.
+  const beat = useEffectEvent((next: Beat) => {
+    const state = run.current
+    if (play !== 'loop' || !state.landed || state.wrote !== undefined || state.leaving !== undefined) return
+    const keys = moveKeys(rig, next.move)
+    runOnUI(() => {
+      'worklet'
+      stage.set(keys)
+      clock.set(0)
+      clock.set(withTiming(next.seconds, { duration: next.seconds * 1000, easing: Easing.linear }))
+    })()
+  })
+  const own = useId()
+  const key = band ?? own
+  useEffect(() => joinBeat(key, (next) => beat(next)), [key])
 
   const drop = DOT.r * unit
   const core = rig.shapes[rig.shapes.length - 1]!

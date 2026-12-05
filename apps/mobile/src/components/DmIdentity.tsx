@@ -1,4 +1,5 @@
 import PencilEdit02Icon from '@hugeicons/core-free-icons/PencilEdit02Icon'
+import type { FaceState } from '@manor/client-runtime/face-activity'
 import type { AgentConfig } from '@manor/contracts'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, ZoomIn, ZoomOut, type SharedValue } from 'react-native-reanimated'
@@ -23,8 +24,10 @@ const ROLE_LINE = 18
 const ROLE_TOP = NAME_DROP - (PILL_HEIGHT - NAME_LINE) / 2
 /** Room for her role under the name; a longer one truncates. */
 const ROLE_WIDTH = 200
-/** The edit button on her overview, tucked against the lower right of the face. */
+/** The edit button on her overview, on the lower right of the face. */
 const EDIT = 36
+/** How far the edit button sits in from the face's lower right, so about half of it lies over the head. */
+const EDIT_IN = 12
 
 /** How far under the status bar the face and the name on its chin reach. */
 export const DM_HEADER_HEIGHT = FACE - CHIN + PILL_HEIGHT
@@ -45,8 +48,12 @@ interface DmIdentityProps {
   open: boolean
   /** Opens her overview; absent where she already shows it. */
   onPress?: () => void
-  /** Her turn runs: the face plays the working loop, as her row in the Agents list does. */
+  /** She works: the face plays the working loop, as her face at the foot of the DM does. */
   working?: boolean
+  /** What her work is doing, shown on the face as the face at the foot shows it. */
+  face?: FaceState | undefined
+  /** Plays the working loop in step with the face at the foot of the DM. */
+  inStep?: string
   /** Opens her Face page; the button shows only while her overview does. */
   onEdit?: () => void
 }
@@ -56,7 +63,7 @@ interface DmIdentityProps {
  * overview share. The overview slides up under it and the face stays put: the pill
  * behind the name goes, the name sinks a little and her role fades in under it.
  */
-export function DmIdentity({ agent, progress, open, onPress, working = false, onEdit }: DmIdentityProps) {
+export function DmIdentity({ agent, progress, open, onPress, working = false, face, inStep, onEdit }: DmIdentityProps) {
   const hasRole = agent.role !== ''
   const said = hasRole ? `${agent.name}, ${agent.role}` : agent.name
   // Reduced motion fades the overview, so the name takes its place at once instead of sinking.
@@ -81,7 +88,7 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, on
         onPress={onPress}
         style={styles.press}
       >
-        <Blobatar animate={working ? true : 'blink'} color={agent.color} finish={agent.avatarFinish} name={agent.name} shape={agent.avatarShape} size={FACE} src={agent.avatar} tone={agent.avatarTone} working={working} />
+        <Blobatar animate={working ? true : 'blink'} {...(face === undefined ? {} : { face })} {...(inStep === undefined ? {} : { inStep })} color={agent.color} finish={agent.avatarFinish} name={agent.name} shape={agent.avatarShape} size={FACE} src={agent.avatar} tone={agent.avatarTone} working={working} />
         <View style={styles.line}>
           <View style={styles.nameSlot}>
             {LIQUID_GLASS_AVAILABLE ? (
@@ -123,8 +130,8 @@ const styles = StyleSheet.create({
   // Wide enough to hold the edit button that overhangs the face, so it stays inside the touch area.
   identity: { alignSelf: 'center', maxWidth: '100%', minWidth: FACE + EDIT, alignItems: 'center' },
   press: { alignItems: 'center' },
-  // Centred on the face like the Pressable, so its right end is the face's right edge plus half a button.
-  editRow: { position: 'absolute', top: FACE - EDIT - 2, alignSelf: 'center', width: FACE + EDIT, alignItems: 'flex-end' },
+  // Centred on the face like the Pressable, so the button's right end overhangs the face by half a button, less the inset.
+  editRow: { position: 'absolute', top: FACE - EDIT - EDIT_IN / 2, alignSelf: 'center', width: FACE + EDIT - 2 * EDIT_IN, alignItems: 'flex-end' },
   line: { height: PILL_HEIGHT, marginTop: -CHIN, flexDirection: 'row', alignItems: 'center' },
   nameSlot: { flexShrink: 1, height: PILL_HEIGHT, justifyContent: 'center', paddingHorizontal: PILL_PAD },
   fill: { flex: 1 },
