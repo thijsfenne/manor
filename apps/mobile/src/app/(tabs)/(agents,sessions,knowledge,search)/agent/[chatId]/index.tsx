@@ -3,6 +3,7 @@
  * FIRST VIEWPORT: Back, her face with name and role where her DM's header has them, the Name and Title fields, Model, then Library, Scheduled tasks, Skills and Connectors.
  */
 import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
+import { openSubagentQuestion } from '@manor/client-runtime/state'
 import { router, useLocalSearchParams } from 'expo-router'
 import { StyleSheet, View } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
@@ -35,6 +36,8 @@ function AgentOverview() {
   const { workspace } = useWorkspace()
   const agent = agentOfDm(workspace, chatId)
   const shown = useSharedValue(1)
+  const activity = workspace.activity[chatId]
+  const busy = activity !== undefined && activity.runningTurns.length > 0 && activity.awaitingInput.length === 0 && openSubagentQuestion(workspace, chatId) === null
   const back = () => (router.canGoBack() ? router.back() : router.replace({ pathname: '/chat/[id]', params: { id: chatId } }))
 
   if (agent === undefined) {
@@ -47,7 +50,13 @@ function AgentOverview() {
 
   const header = (
     <View pointerEvents="box-none" style={styles.header}>
-      <DmIdentity agent={agent} open progress={shown} />
+      <DmIdentity
+        agent={agent}
+        onEdit={() => router.push({ pathname: '/agent/[chatId]/face', params: { chatId } })}
+        open
+        progress={shown}
+        working={busy}
+      />
       <View style={styles.back}>
         <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={back} />
       </View>

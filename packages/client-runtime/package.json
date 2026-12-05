@@ -18,6 +18,7 @@
     "./turn-labels": "./src/turnLabels.ts",
     "./turn-trace": "./src/turnTrace.ts",
     "./blob-shapes": "./src/blobShapes.ts",
+    "./persona-colors": "./src/personaColors.ts",
     "./busy-face": "./src/busyFace.ts",
     "./face-gesture": "./src/faceGesture.ts",
     "./face-activity": "./src/faceActivity.ts",

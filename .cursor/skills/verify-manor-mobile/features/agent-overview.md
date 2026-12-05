@@ -7,6 +7,7 @@ A DM's header shows the agent's face, name and role in a glass pill in the middl
 - `dm-header` is the pill `Marlow, Chief of staff, overview` and the `Files` button.
 - `overview` lists the rows above. `Scheduled tasks` reads `1 on`, `Skills` and `Connectors` read `1 on` for Marlow and `0 on` for Sage.
 - `identity-edit` saves Name and Title when a field is left. The fixture stores the edit and broadcasts the roster, so the header and the overview show the new value.
+- `face-edit` is the glass pencil `Edit Marlow's face` beside the overview's face. It opens the `Face` page with Colour, Shape, Finish and Tone tiles; a tap saves at once, and the fixture stores and broadcasts it, so the header face changes too.
 - `model` opens the same Model sheet as the composer's chip. A pick is this DM's pin, and the row and the composer chip both follow it.
 - `lists` are read-only: `Ochtendbriefing` under Scheduled tasks, `Humanizer` under Skills, `Linear` under Connectors. Sage's lists show their empty cards.
 
@@ -21,6 +22,7 @@ The commands below leave out `node .cursor/skills/verify-manor-mobile/control-ma
 - **Open.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`, `tap --name "Marlow, Chief of staff, overview"`.
 - **Rename.** `fill --name "Title" --value "Planner"`, then `tap --name "Model.*"` to leave the field (the tap opens the Model sheet; close it with its close control). The overview then reads `Marlow` and `Planner`.
 - **Refusal.** `fill --name "Name" --value "Sage"` and leave the field: the fixture refuses a name another agent has, the field goes back to `Marlow` and the refusal shows under the fields.
+- **Face.** `tap --name "Edit Marlow's face"`, then a tile such as `tap --name "Shape: .*"` (first match) or `tap --name "Finish: Fluffy"`; `tap --name "Back"` returns to the overview.
 - **Model.** `tap --name "Model.*"`, then a model row such as `tap --name "Sonnet.*"`. The row reads the new model.
 - **Lists.** `tap --name "Scheduled tasks.*"`, `tap --name "Back"`, `tap --name "Skills.*"`, `tap --name "Back"`, `tap --name "Connectors.*"`.
 

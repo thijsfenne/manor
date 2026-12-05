@@ -198,7 +198,8 @@ export interface WorkspaceActions {
 }
 
 /** What the phone's agent overview edits. Everything else about an agent stays on the Mac. */
-export type AgentEdit = Pick<AgentConfig, 'name' | 'role'>
+/** What the phone edits of an agent: her Name and Title, and her face on the Face page. */
+export type AgentEdit = Pick<AgentConfig, 'name' | 'role' | 'color' | 'avatarShape' | 'avatarFinish' | 'avatarTone'>
 
 /** What the project settings sheet writes: the Mac's Edit project form, field for field. */
 // Memory scope is set on the Mac only; leaving it out makes the server keep the stored value.

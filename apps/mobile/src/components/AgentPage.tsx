@@ -115,11 +115,14 @@ export function AgentPage({ agent, chatId, swipe }: AgentPageProps) {
  * A field shows what is typed, then what was sent until the roster answers, else the
  * roster. A name left empty goes back to the stored one; a refused save says why.
  */
+/** The two fields of hers typed as text. */
+type TextField = 'name' | 'role'
+
 function IdentityFields({ agent, live, onSave }: { agent: AgentConfig; live: boolean; onSave: (edit: Partial<AgentEdit>) => Promise<void> }) {
-  const [editing, setEditing] = useState<{ field: keyof AgentEdit; value: string } | null>(null)
-  const [sent, setSent] = useState<Partial<AgentEdit>>({})
+  const [editing, setEditing] = useState<{ field: TextField; value: string } | null>(null)
+  const [sent, setSent] = useState<Partial<Pick<AgentEdit, TextField>>>({})
   const [error, setError] = useState<string | null>(null)
-  const shown = (field: keyof AgentEdit) => (editing?.field === field ? editing.value : sent[field] ?? agent[field])
+  const shown = (field: TextField) => (editing?.field === field ? editing.value : sent[field] ?? agent[field])
 
   const commit = () => {
     if (editing === null) return

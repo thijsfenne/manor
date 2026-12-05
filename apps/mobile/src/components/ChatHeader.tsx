@@ -76,6 +76,10 @@ interface ChatHeaderProps {
     onOverview?: () => void
     onCloseOverview: () => void
     onFiles: () => void
+    /** Her turn runs, so her face plays the working loop. */
+    working: boolean
+    /** Opens her Face page from the overview. */
+    onEdit: () => void
   }
 }
 
@@ -156,7 +160,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
         {/* Twice the reach: text passing under the face and the name's pill must not stay readable. */}
         <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + 2 * SCRIM_REACH} />
         <View pointerEvents="box-none" style={[styles.dm, { marginTop: insets.top }]}>
-          <DmIdentity agent={agent} open={dm.open} progress={dm.progress} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
+          <DmIdentity agent={agent} onEdit={dm.onEdit} open={dm.open} progress={dm.progress} working={dm.working} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
           <View pointerEvents="box-none" style={styles.dmButtons}>
             {dm.open
               ? <GlassIconButton accessibilityLabel="Close overview" icon={Cancel01Icon} onPress={dm.onCloseOverview} />

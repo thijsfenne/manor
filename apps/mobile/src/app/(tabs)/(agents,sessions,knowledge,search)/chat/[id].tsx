@@ -850,6 +850,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
    * the identity.
    */
   const dmAgent = chat?.kind === 'dm' ? roster[0] : undefined
+  // Her face in the header plays the working loop while her turn runs, as her row in the
+  // Agents list does, and rests while a question of hers or of a helper waits on the user.
+  const dmActivity = chatId === undefined ? undefined : workspace.activity[chatId]
+  const dmBusy = dmActivity !== undefined && dmActivity.runningTurns.length > 0 && dmActivity.awaitingInput.length === 0 && subagentQuestion === null
   // Auto never claims a DM (the server skips it), so its pin reads as Auto off: the
   // labels and the sheet then name the model the agent runs on.
   const dmOverride = { ...(dmAgent === undefined ? undefined : thread.overrides[dmAgent.id]), auto: false }
@@ -979,6 +983,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           ...(limited ? {} : { onOverview: () => setAgentOpen(true) }),
           onCloseOverview: () => setAgentOpen(false),
           onFiles: () => router.push({ pathname: '/files/[chatId]', params: { chatId } }),
+          working: dmBusy,
+          onEdit: () => router.push({ pathname: '/agent/[chatId]/face', params: { chatId } }),
         } })}
         {...(chat?.kind === 'dm' || projectThread || subagents.length === 0 ? {} : { onSubagents: () => setSheet('subagents'), subagentsRunning })}
         {...(limited ? {} : { onBack: () => (router.canGoBack() ? router.back() : router.replace('/')) })}
