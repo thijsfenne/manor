@@ -106,9 +106,9 @@ describe('shared request commands', () => {
     commands.openSubagentThread('child', 'parent', thread, false)
 
     expect(sent).toEqual([
-      { type: 'open_chat', chatId: 'child' },
-      { type: 'open_chat', chatId: 'child', after: 'e2', count: 2 },
-      { type: 'open_chat', chatId: 'child' },
+      { type: 'open_chat', chatId: 'child', newestFirst: true },
+      { type: 'open_chat', chatId: 'child', newestFirst: true, after: 'e2', count: 2 },
+      { type: 'open_chat', chatId: 'child', newestFirst: true },
     ])
     expect(state().childThreads).toEqual({ child: 'parent' })
     expect(state().panelThreads.has('child')).toBe(true)

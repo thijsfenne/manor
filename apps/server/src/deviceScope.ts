@@ -28,6 +28,7 @@ export function scopeRefusal(scope: ScopedSocket, message: ClientMessage): strin
     case 'stop':
       return scope.turns.has(message.turnId) ? undefined : SCOPE_REFUSAL
     case 'open_chat':
+    case 'load_older':
     case 'send_message':
     case 'stop_background':
     case 'answer_user_input':
@@ -104,6 +105,8 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
         events: message.events.map(withoutPeer),
         ...(message.replaced === undefined ? {} : { replaced: message.replaced.map(withoutPeer) }),
       }
+    case 'older_events':
+      return message.chatId === scope.chatId ? { ...message, events: message.events.map(withoutPeer) } : undefined
     case 'event':
       return message.chatId === scope.chatId ? { ...message, event: withoutPeer(message.event) } : undefined
     case 'delta':

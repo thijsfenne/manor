@@ -39,7 +39,7 @@ import {
   type ThreadEvent,
 } from '@manor/contracts'
 import { WebSocket, WebSocketServer } from 'ws'
-import { sendSocketPayload } from './socketSend.js'
+import { sendSocketPayload, socketKind } from './socketSend.js'
 import { gitBinary } from './gitBinary.js'
 import { createDirectoryChannel } from './directoryChannel.js'
 import { stopAllCliChildren } from './drivers/childTermination.js'
@@ -807,7 +807,7 @@ async function main(): Promise<void> {
       return
     }
     const allowed = scopeOutbound(scope, message, direct)
-    if (allowed !== undefined) sendSocketPayload(client, JSON.stringify(allowed), allowed.type === 'snapshot' ? 'snapshot' : 'frame')
+    if (allowed !== undefined) sendSocketPayload(client, JSON.stringify(allowed), socketKind(allowed))
   }
   /** The DM a limited device reaches, made on its first connection when its agent has none yet. */
   const openScope = async (limit: DeviceScope): Promise<ScopedSocket> => {
@@ -832,7 +832,7 @@ async function main(): Promise<void> {
     const payload = JSON.stringify(outgoing)
     for (const client of clients) {
       const scope = scopes.get(client)
-      if (scope === undefined) sendSocketPayload(client, payload, message.type === 'snapshot' ? 'snapshot' : 'frame')
+      if (scope === undefined) sendSocketPayload(client, payload, socketKind(message))
       else if (scope !== null) sendScoped(client, scope, outgoing, false)
     }
   }
@@ -1178,6 +1178,7 @@ async function main(): Promise<void> {
     delegationCap: delegation.cap,
     wakeCap: wakes.cap,
     memoryTarget,
+    noteThread: (chatId, events) => chatMedia.noteThread(chatId, events),
     mymind,
     onChatsDeleted: (chatIds) => {
       for (const chatId of chatIds) {
@@ -1753,7 +1754,7 @@ async function main(): Promise<void> {
         return
       }
       const payload = outgoing.type === 'directory' ? directories.payload(socket, withLiveWaits(outgoing)) : JSON.stringify(outgoing)
-      sendSocketPayload(socket, payload, message.type === 'snapshot' ? 'snapshot' : 'frame')
+      sendSocketPayload(socket, payload, socketKind(message))
     }
     /**
      * A request can never end in silence, the same rule turns already live under. Every

@@ -371,6 +371,24 @@ describe('persistent SQLite store', () => {
     expect(await listed(migrated)).toMatchObject({ lastMessagePreview: 'Booked.', lastMessageFromUser: false })
   })
 
+  it('reads only the events right before one, the same from disk as from a cached thread', async () => {
+    const { store, filename } = fixture()
+    const chat = (await store.listChats())[0]!
+    for (let index = 1; index <= 10; index += 1) await store.appendEvent(chat.id, { type: 'user_message', text: `Message ${index}.`, mentions: [] })
+    const ids = (window: Awaited<ReturnType<Store['loadEventsBefore']>>) => window && { ids: window.events.map((event) => event.id), more: window.more }
+    store.close()
+    // A restarted server holds nothing in memory, so this reads the rows themselves.
+    const cold = createSqliteStore({ filename })
+    opened.push(cold)
+    expect(ids(await cold.loadEventsBefore(chat.id, 'evt_000008', 3))).toEqual({ ids: ['evt_000005', 'evt_000006', 'evt_000007'], more: true })
+    expect(ids(await cold.loadEventsBefore(chat.id, 'evt_000004', 5))).toEqual({ ids: ['evt_000001', 'evt_000002', 'evt_000003'], more: false })
+    expect(await cold.loadEventsBefore(chat.id, 'evt_000099', 3)).toBeUndefined()
+    await cold.loadEvents(chat.id)
+    expect(ids(await cold.loadEventsBefore(chat.id, 'evt_000008', 3))).toEqual({ ids: ['evt_000005', 'evt_000006', 'evt_000007'], more: true })
+    expect(ids(await cold.loadEventsBefore(chat.id, 'evt_000004', 5))).toEqual({ ids: ['evt_000001', 'evt_000002', 'evt_000003'], more: false })
+    expect(await cold.loadEventsBefore(chat.id, 'evt_000099', 3)).toBeUndefined()
+  })
+
   it('refolds usage runs from the transcript with provider and cache split', async () => {
     const { store, filename } = fixture()
     const chat = (await store.listChats())[0]!

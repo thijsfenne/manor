@@ -492,6 +492,12 @@ export interface Store {
   deleteSkill(skillId: string): Promise<void>
   loadEvents(chatId: string): Promise<readonly ThreadEvent[]>
   /**
+   * Up to `limit` events right before `before`, oldest first, and whether any come before
+   * them; undefined when the chat does not hold `before`. Reads only that far back, so an
+   * older stretch of a long thread does not read the whole thread.
+   */
+  loadEventsBefore(chatId: string, before: string, limit: number): Promise<{ events: readonly ThreadEvent[]; more: boolean } | undefined>
+  /**
    * What the boot sweep reads: the chats with an event after the last mark, or every chat
    * (`chatIds` absent) before the first mark or once the marked event is gone. `through` is
    * the newest event now, undefined while there is none.

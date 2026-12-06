@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { AVATAR_FINISHES, CONTEXT_CLEARED_NOTE, ServerMessageSchema, chatCommandOf } from '../../../packages/contracts/src/index.ts'
+import { NEWEST_BYTES, OLDER_BYTES, stretchStart } from '../../../apps/server/src/threadPages.ts'
 import { WebSocketServer } from 'ws'
 
 /**
@@ -1488,8 +1489,9 @@ const listings = new Map([
 //   empty  no projects, chats, agents, routines, DM files, plugins or skills: empty states.
 //   large  the same house at the size of a long-used install, for speed measurements: about 1,300
 //          settled Sessions with 560 full result cards in the directory, a Session of about
-//          4,000 events (`Lange sessie`), 8,000 older events in Smith's DM and 2,000 in the
-//          Manor thread, each shaped like real turns (tool calls, diffs, usage).
+//          4,000 events (`Lange sessie`), 8,000 older events in Smith's DM and 13,000 in the
+//          Manor thread (about 8 MB whole, as large as a busy project thread), each shaped like
+//          real turns (tool calls, diffs, usage).
 //   faces  the same house plus one agent per face shape in each finish (45 rows in the Agents
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
 //   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
@@ -1789,7 +1791,8 @@ function applyLargeData() {
     return out.trim()
   }
   const code = (seed) => Array.from({ length: 22 }, (_, line) => `  const value${line} = compute(${seed + line}, '${words[(seed + line) % words.length]}')`).join('\n')
-  const turns = (prefix, agentId, count, startTs) => Array.from({ length: count }, (_, index) => {
+  // `replyChars` lengthens each turn's closing reply, to reach a real thread's bytes as well as its events.
+  const turns = (prefix, agentId, count, startTs, replyChars = 300) => Array.from({ length: count }, (_, index) => {
     const ts = startTs + index * 600_000
     const turnId = `turn-${prefix}-${index}`
     const a = { agentId, turnId }
@@ -1814,7 +1817,7 @@ function applyLargeData() {
       { id: `${prefix}-m${index}a`, ts: ts + 1_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}a`,
         text: `${prose(index + 1, 260)}\n\n- ${prose(index + 2, 60)}\n- ${prose(index + 3, 60)}\n\n\`\`\`ts\n${code(index).split('\n').slice(0, 4).join('\n')}\n\`\`\`` },
       ...calls,
-      { id: `${prefix}-m${index}b`, ts: ts + 60_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}b`, text: prose(index + 4, 300) },
+      { id: `${prefix}-m${index}b`, ts: ts + 60_000, type: 'agent_message', ...a, messageId: `${prefix}-m${index}b`, text: prose(index + 4, replyChars) },
       { id: `${prefix}-t${index}`, ts: ts + 60_001, type: 'turn_result', ...a, usage: { inputTokens: 120_000 + index, outputTokens: 2_400 },
         contextTokens: 80_000 + index, ...(fileChanges === undefined ? {} : { fileChanges, fileChangeRoots: ['/tmp/manor-mobile-verify/Manor'] }) },
     ]
@@ -1823,7 +1826,7 @@ function applyLargeData() {
 
   // Long chats: older history in front of what each room already shows.
   snapshots['chat-dm-smith'].unshift(...turns('lsm', 'agent-smith', 380, longAgo))
-  snapshots['chat-thread-manor'].unshift(...turns('lth', '__single__', 95, longAgo))
+  snapshots['chat-thread-manor'].unshift(...turns('lth', '__single__', 650, longAgo, 3_300))
   directory.chats.push({ ...chat({ id: 'chat-long-session', projectId: 'project-manor', title: 'Lange sessie', preview: 'Klaar. De tests draaien groen.', minutesAgo: 3 }), mode: 'single' })
   snapshots['chat-long-session'] = turns('lss', '__single__', 190, now - 190 * 600_000 - 300_000)
 
@@ -2235,13 +2238,30 @@ server.on('connection', (socket, request) => {
       // The fixture keeps no rewrite positions, so a copy that names a sync position gets it whole.
       // The benchmark answers as a Mac whose threads saw no rewrite: one fixed position, honoured.
       const at = message.after === undefined || (message.sync !== undefined && !BENCH) ? -1 : events.findLastIndex((event) => event.id === message.after)
-      const held = at >= 0 && at + 1 === message.count
-      send(socket, { type: 'snapshot', chatId: message.chatId, events: held ? events.slice(at + 1) : events, ...(held ? { after: message.after } : {}), ...(BENCH ? { sync: { epoch: 'fixture', rev: 0 } } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
+      // A copy still missing the thread's start names its first event (`from`).
+      const base = message.from === undefined ? 0 : events.findIndex((event) => event.id === message.from)
+      const held = at >= 0 && base >= 0 && at - base + 1 === message.count
+      // A client that takes a long thread newest first gets its newest stretch, as the Mac sends it (threadPages.ts).
+      const start = held || message.newestFirst !== true ? 0 : stretchStart(events, events.length, NEWEST_BYTES)
+      send(socket, { type: 'snapshot', chatId: message.chatId, events: held ? events.slice(at + 1) : events.slice(start), ...(held ? { after: message.after } : {}), ...(start > 0 || (held && base > 0) ? { older: true } : {}), ...(BENCH ? { sync: { epoch: 'fixture', rev: 0 } } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
       const agentId = workOnOpen.get(message.chatId)
       if (agentId !== undefined) {
         workOnOpen.delete(message.chatId)
         workUntilOverflow(message.chatId, agentId)
       }
+      return
+    }
+    // The stretch before the oldest event the client holds, as the Mac answers `load_older`.
+    if (message.type === 'load_older' && snapshots[message.chatId] !== undefined) {
+      const events = snapshots[message.chatId]
+      const end = events.findLastIndex((event) => event.id === message.before)
+      if (end < 0) {
+        const start = stretchStart(events, events.length, NEWEST_BYTES)
+        send(socket, { type: 'snapshot', chatId: message.chatId, events: events.slice(start), ...(start > 0 ? { older: true } : {}), usage: {}, overrides: overrides.get(message.chatId) ?? {}, ...activeTurns[message.chatId] })
+        return
+      }
+      const start = stretchStart(events, end, OLDER_BYTES)
+      send(socket, { type: 'older_events', chatId: message.chatId, before: message.before, events: events.slice(start, end), ...(start > 0 ? { older: true } : {}) })
       return
     }
     // A subagent's question, answered from its parent: it leaves the card there.

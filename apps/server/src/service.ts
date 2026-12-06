@@ -25,6 +25,7 @@ import {
   type AttachedMcpServer,
   type Chat,
   type ClientMessage,
+  type ThreadEvent,
   type McpServerConfig,
   type McpServerDraft,
   type ProviderUsage,
@@ -284,6 +285,8 @@ export interface ManorServiceOptions {
   relayDepth?: number
   /** Which branch of the user's daily-log rule the personas are told to follow. */
   memoryTarget?: MemoryTarget
+  /** Every whole thread a snapshot was built from; see `ChatMedia.noteThread`. */
+  noteThread?: (chatId: string, events: readonly ThreadEvent[]) => void
   /**
    * Root for per-chat git worktrees. Absent means isolation is unavailable, which
    * tests that do not care about checkout can skip.
@@ -492,6 +495,7 @@ export class ManorService {
       ...(options.onTitleError === undefined ? {} : { onTitleError: options.onTitleError }),
       ...(options.advanceChatSummary === undefined ? {} : { advanceChatSummary: options.advanceChatSummary }),
       ...(options.memoryTarget === undefined ? {} : { memoryTarget: options.memoryTarget }),
+      ...(options.noteThread === undefined ? {} : { noteThread: options.noteThread }),
     })
     this.workModule = new WorkModule({
       store: options.store,
@@ -1312,6 +1316,9 @@ export class ManorService {
       case 'open_chat':
         // Opening a chat shows its Session cards; a blocked one reads Git again first.
         void this.workModule.recheckBlocked().catch(() => undefined)
+        await this.chatModule.handle(message, reply, ack)
+        return
+      case 'load_older':
         await this.chatModule.handle(message, reply, ack)
         return
       case 'change_session_answer':

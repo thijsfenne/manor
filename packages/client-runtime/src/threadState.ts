@@ -93,6 +93,13 @@ export interface ThreadState {
    * fresher while it carries the child; this describes one it no longer does.
    */
   subagent?: SubagentSummary
+  /**
+   * The thread came newest first and its earlier stretches are still on their way
+   * (`load_older`), so `events` start partway in until the last of them lands.
+   */
+  older?: true
+  /** Rewrites of events before the first one held, heard while their stretch was on its way. */
+  rewrites?: ThreadEvent[]
 }
 
 export const emptyThread: ThreadState = {
@@ -181,6 +188,21 @@ export function answeredAsks(events: ThreadEvent[]): string[] {
 export const hasDurableMessage = (events: ThreadEvent[], turnId: string, messageId: string) =>
   durableIndex(events).messages.get(turnId)?.has(messageId) === true
 
+const EVENT_NUMBER = /^evt_(\d+)$/
+
+/** Whether `event` comes before `other` in their thread: by the Mac's ids, which rise within a chat, else by time. */
+export function comesBefore(event: ThreadEvent, other: ThreadEvent): boolean {
+  const left = EVENT_NUMBER.exec(event.id)?.[1]
+  const right = EVENT_NUMBER.exec(other.id)?.[1]
+  return left !== undefined && right !== undefined ? Number(left) < Number(right) : event.ts < other.ts
+}
+
+/** An event a thread taken newest first does not hold yet, because it lies before the first one it does. */
+export function beforeHeld(thread: Pick<ThreadState, 'events' | 'older'>, event: ThreadEvent): boolean {
+  const first = thread.events[0]
+  return thread.older === true && first !== undefined && comesBefore(event, first)
+}
+
 /** One chat's transcript. Chat routing happens above this; here the chat is a given. */
 export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number): ThreadState {
   switch (msg.type) {
@@ -217,6 +239,11 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
         const events = [...state.events]
         events[existing] = event
         return { ...state, events }
+      }
+      // A rewrite of an event whose stretch is still on its way waits for it, rather than
+      // landing at the end of the thread.
+      if (beforeHeld(state, event)) {
+        return { ...state, rewrites: [...(state.rewrites ?? []).filter((known) => known.id !== event.id), event] }
       }
       const events = [...state.events, event]
       // The durable message is the same message: the optimistic copy goes the moment

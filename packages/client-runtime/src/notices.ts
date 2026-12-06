@@ -1,7 +1,8 @@
-import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, projectThreadOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type WorkHandoff } from '@manor/contracts'
+import { COMPLETION_NOTICE_FLOOR_MS, projectFileWriteDetail, projectThreadOf, type Chat, type DesktopDoneNotice, type ProjectFileWrite, type ServerMessage, type ThreadEvent, type WorkHandoff } from '@manor/contracts'
 import { plainPreview } from './plainPreview'
 import { PROVIDERS } from './runtimes'
 import { sessionStatus, QUIET_SESSION } from './sessionStatus'
+import { beforeHeld } from './threadState'
 import type { WorkspaceShape } from './quietState'
 import { providerPeak } from './usage'
 import { activityOf, chatOf, sessionLiveOf, sitsSettled, subagentLineage, threadOf } from './workspaceSelectors'
@@ -160,6 +161,15 @@ function waitingPing(before: WorkspaceShape, after: WorkspaceShape, msg: ServerM
 }
 
 /**
+ * An event the thread already held, or one before the first event a thread taken newest
+ * first holds: either way a copy of something written earlier, not news.
+ */
+function heardBefore(before: WorkspaceShape, chatId: string, event: ThreadEvent): boolean {
+  const thread = threadOf(before, chatId)
+  return beforeHeld(thread, event) || thread.events.some((known) => known.id === event.id)
+}
+
+/**
  * A memory line an agent just wrote that the user can still undo: a project thread's
  * preferences.md or notes.md, or a persona's own notes. Only the write itself counts,
  * not its undone copy or a restore, and only once: the thread, when loaded, already
@@ -169,7 +179,7 @@ function memoryNotice(before: WorkspaceShape, after: WorkspaceShape, msg: Server
   if (msg.type !== 'event' || msg.event.type !== 'system_note') return null
   const write = msg.event.projectFileWrite
   if (write?.writeId === undefined || write.undone === true || write.action === 'restore') return null
-  if (threadOf(before, msg.chatId).events.some((event) => event.id === msg.event.id)) return null
+  if (heardBefore(before, msg.chatId, msg.event)) return null
   const chat = chatOf(after, msg.chatId)
   if (chat === null || sitsSettled(after, chat)) return null
   const writer = write.agentId === undefined
@@ -196,7 +206,7 @@ const MEMORY_TITLE: Record<Exclude<ProjectFileWrite['action'], 'restore'>, strin
  */
 function reopenedNotice(before: WorkspaceShape, after: WorkspaceShape, msg: ServerMessage): AppNotice | null {
   if (msg.type !== 'event' || msg.event.type !== 'system_note' || msg.event.sessionForward?.reopened !== true) return null
-  if (threadOf(before, msg.chatId).events.some((event) => event.id === msg.event.id)) return null
+  if (heardBefore(before, msg.chatId, msg.event)) return null
   const chat = chatOf(after, msg.event.sessionForward.sessionChatId)
   if (chat === null) return null
   return {

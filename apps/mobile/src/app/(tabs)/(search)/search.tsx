@@ -29,6 +29,7 @@ import { relativeTime } from '@/lib/time'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { useListed } from '@/lib/listed'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
+import { useBenchScreen } from '@/lib/bench'
 
 /** Typing is a burst; one search on the Mac per pause, not per key. */
 const SEARCH_DEBOUNCE_MS = 120
@@ -61,6 +62,7 @@ export default function SearchScreen() {
   const needle = query.trim().slice(0, SEARCH_QUERY_MAX)
 
   const keyboardUp = useKeyboardState((state) => state.isVisible)
+  useBenchScreen('search', true)
 
   const listed = useListed(workspace)
   const agents = workspace.agents

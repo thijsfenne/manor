@@ -1,0 +1,59 @@
+import type { ThreadEvent } from '@manor/contracts'
+
+/**
+ * How a long thread travels to a client that takes it newest first (`open_chat.newestFirst`):
+ * the snapshot holds its newest stretch, and the client asks for the stretches before it
+ * (`load_older`) until it holds the thread whole. The first paint then waits on a small
+ * stretch instead of the whole thread, and no single message comes near the socket's
+ * backlog cap, so a live frame sent while one drains never trips it.
+ */
+
+/** About what the newest stretch may weigh on the wire: well over a phone screen of turns. */
+export const NEWEST_BYTES = 512 * 1024
+/** About what each older stretch may weigh; few of them make a long thread whole. */
+export const OLDER_BYTES = 2 * 1024 * 1024
+/** How many events the read for an older stretch starts with; it reads further back when they fall short. */
+export const OLDER_WINDOW = 1_000
+/** No stretch goes past this, however its turns fall: half the socket's backlog cap. */
+export const MAX_STRETCH_BYTES = 4 * 1024 * 1024
+
+/** A picture travels as a signed link in its place; this is more than one weighs. */
+const LINK_BYTES = 256
+
+/** An event's size on the wire in bytes, where each picture is a link rather than its data. */
+export function wireSize(event: ThreadEvent): number {
+  let size = Buffer.byteLength(JSON.stringify(event))
+  // A data URL is ASCII, so its length is its size in bytes.
+  if (event.type === 'user_message' || event.type === 'agent_message') {
+    for (const image of event.images ?? []) if (image.dataUrl !== undefined) size += LINK_BYTES - image.dataUrl.length
+  }
+  return size
+}
+
+/** The wire size of `events[start, end)`, or MAX_STRETCH_BYTES + 1 once it is over that. */
+export function stretchSize(events: readonly ThreadEvent[], start: number, end: number): number {
+  let size = 0
+  for (let at = start; at < end && size <= MAX_STRETCH_BYTES; at += 1) size += wireSize(events[at]!)
+  return size
+}
+
+/**
+ * Where the stretch that ends before `end` starts. It reaches back about `budget` bytes and
+ * at least to `from` (the running turn, which the client rebuilds from these events), then
+ * on to the user message that opened its first turn, so no turn arrives cut in two. None
+ * of that goes past MAX_STRETCH_BYTES; a stretch holds at least one event.
+ */
+export function stretchStart(events: readonly ThreadEvent[], end: number, budget: number, from = end): number {
+  let start = end
+  let size = 0
+  const take = () => {
+    const next = size + wireSize(events[start - 1]!)
+    if (next > MAX_STRETCH_BYTES && start < end) return false
+    size = next
+    start -= 1
+    return true
+  }
+  while (start > 0 && (size < budget || start > from) && take()) { /* reaching back */ }
+  while (start > 0 && events[start]?.type !== 'user_message' && take()) { /* to the turn's start */ }
+  return start
+}

@@ -48,6 +48,7 @@ import { IDLE, withActivity, type ChatActivity } from './activityState'
 import { repoListingKey } from './workspaceActions'
 import {
   answeredAsks,
+  comesBefore,
   hasDurableMessage,
   hasDurableResult,
   reduceThread,
@@ -170,6 +171,19 @@ function mergeSnapshotEvents(current: ThreadEvent[], snapshot: ThreadEvent[]): T
   const included = new Set(snapshot.map((event) => event.id))
   const appended = current.filter((event) => !included.has(event.id))
   return appended.length === 0 ? snapshot : [...snapshot, ...appended]
+}
+
+/**
+ * A snapshot of a thread's newest stretch (`older`). What this copy held before is let
+ * go, since the stretches before come again; only events heard after the stretch was
+ * read stay, by the same race as above.
+ */
+function newestEvents(current: ThreadEvent[], newest: ThreadEvent[]): ThreadEvent[] {
+  const last = newest.at(-1)
+  if (last === undefined || current.length === 0) return newest
+  const included = new Set(newest.map((event) => event.id))
+  const later = current.filter((event) => !included.has(event.id) && comesBefore(last, event))
+  return later.length === 0 ? newest : [...newest, ...later]
 }
 
 /**
@@ -1179,9 +1193,16 @@ export function reduce(
       // `running` exactly once, so rebuilding it here is the only way a client that
       // arrived mid-turn gets a timer, a current step and a Stop control.
       const held = state.threads[msg.chatId]
-      const events = msg.after !== undefined && held !== undefined
-        ? continueEvents(held.events, msg.after, msg.events, msg.replaced)
-        : mergeSnapshotEvents(held?.events ?? [], msg.events)
+      const { after } = msg
+      const continues = after !== undefined && held !== undefined
+      // A continuation answers for the copy as it was asked for; one that became whole
+      // while the answer travelled stays whole.
+      const older = msg.older === true && (!continues || held.older === true)
+      const events = continues
+        ? continueEvents(held.events, after, msg.events, msg.replaced)
+        : msg.older === true
+          ? newestEvents(held?.events ?? [], msg.events)
+          : mergeSnapshotEvents(held?.events ?? [], msg.events)
       // The snapshot can be older than a terminal event that already landed here.
       // Rebuilding that turn as `running` would leave the spinner on forever.
       const active =
@@ -1221,6 +1242,10 @@ export function reduce(
         // The answer this thread was waiting for, whether or not it was waiting.
         refreshing: false,
         ...(msg.subagent === undefined ? {} : { subagent: msg.subagent }),
+        // Still partial. Rewrites heard for its missing stretches are let go: every stretch
+        // asked for from here is read after them, and one heard on an earlier socket may
+        // be older than what the store holds now.
+        ...(older ? { older: true } : {}),
       }
       const running = active === undefined ? [] : [active.turnId]
       // A panel's thread is asked for while another chat is on the stage, so it must
@@ -1277,6 +1302,26 @@ export function reduce(
         threads: { ...state.threads, [msg.chatId]: thread },
         activity,
       }
+    }
+
+    // The stretch before the first event a thread taken newest first holds. A fill that
+    // started over from a later event gets stretches cut where the server's turns fell then:
+    // one that holds the copy's first event adds what comes before it, and one that does not
+    // reach that event (it lies later, or the copy was replaced) is left out.
+    case 'older_events': {
+      const thread = state.threads[msg.chatId]
+      const first = thread?.events[0]
+      if (thread?.older !== true || first === undefined) return state
+      const meets = msg.before === first.id ? msg.events.length : msg.events.findIndex((event) => event.id === first.id)
+      if (meets < 0 || (meets === 0 && msg.older === true)) return state
+      const rewritten = new Map((thread.rewrites ?? []).map((event) => [event.id, event]))
+      const { older: _older, rewrites: _rewrites, ...rest } = thread
+      const next: ThreadState = {
+        ...rest,
+        events: [...msg.events.slice(0, meets).map((event) => rewritten.get(event.id) ?? event), ...thread.events],
+        ...(msg.older === true ? { older: true, ...(thread.rewrites === undefined ? {} : { rewrites: thread.rewrites }) } : {}),
+      }
+      return { ...state, threads: { ...state.threads, [msg.chatId]: next } }
     }
 
     // Consumed by `useRequest` at the socket boundary. It is transport state, not

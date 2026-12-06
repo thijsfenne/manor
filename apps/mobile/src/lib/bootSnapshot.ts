@@ -68,9 +68,13 @@ export function createBootRecorder() {
   }
 }
 
-/** A chat as the store holds it, written as the whole snapshot it would take to rebuild it. */
-export function threadMessage(chatId: string, thread: Pick<ThreadMessage, 'events' | 'usage' | 'overrides'>, sync: EventSync | undefined): ThreadMessage {
-  return { type: 'snapshot', chatId, events: thread.events, usage: thread.usage, overrides: thread.overrides, ...(sync === undefined ? {} : { sync }) }
+/** A chat as the store holds it, written as the snapshot it would take to rebuild it; one still filling says `older`. */
+export function threadMessage(chatId: string, thread: Pick<ThreadMessage, 'events' | 'usage' | 'overrides' | 'older'>, sync: EventSync | undefined): ThreadMessage {
+  return {
+    type: 'snapshot', chatId, events: thread.events, usage: thread.usage, overrides: thread.overrides,
+    ...(thread.older === undefined ? {} : { older: thread.older }),
+    ...(sync === undefined ? {} : { sync }),
+  }
 }
 
 /** The same copy as before: a chat counts as unchanged while its events and position are. */

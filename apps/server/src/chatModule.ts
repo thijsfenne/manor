@@ -1,4 +1,4 @@
-import type { AgentConfig, ClientMessage, EventSync, SecretLoginAnswer, ServerMessage } from '@manor/contracts'
+import type { AgentConfig, ClientMessage, EventSync, SecretLoginAnswer, ServerMessage, ThreadEvent } from '@manor/contracts'
 import { SINGLE_CHAT_VOICE, isModelOnlyMessage, placeQuotesAfterText, splitUserMessage, summaryInContext } from '@manor/contracts'
 import { NEW_CHAT_TITLE, type GenerateChatTitle } from './chatTitle.js'
 import { composeAgentNotesBundle } from './agentNotes.js'
@@ -9,17 +9,18 @@ import { usageFrom, type Orchestrator } from './orchestrator.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import type { Store } from './store.js'
 import { subagentSummary } from './subagents.js'
+import { MAX_STRETCH_BYTES, NEWEST_BYTES, OLDER_BYTES, OLDER_WINDOW, stretchSize, stretchStart } from './threadPages.js'
 
 type ChatMessage = Extract<
   ClientMessage,
   {
-    type: 'open_chat' | 'get_chat_summary' | 'get_agent_notes' | 'get_dm_files' | 'send_message' | 'stop' | 'stop_background' | 'answer_user_input' | 'answer_secret_request' | 'submit_outbound_draft' | 'discard_outbound_draft' | 'snooze_outbound_draft' | 'ignore_outbound_draft' | 'restore_outbound_draft' | 'outbound_thread_read' | 'set_chat_override'
+    type: 'open_chat' | 'load_older' | 'get_chat_summary' | 'get_agent_notes' | 'get_dm_files' | 'send_message' | 'stop' | 'stop_background' | 'answer_user_input' | 'answer_secret_request' | 'submit_outbound_draft' | 'discard_outbound_draft' | 'snooze_outbound_draft' | 'ignore_outbound_draft' | 'restore_outbound_draft' | 'outbound_thread_read' | 'set_chat_override'
   }
 >
 
 type OpeningMessage = NonNullable<Extract<ClientMessage, { type: 'create_chat' }>['openingMessage']>
 
-type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'>
+type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'>
 
 type ChatRuntime = Pick<
   Orchestrator,
@@ -53,6 +54,8 @@ interface ChatModuleOptions {
   onTitleError?: (error: unknown) => void
   advanceChatSummary?: AdvanceChatSummary
   memoryTarget?: MemoryTarget
+  /** The whole thread behind a snapshot that leaves part of it out. */
+  noteThread?: (chatId: string, events: readonly ThreadEvent[]) => void
 }
 
 /**
@@ -211,7 +214,10 @@ export class ChatModule {
         return
       }
       case 'open_chat':
-        reply(await this.snapshot(message.chatId, message.after, message.count, message.sync))
+        reply(await this.snapshot(message.chatId, message))
+        return
+      case 'load_older':
+        reply(await this.olderEvents(message.chatId, message.before))
         return
       case 'send_message':
         const room = await this.options.store.getChat(message.chatId)
@@ -363,11 +369,16 @@ export class ChatModule {
    * The whole thread, or only what follows `after` when the client holds exactly the
    * `count` events up to it. A copy from the same socket heard every rewrite. A copy
    * that names its `since` may be from an earlier socket: it also gets the events
-   * rewritten since then, or the whole thread when those cannot be named. Reads active
-   * state last so a turn that settled while events, usage and overrides were loading
-   * cannot be resurrected as running by the snapshot response.
+   * rewritten since then, or the whole thread when those cannot be named. A client that
+   * takes a thread newest first gets only its newest stretch when it is long (`older`),
+   * and a continuation too long to fit one stretch comes back that way as well. A copy
+   * still missing the thread's start names its first event (`from`), and its continuation
+   * says so again (`older`). Reads
+   * active state last so a turn that settled while events, usage and overrides were
+   * loading cannot be resurrected as running by the snapshot response.
    */
-  private async snapshot(chatId: string, after?: string, count?: number, since?: EventSync): Promise<ServerMessage> {
+  private async snapshot(chatId: string, request: { after?: string; count?: number; from?: string; sync?: EventSync; newestFirst?: true } = {}): Promise<ServerMessage> {
+    const { after, count, from, sync: since, newestFirst } = request
     const [{ events, sync, rewritten }, overrides, chat] = await Promise.all([
       this.options.store.loadThread(chatId, since),
       this.options.orchestrator.overrides(chatId),
@@ -377,21 +388,48 @@ export class ChatModule {
     const usage = usageFrom(events)
     const activeTurn = this.options.orchestrator.activeTurn(chatId)
     const subagent = chat === undefined ? undefined : subagentSummary(chat)
-    const at = after === undefined ? -1 : events.map((event) => event.id).lastIndexOf(after)
-    const held = at >= 0 && at + 1 === count && (since === undefined || rewritten !== undefined) ? at : -1
+    const ids = events.map((event) => event.id)
+    const at = after === undefined ? -1 : ids.lastIndexOf(after)
+    const base = from === undefined ? 0 : ids.indexOf(from)
+    const continues = at >= 0 && base >= 0 && at - base + 1 === count && (since === undefined || rewritten !== undefined) &&
+      (newestFirst === undefined || stretchSize(events, at + 1, events.length) <= MAX_STRETCH_BYTES)
+    const held = continues ? at : -1
     const again = new Set(held < 0 ? [] : rewritten)
-    const replaced = again.size === 0 ? [] : events.slice(0, held + 1).filter((event) => again.has(event.id))
+    const replaced = again.size === 0 ? [] : events.slice(base, held + 1).filter((event) => again.has(event.id))
+    // The running turn comes whole: the client rebuilds its asks and its live state from it.
+    const running = activeTurn === undefined ? -1 : events.findIndex((event) => 'turnId' in event && event.turnId === activeTurn.turnId)
+    const start = held >= 0 || newestFirst === undefined ? 0 : stretchStart(events, events.length, NEWEST_BYTES, running < 0 ? events.length : running)
+    // A reply that leaves part of the thread out cannot tell which pictures are the user's on its own.
+    if (held >= 0 || start > 0) this.options.noteThread?.(chatId, events)
     return {
       type: 'snapshot',
       chatId,
-      events: held < 0 ? [...events] : events.slice(held + 1),
+      events: held >= 0 ? events.slice(held + 1) : start > 0 ? events.slice(start) : [...events],
       ...(held < 0 ? {} : { after }),
+      ...(start > 0 || (held >= 0 && base > 0) ? { older: true as const } : {}),
       ...(replaced.length === 0 ? {} : { replaced }),
       sync,
       usage,
       ...(activeTurn === undefined ? {} : { activeTurn }),
       ...(Object.keys(overrides).length === 0 ? {} : { overrides }),
       ...(subagent === undefined ? {} : { subagent }),
+    }
+  }
+
+  /**
+   * The stretch of a thread right before `before`, the oldest event a client holds of a
+   * thread it took newest first. A copy whose `before` the thread no longer holds is out of
+   * date, so it gets the newest stretch again in a snapshot, which it takes in its place.
+   */
+  private async olderEvents(chatId: string, before: string): Promise<ServerMessage> {
+    // Read back only as far as the stretch reaches: a window that holds its start holds
+    // all it depends on, and a long thread is not read whole for every stretch.
+    for (let limit = OLDER_WINDOW; ; limit *= 4) {
+      const window = await this.options.store.loadEventsBefore(chatId, before, limit)
+      if (window === undefined) return this.snapshot(chatId, { newestFirst: true })
+      const { events, more } = window
+      const start = stretchStart(events, events.length, OLDER_BYTES)
+      if (start > 0 || !more) return { type: 'older_events', chatId, before, events: events.slice(start), ...(start > 0 ? { older: true as const } : {}) }
     }
   }
 

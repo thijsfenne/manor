@@ -255,6 +255,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // the selection up the same way.
   useFocusEffect(useCallback(() => {
     if (chatId === undefined || overviewOpen || agentOpen) return
+    benchMark('open', { chatId })
     openChat(chatId)
     return () => leaveChat(chatId)
   }, [chatId, overviewOpen, agentOpen, leaveChat, openChat]))
@@ -1676,6 +1677,11 @@ function LiveTranscript({
         <Pressable accessibilityRole="button" onPress={onLoadOlder} style={{ alignSelf: 'center', padding: spacing.md }}>
           <Text style={{ color: colors.dim }}>Load earlier messages</Text>
         </Pressable>
+      ) : thread.older === true ? (
+        // A long thread fills in behind its newest stretch; the rest is on its way.
+        <View style={{ alignSelf: 'center', padding: spacing.md }}>
+          <Text style={{ color: colors.dim }}>Loading earlier messages…</Text>
+        </View>
       ) : null}
       ListFooterComponent={working === undefined ? null : (
         <DmWorkingIndicator

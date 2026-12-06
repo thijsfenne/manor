@@ -10,6 +10,7 @@ import { SectionScaffold } from '@/components/SectionScaffold'
 import { UsageButton } from '@/components/UsageButton'
 import { useTabReset } from '@/lib/tabNavigation'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useBenchScreen } from '@/lib/bench'
 
 export default function KnowledgeScreen() {
   return <ConnectGate><Vault /></ConnectGate>
@@ -42,6 +43,7 @@ function Vault() {
   // all. The vault listing is notes and nothing else, which is what makes it an index;
   // the project files sheet hands the same browser none, so brackets stay brackets.
   const notes = useMemo(() => buildNoteIndex(vault.files ?? []), [vault.files])
+  useBenchScreen('knowledge', vault.files !== undefined)
 
   const pictures = useMemo(
     () => ({ images: vault.images ?? {}, attachmentFolder: vault.attachmentFolder ?? null }),

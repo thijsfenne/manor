@@ -366,7 +366,7 @@ export function createRemoteImages(options: {
 
   return {
     observe(message) {
-      if (message.type === 'snapshot') for (const event of message.events) observeEvent(message.chatId, event)
+      if (message.type === 'snapshot' || message.type === 'older_events') for (const event of message.events) observeEvent(message.chatId, event)
       else if (message.type === 'event') observeEvent(message.chatId, message.event)
       else if (message.type === 'delta') {
         const key = `${message.chatId}:${message.messageId}`

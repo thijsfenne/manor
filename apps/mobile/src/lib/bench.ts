@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { Settings } from 'react-native'
 
 import { serverMediaUri } from '@/lib/connection'
@@ -17,6 +18,20 @@ export function benchMark(name: string, detail: Record<string, string | number> 
   if (!ENABLED) return
   const at = Date.now()
   requestAnimationFrame(() => post(JSON.stringify({ name, at, painted: Date.now(), ...detail })))
+}
+
+/**
+ * Marks `screen` once the frame that first shows `ready` content is drawn, with `born`, the
+ * time of the screen's first render, so the script reads how long the screen took to fill.
+ */
+export function useBenchScreen(screen: string, ready: boolean): void {
+  const [born] = useState(Date.now)
+  const marked = useRef(false)
+  useEffect(() => {
+    if (!ENABLED || !ready || marked.current) return
+    marked.current = true
+    benchMark('screen', { screen, born })
+  }, [born, ready, screen])
 }
 
 /** A mark drawn before the saved Mac is read waits for it. */

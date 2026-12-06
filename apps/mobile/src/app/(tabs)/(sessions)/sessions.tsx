@@ -45,6 +45,7 @@ import { relativeTime } from '@/lib/time'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { useListed } from '@/lib/listed'
 import { colors, fonts, glassTints, radius, spacing, squircle, tracking, useScheme } from '@/theme'
+import { useBenchScreen } from '@/lib/bench'
 
 type InboxRow =
   | { kind: 'section-header'; key: string; label: string; first?: true }
@@ -109,6 +110,7 @@ function ProjectInbox() {
     }
     return result
   }, [directory.settled, directory.unsettled, settledOpen, threads, visibleSettled])
+  useBenchScreen('sessions', rows.length > 0)
 
   const loadMoreSettled = () => {
     if (!settledOpen || directory.settled.length <= visibleSettled) return

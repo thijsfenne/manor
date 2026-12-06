@@ -110,6 +110,11 @@ export interface ChatMedia {
   forClient(message: ServerMessage): ServerMessage
   /** Serves a link from `forClient`; false when the request is not a media request. */
   handle(request: IncomingMessage, response: ServerResponse): boolean
+  /**
+   * A chat's whole thread, read for a snapshot that holds only part of it. Its user
+   * pictures are then known before that snapshot goes out.
+   */
+  noteThread(chatId: string, events: readonly ThreadEvent[]): void
 }
 
 /**
@@ -160,8 +165,8 @@ export function createChatMedia(options: {
   const linkFile = (chatId: string, eventId: string, file: DeliveredFile): DeliveredFile =>
     ({ ...file, src: signed(mediaPath(chatId, eventId, 'f0')) })
 
-  // A snapshot with `after` holds only the end of a chat, so it can add to the stems but
-  // never start them.
+  // A snapshot with `after` or `older`, or an older stretch, holds only part of a chat, so
+  // it can add to the stems but never start them.
   const noteUserImages = (chatId: string, events: readonly ThreadEvent[], whole: boolean) => {
     const stems = userImages.get(chatId)
     if (whole) userImages.set(chatId, userImageStems(events))
@@ -204,7 +209,11 @@ export function createChatMedia(options: {
   return {
     forClient(message) {
       if (message.type === 'snapshot') {
-        noteUserImages(message.chatId, [...message.events, ...(message.replaced ?? [])], message.after === undefined)
+        noteUserImages(message.chatId, [...message.events, ...(message.replaced ?? [])], message.after === undefined && message.older === undefined)
+        return { ...message, events: message.events.map((event) => linkEvent(message.chatId, event)) }
+      }
+      if (message.type === 'older_events') {
+        noteUserImages(message.chatId, message.events, false)
         return { ...message, events: message.events.map((event) => linkEvent(message.chatId, event)) }
       }
       if (message.type === 'event') {
@@ -219,6 +228,9 @@ export function createChatMedia(options: {
         return { ...message, workHandoffs: message.workHandoffs.map(linkHandoff) }
       }
       return message
+    },
+    noteThread(chatId, events) {
+      noteUserImages(chatId, events, true)
     },
     handle(request, response) {
       if (request.url?.startsWith(CHAT_MEDIA_PREFIX) !== true) return false

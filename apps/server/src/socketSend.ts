@@ -1,6 +1,11 @@
+import type { ServerMessage } from '@manor/contracts'
 import { WebSocket } from 'ws'
 
 export const MAX_SOCKET_BACKLOG_BYTES = 8 * 1024 * 1024
+
+/** A chat's transcript, whole or a stretch of it, is one large reply; anything else is a live frame. */
+export const socketKind = (message: ServerMessage): 'frame' | 'snapshot' =>
+  message.type === 'snapshot' || message.type === 'older_events' ? 'snapshot' : 'frame'
 
 /** Snapshots can be large; live frames still disconnect a client that cannot drain. */
 export function sendSocketPayload(

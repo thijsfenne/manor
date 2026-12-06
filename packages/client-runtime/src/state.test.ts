@@ -1460,6 +1460,88 @@ describe('a snapshot that continues the held copy', () => {
   })
 })
 
+describe('a thread taken newest first', () => {
+  const said = (index: number): ThreadEvent => ({ id: `evt_${String(index).padStart(6, '0')}`, ts: index, type: 'user_message', text: `message ${index}`, mentions: [] })
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, at) => said(from + at))
+  const ids = (state: ReturnType<typeof reduce>) => state.threads.chat?.events.map((event) => Number(event.id.slice(4)))
+  const newest = reduce(emptyWorkspace, { type: 'snapshot', chatId: 'chat', usage: {}, events: range(7, 9), older: true })
+
+  it('holds the newest stretch, then each earlier stretch before it until the thread is whole', () => {
+    expect(ids(newest)).toEqual([7, 8, 9])
+    expect(newest.threads.chat?.older).toBe(true)
+    const more = reduce(newest, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(4, 6), older: true })
+    expect(ids(more)).toEqual([4, 5, 6, 7, 8, 9])
+    expect(more.threads.chat?.older).toBe(true)
+    const whole = reduce(more, { type: 'older_events', chatId: 'chat', before: 'evt_000004', events: range(1, 3) })
+    expect(ids(whole)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(whole.threads.chat?.older).toBeUndefined()
+    // A stretch heard twice, or one that does not reach the copy's first event, changes nothing.
+    expect(reduce(more, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(4, 6), older: true })).toBe(more)
+    expect(reduce(more, { type: 'older_events', chatId: 'chat', before: 'evt_000009', events: range(7, 8), older: true })).toBe(more)
+    expect(reduce(whole, { type: 'older_events', chatId: 'chat', before: 'evt_000001', events: [] })).toBe(whole)
+  })
+
+  it('takes what comes before its first event from a stretch asked from a later one, wherever its turns were cut', () => {
+    const more = reduce(newest, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(4, 6), older: true })
+    // Asked again from 8 after the stretch boundaries moved: 3 to 7 holds the copy's first event, 4.
+    const reached = reduce(more, { type: 'older_events', chatId: 'chat', before: 'evt_000008', events: range(3, 7), older: true })
+    expect(ids(reached)).toEqual([3, 4, 5, 6, 7, 8, 9])
+    expect(reached.threads.chat?.older).toBe(true)
+    // One that starts at that first event adds nothing, and makes the copy whole once it reached the thread's start.
+    expect(reduce(reached, { type: 'older_events', chatId: 'chat', before: 'evt_000006', events: range(3, 5), older: true })).toBe(reached)
+    const whole = reduce(reached, { type: 'older_events', chatId: 'chat', before: 'evt_000006', events: range(3, 5) })
+    expect(ids(whole)).toEqual([3, 4, 5, 6, 7, 8, 9])
+    expect(whole.threads.chat?.older).toBeUndefined()
+  })
+
+  it('appends a new event, and keeps a rewrite of one not held yet for the stretch that brings it', () => {
+    const heard = reduce(newest, { type: 'event', chatId: 'chat', event: said(10) })
+    expect(ids(heard)).toEqual([7, 8, 9, 10])
+    const rewritten = { ...said(5), dispatchState: 'completed' as const }
+    const patched = reduce(heard, { type: 'event', chatId: 'chat', event: rewritten })
+    expect(ids(patched)).toEqual([7, 8, 9, 10])
+    const landed = reduce(patched, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(1, 6) })
+    expect(ids(landed)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(landed.threads.chat?.events[4]).toEqual(rewritten)
+    expect(landed.threads.chat?.rewrites).toBeUndefined()
+  })
+
+  it('continues a partial copy and keeps it partial, and starts over from a fresh newest stretch', () => {
+    const continued = reduce(newest, { type: 'snapshot', chatId: 'chat', usage: {}, events: [said(10)], after: 'evt_000009', older: true })
+    expect(ids(continued)).toEqual([7, 8, 9, 10])
+    expect(continued.threads.chat?.older).toBe(true)
+    // A copy the server could not continue comes back as its newest stretch; what this copy
+    // held before that goes, and only an event heard after the stretch was read stays.
+    const more = reduce(continued, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(1, 6) })
+    const heard = reduce(more, { type: 'event', chatId: 'chat', event: said(12) })
+    const fresh = reduce(heard, { type: 'snapshot', chatId: 'chat', usage: {}, events: range(9, 11), older: true })
+    expect(ids(fresh)).toEqual([9, 10, 11, 12])
+    expect(fresh.threads.chat?.older).toBe(true)
+    // A whole snapshot makes the copy whole.
+    const whole = reduce(fresh, { type: 'snapshot', chatId: 'chat', usage: {}, events: range(1, 12) })
+    expect(ids(whole)).toEqual(range(1, 12).map((_, at) => at + 1))
+    expect(whole.threads.chat?.older).toBeUndefined()
+  })
+
+  it('keeps a copy whole that filled while its continuation travelled, and lets go of rewrites on any snapshot', () => {
+    const more = reduce(newest, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(4, 6), older: true })
+    const whole = reduce(more, { type: 'older_events', chatId: 'chat', before: 'evt_000004', events: range(1, 3) })
+    // Asked for while the copy still began at 4, answered after it became whole.
+    const late = reduce(whole, { type: 'snapshot', chatId: 'chat', usage: {}, events: [said(10)], after: 'evt_000009', older: true })
+    expect(ids(late)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(late.threads.chat?.older).toBeUndefined()
+    // A rewrite heard before a new snapshot may be older than the stretch read after it.
+    const rewrite = { ...said(5), dispatchState: 'completed' as const }
+    const patched = reduce(newest, { type: 'event', chatId: 'chat', event: rewrite })
+    expect(patched.threads.chat?.rewrites).toHaveLength(1)
+    const reopened = reduce(patched, { type: 'snapshot', chatId: 'chat', usage: {}, events: [], after: 'evt_000009', older: true })
+    expect(reopened.threads.chat?.older).toBe(true)
+    expect(reopened.threads.chat?.rewrites).toBeUndefined()
+    const landed = reduce(reopened, { type: 'older_events', chatId: 'chat', before: 'evt_000007', events: range(1, 6) })
+    expect(landed.threads.chat?.events[4]).toEqual(said(5))
+  })
+})
+
 describe('notes that stand with what they are about', () => {
   const reply = (id: string, turnId: string, agentId: string, ts: number): ThreadEvent =>
     ({ id, ts, type: 'agent_message', agentId, turnId, messageId: id, text: `${id}.` })

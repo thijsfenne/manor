@@ -1018,7 +1018,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           // on is a snapshot nobody is showing, and the panel asks again when it is.
           const { parentChatId } = parsed
           if (parentChatId === openIdRef.current || parentChatId === pendingIdRef.current) {
-            send({ type: 'open_chat', chatId: parsed.chatId })
+            send(openChatRequest(parsed.chatId, undefined, false))
             framesRef.current?.push(parsed)
             // Marked after the push, and `setWorkspace` empties the queue first, so the
             // mark lands on the thread the message above just filed. A thread already on
@@ -1034,13 +1034,13 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           // Creator-only and exact. A broadcast directory can contain somebody
           // else's concurrent create, so diffing ids cannot answer this question.
           if (parsed.requestId?.startsWith(BROWSER_SESSION_REQUEST) === true) {
-            send({ type: 'open_chat', chatId: parsed.chatId })
+            send(openChatRequest(parsed.chatId, undefined, false))
             setWorkspace((current) => askThread(current, parsed.chatId))
             setCreatedBrowserSession(parsed.chatId)
             return
           }
           setWorkspace((current) => selectChat(current, parsed.chatId))
-          send({ type: 'open_chat', chatId: parsed.chatId })
+          send(openChatRequest(parsed.chatId, undefined, false))
           return
         }
         framesRef.current?.push(parsed)

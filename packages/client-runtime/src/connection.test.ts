@@ -1,6 +1,8 @@
 import type { Chat, ClientMessage, DirectoryMessage, ServerMessage, ThreadEvent } from '@manor/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  FILL_FIRST_PAUSE_MS,
+  FILL_PAUSE_MS,
   OFFLINE_AFTER_MS,
   connectionBackoffMs,
   createWorkspaceConnection,
@@ -131,10 +133,10 @@ describe('workspace connection', () => {
     const thread = { events: [{ id: 'evt_000001' }, { id: 'evt_000002' }] as ThreadEvent[] }
 
     sockets[0]?.open()
-    expect(openChatRequest('chat-1', thread, connection.holds('chat-1'))).toEqual({ type: 'open_chat', chatId: 'chat-1' })
+    expect(openChatRequest('chat-1', thread, connection.holds('chat-1'))).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true })
     sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], usage: {} })
-    expect(openChatRequest('chat-1', thread, connection.holds('chat-1'))).toEqual({ type: 'open_chat', chatId: 'chat-1', after: 'evt_000002', count: 2 })
-    expect(openChatRequest('chat-1', { events: [] }, connection.holds('chat-1'))).toEqual({ type: 'open_chat', chatId: 'chat-1' })
+    expect(openChatRequest('chat-1', thread, connection.holds('chat-1'))).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true, after: 'evt_000002', count: 2 })
+    expect(openChatRequest('chat-1', { events: [] }, connection.holds('chat-1'))).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true })
     // A frame this build could not read may have been one of its events.
     sockets[0]?.onmessage?.({ data: '{"type":"event","chatId":"chat-1"}' })
     expect(connection.holds('chat-1')).toBe(false)
@@ -155,19 +157,130 @@ describe('workspace connection', () => {
 
     sockets[0]?.open()
     sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], usage: {}, sync })
-    expect(request()).toEqual({ type: 'open_chat', chatId: 'chat-1', after: 'evt_000002', count: 2, sync })
+    expect(request()).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true, after: 'evt_000002', count: 2, sync })
     connection.reconnect()
     sockets[1]?.open()
     expect(connection.holds('chat-1')).toBe(false)
-    expect(request()).toEqual({ type: 'open_chat', chatId: 'chat-1', after: 'evt_000002', count: 2, sync })
+    expect(request()).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true, after: 'evt_000002', count: 2, sync })
     // A server that sends no position leaves a copy from before a reconnect unusable, as before.
     sockets[1]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], usage: {} })
     connection.reconnect()
     sockets[2]?.open()
-    expect(request()).toEqual({ type: 'open_chat', chatId: 'chat-1' })
+    expect(request()).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true })
     sockets[2]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], usage: {}, sync })
     sockets[2]?.onmessage?.({ data: '{"type":"event","chatId":"chat-1"}' })
     expect(connection.syncOf('chat-1')).toBeUndefined()
+    connection.dispose()
+  })
+
+  it('asks for each earlier stretch of a thread that came newest first, once, after a pause, until it is whole', () => {
+    vi.useFakeTimers()
+    const { factory, sockets } = fakeSockets()
+    const connection = createWorkspaceConnection({ url: 'wss://manor.test/ws', sockets: factory, onStatus: () => undefined, onMessage: () => undefined })
+    const said = (index: number) => ({ id: `evt_00000${index}`, ts: index, type: 'user_message', text: 'said', mentions: [] })
+    const asked = (socket: FakeSocket | undefined) => socket?.sent.map((payload) => JSON.parse(payload) as ClientMessage).filter((message) => message.type === 'load_older')
+
+    sockets[0]?.open()
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said(7), said(8)], usage: {}, older: true })
+    // The newest stretch gets a moment to be drawn before the first earlier one is read.
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS - 1)
+    expect(asked(sockets[0])).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(asked(sockets[0])).toEqual([{ type: 'load_older', chatId: 'chat-1', before: 'evt_000007' }])
+    sockets[0]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_000007', events: [said(4), said(5), said(6)], older: true })
+    // The same stretch heard twice is asked for once.
+    sockets[0]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_000007', events: [said(4), said(5), said(6)], older: true })
+    vi.advanceTimersByTime(FILL_PAUSE_MS)
+    sockets[0]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_000004', events: [said(1), said(2), said(3)] })
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked(sockets[0])?.map((message) => message.type === 'load_older' && message.before)).toEqual(['evt_000007', 'evt_000004'])
+
+    // A stretch still waiting when its socket is replaced is never sent on the new one.
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-2', events: [said(8)], usage: {}, older: true })
+
+    // A partial copy continued on a new socket goes on from the first event it holds.
+    connection.reconnect()
+    sockets[1]?.open()
+    const request = openChatRequest('chat-1', { events: [said(4), said(5)] as ThreadEvent[], older: true }, false, { epoch: 'run-1', rev: 1 })
+    expect(request).toMatchObject({ type: 'open_chat', newestFirst: true, after: 'evt_000005', count: 2, from: 'evt_000004' })
+    connection.send(request)
+    sockets[1]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], after: 'evt_000005', usage: {}, older: true })
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked(sockets[0])).toHaveLength(2)
+    expect(asked(sockets[1])).toEqual([{ type: 'load_older', chatId: 'chat-1', before: 'evt_000004' }])
+
+    // A fresh newest stretch starts the fill over, even from a stretch this socket asked for before.
+    sockets[1]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_000004', events: [said(1), said(2), said(3)] })
+    sockets[1]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said(4), said(5)], usage: {}, older: true })
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked(sockets[1])?.map((message) => message.type === 'load_older' && message.before)).toEqual(['evt_000004', 'evt_000004'])
+    connection.dispose()
+  })
+
+  it('follows only the answer to its latest ask, and lets a reopened copy start its fill again unless an ask waits', () => {
+    vi.useFakeTimers()
+    const { factory, sockets } = fakeSockets()
+    const connection = createWorkspaceConnection({ url: 'wss://manor.test/ws', sockets: factory, onStatus: () => undefined, onMessage: () => undefined })
+    const said = (index: number) => ({ id: `evt_00000${index}`, ts: index, type: 'user_message', text: 'said', mentions: [] })
+    const asked = () => sockets[0]?.sent.map((payload) => JSON.parse(payload) as ClientMessage).flatMap((message) => message.type === 'load_older' ? [message.before] : [])
+    const reopen = (...indexes: number[]) => {
+      const request = openChatRequest('chat-1', { events: indexes.map(said) as ThreadEvent[], older: true }, false, { epoch: 'run-1', rev: 1 })
+      expect(request).toMatchObject({ from: `evt_00000${indexes[0]}` })
+      connection.send(request)
+      sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], after: `evt_00000${indexes.at(-1)}`, usage: {}, older: true })
+    }
+
+    sockets[0]?.open()
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said(8), said(9)], usage: {}, older: true })
+    // A continuation, then a fresh newest stretch, land while the first ask waits: it goes out once.
+    reopen(8, 9)
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said(8), said(9)], usage: {}, older: true })
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked()).toEqual(['evt_000008'])
+
+    // A fresh newest stretch while that ask travels: its answer comes too late to lead anywhere.
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said(9)], usage: {}, older: true })
+    sockets[0]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_000008', events: [said(5), said(6), said(7)], older: true })
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked()).toEqual(['evt_000008', 'evt_000009'])
+
+    // That ask fails on the Mac. Opening the copy again asks for it again.
+    sockets[0]?.receive({ type: 'notice', kind: 'error', text: 'That request (load_older) failed: busy' })
+    reopen(9)
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked()).toEqual(['evt_000008', 'evt_000009', 'evt_000009'])
+
+    // Reopened while the next ask waits for its pause, the fill goes on as it was.
+    sockets[0]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_000009', events: [said(6), said(7), said(8)], older: true })
+    reopen(6, 7, 8, 9)
+    vi.advanceTimersByTime(FILL_PAUSE_MS)
+    expect(asked()).toEqual(['evt_000008', 'evt_000009', 'evt_000009', 'evt_000006'])
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked()).toHaveLength(4)
+    connection.dispose()
+  })
+
+  it('shares an open already in flight for the same chat, until its snapshot or a new socket', () => {
+    const { factory, sockets } = fakeSockets()
+    const connection = createWorkspaceConnection({ url: 'wss://manor.test/ws', sockets: factory, onStatus: () => undefined, onMessage: () => undefined })
+    const opens = (socket: FakeSocket | undefined) => socket?.sent.filter((payload) => payload.includes('"open_chat"')).length
+    const open = openChatRequest('chat-1', undefined, false)
+
+    sockets[0]?.open()
+    expect(connection.send(open)).toBe(true)
+    expect(connection.send(open)).toBe(true)
+    expect(opens(sockets[0])).toBe(1)
+    // A different ask for the same chat goes out.
+    connection.send(openChatRequest('chat-1', { events: [{ id: 'evt_000001' }] as ThreadEvent[] }, true))
+    expect(opens(sockets[0])).toBe(2)
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], usage: {} })
+    connection.send(open)
+    expect(opens(sockets[0])).toBe(3)
+
+    connection.reconnect()
+    sockets[1]?.open()
+    connection.send(open)
+    expect(opens(sockets[1])).toBe(1)
     connection.dispose()
   })
 

@@ -23,6 +23,7 @@ import { agentHoldings, type AgentList } from '@/lib/agentOverview'
 import { useWorkspace, type AgentEdit } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
+import { useBenchScreen } from '@/lib/bench'
 
 interface AgentPageProps {
   agent: AgentConfig
@@ -49,6 +50,7 @@ export function AgentPage({ agent, chatId, swipe }: AgentPageProps) {
   const runtime = runtimeParts(agent, override, hostAuto)
   const runtimeLine = [runtime.model, runtime.effort].filter(Boolean).join(', ')
   const holdings = agentHoldings(workspace, agent)
+  useBenchScreen('agent', true)
   const tasksOn = holdings.tasks.filter(routineOn).length
   const openList = (list: AgentList) => router.push({ pathname: '/agent/[chatId]/[list]', params: { chatId, list } })
   const scroll = useScrimScroll(styles.page)

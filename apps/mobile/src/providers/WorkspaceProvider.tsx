@@ -432,6 +432,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         workAcceptance.current.receive(message)
         recorder.record(message)
         if (message.type === 'directory') benchMark('directory')
+        // When a chat's events arrived, and when a thread taken newest first became whole.
+        if (message.type === 'snapshot') benchMark('snapshot', { chatId: message.chatId, events: message.events.length })
+        if (message.type === 'older_events' && message.older === undefined) benchMark('whole', { chatId: message.chatId })
         if (
           message.type === 'browser_tool_request' ||
           message.type === 'browser_session_close' ||
@@ -502,7 +505,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const thread = openChatId === null ? undefined : threads[openChatId]
       const open = openChatId === null || thread === undefined
         ? []
-        : [threadMessage(openChatId, { events: thread.events, usage: thread.usage, overrides: thread.overrideBase }, connection.syncOf(openChatId))]
+        : [threadMessage(openChatId, { events: thread.events, usage: thread.usage, overrides: thread.overrideBase, ...(thread.older === undefined ? {} : { older: thread.older }) }, connection.syncOf(openChatId))]
       bootSnapshot.write([...recorder.latest(), ...open], url)
     })
 

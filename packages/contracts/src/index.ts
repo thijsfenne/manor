@@ -4590,6 +4590,19 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
      * since, which that copy missed while it was away.
      */
     sync: EventSyncSchema.optional(),
+    /**
+     * Take a long thread newest first: the reply holds its newest stretch and says
+     * `older`, and the client asks for the stretches before it with `load_older`.
+     */
+    newestFirst: z.literal(true).optional(),
+    /** With `after`, for a copy still missing the thread's start: the first event it holds. */
+    from: z.string().optional(),
+  }),
+  // The stretch of a chat's thread right before `before`, the first event the client holds.
+  z.object({
+    type: z.literal('load_older'),
+    chatId: z.string(),
+    before: z.string(),
   }),
   z.object({
     type: z.literal('send_message'),
@@ -5434,7 +5447,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
       z.object({ status: z.literal('error'), message: z.string() }),
     ]),
   }),
-  // Reply to open_chat: the full durable thread plus usage totals.
+  // Reply to open_chat: the durable thread, or its newest stretch, plus usage totals.
   z.object({
     type: z.literal('snapshot'),
     chatId: z.string(),
@@ -5448,6 +5461,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     replaced: z.array(ThreadEventSchema).optional(),
     /** Where this chat's rewrites stand. The client hands it back on its next `open_chat`. */
     sync: EventSyncSchema.optional(),
+    /** `events` start partway into the thread (`open_chat.newestFirst`); `load_older` brings what came before. */
+    older: z.literal(true).optional(),
     usage: z.record(z.string(), UsageSchema),
     // The turn this chat has in flight right now, when it has one. `running` is
     // announced once and never repeated, so without this a client that reconnects
@@ -5473,6 +5488,15 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     // A child thread's own stored row, so the Subagents panel can describe a child the
     // sidebar's recent list no longer carries.
     subagent: SubagentSummarySchema.optional(),
+  }),
+  // Reply to load_older: the stretch of the thread right before `before`, oldest first.
+  z.object({
+    type: z.literal('older_events'),
+    chatId: z.string(),
+    before: z.string(),
+    events: z.array(ThreadEventSchema),
+    /** More of the thread comes before these events. */
+    older: z.literal(true).optional(),
   }),
   // Answer to create_project, sent only to the creating socket. A broadcast
   // directory can contain somebody else's concurrent create, so the creator

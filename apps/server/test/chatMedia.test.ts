@@ -226,6 +226,15 @@ describe('chat media', () => {
     expect(coldTargets(cold.forClient({ type: 'event', chatId: 'chat 1', event: transcript[2]! }))).toBeUndefined()
     expect(coldTargets(cold.forClient({ type: 'event', chatId: 'chat 1', event: transcript[3]! }))).toEqual([shot, notPicture, path.join(root, 'gone.png')])
 
+    // A thread taken newest first goes out in parts, but the whole thread its snapshot was
+    // built from tells the agent's picture from the user's before the first part leaves.
+    const newest = createChatMedia({ loadEvents: async () => transcript, loadDocument: async () => undefined })
+    newest.noteThread('chat 1', transcript)
+    const stretch = newest.forClient({ type: 'snapshot', chatId: 'chat 1', events: transcript.slice(2), usage: {}, older: true } as ServerMessage)
+    const stretchImages = (index: number) => stretch.type === 'snapshot' && stretch.events[index]?.type === 'tool_use' ? stretch.events[index].images?.map((image) => image.target) : 'missing'
+    expect(stretchImages(0)).toBeUndefined()
+    expect(stretchImages(1)).toEqual([agents, shot, notPicture, path.join(root, 'gone.png')])
+
     // Serving judges from the stored thread, not from what went out: a snapshot that lacked
     // the user's message linked their picture, and the link still finds nothing.
     const misled = createChatMedia({ loadEvents: async () => transcript, loadDocument: async () => undefined })

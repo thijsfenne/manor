@@ -99,6 +99,17 @@ const OPEN_TIMEOUT_MS = 10_000
  */
 export const OFFLINE_AFTER_MS = 10_000
 
+/**
+ * How long a thread taken newest first waits before it asks for its first earlier stretch,
+ * and before each one after. Reading a stretch holds a phone's JavaScript thread for a
+ * few hundred milliseconds, so the newest messages are drawn first and frames keep
+ * coming between stretches.
+ */
+export const FILL_FIRST_PAUSE_MS = 500
+export const FILL_PAUSE_MS = 100
+/** An open still unanswered after this long is sent again rather than shared, in case its answer was lost. */
+const OPEN_SHARED_MS = 2_000
+
 /** Marks the probe a resume sends, so its ack stays inside this module. */
 const PROBE_PREFIX = 'resume-probe-'
 
@@ -131,8 +142,9 @@ function isDirectoryFrame(raw: string): boolean {
 /**
  * A phone build lags the server, so a snapshot can carry an event type it does not
  * know yet. Refusing the whole snapshot left a chat stuck on loading with no error
- * (08-27 produce side, 09-28 phone). A snapshot that fails only on some events keeps
- * every event that parses and drops the rest; anything else still fails whole.
+ * (08-27 produce side, 09-28 phone). A snapshot or an older stretch that fails only on
+ * some events keeps every event that parses and drops the rest; anything else still
+ * fails whole.
  */
 export function parseServerMessage(raw: string): ServerMessage | null {
   let json: unknown
@@ -148,7 +160,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     if (parsed.data.type === 'house_settings') setOffModels(parsed.data.settings.disabledModels)
     return parsed.data
   }
-  if (!isRecord(json) || json.type !== 'snapshot' || !Array.isArray(json.events)) return null
+  if (!isRecord(json) || (json.type !== 'snapshot' && json.type !== 'older_events') || !Array.isArray(json.events)) return null
   const readable = (event: unknown) => ThreadEventSchema.safeParse(event).success
   const events = json.events.filter(readable)
   const replaced = Array.isArray(json.replaced) ? json.replaced.filter(readable) : undefined
@@ -172,7 +184,7 @@ export function withMediaOrigin(message: ServerMessage, socketUrl: string): Serv
   const handoffs = message.type === 'directory' ? message.workHandoffs : message.type === 'directory_patch' ? message.workHandoffs.changed : []
   const linked = handoffs.some((handoff) => handoff.goalReport?.evidence !== undefined)
   const mailThread = message.type === 'mail_thread' && message.result.status === 'ready'
-  if (message.type !== 'snapshot' && message.type !== 'event' && !linked && !mailThread) return message
+  if (message.type !== 'snapshot' && message.type !== 'older_events' && message.type !== 'event' && !linked && !mailThread) return message
   const origin = new URL(socketUrl)
   origin.protocol = origin.protocol === 'wss:' ? 'https:' : origin.protocol === 'ws:' ? 'http:' : origin.protocol
   const absolute = <T extends { src?: string }>(media: T): T =>
@@ -191,7 +203,7 @@ export function withMediaOrigin(message: ServerMessage, socketUrl: string): Serv
   if (message.type === 'directory_patch') {
     return { ...message, workHandoffs: { ...message.workHandoffs, changed: message.workHandoffs.changed.map(linkHandoff) } }
   }
-  if (message.type !== 'snapshot' && message.type !== 'event') return message
+  if (message.type !== 'snapshot' && message.type !== 'older_events' && message.type !== 'event') return message
   const resolve = (event: ThreadEvent): ThreadEvent => {
     if (event.type === 'file_delivery') return { ...event, file: absolute(event.file) }
     if (event.type !== 'user_message' && event.type !== 'agent_message') return event
@@ -202,20 +214,27 @@ export function withMediaOrigin(message: ServerMessage, socketUrl: string): Serv
     if (images === event.images && documents === undefined) return event
     return { ...event, ...(images === undefined ? {} : { images }), ...(documents === undefined ? {} : { documents }) }
   }
-  return message.type === 'snapshot'
-    ? { ...message, events: message.events.map(resolve) }
-    : { ...message, event: resolve(message.event) }
+  return message.type === 'event'
+    ? { ...message, event: resolve(message.event) }
+    : { ...message, events: message.events.map(resolve) }
 }
 
 /**
- * Opens a chat. A thread the socket already holds asks only for the events after its
+ * Opens a chat, newest first: a long thread comes as its newest stretch and fills in
+ * behind it. A thread the socket already holds asks only for the events after its
  * last. So does a copy from before a reconnect, when it knows its rewrite position
- * (`sync`); without one such a copy cannot be trusted and the whole thread is asked for.
+ * (`sync`); without one such a copy cannot be trusted and the thread is asked for anew.
+ * A copy still missing the thread's start names its first event (`from`).
  */
-export function openChatRequest(chatId: string, thread: { events: readonly ThreadEvent[] } | undefined, held: boolean, sync?: EventSync): ClientMessage {
+export function openChatRequest(chatId: string, thread: { events: readonly ThreadEvent[]; older?: true } | undefined, held: boolean, sync?: EventSync): ClientMessage {
   const after = held || sync !== undefined ? thread?.events[thread.events.length - 1]?.id : undefined
-  if (after === undefined || thread === undefined) return { type: 'open_chat', chatId }
-  return { type: 'open_chat', chatId, after, count: thread.events.length, ...(sync === undefined ? {} : { sync }) }
+  if (after === undefined || thread === undefined) return { type: 'open_chat', chatId, newestFirst: true }
+  const from = thread.older === true ? thread.events[0]?.id : undefined
+  return {
+    type: 'open_chat', chatId, newestFirst: true, after, count: thread.events.length,
+    ...(from === undefined ? {} : { from }),
+    ...(sync === undefined ? {} : { sync }),
+  }
 }
 
 /**
@@ -246,6 +265,31 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   } | null = null
   let probes = 0
   const held = new Set<string>()
+  // A thread taken newest first fills itself on the socket that sent its newest stretch:
+  // the answer to each ask that says `older` asks for the stretch before it. `continuedFrom`
+  // is the first event a partial copy named when this socket was asked to continue it
+  // (`open_chat.from`), and `askedOlder` the stretch each chat's fill asked for last. Only
+  // the answer to that ask leads on, so a stretch heard twice, or one a newer fill made
+  // stale, asks for nothing. A newest snapshot starts a new fill; a continuation starts one
+  // from its copy's first event unless an ask still waits for its pause, which also
+  // recovers a fill whose ask got no answer. A new ask replaces one still waiting.
+  const continuedFrom = new Map<string, string>()
+  const askedOlder = new Map<string, string>()
+  const waitingOlder = new Map<string, ReturnType<typeof setTimeout>>()
+  const askOlder = (socket: SocketAdapter, chatId: string, before: string, first: boolean) => {
+    if (askedOlder.get(chatId) === before) return
+    askedOlder.set(chatId, before)
+    clearTimeout(waitingOlder.get(chatId))
+    const message: ClientMessage = { type: 'load_older', chatId, before }
+    waitingOlder.set(chatId, setTimeout(() => {
+      waitingOlder.delete(chatId)
+      if (!disposed && activeSocket === socket && socket.readyState === options.sockets.openState) socket.send(JSON.stringify(message))
+    }, first ? FILL_FIRST_PAUSE_MS : FILL_PAUSE_MS))
+  }
+  // The open each chat has in flight on this socket. The same open again (a list asks as
+  // it navigates, the screen again as it takes focus) shares the first one's answer
+  // rather than having the thread sent and drawn twice.
+  const opening = new Map<string, { payload: string; at: number }>()
   // Not cleared with the socket: a position is what makes a copy from before a reconnect usable.
   const synced = new Map<string, EventSync>(options.restored?.synced)
   // The last whole listing delivered, kept across sockets for the same reason. The server
@@ -403,6 +447,11 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       opened = true
       attempt = 0
       held.clear()
+      continuedFrom.clear()
+      askedOlder.clear()
+      for (const timer of waitingOlder.values()) clearTimeout(timer)
+      waitingOlder.clear()
+      opening.clear()
       heard()
       clearTimeout(offlineTimer)
       offlineTimer = undefined
@@ -427,7 +476,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       }
       const message = parsed === null ? null : wholeDirectory(withMediaOrigin(parsed, options.url))
       if (message === null) {
-        // It may have been some chat's event, so no copy can be trusted to be whole.
+        // It may have been some chat's event, so no copy can be trusted to be whole. It may
+        // also have been a stretch, which the next open asks for again.
         held.clear()
         synced.clear()
         // A listing or patch this client could not read leaves its copy behind the
@@ -438,6 +488,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         return
       }
       if (message.type === 'snapshot') {
+        opening.delete(message.chatId)
         held.add(message.chatId)
         if (message.sync === undefined) synced.delete(message.chatId)
         else synced.set(message.chatId, message.sync)
@@ -447,6 +498,19 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       if (message.type === 'event' && !held.has(message.chatId)) synced.delete(message.chatId)
       observeOutboundDraftEdits(message)
       if (message.type !== 'heartbeat') options.onMessage(message)
+      if (message.type === 'older_events' || message.type === 'snapshot') {
+        const { chatId } = message
+        const restarts = message.type === 'snapshot' && (message.after === undefined || !waitingOlder.has(chatId))
+        if (restarts) {
+          askedOlder.delete(chatId)
+          clearTimeout(waitingOlder.get(chatId))
+          waitingOlder.delete(chatId)
+        }
+        const before = message.type === 'older_events'
+          ? askedOlder.get(chatId) === message.before ? message.events[0]?.id : undefined
+          : !restarts ? undefined : message.after === undefined ? message.events[0]?.id : continuedFrom.get(chatId)
+        if (message.older === true && before !== undefined) askOlder(socket, chatId, before, message.type === 'snapshot')
+      }
     }
 
     socket.onclose = () => {
@@ -460,7 +524,15 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     send(message) {
       const socket = activeSocket
       if (socket === null || socket.readyState !== options.sockets.openState) return false
-      socket.send(JSON.stringify(message))
+      const payload = JSON.stringify(message)
+      if (message.type === 'open_chat') {
+        const asked = opening.get(message.chatId)
+        if (asked?.payload === payload && Date.now() - asked.at < OPEN_SHARED_MS) return true
+        opening.set(message.chatId, { payload, at: Date.now() })
+        if (message.from === undefined) continuedFrom.delete(message.chatId)
+        else continuedFrom.set(message.chatId, message.from)
+      }
+      socket.send(payload)
       return true
     },
     holds: (chatId) => activeSocket !== null && held.has(chatId),

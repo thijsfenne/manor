@@ -48,10 +48,13 @@ export class SqliteTranscript {
       this.cache.delete(oldest)
     }
   }
-  get(chatId: string): ThreadEvent[] {
+  private noticeOutsideWrites(): void {
     const version = Number(this.db.prepare('PRAGMA data_version').get()?.data_version)
     // Another connection wrote. What it rewrote is unknown, so no older position holds.
     if (version !== this.dataVersion) { this.cache.clear(); this.rewrites.clear(); this.epoch = randomUUID(); this.dataVersion = version }
+  }
+  get(chatId: string): ThreadEvent[] {
+    this.noticeOutsideWrites()
     const held = this.cache.get(chatId)
     if (held !== undefined) {
       this.cache.delete(chatId)
@@ -65,6 +68,25 @@ export class SqliteTranscript {
     this.cache.set(chatId, { events, bytes })
     this.trimCache()
     return events
+  }
+  /**
+   * Up to `limit` events right before `eventId`, oldest first, and whether the chat holds
+   * any before them; undefined when it does not hold `eventId`. A thread too long for the
+   * cache is read only that far back, not whole.
+   */
+  before(chatId: string, eventId: string, limit: number): { events: ThreadEvent[]; more: boolean } | undefined {
+    this.noticeOutsideWrites()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) {
+      const end = held.map((event) => event.id).lastIndexOf(eventId)
+      if (end < 0) return undefined
+      const start = Math.max(0, end - limit)
+      return { events: held.slice(start, end), more: start > 0 }
+    }
+    const mark = this.db.prepare('SELECT seq FROM events WHERE chat_id = ? AND event_id = ?').get(chatId, eventId)
+    if (mark === undefined) return undefined
+    const rows = this.db.prepare('SELECT payload FROM events WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?').all(chatId, Number(mark.seq), limit + 1)
+    return { events: rows.slice(0, limit).reverse().map((row) => JSON.parse(String(row.payload)) as ThreadEvent), more: rows.length > limit }
   }
   tail(chatId: string): ThreadEvent[] {
     const row = this.db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY CAST(substr(event_id, 5) AS INTEGER) DESC LIMIT 1').get(chatId)

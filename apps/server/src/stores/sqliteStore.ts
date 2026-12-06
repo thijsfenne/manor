@@ -1150,6 +1150,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     loadEvents: (chatId) => events.get(chatId) ?? [],
+    loadEventsBefore: (chatId, before, limit) => events.before(chatId, before, limit),
     turnSweepScope() {
       const mark = turnSweep.get('through')
       const chatIds = mark === undefined ? undefined : events.chatsAfter(mark)
@@ -1666,7 +1667,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
-  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
+  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEventsBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',

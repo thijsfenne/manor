@@ -35,7 +35,7 @@ export function forgetOutboundDraftEdit(draftId: string): void {
 
 /** Release completed drafts even when their card has already left the dock. */
 export function observeOutboundDraftEdits(message: ServerMessage): void {
-  const events = message.type === 'event' ? [message.event] : message.type === 'snapshot' ? message.events : []
+  const events = message.type === 'event' ? [message.event] : message.type === 'snapshot' || message.type === 'older_events' ? message.events : []
   for (const event of events) {
     if (
       (event.type === 'outbound_draft_submission' && event.status === 'delivered') ||
