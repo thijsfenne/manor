@@ -1,5 +1,5 @@
 import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type WheelEvent } from 'react'
-import { dateDividers, joinsBubbleAbove } from '@manor/client-runtime/date-dividers'
+import { clockLabel, dateDividers, isUserBubble, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
 import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
@@ -8,6 +8,7 @@ import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
 import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
+import { attachTimeReveal } from '../timeReveal'
 import { turnChangedFiles } from '../changedFiles'
 import { useLiveThread } from '../liveThread'
 import {
@@ -157,6 +158,11 @@ function threadRhythm(row: Row, previous: Row | undefined, panel: boolean): stri
 
 function DateSeparator({ label }: { label: string }) {
   return <div className="text-center text-[12px] text-dim">{label}</div>
+}
+
+/** In a DM: the time a swipe to the left shows beside a bubble, at the column's right edge (`timeReveal.ts`). */
+function RevealTime({ time }: { time: string | undefined }) {
+  return time === undefined ? null : <span aria-hidden className="time-reveal-time">{time}</span>
 }
 
 /** What `revealEvent` points at, a message by event id or a row by its key. */
@@ -558,8 +564,9 @@ export function Transcript({
   const releaseOnWheel = (event: WheelEvent<HTMLDivElement>) => {
     const scroller = scrollerRef.current
     const target = event.target
-    // A portal a row opened (the file viewer) passes its wheel up the React tree too.
-    if (event.deltaY >= 0 || !scroller || scroller.scrollTop <= 0 || !(target instanceof Element) || !scroller.contains(target)) return
+    // A portal a row opened (the file viewer) passes its wheel up the React tree too. A
+    // sideways swipe the DM's time reveal took (`timeReveal.ts`) scrolled nothing.
+    if (event.defaultPrevented || event.deltaY >= 0 || !scroller || scroller.scrollTop <= 0 || !(target instanceof Element) || !scroller.contains(target)) return
     for (let node: Element | null = target; node !== null && node !== scroller; node = node.parentElement) {
       if (node.scrollTop > 0 && node.scrollHeight > node.clientHeight) return
     }
@@ -569,6 +576,14 @@ export function Transcript({
     }
     setPinned(false)
   }
+
+  // A DM shows its times on a two-finger swipe to the left.
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    const column = columnRef.current
+    if (!bubbleReplies || scroller === null || column === null) return
+    return attachTimeReveal(scroller, column)
+  }, [bubbleReplies])
 
   // Back from a subagent view the scroll position stands, whichever way it was opened;
   // only whether it is still the bottom is measured afresh.
@@ -997,7 +1012,8 @@ export function Transcript({
           `overflow-x-hidden` is the same rule on the stage: a 780px column that
           refused to shrink used to paint under the browser. */}
       <div
-        className="flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+        // A DM keeps a sideways swipe to itself, for its times, never a history swipe.
+        className={`flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto${bubbleReplies ? ' overscroll-x-contain' : ''}`}
         ref={scrollerRef}
         onScroll={() => handleScroll()}
         onWheel={releaseOnWheel}
@@ -1045,8 +1061,12 @@ export function Transcript({
                 <Fragment key={row.key}>
                   {dateLabels[pageIndex] === undefined ? null : <DateSeparator label={dateLabels[pageIndex]} />}
                   {/* `empty:hidden` drops a row with nothing to draw out of the column's gap. */}
-                  <div data-transcript-row={row.key} className={`flex min-w-0 flex-col empty:hidden${joined[pageIndex] === true ? variant === 'panel' ? ' -mt-[18px]' : ' -mt-[26px]' : spacing}`}>
-                    {renderRow(row, joined[pageIndex + 1] === true)}
+                  <div data-transcript-row={row.key} className={`flex min-w-0 flex-col empty:hidden${bubbleReplies ? ' relative' : ''}${joined[pageIndex] === true ? variant === 'panel' ? ' -mt-[18px]' : ' -mt-[26px]' : spacing}`}>
+                    {/* His own bubble moves aside for the times; an agent's stays where it is. */}
+                    {bubbleReplies && isUserBubble(row)
+                      ? <div className="time-reveal-slide flex min-w-0 flex-col">{renderRow(row, joined[pageIndex + 1] === true)}</div>
+                      : renderRow(row, joined[pageIndex + 1] === true)}
+                    {bubbleReplies ? <RevealTime time={revealTimeOf(row)} /> : null}
                   </div>
                 </Fragment>
               )
@@ -1838,7 +1858,7 @@ function StandingSegment({
     const react = target === undefined ? undefined : (emoji: string | null) => onReact?.(target, emoji)
     const reaction = segment.reaction
     return (
-      <div className="group/beat flex min-w-0 items-end gap-1">
+      <div className="group/beat relative flex min-w-0 items-end gap-1">
         <AgentBubble
           bubble
           color={color}
@@ -1861,6 +1881,7 @@ function StandingSegment({
           {...(react === undefined ? {} : { onReact: react })}
           {...(onShowSteps === undefined ? {} : { onShowSteps })}
         />
+        <RevealTime time={segment.startedAt === undefined ? undefined : clockLabel(segment.startedAt)} />
       </div>
     )
   }

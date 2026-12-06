@@ -30,6 +30,20 @@ function stampLabel(at: Date, now: Date): string {
   return `${(at.getFullYear() === now.getFullYear() ? STAMP_DATE : STAMP_DATE_YEAR).format(at)} ${time}`
 }
 
+/**
+ * The clock time a DM shows beside a message when the user swipes the thread open, in
+ * the same format as its time lines.
+ */
+export const clockLabel = (timestamp: number): string => STAMP_TIME.format(new Date(timestamp))
+
+/**
+ * The time a DM row shows beside itself on that swipe: a message, status or relay line
+ * shows when it was written. A turn shows one per reply bubble instead (`TurnReply.startedAt`),
+ * and a message still on its way has no time yet.
+ */
+export const revealTimeOf = (row: Row): string | undefined =>
+  row.kind === 'event' ? clockLabel(row.event.ts) : undefined
+
 /** A standing piece a DM draws: a whole reply, a task list with lines, or another card. */
 const standsInDm = (segment: TurnStanding): boolean =>
   segment.kind === 'reply' ? segment.interrupted !== true
@@ -37,7 +51,7 @@ const standsInDm = (segment: TurnStanding): boolean =>
       : true
 
 /** A message the user sent, as their bubble; a pending one is that bubble on its way. */
-const isUserBubble = (row: Row | undefined): boolean =>
+export const isUserBubble = (row: Row | undefined): boolean =>
   row?.kind === 'pending' ||
   (row?.kind === 'event' && row.event.type === 'user_message' && row.event.source === undefined && row.confirmTasks === undefined && !isModelOnlyMessage(row.event))
 

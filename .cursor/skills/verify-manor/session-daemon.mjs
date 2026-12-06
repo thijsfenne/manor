@@ -189,14 +189,49 @@ async function handle(body) {
     await page.waitForTimeout(300)
     return { width: Number(flags.width), height: Number(flags.height ?? 800) }
   }
-  // A real wheel over the located element; negative `dy` scrolls up.
+  // A real wheel over the located element; negative `dy` scrolls up, positive `dx` is a
+  // two-finger swipe to the left. `--path` keeps the wheel ticking while it takes a
+  // screenshot, for a gesture that eases back once the wheel goes idle.
   if (cmd === 'wheel') {
     const box = await locatorFor(flags).boundingBox()
     if (box === null) throw new Error('Nothing visible to scroll over')
+    const dx = Number(flags.dx ?? 0), dy = Number(flags.dy ?? (flags.dx === undefined ? -600 : 0))
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error('wheel --dx and --dy take a number of pixels')
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await page.mouse.wheel(0, Number(flags.dy ?? -600))
-    await page.waitForTimeout(400)
-    return { dy: Number(flags.dy ?? -600) }
+    if (!flags.path) {
+      await page.mouse.wheel(dx, dy)
+      await page.waitForTimeout(400)
+      return { dx, dy }
+    }
+    // In steps, as a trackpad sends it, then held with tiny ticks along the same axis.
+    for (let step = 0; step < 10; step += 1) {
+      await page.mouse.wheel(dx / 10, dy / 10)
+      await page.waitForTimeout(16)
+    }
+    let holding = true
+    let failed
+    const hold = (async () => {
+      while (holding) {
+        await page.mouse.wheel(Math.sign(dx) * 0.5, Math.sign(dy) * 0.5)
+        await page.waitForTimeout(40)
+      }
+    })().catch((error) => {
+      holding = false
+      failed = error
+    })
+    try {
+      await page.waitForTimeout(150)
+      const dest = resolve(String(flags.path))
+      const png = await page.screenshot({ path: dest, fullPage: false })
+      holding = false
+      await hold
+      if (failed !== undefined) throw failed
+      return { dx, dy, path: dest, size: pngSize(png).join('x'), ...(await writePreview(png, dest)) }
+    } finally {
+      holding = false
+      await hold
+      await page.waitForTimeout(600)
+    }
   }
   // Press, move by `dx`/`dy` in small steps (as a hand would), release: a resize grip, a tab, a note picture.
   if (cmd === 'drag') {

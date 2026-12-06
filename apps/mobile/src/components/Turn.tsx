@@ -46,6 +46,7 @@ import {
 } from '@manor/client-runtime/turn-labels'
 import { activeCall, activityBlocks, type ActivityBlock, groupLabel, hasFold, hasStatus, isCompactNote, isCompacting, isPaused, isSettledCompactNote, shownSegments, statusShimmers, stepDetail, stepImages, stepLabel, subagentStepState, thumbnailStrip, traceRows, turnSummary, type StepImage, type TraceRow } from '@manor/client-runtime/turn-trace'
 import { endFace, turnFace } from '@manor/client-runtime/face-activity'
+import { clockLabel } from '@manor/client-runtime/date-dividers'
 import { actionNotice } from '@manor/client-runtime/notices'
 import * as Clipboard from 'expo-clipboard'
 import { Image } from 'expo-image'
@@ -63,6 +64,7 @@ import { DiffSheet } from '@/components/DiffSheet'
 import { Blobatar } from '@/components/Blobatar'
 import { useFaceState } from '@/lib/useFaceState'
 import { rubberBand } from '@/lib/rubberBand'
+import { TimeRevealBeat } from '@/components/TimeReveal'
 import { LandedMessageContext, LandingWash } from '@/components/LandingWash'
 import { Markdown, ReplySwipe, type MarkdownLinks } from '@/components/Markdown'
 import { MemoryChangesSheet, hasMemoryChanges, memoryChangesLabel } from '@/components/MemoryChangesSheet'
@@ -310,11 +312,11 @@ export function Turn({
       {finishedSilent(turn) && threadProject === undefined ? <Note text={showSpeaker ? `${persona.name} finished without a reply.` : 'Finished without a reply.'} /> : null}
       {standing.map((segment, index) =>
         segment.kind === 'reply' ? (
+          <TimeRevealBeat key={segment.key} time={bubbleReplies && segment.startedAt !== undefined ? clockLabel(segment.startedAt) : undefined}>
           <Reply
             agents={agents}
             bubble={bubbleReplies}
             images={segment.images}
-            key={segment.key}
             {...(bubbleReplies && segment.reaction !== undefined ? { reaction: segment.reaction, lastInTurn: index === standing.length - 1 && !trailing } : {})}
             {...(reactable && reactionTargetOf(segment) !== undefined ? { onRemoveReaction: () => onReact?.(reactionTargetOf(segment)!, null) } : {})}
             links={links}
@@ -332,6 +334,7 @@ export function Turn({
                 })}
             text={segment.text}
           />
+          </TimeRevealBeat>
         ) : segment.kind === 'user' ? (
           <View key={segment.key}>{renderUser?.(segment.row)}</View>
         ) : segment.kind === 'todo' ? (

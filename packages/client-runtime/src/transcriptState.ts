@@ -167,6 +167,8 @@ export interface TurnReply {
   live?: boolean
   /** The user's emoji on this message, in a DM. */
   reaction?: MessageReaction
+  /** When the beat's first message was written, which a DM shows beside its bubble on a swipe. */
+  startedAt?: number
 }
 
 /** The stored message a DM reply beat stands for, which a reaction is set on. */
@@ -2594,7 +2596,7 @@ function segmentsOf(
       work = undefined
       edits = undefined
       segments.push({
-        kind: 'reply', key: step.key, text: step.text, images: step.images, quoteSources: step.quoteSources,
+        kind: 'reply', key: step.key, text: step.text, images: step.images, quoteSources: step.quoteSources, startedAt: step.startedAt,
         ...(step.interrupted === true ? { interrupted: true as const } : {}),
         ...(step.live === true ? { live: true } : {}),
         ...(step.reaction === undefined ? {} : { reaction: step.reaction }),

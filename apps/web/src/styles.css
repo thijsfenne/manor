@@ -1925,3 +1925,48 @@ input:focus-visible + .checkbox-box {
   border-radius: 50%;
   background: var(--color-primary);
 }
+
+/*
+ * A DM's two-finger swipe to the left (timeReveal.ts): while it holds, the user's bubbles
+ * move aside by the time column's width and the times fade in at the column's right
+ * edge, one per bubble; let go, they ease back. Under Reduce Motion nothing moves and
+ * the times fade in on the room's own colour.
+ */
+.time-reveal-slide {
+  transition: transform 320ms var(--ease-arrive);
+}
+[data-time-reveal] .time-reveal-slide {
+  transform: translateX(calc(var(--time-reveal-x, 0px) * -1));
+}
+.time-reveal-time {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-dim);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  opacity: var(--time-reveal-o, 0);
+  transition: opacity 240ms var(--ease-fade);
+}
+[data-time-reveal='held'] .time-reveal-slide,
+[data-time-reveal='held'] .time-reveal-time {
+  transition: none;
+}
+/* A row with nothing but its time draws nothing, as `empty:hidden` would have it. */
+[data-transcript-row]:has(> .time-reveal-time:only-child) {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-time-reveal] .time-reveal-slide {
+    transform: none;
+  }
+  .time-reveal-time {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--color-stage);
+  }
+}

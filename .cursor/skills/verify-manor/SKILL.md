@@ -139,7 +139,7 @@ Drive commands print one JSON line (`{"ok":true,…}`), `launch`, `doctor` and `
 | `attach --file <abs path>[,<abs path>…]` | Put files on the page's first file input, which is the composer's attach field |
 | `scheme --value light\|dark` | The colour scheme the page sees; it stays until the next `scheme` or `launch` |
 | `clock --days-ago <n>` | Set the server's clock back `n` days, so what is sent next is stamped then; `0` puts it back. `launch --fresh` resets it |
-| `wheel <locator> [--dy -600]` | Real mouse wheel over that element; negative scrolls up |
+| `wheel <locator> [--dy -600] [--dx <px>] [--path <file.png>]` | Real mouse wheel over that element; negative `dy` scrolls up, positive `dx` is a two-finger swipe to the left. `--path` sends it in steps and keeps it ticking while it screenshots, for a gesture that lets go when the wheel goes idle |
 | `drag <locator> --dx <px> [--dy <px>] [--steps 20] [--from left]` | Press, move by `dx` (and `dy`) in steps, release: a panel's resize grip, a Browser tab, a note picture. `--from left` presses at the element's left edge instead of its centre, to select text from its first letter |
 | `drag … --hold` then `release` | Keeps the button down at the end of the drag, for a screenshot mid-gesture (a shape being drawn); `release` lets go. Run `release` before any other drive command |
 | `pick-color <locator> --value #rrggbb [--commit]` | Sends an `<input type="color">` what a native picker sends during a drag: an `input` event, plus `change` with `--commit` as the picker closes. Headless Chromium draws no OS colour panel, so this stands in for one; the page reacts exactly as to the real panel |

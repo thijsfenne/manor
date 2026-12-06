@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { dateDividers, joinsBubbleAbove } from './dateDividers'
-import type { Row, TurnRow } from './transcriptState'
+import { dateDividers, joinsBubbleAbove, revealTimeOf } from './dateDividers'
+import type { ThreadEvent } from '@manor/contracts'
+import { emptyThread } from './threadState'
+import { rowsOf, type Row, type TurnRow } from './transcriptState'
 
 const at = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).getTime()
 const now = at(17, 12, 0)
@@ -88,3 +90,27 @@ describe('bubbles that join the one above', () => {
   })
 })
 
+
+describe('the time a swipe reveals beside a row', () => {
+  it('shows a message or status line in the time lines\' format, and nothing for a turn or a pending send', () => {
+    expect(revealTimeOf(user('u1', at(17, 9, 4)))).toBe('09:04')
+    expect(revealTimeOf(note('stopped', at(17, 18, 2)))).toBe('18:02')
+    expect(revealTimeOf(reply('t1', at(17, 11, 3)))).toBeUndefined()
+    expect(revealTimeOf({ kind: 'pending', key: 'p', text: 'Hi', images: [], files: [], pageContexts: [] })).toBeUndefined()
+  })
+})
+
+describe('the time each reply bubble keeps', () => {
+  it('stamps every beat of one DM turn with its own message, not the turn start', () => {
+    const events = [
+      { id: 'u', ts: at(17, 11, 0), type: 'user_message', text: 'Call the plumber?', mentions: [] },
+      { id: 'a1', ts: at(17, 11, 3), type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm1', text: 'Let me see how.' },
+      { id: 'c1', ts: at(17, 11, 4), type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' },
+      { id: 'a2', ts: at(17, 11, 9), type: 'agent_message', agentId: 'smith', turnId: 't1', messageId: 'm2', text: 'Calling does not work here.' },
+      { id: 'r', ts: at(17, 11, 10), type: 'turn_result', agentId: 'smith', turnId: 't1' },
+    ] as ThreadEvent[]
+    const turn = rowsOf({ ...emptyThread, events, hasSnapshot: true }, 'dm').find((row): row is TurnRow => row.kind === 'turn')!
+    const replies = turn.tail.flatMap((segment) => segment.kind === 'reply' ? [segment.startedAt] : [])
+    expect(replies).toEqual([at(17, 11, 3), at(17, 11, 9)])
+  })
+})

@@ -30,7 +30,7 @@ import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf,
 import { actionNotice } from '@manor/client-runtime/notices'
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
-import { dateDividers, joinsBubbleAbove } from '@manor/client-runtime/date-dividers'
+import { dateDividers, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
 import { historyStart, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { plainDraftText } from '@manor/client-runtime/plain-preview'
 import type { LegendListRef } from '@legendapp/list/react-native'
@@ -63,6 +63,7 @@ import { FilesSheet } from '@/components/FilesSheet'
 import { ProjectSettingsSheet } from '@/components/ProjectSettingsSheet'
 import { ProjectSessionsPage } from '@/components/ProjectSessionsPage'
 import { ThreadPager, ThreadSwipeArea } from '@/components/ThreadPager'
+import { TimeRevealArea, TimeRevealLabel, TimeRevealSlide } from '@/components/TimeReveal'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassSurface } from '@/components/GlassSurface'
 import { SENT_BUBBLE_PAD, useBubbleCorner } from '@/components/bubbleShape'
@@ -1646,6 +1647,7 @@ function LiveTranscript({
   )
 
   return (
+    <TimeRevealArea enabled={chatKind === 'dm'}>
     <KeyboardAwareLegendList
       // Short chats sit at the bottom, except a Session, which reads from its brief down
       // and starts under the header. Long ones open at the end, and the end stays pinned
@@ -1711,6 +1713,7 @@ function LiveTranscript({
       scrollEventThrottle={80}
       scrollIndicatorInsets={{ top: topInset - spacing.lg }}
     />
+    </TimeRevealArea>
   )
 }
 
@@ -2008,7 +2011,13 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
   return (
     <View style={[styles.transcriptItem, joinsAbove ? styles.joinedItem : relayOffset !== undefined ? { marginTop: relayOffset } : threadOffset === undefined ? null : { marginTop: threadOffset }]}>
       {dateLabel === undefined ? null : <Text style={styles.dateSeparator}>{dateLabel}</Text>}
-      {content}
+      {/* In a DM a swipe to the left slides the row and shows when it was written; the time line above stays. */}
+      {bubbleReplies && content !== null ? (
+        <TimeRevealSlide>
+          {content}
+          <TimeRevealLabel time={revealTimeOf(row)} />
+        </TimeRevealSlide>
+      ) : content}
     </View>
   )
 })
