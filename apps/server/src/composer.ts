@@ -2,6 +2,8 @@ import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
+  AGENT_STATUS_MAX_CHARS,
+  AGENT_STATUS_MAX_WORDS,
   ROUTINE_LATE_AFTER_MS,
   SINGLE_CHAT_VOICE,
   dmReferenceAgents,
@@ -320,6 +322,71 @@ export function dmBubbles(text: string): string[] {
 }
 
 /**
+ * The line a DM agent ends its opening sentence with to name its own status, such as
+ * `[status] Comparing flights`. The words go to the chat's header while the agent works
+ * (`turn_status`) and the line itself never reaches the transcript.
+ *
+ * It rides on the sentence the house style already asks for before a first tool call,
+ * and that is the measured choice: there it costs no model call and no round trip, about
+ * eight output tokens, and Claude and Codex wrote it every time. A status line offered on
+ * its own before any tool call was written once in twelve turns, and a status tool would
+ * cost a round trip per status.
+ */
+export const DM_STATUS_MARK = '[status]'
+
+const DM_STATUS_LINE = /^[ \t]*\[status\](.*)$/iu
+const CODE_FENCE = /^[ \t]*(?:```|~~~)/u
+/**
+ * English letters with spaces, apostrophes and hyphens: no path, command, tool name,
+ * address or number passes. The status shares its place with Manor's own English words.
+ */
+const AGENT_STATUS_WORDS = /^[A-Za-z][A-Za-z' -]*$/u
+
+/**
+ * An agent's status as the header may show it, or nothing when it breaks a limit: the
+ * prompt asks for two or three plain words, and this is where that is enforced. A
+ * refused status costs nothing, because the fixed words stand in for it.
+ */
+export function agentStatusText(raw: string): string | undefined {
+  const words = raw
+    .trim()
+    .replace(/^["“'‘]+|["”'’]+$/gu, '')
+    .replace(/(?:…|\.)+$/u, '')
+    .replace(/’/gu, "'")
+    .replace(/\s+/gu, ' ')
+    .trim()
+  if (words.length === 0 || words.length > AGENT_STATUS_MAX_CHARS) return undefined
+  if (words.split(' ').length > AGENT_STATUS_MAX_WORDS || !AGENT_STATUS_WORDS.test(words)) return undefined
+  return `${words[0]!.toUpperCase()}${words.slice(1)}`
+}
+
+/**
+ * One DM message without its status lines, and the status the last of them named. A
+ * status line always leaves the text, valid or not, so a refused one never shows up as
+ * a bubble that reads "[status] …". A line inside a code block is code and stays.
+ */
+export function dmStatusLine(text: string): { text: string; status?: string } {
+  if (!text.toLowerCase().includes(DM_STATUS_MARK)) return { text }
+  const kept: string[] = []
+  let status: string | undefined
+  let marked = false
+  let fenced = false
+  for (const line of text.split(/\r?\n/u)) {
+    if (CODE_FENCE.test(line)) fenced = !fenced
+    const found = fenced ? null : DM_STATUS_LINE.exec(line)
+    if (found === null) {
+      kept.push(line)
+      continue
+    }
+    marked = true
+    status = agentStatusText(found[1]!) ?? status
+  }
+  // A message without a status line keeps its text as it was written.
+  if (!marked) return { text }
+  return { text: kept.join('\n').trim(), ...(status === undefined ? {} : { status }) }
+}
+
+/**
  * House style for a DM turn (2026-12-02). A DM is a chat, so its reply has a shape of
  * its own: short by default, a sentence before any list, and several bubbles where the
  * reply really has several parts. Only a DM projects each message as its own bubble
@@ -341,6 +408,7 @@ export const DM_HOUSE_STYLE_BLOCK = [
   'Use bullets only when the points really sit side by side: a list, separate findings, or steps the user must do one by one. Always write one ordinary sentence first with the gist and the why, and never open with a list. In an ordinary answer use no headings, no bold titles and no mini paragraphs, inside a bullet either: a bullet is one short line.',
   `Each message you write here is its own chat bubble, and a sentence written before a tool call shows at once. Two or three separate pieces (a result, then a separate offer) each get their own short bubble: put a line that holds only ${DM_BUBBLE_BREAK} between them. Never cut one answer into pieces: what belongs together stays in one bubble.`,
   'When the user waits on work that takes more than a few seconds (a web search, several tool calls, a helper), write one short sentence before your first tool call that says what you are going to do ("I\'ll look at X"). Put no answer in it that you are not yet sure of; the result comes afterwards as its own message. In between, write only an update on something substantial (a result, a decision or a blocker), never one after every step.',
+  `End that sentence's message with a line that holds only ${DM_STATUS_MARK} and two or three plain words for the work, such as "${DM_STATUS_MARK} Comparing flights". Manor shows those words in the chat's header while you work and takes the line out of the chat. At most ${AGENT_STATUS_MAX_CHARS} characters, always in English whatever language the chat is in, with no file names, commands, tool names, numbers or private details such as a mail subject or a person's name.`,
   'A question with choices goes in its own message, after one short sentence that does not repeat the question.',
   ARTIFACT_EXCEPTION,
   WORK_OUTPUT_EXCEPTION,

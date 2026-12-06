@@ -51,6 +51,13 @@ describe('a limited device', () => {
     expect(scopeOutbound(scope, { type: 'event', chatId: 'dm-2', event: said } as never, false)).toBeUndefined()
   })
 
+  it('hears what its own agent is doing, and nothing of another chat', () => {
+    const scope = scoped()
+    const status = (chatId: string): ServerMessage => ({ type: 'turn_status', chatId, turnId: 'turn', agentId: 'agent', status: { text: 'Comparing flights', at: 1 } })
+    expect(scopeOutbound(scope, status('dm-1'), false)).toEqual(status('dm-1'))
+    expect(scopeOutbound(scope, status('dm-2'), false)).toBeUndefined()
+  })
+
   it('names who wrote, for the model only', () => {
     expect(guestInstruction({ personName: 'Guest\nPerson' })).toContain('Guest Person wrote this message')
     expect(guestInstruction({})).toContain('Someone other than the user wrote this message')

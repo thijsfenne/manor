@@ -104,12 +104,6 @@ interface BlobatarProps {
    * plays the loop. A portrait, or a reader who asks for reduced motion, shows none of it.
    */
   face?: FaceState
-  /**
-   * Faces given the same key play the working loop in step, the same move at the same
-   * moment, as her face in a DM's header and the one at its foot do. Absent, the face
-   * keeps its own time.
-   */
-  inStep?: string
 }
 
 /** What the working face plays: the loop, the dots she writes behind, or the walk home at the end of her turn. */
@@ -124,7 +118,7 @@ type Play = 'loop' | 'dots' | 'home'
  * native side without a worklet per frame, which is what lets a transcript full of
  * faces scroll at speed. Only a face at work costs more; see `WorkFace`.
  */
-export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state, inStep }: BlobatarProps) {
+export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state }: BlobatarProps) {
   const still = useReducedMotion()
   const full = animate === true
   const hue = accentHue(color)
@@ -176,7 +170,7 @@ export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, fi
 
   const chosen = work !== undefined ? (
     // Another size or shape is another face at work: it starts over, so one never plays across two rigs.
-    <WorkFace band={inStep} face={work.face} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
+    <WorkFace face={work.face} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
   ) : moment !== undefined ? (
     <StateFace face={face} look={moment} size={size} />
   ) : full ? (
@@ -1140,7 +1134,7 @@ function settle(state: Run) {
  * outline as a step of its morph, every frame, by worklets. A change of plan is a walk
  * from what the keys draw at that moment, made on the same thread, so nothing jumps.
  * The JS thread only says what comes next: a move, once every few seconds, called by
- * the face's band (see `joinBeat`) so faces in one band move together. It may be late,
+ * the face's own band (see `joinBeat`). It may be late,
  * because every move ends in the working pose and holds it; a face still walking, or
  * behind its dots, sits that move out and holds the pose until the next.
  *
@@ -1153,13 +1147,11 @@ function settle(state: Run) {
  *
  * She does not breathe, bob, glance or blink here; the loop is all of it.
  */
-function WorkFace({ face, rig, size, play, band, onHome }: {
+function WorkFace({ face, rig, size, play, onHome }: {
   face: Face
   rig: Rig
   size: number
   play: Play
-  /** Faces of one band play the same moves together; absent, the face is a band of its own. */
-  band: string | undefined
   /** The face has walked home, and may be swapped for the one at rest. */
   onHome: () => void
 }) {
@@ -1266,8 +1258,7 @@ function WorkFace({ face, rig, size, play, band, onHome }: {
       clock.set(withTiming(next.seconds, { duration: next.seconds * 1000, easing: Easing.linear }))
     })()
   })
-  const own = useId()
-  const key = band ?? own
+  const key = useId()
   useEffect(() => joinBeat(key, (next) => beat(next)), [key])
 
   const drop = DOT.r * unit

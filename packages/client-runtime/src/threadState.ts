@@ -1,4 +1,5 @@
 import type {
+  AgentStatus,
   BackgroundWait,
   ChatOverride,
   DocumentUpload,
@@ -41,6 +42,8 @@ export interface LiveTurn {
   startedAt: number
   /** The turn answered and only waits on background work it started. */
   background?: BackgroundWait
+  /** A DM agent's own words for the work it does now; see `dmStatusLabel`. */
+  status?: AgentStatus
   /** The CLI's context reading between requests, and whether it compacts right now. */
   context?: LiveContext
 }
@@ -115,7 +118,7 @@ export const emptyThread: ThreadState = {
 }
 
 /** Everything that carries a chatId and changes exactly one thread. */
-export type ThreadMessage = Extract<ServerMessage, { type: 'event' | 'delta' | 'turn_state' | 'turn_background' | 'turn_context' | 'usage' | 'chat_overrides' }>
+export type ThreadMessage = Extract<ServerMessage, { type: 'event' | 'delta' | 'turn_state' | 'turn_background' | 'turn_status' | 'turn_context' | 'usage' | 'chat_overrides' }>
 
 /** Drops the oldest optimistic copy of a text, and only that one. */
 function withoutPending(pending: PendingMessage[], text: string): PendingMessage[] {
@@ -349,6 +352,20 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
           if (turn.turnId !== msg.turnId) return turn
           if (waiting) return { ...turn, background: { agents: msg.agents, commands: msg.commands } }
           const { background: _ended, ...rest } = turn
+          return rest
+        }),
+      }
+    }
+
+    case 'turn_status': {
+      const { status } = msg
+      if (!state.liveTurns.some((turn) => turn.turnId === msg.turnId && (status !== undefined || turn.status !== undefined))) return state
+      return {
+        ...state,
+        liveTurns: state.liveTurns.map((turn) => {
+          if (turn.turnId !== msg.turnId) return turn
+          if (status !== undefined) return { ...turn, status }
+          const { status: _dropped, ...rest } = turn
           return rest
         }),
       }

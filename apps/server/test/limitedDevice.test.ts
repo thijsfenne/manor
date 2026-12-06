@@ -189,7 +189,7 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   expect(everything).not.toContain('Second secret')
   const kinds = new Set(guest.frames.map((frame) => frame.type))
   for (const kind of kinds) {
-    expect(['device_scope', 'host_capabilities', 'roster', 'directory', 'notice', 'ack', 'heartbeat', 'snapshot', 'event', 'delta', 'turn_state', 'turn_background', 'turn_context', 'usage', 'chat_overrides']).toContain(kind)
+    expect(['device_scope', 'host_capabilities', 'roster', 'directory', 'notice', 'ack', 'heartbeat', 'snapshot', 'event', 'delta', 'turn_state', 'turn_background', 'turn_status', 'turn_context', 'usage', 'chat_overrides']).toContain(kind)
   }
 
   // Diagnostics describe the whole house: the owner reads them, the limited device does not.

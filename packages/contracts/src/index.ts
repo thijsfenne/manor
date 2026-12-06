@@ -1627,6 +1627,22 @@ export const BackgroundWaitSchema = z.object({
 })
 export type BackgroundWait = z.infer<typeof BackgroundWaitSchema>
 
+/** The most an agent's own status may hold; anything longer never reaches a client. */
+export const AGENT_STATUS_MAX_CHARS = 24
+export const AGENT_STATUS_MAX_WORDS = 3
+
+/**
+ * A DM agent's own words for what it is doing right now, such as "Comparing flights",
+ * without the closing ellipsis. Transient like the background wait: it lives on the
+ * running turn and is never stored. `at` is the server's clock, so a client can tell a
+ * status that has stood too long from a fresh one.
+ */
+export const AgentStatusSchema = z.object({
+  text: z.string().min(1).max(AGENT_STATUS_MAX_CHARS),
+  at: z.number(),
+})
+export type AgentStatus = z.infer<typeof AgentStatusSchema>
+
 /**
  * A running turn's context window as the CLI reports it between requests. Transient:
  * the turn's durable `turn_result` carries the final reading. Absent `contextTokens`
@@ -5477,6 +5493,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
         messages: z.array(z.object({ messageId: z.string(), text: z.string() })).optional(),
         // Present while the turn answered and only waits on its background work.
         background: BackgroundWaitSchema.optional(),
+        // The agent's own status for the work it does now, when it wrote one.
+        status: AgentStatusSchema.optional(),
         // The latest `turn_context` of this turn, when the driver reported one.
         context: LiveContextSchema.optional(),
       })
@@ -5602,6 +5620,15 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     agentId: z.string(),
     agents: z.number().int().min(0),
     commands: z.number().int().min(0),
+  }),
+  // A running DM turn named its own status, or stopped standing by one (no `status`).
+  // Live only, like `turn_background`; an older client drops it.
+  z.object({
+    type: z.literal('turn_status'),
+    chatId: z.string(),
+    turnId: z.string(),
+    agentId: z.string(),
+    status: AgentStatusSchema.optional(),
   }),
   // A running turn's whole live context state, sent when it changes: throttled for
   // readings, at once for the start and end of a compaction. An older client drops it.

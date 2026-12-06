@@ -1563,6 +1563,26 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           queue.close()
           return
         }
+        // "mock status" works the way a DM agent does before longer work: one sentence that
+        // ends on a status line of its own, a search under it, then an update without one
+        // and a mail check and a draft, so the spike shows the agent's own status first
+        // and the fixed words once it wrote on. The answer follows.
+        if (/\bmock status\b/i.test(lastUserLine(input))) {
+          const call = async (tool: string, ms: number) => {
+            const toolCallId = `mock-status-${tool}-${input.threadId}-${Date.now()}`
+            queue.push({ type: 'tool_use', toolCallId, tool })
+            await sleep(ms)
+            queue.push({ type: 'tool_result', toolCallId, outcome: 'success' })
+          }
+          queue.push({ type: 'message', messageId: 'message_status', text: "I'll compare the two flights.\n[status] Comparing flights" })
+          await call('WebSearch', 8_000)
+          if (stopped) return
+          queue.push({ type: 'message', messageId: 'message_update', text: 'The morning flight is cheaper. I will check your mail for the booking.' })
+          await call('mcp__mail__mail_search', 5_000)
+          if (stopped) return
+          await call('mcp__mail__mail_draft', 5_000)
+          if (stopped) return
+        }
         // "native helper" runs a provider's own subagent inside the turn for about twelve
         // seconds, the way Codex's spawn_agent or Claude's Task does, so the spike can show
         // its sidebar row and card without the delegate broker. The answer follows it.

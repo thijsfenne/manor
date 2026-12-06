@@ -36,9 +36,8 @@ function tick(band: Band) {
 
 /**
  * Calls the moves of the working loop for every face in one band, so faces that join
- * the same band play the same move at the same moment: her face in a DM's header and
- * the one at its foot are one face. The first face to join starts the band; a later
- * one plays from the next move on. The band stops when its last face leaves.
+ * the same band play the same move at the same moment. The first face to join starts
+ * the band; a later one plays from the next move on. The band stops when its last face leaves.
  * Returns the leave.
  */
 export function joinBeat(key: string, listener: (beat: Beat) => void): () => void {

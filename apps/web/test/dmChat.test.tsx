@@ -135,7 +135,7 @@ describe('the DM working indicator', () => {
     ]
     const html = render(events, { runningChatIds: new Set(['pair']) })
     expect(html).toContain('Messaged')
-    expect(html).toContain('data-text="Waiting for Iris…"')
+    expect(html).toContain('data-text="Asking Iris…"')
     expect(html.indexOf('Messaged')).toBeLessThan(html.indexOf('data-dm-working'))
     expect(render(events, { runningChatIds: new Set() })).not.toContain('data-dm-working')
   })

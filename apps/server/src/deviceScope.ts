@@ -111,6 +111,7 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
       return message.chatId === scope.chatId ? { ...message, event: withoutPeer(message.event) } : undefined
     case 'delta':
     case 'turn_background':
+    case 'turn_status':
     case 'turn_context':
     case 'usage':
     case 'chat_overrides':

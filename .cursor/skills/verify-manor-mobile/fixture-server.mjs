@@ -1178,6 +1178,9 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
     snapshots[chatId] = (snapshots[chatId] ?? []).map((event) => event.id === message.id ? message : event)
     broadcast({ type: 'event', chatId, event: message })
   })
+  // A message that names a status gets one of the agent's own, as long as a status may be,
+  // in place of the fixed words for the read below.
+  if (/\bstatus\b/i.test(text)) at(600, () => broadcast({ type: 'turn_status', chatId, turnId, agentId, status: { text: 'Comparing flight options', at: Date.now() } }))
   at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
   at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-read`, outcome: 'success' }))
   // The thread and the Single Session both edit a file, so a changed-files pill would show

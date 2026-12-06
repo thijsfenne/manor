@@ -15,6 +15,7 @@ import {
   supportsFastMode,
   type AgentConfig,
   type AttachedMcpServer,
+  type AgentStatus,
   type BackgroundWait,
   type LiveContext,
   type Chat,
@@ -302,6 +303,8 @@ export interface ActiveTurn {
   liveMessages: Map<string, string>
   /** The turn answered and waits on its background work; the snapshot carries it. */
   background?: BackgroundWait
+  /** The DM agent's own status for the work it does now; the snapshot carries it. */
+  status?: AgentStatus
   /** The latest live context state sent for this turn; the snapshot carries it. */
   context?: LiveContext
   /**
@@ -977,6 +980,10 @@ export class TurnRunner {
       onBackgroundWait: (wait) => {
         if (wait === undefined) delete state.background
         else state.background = wait
+      },
+      onStatus: (status) => {
+        if (status === undefined) delete state.status
+        else state.status = status
       },
       onContext: (context) => {
         state.context = context

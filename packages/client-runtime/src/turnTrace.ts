@@ -1,4 +1,4 @@
-import { EFFORTS, driverForModel, modelLabel, type FileEdit, type SubagentLaunch, type SubagentSummary, type ThreadEvent } from '@manor/contracts'
+import { EFFORTS, driverForModel, modelLabel, type AgentStatus, type FileEdit, type SubagentLaunch, type SubagentSummary, type ThreadEvent } from '@manor/contracts'
 import { emptyThread, isToolStep, liveWritten, type ReasoningStep, type Row, type ToolStep, type TurnActivity as TurnStep, type TurnRow, type TurnSegment } from './state'
 import { activityDetail, activityKind, currentLabel, elapsedLabel, searchQuery, isBrowserTool, isMemoryWrite, isTaskTool, settledLabel, shortTarget, workedLabel } from './turnLabels'
 import { waitingOn } from './sessionStatus'
@@ -514,24 +514,140 @@ const DM_THINKING_MS = 3_000
 /** From here a long DM turn says so, taking turns with what it is doing. */
 const DM_LONG_TURN_MS = 45_000
 const DM_LONG_TURN_SWAP_MS = 12_000
-const DM_LONG_TURN_LABEL = 'Still working. This one takes a while.'
+const DM_LONG_TURN_LABEL = 'Still on it…'
+const DM_WRITING_LABEL = 'Writing…'
+/** The agent's own status stands this long. A turn that works on past it is doing something else by now. */
+const DM_OWN_STATUS_MS = 60_000
+/** A status stays at least this long, so a run of quick calls cannot make it flicker. */
+export const DM_STATUS_HOLD_MS = 3_000
 
 /**
- * The words beside the face in a DM's working indicator.
- *
- * Unlike the status beside a name in a Session, this one moves on purpose: with the
- * reply held back until it is whole, a label that never changes reads as stuck. It
- * names only the kind of work, never a path, argument or output. `turn` is absent
- * for a message no turn has picked up yet.
+ * What a DM says its agent is doing, apart from the clock. The words move on purpose:
+ * with the reply held back until it is whole, a status that never changes reads as
+ * stuck. They name only the kind of work, never a path, argument or output.
  */
-export function dmWorkingLabel(turn: TurnRow | undefined, now: number): string {
-  if (turn === undefined) return 'Thinking…'
-  if (isCompacting(turn)) return COMPACTING_STATUS
-  const elapsed = now - (turn.live?.startedAt ?? now)
+export interface DmStatus {
+  /** The fixed words for the work at hand: all there is without a status of her own, and the fallback under one. */
+  doing: string
+  /** Her own words for it, which go before the fixed ones while they are fresh. */
+  own?: AgentStatus
+  /** When her turn started. Before `DM_THINKING_MS` she only thinks; a long turn says so. Absent where no turn runs. */
+  startedAt?: number
+  /** She writes her reply: the words say so at once and the typing dots show. */
+  writing: boolean
+  /** She holds for the user's answer. Nothing works, so nothing shimmers. */
+  waiting: boolean
+}
+
+/** The status of a DM whose agent works; `nameOf` names the colleague she asked. */
+export function dmStatus(working: DmWorking, nameOf: (agentId: string) => string): DmStatus {
+  if (working.kind === 'consult') return { doing: `Asking ${nameOf(working.peerAgentId)}…`, writing: false, waiting: false }
+  if (working.kind === 'sent') return { doing: 'Thinking…', writing: false, waiting: false }
+  const { turn } = working
+  return {
+    doing: dmDoing(turn),
+    ...(turn.live?.status === undefined ? {} : { own: turn.live.status }),
+    ...(turn.live === undefined ? {} : { startedAt: turn.live.startedAt }),
+    writing: liveWritten(turn.live),
+    waiting: false,
+  }
+}
+
+/**
+ * The status a DM's header shows in place of the agent's name: her work, or that she
+ * holds for the user's answer. The indicator at the foot of a DM goes while she waits
+ * (`dmWorking`); the header still says why nothing moves.
+ */
+export function dmHeaderStatus(rows: readonly Row[], working: DmWorking | undefined, nameOf: (agentId: string) => string): DmStatus | undefined {
+  if (working !== undefined) return dmStatus(working, nameOf)
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index]!
+    if (row.kind !== 'turn' || row.live?.state !== 'running') continue
+    return isWaiting(row) ? { doing: 'Waiting for you', writing: false, waiting: true } : undefined
+  }
+  return undefined
+}
+
+/** Whether two statuses read the same at every moment, so a view redraws only for a real change. */
+export const sameDmStatus = (a: DmStatus | undefined, b: DmStatus | undefined): boolean =>
+  a === b || (a !== undefined && b !== undefined && a.doing === b.doing && a.startedAt === b.startedAt && a.writing === b.writing
+    && a.waiting === b.waiting && a.own?.text === b.own?.text && a.own?.at === b.own?.at)
+
+/** The words of a status at one moment. */
+export function dmStatusLabel(status: DmStatus, now: number): string {
+  if (status.writing) return DM_WRITING_LABEL
+  if (status.startedAt === undefined) return status.doing
+  const elapsed = now - status.startedAt
   if (elapsed < DM_THINKING_MS) return 'Thinking…'
-  const doing = dmDoing(turn)
+  const doing = status.own !== undefined && now - status.own.at < DM_OWN_STATUS_MS ? `${status.own.text}…` : status.doing
   if (elapsed < DM_LONG_TURN_MS) return doing
   return Math.floor((elapsed - DM_LONG_TURN_MS) / DM_LONG_TURN_SWAP_MS) % 2 === 0 ? DM_LONG_TURN_LABEL : doing
+}
+
+export interface HeldStatus {
+  label: string
+  /** When it came on, in milliseconds. */
+  since: number
+}
+
+/**
+ * The status on screen, given the one wanted now, and how long until the wanted one may
+ * take its place (0 when nothing waits). A status stands `DM_STATUS_HOLD_MS` before the
+ * next replaces it. Writing does not wait, because the typing dots come with it; the end
+ * of a turn does not either, and needs nothing here: its view just goes.
+ */
+export function heldStatus(held: HeldStatus, wanted: string, now: number): { held: HeldStatus; wait: number } {
+  if (wanted === held.label) return { held, wait: 0 }
+  const wait = wanted === DM_WRITING_LABEL ? 0 : held.since + DM_STATUS_HOLD_MS - now
+  return wait <= 0 ? { held: { label: wanted, since: now }, wait: 0 } : { held, wait }
+}
+
+/** Manor's own servers and the connectors a DM agent reaches for, by the work they stand for. */
+const MCP_STATUS: Readonly<Record<string, string>> = {
+  mail: 'Checking mail…',
+  mail_triage: 'Checking mail…',
+  gmail: 'Checking mail…',
+  'icloud-calendar': 'Checking calendar…',
+  calendar: 'Checking calendar…',
+  'apple-reminders': 'Checking reminders…',
+  canvas: 'Designing…',
+  paper: 'Designing…',
+  figma: 'Designing…',
+  computer: 'Using your Mac…',
+  'codex-computer': 'Using your Mac…',
+  browser: 'Browsing…',
+}
+
+const MCP_TOOL = /^mcp__(.+?)__(.+)$/
+const DRAFT_TOOLS = /^(mail_draft|prepare_outbound_draft|create_draft|update_draft)$/
+const SAVE_TOOLS = /^(update_notes|update_project_file|write_instructions)$/
+const HELP_TOOLS = /^(delegate_task|task_result|message_agent)$/
+/** A file under the user's memory folder, by the same path rule `isMemoryWrite` reads the daily log with. */
+const MEMORY_PATH = /(^|\/)memory\//
+
+/**
+ * The fixed words for one call. Everything a non-technical reader need not tell apart
+ * (a shell command, an unknown connector) is plain "Working…".
+ */
+function dmToolStatus(step: ToolStep): string {
+  const mcp = MCP_TOOL.exec(step.tool)
+  const tool = mcp?.[2] ?? step.tool
+  if (isMemoryWrite(step) || SAVE_TOOLS.test(tool)) return 'Saving…'
+  if (DRAFT_TOOLS.test(tool)) return 'Drafting…'
+  if (isTaskTool(step.tool) || HELP_TOOLS.test(tool)) return 'Getting help…'
+  if (isBrowserTool(step.tool)) return 'Browsing…'
+  // Its own entries only: a connector may carry any name, one every object has included.
+  const server = mcp !== null && Object.hasOwn(MCP_STATUS, mcp[1]!) ? MCP_STATUS[mcp[1]!] : undefined
+  if (server !== undefined) return server
+  if (/^web_?search$/i.test(step.tool)) return 'Searching the web…'
+  const kind = activityKind(step)
+  if ((kind === 'read' || kind === 'search') && [...(step.targets ?? []), step.detail ?? ''].some((place) => MEMORY_PATH.test(place))) return 'Remembering…'
+  switch (kind) {
+    case 'read': return 'Reading…'
+    case 'search': return 'Searching…'
+    case 'edit': return 'Making changes…'
+    default: return 'Working…'
+  }
 }
 
 /**
@@ -540,21 +656,11 @@ export function dmWorkingLabel(turn: TurnRow | undefined, now: number): string {
  * "Reading…" instead of flickering back to "Thinking…" between every call.
  */
 function dmDoing(turn: TurnRow): string {
-  if (liveWritten(turn.live)) return 'Writing…'
   for (let index = turn.activities.length - 1; index >= 0; index -= 1) {
     const step = turn.activities[index]!
     if (step.kind === 'say') return 'Thinking…'
     if (!isToolStep(step) || step.parentToolCallId !== undefined || step.background === true) continue
-    if (isMemoryWrite(step)) return 'Saving to memory…'
-    if (isBrowserTool(step.tool)) return 'Browsing…'
-    if (isTaskTool(step.tool)) return 'Working with a helper…'
-    switch (activityKind(step)) {
-      case 'read': return 'Reading…'
-      case 'search': return 'Searching…'
-      case 'edit': return 'Editing…'
-      case 'shell': return 'Running a command…'
-      default: return 'Working…'
-    }
+    return dmToolStatus(step)
   }
   return 'Thinking…'
 }

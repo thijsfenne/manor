@@ -21,7 +21,7 @@ import { normalizeComposerLists } from '@manor/client-runtime/composer-formattin
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
 import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
 import type { FaceState } from '@manor/client-runtime/face-activity'
-import { chatSubagents, chatWaitsOnBackground, dmWorking, runningSubagents } from '@manor/client-runtime/turn-trace'
+import { chatSubagents, chatWaitsOnBackground, dmHeaderStatus, dmStatus, dmWorking, runningSubagents, sameDmStatus, type DmStatus } from '@manor/client-runtime/turn-trace'
 import { chatFallbackTargets, composerRecipients, composerShowsRecipients, replyFallbackTargets, roomAgents } from '@manor/client-runtime/mentions'
 import { chatChangedFiles, resolveMarkdownRepoLink } from '@manor/client-runtime/changed-files'
 import { defaultSingleRuntime, effectiveDriver, isAutoPending, readSingleRuntime, runtimeLabel, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
@@ -43,7 +43,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ARRIVAL_SPENT_MS, ArrivalRow, FIELD_FLIGHT_MS, SendFlightField, armArrival, claimFlight, disarmArrival, requestFlight, useArrivalMotion, useSlideStyle, type ArrivalMotion, type FieldFlight } from '@/components/ArrivalMotion'
 import { AskCard } from '@/components/AskCard'
 import { SecretCard } from '@/components/SecretCard'
-import { DM_FACE_ROOM, DmWorkingIndicator, dmBand, dmWorkingAsk } from '@/components/DmWorkingIndicator'
+import { DmTypingDots, ThreadWorkingLabel, dmWorkingAsk } from '@/components/DmWorkingIndicator'
 import { useFaceState } from '@/lib/useFaceState'
 import { carryPendingKeys } from '@/lib/listKeys'
 import { NO_ARRIVALS, tailArrivals } from '@/lib/arrival'
@@ -157,6 +157,12 @@ const NO_CHANGEABLE: ReadonlyMap<string, ChangeableAnswer> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
 
 type SessionLive = ReturnType<typeof sessionLiveOf>
+/** What a DM's transcript tells its header about her work: whether the face works, what it shows, and her status in words. */
+interface DmWork {
+  on: boolean
+  asked: FaceState | undefined
+  status: DmStatus | undefined
+}
 
 /**
  * The rows a chat shows, from its thread. The screen runs this over the quiet thread, for
@@ -184,7 +190,7 @@ function useTranscriptRows(thread: ThreadShape, workspace: QuietWorkspace, chatI
   // keeps the object it was, so the list redraws only the rows an event changed.
   const [rowMemory] = useState(() => createRowMemory<Row>())
   // A DM turn that draws nothing gets no row: an empty one still takes a slot and its gap,
-  // and inserting it as a turn starts pushes the working indicator down, then back. Words
+  // and inserting it as a turn starts pushes the typing dots down, then back. Words
   // to the model alone, such as a reaction's notice, draw nothing either, nor does the wake
   // before an answer after background work.
   const visibleRows = useMemo(
@@ -580,7 +586,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   }
   // A send from near the end is followed by the list's own pin to the end. Any scroll of
   // ours would race it: until that scroll settles, the list drops its pin for the new row,
-  // the reply and the working indicator. From further up the send jumps once its row is in.
+  // the reply and the typing dots. From further up the send jumps once its row is in.
   const followSend = useRef(false)
   useEffect(() => {
     if (!followSend.current) return undefined
@@ -753,8 +759,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     const footer = measureNow(footerRef.current)
     const screen = measureNow(screenRef.current)
     if (field === undefined || footer === undefined || screen === undefined) return undefined
-    // The face comes in under a DM send, if it is not there already.
-    const slotBottom = footer.y - FEED_END_GAP - DM_FACE_ROOM
+    const slotBottom = footer.y - FEED_END_GAP
     return {
       dx: field.x + field.width - (screen.x + screen.width - spacing.lg),
       dy: field.y + field.height - slotBottom,
@@ -845,10 +850,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [setQuoteSelection],
   )
 
-  // Her face in the header works exactly while the face at the foot of the DM does, shows
-  // what it shows and plays the loop in step with it. The transcript knows, from the live thread.
-  const [dmWork, setDmWork] = useState<{ on: boolean; asked: FaceState | undefined }>({ on: false, asked: undefined })
-  const onDmWork = useCallback((on: boolean, asked: FaceState | undefined) => setDmWork((current) => (current.on === on && current.asked === asked ? current : { on, asked })), [])
+  // Her face in the header works while her turn does and shows what it is doing, and her
+  // status takes her name's place there. The transcript knows, from the live thread.
+  const [dmWork, setDmWork] = useState<DmWork>({ on: false, asked: undefined, status: undefined })
+  const onDmWork = useCallback((next: DmWork) => setDmWork((current) => (
+    current.on === next.on && current.asked === next.asked && sameDmStatus(current.status, next.status) ? current : next
+  )), [])
   const dmFace = useFaceState(dmWork.asked, undefined, dmWork.on)
   if (chatId === undefined) return null
 
@@ -991,7 +998,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           onFiles: () => router.push({ pathname: '/files/[chatId]', params: { chatId } }),
           working: dmWork.on,
           face: dmFace,
-          inStep: dmBand(chatId ?? ''),
+          status: dmWork.status,
           onEdit: () => router.push({ pathname: '/agent/[chatId]/face', params: { chatId } }),
         } })}
         {...(chat?.kind === 'dm' || projectThread || subagents.length === 0 ? {} : { onSubagents: () => setSheet('subagents'), subagentsRunning })}
@@ -1410,8 +1417,8 @@ function ChatComposer({ chatId, recipientsOf, onSend, ...composer }: ChatCompose
 
 interface LiveTranscriptProps {
   chatId: string
-  /** Tells the header whether her face at the foot works, and what it shows. */
-  onDmWork: (on: boolean, asked: FaceState | undefined) => void
+  /** Tells the header whether she works, what her face shows and what her status says. */
+  onDmWork: (work: DmWork) => void
   listRef: RefObject<LegendListRef | null>
   sessionLive: SessionLive
   projectThread: boolean
@@ -1518,25 +1525,30 @@ function LiveTranscript({
     const state = dmWorking(rows, runningChatIds)
     return projectThread && state?.kind === 'consult' ? undefined : state
   }, [chatKind, projectThread, rows, runningChatIds])
+  const nameOf = useCallback((agentId: string) => personaOf(agents, agentId).name, [agents])
+  // A DM says what she does in its header; a project thread says it at its foot.
+  const dmWorkStatus = useMemo(() => (chatKind === 'dm' ? dmHeaderStatus(rows, working, nameOf) : undefined), [chatKind, nameOf, rows, working])
   const dmWorkOn = working !== undefined && !projectThread
   const dmWorkAsk = working === undefined || projectThread ? undefined : dmWorkingAsk(working)
-  useEffect(() => onDmWork(dmWorkOn, dmWorkAsk), [dmWorkOn, dmWorkAsk, onDmWork])
+  useEffect(() => onDmWork({ on: dmWorkOn, asked: dmWorkAsk, status: dmWorkStatus }), [dmWorkOn, dmWorkAsk, dmWorkStatus, onDmWork])
+  // The foot of a DM holds only the typing dots, and only while she writes her reply.
+  const footed = projectThread ? working !== undefined : dmWorkStatus?.writing === true
   // What came in at the end since the last pass, worked out while rendering like the list
   // keys above, so a new row mounts knowing how it arrives. A message, a reply's first
-  // words and the working face each arm the slide once; a reply growing as it streams does not.
-  const [arrivals, setArrivals] = useState(() => ({ rows: pageRows, keys: NO_ARRIVALS, flightId: arrival?.flightId ?? 0, working: working !== undefined, armed: 0 }))
-  if (arrival !== undefined && listKeys.rows === pageRows && (arrivals.rows !== pageRows || arrivals.working !== (working !== undefined))) {
+  // words and the typing dots each arm the slide once; a reply growing as it streams does not.
+  const [arrivals, setArrivals] = useState(() => ({ rows: pageRows, keys: NO_ARRIVALS, flightId: arrival?.flightId ?? 0, footed, armed: 0 }))
+  if (arrival !== undefined && listKeys.rows === pageRows && (arrivals.rows !== pageRows || arrivals.footed !== footed)) {
     const moving = arrival.followEnd && !covered
     const flying = moving && !arrival.still && arrival.flightId > arrivals.flightId
     const keys = !moving || arrivals.rows === pageRows ? NO_ARRIVALS : tailArrivals(arrivals.rows, pageRows, listKeyOf, flying)
     const flew = [...keys.values()].includes('send')
-    const faceCame = working !== undefined && !arrivals.working
+    const dotsCame = footed && !arrivals.footed
     setArrivals({
       rows: pageRows,
       keys,
       flightId: flew ? arrival.flightId : arrivals.flightId,
-      working: working !== undefined,
-      armed: arrivals.armed + (moving && !arrival.still && (keys.size > 0 || faceCame) ? 1 : 0),
+      footed,
+      armed: arrivals.armed + (moving && !arrival.still && (keys.size > 0 || dotsCame) ? 1 : 0),
     })
   }
   const arrivalMotion = arrival?.motion
@@ -1685,15 +1697,9 @@ function LiveTranscript({
           <Text style={{ color: colors.dim }}>Loading earlier messages…</Text>
         </View>
       ) : null}
-      ListFooterComponent={working === undefined ? null : (
-        <DmWorkingIndicator
-          agents={agents}
-          persona={personaOf(agents, working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : projectThread ? SINGLE_CHAT_VOICE.id : chat?.memberIds[0] ?? 'unknown')}
-          working={working}
-          bare={projectThread}
-          {...(projectThread ? {} : { inStep: dmBand(chatId) })}
-        />
-      )}
+      ListFooterComponent={working === undefined ? null : projectThread
+        ? <ThreadWorkingLabel status={dmStatus(working, nameOf)} />
+        : footed && working.kind === 'turn' ? <DmTypingDots name={nameOf(working.turn.agentId)} /> : null}
       recycleItems={false}
       ListEmptyComponent={
         thread.hasSnapshot

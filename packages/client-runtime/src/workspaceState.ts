@@ -903,6 +903,7 @@ function nextActivity(
           ? withTurn(current.runningTurns, msg.turnId)
           : withoutTurn(current.runningTurns, msg.turnId)
       case 'turn_background':
+      case 'turn_status':
       case 'turn_context':
         return current.runningTurns
       case 'event':
@@ -1232,6 +1233,7 @@ export function reduce(
                   state: 'running',
                   startedAt: active.startedAt,
                   ...(active.background === undefined ? {} : { background: active.background }),
+                  ...(active.status === undefined ? {} : { status: active.status }),
                   ...(active.context === undefined ? {} : { context: active.context }),
                 },
               ],

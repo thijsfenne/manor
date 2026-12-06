@@ -7,6 +7,7 @@ import CheckListIcon from '@hugeicons/core-free-icons/CheckListIcon'
 import Files01Icon from '@hugeicons/core-free-icons/Files01Icon'
 import { ProjectMark } from './ProjectMark'
 import type { FaceState } from '@manor/client-runtime/face-activity'
+import type { DmStatus } from '@manor/client-runtime/turn-trace'
 import { markLetters } from '@manor/client-runtime/project-icons'
 import { isHomeRoom, knownAgentIds, type SessionsDot } from '@manor/client-runtime/state'
 import { HugeiconsIcon } from '@hugeicons/react-native'
@@ -77,10 +78,11 @@ interface ChatHeaderProps {
     onOverview?: () => void
     onCloseOverview: () => void
     onFiles: () => void
-    /** She works, so her face plays the working loop with the face at the foot of the DM. */
+    /** She works, so her face plays the working loop. */
     working: boolean
     face: FaceState | undefined
-    inStep: string
+    /** What she is doing, shown in place of her name while her turn runs. */
+    status: DmStatus | undefined
     /** Opens her Face page from the overview. */
     onEdit: () => void
   }
@@ -163,7 +165,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
         {/* Twice the reach: text passing under the face and the name's pill must not stay readable. */}
         <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + 2 * SCRIM_REACH} />
         <View pointerEvents="box-none" style={[styles.dm, { marginTop: insets.top }]}>
-          <DmIdentity agent={agent} face={dm.face} inStep={dm.inStep} onEdit={dm.onEdit} open={dm.open} progress={dm.progress} working={dm.working} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
+          <DmIdentity agent={agent} face={dm.face} onEdit={dm.onEdit} open={dm.open} progress={dm.progress} status={dm.status} working={dm.working} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
           <View pointerEvents="box-none" style={styles.dmButtons}>
             {dm.open
               ? <GlassIconButton accessibilityLabel="Close overview" icon={Cancel01Icon} onPress={dm.onCloseOverview} />

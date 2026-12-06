@@ -15,6 +15,8 @@ interface ShimmerTextProps {
   numberOfLines?: number
   /** The type this label would read in when it were settled; only its colour is taken over. */
   style?: StyleProp<TextStyle>
+  /** How far the system's text size may enlarge it, for a label that shares a fixed line with other text. */
+  maxFontSizeMultiplier?: number
 }
 
 /**
@@ -31,7 +33,8 @@ interface ShimmerTextProps {
  * in flight. Under reduced motion the band is not slowed but dropped, and what is
  * left is the muted label, which is the same thing the Mac is left with.
  */
-export function ShimmerText({ text, numberOfLines = 1, style }: ShimmerTextProps) {
+export function ShimmerText({ text, numberOfLines = 1, style, maxFontSizeMultiplier }: ShimmerTextProps) {
+  const size = maxFontSizeMultiplier === undefined ? {} : { maxFontSizeMultiplier }
   const still = useReducedMotion()
   const tone = shimmerTones[useScheme()]
   const [width, setWidth] = useState(0)
@@ -53,7 +56,7 @@ export function ShimmerText({ text, numberOfLines = 1, style }: ShimmerTextProps
 
   if (still) {
     return (
-      <Text numberOfLines={numberOfLines} style={[style, { color: tone.base }]}>
+      <Text {...size} numberOfLines={numberOfLines} style={[style, { color: tone.base }]}>
         {text}
       </Text>
     )
@@ -62,14 +65,14 @@ export function ShimmerText({ text, numberOfLines = 1, style }: ShimmerTextProps
   return (
     <MaskedView
       maskElement={
-        <Text numberOfLines={numberOfLines} style={[style, styles.mask]}>
+        <Text {...size} numberOfLines={numberOfLines} style={[style, styles.mask]}>
           {text}
         </Text>
       }
       onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
       style={styles.host}
     >
-      <Text numberOfLines={numberOfLines} style={[style, styles.sizer]}>
+      <Text {...size} numberOfLines={numberOfLines} style={[style, styles.sizer]}>
         {text}
       </Text>
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: tone.base }]} />

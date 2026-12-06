@@ -4,6 +4,7 @@ import {
   slackRichTextFallback,
   REASONING_LIMIT,
   type AgentConfig,
+  type AgentStatus,
   type BackgroundWait,
   type LiveContext,
   type MemoryRead,
@@ -12,7 +13,7 @@ import {
   type TurnHandle,
   type Usage,
 } from '@manor/contracts'
-import { dmBubbles, parseDmRoutineOutcome } from './composer.js'
+import { dmBubbles, dmStatusLine, parseDmRoutineOutcome } from './composer.js'
 import { collectMemoryReads } from './memoryTrace.js'
 import { isSubagentLaunchTool } from './mcp/interactionAttachment.js'
 import { isManorTool } from './goalReview.js'
@@ -106,6 +107,7 @@ export function createTurnStream({
   finishOnToolResult,
   onResult,
   onBackgroundWait,
+  onStatus,
   onContext,
 }: {
   chatId: string
@@ -114,12 +116,17 @@ export function createTurnStream({
   liveMessages: Map<string, string>
   append: (draft: DraftEvent) => Promise<void>
   emit: (message: ServerMessage) => void
-  /** A DM turn: one provider message becomes one stored message per piece of `dmBubbles`. */
+  /**
+   * A DM turn: one provider message becomes one stored message per piece of `dmBubbles`,
+   * and its status line (`dmStatusLine`) goes to the header instead of the transcript.
+   */
   dm?: boolean
   finishOnToolResult?: (tool: string, outcome: 'success' | 'error' | 'stopped') => boolean
   onResult?: () => void
   /** The turn answered and waits on background work, or stopped waiting (zero counts). */
   onBackgroundWait?: (wait: BackgroundWait | undefined) => void
+  /** The DM agent named its own status, or wrote on without one, which ends the last. */
+  onStatus?: (status: AgentStatus | undefined) => void
   /** The live context state the clients were just sent; the snapshot carries the latest. */
   onContext?: (context: LiveContext) => void
 }): TurnStream {
@@ -128,6 +135,15 @@ export function createTurnStream({
     onContext?.(context)
     emit({ type: 'turn_context', chatId, turnId, agentId: agent.id, context })
   })
+  // Per turn like the context: a status stands until the agent writes again or the turn ends.
+  let statusShown = false
+  const showStatus = (text: string | undefined): void => {
+    if (text === undefined && !statusShown) return
+    statusShown = text !== undefined
+    const status = text === undefined ? undefined : { text, at: Date.now() }
+    onStatus?.(status)
+    emit({ type: 'turn_status', chatId, turnId, agentId: agent.id, ...(status === undefined ? {} : { status }) })
+  }
   return {
     /** Drains one driver stream, turning runtime events into wire deltas and durable events. */
     async consume(
@@ -191,7 +207,10 @@ export function createTurnStream({
       // text is filed under; a message of break lines alone has no piece and publishes nothing.
       const publishMessage = async (draft: DeferredAgentMessage): Promise<void> => {
         if (!dm || draft.messageId === undefined || draft.images !== undefined) return publishPiece(draft)
-        for (const [index, text] of dmBubbles(draft.text).entries()) {
+        const said = dmStatusLine(draft.text)
+        // A routine's held messages show no working header, so its status goes nowhere.
+        if (!deferMessages) showStatus(said.status)
+        for (const [index, text] of dmBubbles(said.text).entries()) {
           await publishPiece(index === 0 ? { ...draft, text } : { ...draft, text, messageId: `${draft.messageId}:bubble_${index + 1}` })
         }
       }
@@ -452,7 +471,7 @@ export function createTurnStream({
                 result = {
                   kind: 'result',
                   // What the turn said, for relays and memory: the break lines are layout.
-                  text: dm ? dmBubbles(effectiveText).join('\n\n') : effectiveText,
+                  text: dm ? dmBubbles(dmStatusLine(effectiveText).text).join('\n\n') : effectiveText,
                   usedTools,
                   hadError,
                   reportedAfterTools,
@@ -558,8 +577,13 @@ export function createTurnStream({
      * when the store itself is what broke the turn.
      */
     async persistInterrupted(): Promise<void> {
-      for (const [messageId, text] of [...liveMessages]) {
-        if (text.length === 0) continue
+      for (const [messageId, live] of [...liveMessages]) {
+        // Cut off mid-message, a DM's status line is still not something she said.
+        const text = dm ? dmStatusLine(live).text : live
+        if (text.length === 0) {
+          liveMessages.delete(messageId)
+          continue
+        }
         await append({
           type: 'agent_message',
           agentId: agent.id,

@@ -15,8 +15,13 @@ import {
   chatSubagents,
   chatWaitsOnBackground,
   providerHelperThread,
+  dmHeaderStatus,
+  dmStatus,
+  dmStatusLabel,
   dmWorking,
-  dmWorkingLabel,
+  DM_STATUS_HOLD_MS,
+  heldStatus,
+  sameDmStatus,
   isPaused,
   runningSubagents,
   subagentStateOf,
@@ -31,7 +36,7 @@ import {
   LIVE_COMPACT_NOTE,
   turnSummary,
 } from './turnTrace'
-import type { TurnRow, TurnSegment } from './state'
+import { emptyWorkspace, reduce, type TurnRow, type TurnSegment } from './state'
 
 describe('activity bundles shared by desktop and mobile', () => {
   it('combines adjacent calls and edits, but keeps narration between bundles', () => {
@@ -452,6 +457,14 @@ describe('the DM working indicator', () => {
     hasSnapshot: true,
   }, 'dm')
   const sent = event({ type: 'user_message', text: 'Look into it', mentions: [] })
+  /** The words for a turn, or for a message no turn has picked up yet. */
+  const dmWorkingLabel = (turn: TurnRow | undefined, now: number): string =>
+    dmStatusLabel(dmStatus(turn === undefined ? { kind: 'sent' } : { kind: 'turn', turn }, () => ''), now)
+  /** A running turn whose newest call is this one. */
+  const turnWith = (call: Partial<ThreadEvent> & { tool: string }): TurnRow => rows(
+    [sent, event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', ...call } as Partial<ThreadEvent> & { type: 'tool_use' })],
+    live(),
+  ).find((row): row is TurnRow => row.kind === 'turn')!
 
   it('stands for a running turn and leaves the moment it ends', () => {
     expect(dmWorking(rows([sent], live()))?.kind).toBe('turn')
@@ -506,17 +519,122 @@ describe('the DM working indicator', () => {
     expect(dmWorkingLabel(turn, START + 1_000)).toBe('Thinking…')
     expect(dmWorkingLabel(turn, START + 10_000)).toBe('Reading…')
     expect(dmWorkingLabel(undefined, START)).toBe('Thinking…')
+    // Writing does not wait for the opening thought: the typing dots come with it.
     const writing = { ...turn, live: { ...turn.live!, messages: [{ messageId: 'm1', text: 'Half' }] } }
-    expect(dmWorkingLabel(writing, START + 10_000)).toBe('Writing…')
+    expect(dmWorkingLabel(writing, START + 1_000)).toBe('Writing…')
   })
 
-  it('says a long turn takes a while, taking turns with what it is doing', () => {
-    const turn = rows([sent, event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Bash', command: 'pnpm test' })], live())
-      .find((row): row is TurnRow => row.kind === 'turn')!
-    expect(dmWorkingLabel(turn, START + 30_000)).toBe('Running a command…')
-    expect(dmWorkingLabel(turn, START + 50_000)).toBe('Still working. This one takes a while.')
-    expect(dmWorkingLabel(turn, START + 60_000)).toBe('Running a command…')
-    expect(dmWorkingLabel(turn, START + 70_000)).toBe('Still working. This one takes a while.')
+  it('says a long turn is still on it, taking turns with what it is doing', () => {
+    const turn = turnWith({ tool: 'Bash', command: 'pnpm test' })
+    expect(dmWorkingLabel(turn, START + 30_000)).toBe('Working…')
+    expect(dmWorkingLabel(turn, START + 50_000)).toBe('Still on it…')
+    expect(dmWorkingLabel(turn, START + 60_000)).toBe('Working…')
+    expect(dmWorkingLabel(turn, START + 70_000)).toBe('Still on it…')
+  })
+
+  it('maps every kind of call to its fixed words', () => {
+    const says = (call: Partial<ThreadEvent> & { tool: string }) => dmWorkingLabel(turnWith(call), START + 10_000)
+    expect(says({ tool: 'Read', targets: ['/repo/a.ts'] })).toBe('Reading…')
+    expect(says({ tool: 'Grep', subject: '“status”' })).toBe('Searching…')
+    expect(says({ tool: 'Edit', targets: ['/repo/a.ts'] })).toBe('Making changes…')
+    expect(says({ tool: 'Shell', command: 'pnpm test' })).toBe('Working…')
+    expect(says({ tool: 'mcp__browser__browser_navigate', detail: 'https://example.com' })).toBe('Browsing…')
+    expect(says({ tool: 'mcp__browser__browser_fill_login' })).toBe('Browsing…')
+    expect(says({ tool: 'Agent' })).toBe('Getting help…')
+    expect(says({ tool: 'spawn_subagent' })).toBe('Getting help…')
+    expect(says({ tool: 'mcp__manor__task_result' })).toBe('Getting help…')
+    expect(says({ tool: 'mcp__manor__message_agent' })).toBe('Getting help…')
+    expect(says({ tool: 'Edit', targets: ['/home/memory/daily/2026-12-06.md'] })).toBe('Saving…')
+    expect(says({ tool: 'mcp__manor__update_notes' })).toBe('Saving…')
+    expect(says({ tool: 'mcp__mail__mail_search', detail: 'from:bank' })).toBe('Checking mail…')
+    expect(says({ tool: 'mcp__mail__mail_read' })).toBe('Checking mail…')
+    expect(says({ tool: 'mcp__mail__mail_draft' })).toBe('Drafting…')
+    expect(says({ tool: 'mcp__manor__prepare_outbound_draft' })).toBe('Drafting…')
+    expect(says({ tool: 'mcp__icloud-calendar__find_free_time' })).toBe('Checking calendar…')
+    expect(says({ tool: 'mcp__apple-reminders__list_reminders' })).toBe('Checking reminders…')
+    expect(says({ tool: 'WebSearch', subject: '“flights”' })).toBe('Searching the web…')
+    expect(says({ tool: 'WebFetch', detail: 'https://example.com' })).toBe('Reading…')
+    expect(says({ tool: 'Read', targets: ['/home/memory/structured/trips.md'] })).toBe('Remembering…')
+    expect(says({ tool: 'mcp__canvas__write_frame' })).toBe('Designing…')
+    expect(says({ tool: 'mcp__figma__get_screenshot' })).toBe('Designing…')
+    expect(says({ tool: 'mcp__computer__click' })).toBe('Using your Mac…')
+    expect(says({ tool: 'mcp__composio__COMPOSIO_MULTI_EXECUTE_TOOL' })).toBe('Working…')
+    // A connector may carry a name every object has.
+    expect(says({ tool: 'mcp__constructor__lookup' })).toBe('Working…')
+  })
+
+  it('leaves compacting to Sessions and names the colleague she asked', () => {
+    const turn = turnWith({ tool: 'Read', targets: ['/repo/a.ts'] })
+    const compacting = { ...turn, live: { ...turn.live!, context: { compacting: true as const } } }
+    expect(dmWorkingLabel(compacting, START + 10_000)).toBe('Reading…')
+    const status = dmStatus({ kind: 'consult', agentId: 'smith', peerAgentId: 'iris' }, (id) => id === 'iris' ? 'Iris' : id)
+    expect(dmStatusLabel(status, START)).toBe('Asking Iris…')
+  })
+
+  it('puts the agent’s own status before the fixed words while it is fresh', () => {
+    const turn = turnWith({ tool: 'WebSearch' })
+    const named = { ...turn, live: { ...turn.live!, status: { text: 'Comparing flights', at: START + 2_000 } } }
+    const status = dmStatus({ kind: 'turn', turn: named }, () => '')
+    // The opening thought still comes first, and writing still wins.
+    expect(dmStatusLabel(status, START + 2_500)).toBe('Thinking…')
+    expect(dmStatusLabel(status, START + 10_000)).toBe('Comparing flights…')
+    expect(dmStatusLabel({ ...status, writing: true }, START + 10_000)).toBe('Writing…')
+    // A long turn takes turns with it like with any other status.
+    expect(dmStatusLabel(status, START + 50_000)).toBe('Still on it…')
+    expect(dmStatusLabel(status, START + 60_000)).toBe('Comparing flights…')
+    // Stale after a minute: the fixed words are the fallback, as they are with no status at all.
+    expect(dmStatusLabel(status, START + 62_000)).toBe('Searching the web…')
+    expect(dmStatusLabel(dmStatus({ kind: 'turn', turn }, () => ''), START + 10_000)).toBe('Searching the web…')
+  })
+
+  it('takes a status from the wire and drops it when the agent stops standing by it', () => {
+    let state = reduceThread(emptyThread, { type: 'turn_state', chatId: 'c', turnId: 't1', agentId: 'smith', state: 'running', startedAt: START }, START)
+    const status = { text: 'Comparing flights', at: START + 2_000 }
+    state = reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', agentId: 'smith', status }, START + 2_000)
+    expect(state.liveTurns[0]?.status).toEqual(status)
+    expect(reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 'other', agentId: 'smith', status }, START)).toBe(state)
+    state = reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', agentId: 'smith' }, START + 9_000)
+    expect(state.liveTurns[0]).not.toHaveProperty('status')
+    expect(reduceThread(state, { type: 'turn_status', chatId: 'c', turnId: 't1', agentId: 'smith' }, START + 9_500)).toBe(state)
+  })
+
+  it('finds the status again in a snapshot, for a chat opened mid-turn', () => {
+    const status = { text: 'Comparing flights', at: START + 2_000 }
+    const opened = reduce(emptyWorkspace, { type: 'snapshot', chatId: 'c', events: [sent], usage: {}, activeTurn: { turnId: 't1', agentId: 'smith', startedAt: START, status } })
+    expect(opened.threads.c?.liveTurns[0]?.status).toEqual(status)
+  })
+
+  it('says in the header that she waits for the user, where the indicator itself goes', () => {
+    const asking = rows([sent, event({ type: 'user_input_request', agentId: 'smith', turnId: 't1', requestId: 'q1', questions: [{ id: 'a', question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }] })], live())
+    expect(dmWorking(asking)).toBeUndefined()
+    const status = dmHeaderStatus(asking, undefined, () => '')
+    expect(status).toEqual({ doing: 'Waiting for you', writing: false, waiting: true })
+    expect(dmStatusLabel(status!, START + 90_000)).toBe('Waiting for you')
+    expect(dmHeaderStatus(rows([sent]), undefined, () => '')).toBeUndefined()
+    const reading = rows([sent, event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId: 'c1', tool: 'Read' })], live())
+    expect(dmHeaderStatus(reading, dmWorking(reading), () => '')?.doing).toBe('Reading…')
+  })
+
+  it('compares statuses by what they say', () => {
+    const turn = turnWith({ tool: 'Read' })
+    const one = dmStatus({ kind: 'turn', turn }, () => '')
+    expect(sameDmStatus(one, dmStatus({ kind: 'turn', turn: { ...turn } }, () => ''))).toBe(true)
+    expect(sameDmStatus(one, { ...one, own: { text: 'Comparing flights', at: START } })).toBe(false)
+    expect(sameDmStatus(one, undefined)).toBe(false)
+    expect(sameDmStatus(undefined, undefined)).toBe(true)
+  })
+
+  it('holds a status three seconds, but lets writing in at once', () => {
+    const first = { label: 'Thinking…', since: START }
+    expect(heldStatus(first, 'Thinking…', START + 500)).toEqual({ held: first, wait: 0 })
+    // A quick call cannot replace it yet: the caller asks again once the hold is over.
+    expect(heldStatus(first, 'Reading…', START + 1_000)).toEqual({ held: first, wait: DM_STATUS_HOLD_MS - 1_000 })
+    expect(heldStatus(first, 'Reading…', START + DM_STATUS_HOLD_MS - 1)).toEqual({ held: first, wait: 1 })
+    const reading = { label: 'Reading…', since: START + DM_STATUS_HOLD_MS }
+    expect(heldStatus(first, 'Reading…', START + DM_STATUS_HOLD_MS)).toEqual({ held: reading, wait: 0 })
+    // The new status starts its own three seconds.
+    expect(heldStatus(reading, 'Searching…', START + DM_STATUS_HOLD_MS + 2_000).wait).toBe(1_000)
+    expect(heldStatus(reading, 'Writing…', START + DM_STATUS_HOLD_MS + 100)).toEqual({ held: { label: 'Writing…', since: START + DM_STATUS_HOLD_MS + 100 }, wait: 0 })
   })
 })
 

@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { AgentConfig } from '@manor/contracts'
 import { turnFace } from '@manor/client-runtime/face-activity'
 import { personaOf, type Persona } from '../state'
-import { dmWorkingLabel, type DmWorking } from '../turnTrace'
+import { dmStatus, dmStatusLabel, heldStatus, type DmWorking, type HeldStatus } from '../turnTrace'
 import { INSTANT, TEXT_SWAP, TEXT_SWAP_ABOVE, TEXT_SWAP_BELOW, TEXT_SWAP_REST } from '../motion'
 import { TurnHeader } from './Bubbles'
 import { useNowSecond } from '../useNowSecond'
 import { useFaceState } from '../useFaceState'
-
-/** A label stays at least this long, so a run of quick calls cannot make it flicker. */
-const LABEL_HOLD_MS = 2_500
 
 /**
  * A DM's one sign of life: her face and a shimmering label at the foot of the chat,
@@ -25,10 +22,7 @@ export function DmWorkingIndicator({ working, persona, agents }: {
 }) {
   const reduce = useReducedMotion() ?? false
   const now = useNowSecond()
-  const label = working.kind === 'consult'
-    ? `Waiting for ${personaOf(agents, working.peerAgentId).name}…`
-    : dmWorkingLabel(working.kind === 'turn' ? working.turn : undefined, now)
-  const shown = useHeldLabel(label)
+  const shown = useHeldLabel(dmStatusLabel(dmStatus(working, (agentId) => personaOf(agents, agentId).name), now))
   // The face says what the words say: waiting on a colleague, thinking before a turn has
   // drawn anything, and otherwise whatever her turn is doing.
   const face = useFaceState(working.kind === 'consult' ? 'waiting' : working.kind === 'turn' ? turnFace(working.turn) : 'thinking', undefined, true)
@@ -74,23 +68,17 @@ export function DmWorkingIndicator({ working, persona, agents }: {
   )
 }
 
-/** The newest label, but never sooner than `LABEL_HOLD_MS` after the last change. */
+/** The newest label, once the one on screen has had its hold (`heldStatus`). */
 function useHeldLabel(label: string): string {
-  const [shown, setShown] = useState(label)
-  const since = useRef(0)
+  const [held, setHeld] = useState<HeldStatus>(() => ({ label, since: Date.now() }))
   useEffect(() => {
-    if (label === shown) return undefined
-    const wait = since.current + LABEL_HOLD_MS - Date.now()
-    const apply = () => {
-      since.current = Date.now()
-      setShown(label)
-    }
-    if (wait <= 0) {
-      apply()
+    const next = heldStatus(held, label, Date.now())
+    if (next.wait === 0) {
+      if (next.held !== held) setHeld(next.held)
       return undefined
     }
-    const timer = window.setTimeout(apply, wait)
+    const timer = window.setTimeout(() => setHeld({ label, since: Date.now() }), next.wait)
     return () => window.clearTimeout(timer)
-  }, [label, shown])
-  return shown
+  }, [held, label])
+  return held.label
 }

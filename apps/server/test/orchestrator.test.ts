@@ -8142,6 +8142,23 @@ describe('Orchestrator, background wakes', () => {
     await Promise.all([first, addition])
   })
 
+  it('holds a DM agent\'s own status for the snapshot until she writes on, and keeps its line out of the chat', async () => {
+    const { driver, turns, end } = held()
+    const { orchestrator, store } = await harness(driver)
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const turn = orchestrator.submitUserMessage(dm.id, 'Which flight is cheaper?')
+    await until(() => turns.length === 1, "Sage's turn")
+    turns[0]!.queue.push({ type: 'message', messageId: 'opening', text: "I'll compare the two.\n[status] Comparing flights" })
+    await until(() => orchestrator.activeTurn(dm.id)?.status?.text === 'Comparing flights', 'the status')
+    turns[0]!.queue.push({ type: 'message', messageId: 'update', text: 'The first one is found.' })
+    await until(() => orchestrator.activeTurn(dm.id)?.status === undefined, 'the status going')
+    end(0, 'The morning flight is cheaper.')
+    await turn
+    const said = (await store.loadEvents(dm.id)).flatMap((event) => (event.type === 'agent_message' ? [event.text] : []))
+    expect(said[0]).toBe("I'll compare the two.")
+    expect(said.join('\n')).not.toContain('[status]')
+  })
+
   it('lets a Grok parent start delegate_task children, with the subagent rule only where it may', async () => {
     const grants: [string, boolean][] = []
     const seen: TurnInput[] = []

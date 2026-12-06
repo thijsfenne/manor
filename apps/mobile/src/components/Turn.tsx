@@ -152,7 +152,7 @@ export function Turn({
   const faceState = useFaceState(turnFace(turn, waitingOnAgentId !== undefined), endFace(turn), running)
   // A turn the user steered mid-run carries its live text as `live` segments beside their
   // messages, so the loose stream below would draw it a second time. A DM holds a
-  // reply back until it is whole; the working indicator at its foot says she is writing.
+  // reply back until it is whole; the typing dots at its foot say she is writing.
   const inlineUsers = turn.timeline.some((step) => step.kind === 'user')
   const streaming = inlineUsers || bubbleReplies ? [] : streamedMessages(turn.live)
   // A real failure keeps the one note that says why, except in a DM: there a broken turn
@@ -270,8 +270,8 @@ export function Turn({
   )
   // A project thread on the phone is minimal: no face, status, trace, footer or changed files on its
   // turns. While one runs, the working label stands alone at the foot of the chat, without a face.
-  // A finished DM turn has no face: the face lives only in the working indicator at the foot of
-  // the chat. Its trace opens from a reply's long-press actions, and while it is open its
+  // A DM turn has no face: the face lives only in the header, which also says what she
+  // is doing while the turn runs. Its trace opens from a reply's long-press actions, and while it is open its
   // status stands under the bubbles, where a tap folds it shut again. Nothing while it runs.
   const header = quiet ? null : bubbleReplies ? (
     running || !open || !hasStatus(traced) ? null : <View style={styles.header}>{status}</View>
@@ -459,9 +459,9 @@ export function Turn({
 /**
  * A DM turn with nothing of its own to show. A stop or a break: in a DM nothing would carry
  * it, where a Session's header still says Stopped. Or a turn still at work that has not
- * finished a message or a card yet: the working indicator at the foot speaks for it.
+ * finished a message or a card yet: the header and the typing dots speak for it.
  * The transcript leaves such a turn out of its list, because a row that renders nothing
- * still takes a slot, and every slot inserted above the indicator moves it.
+ * still takes a slot, and every slot inserted above the typing dots moves them.
  */
 export function dmTurnDrawsNothing(turn: TurnRow): boolean {
   // Its reaction was the answer, or the user's reaction needed none: the badge is all that shows.

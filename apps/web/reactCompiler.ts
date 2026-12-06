@@ -109,7 +109,7 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
     functions: [
       'activeCall', 'activityBlocks', 'backgroundStillRunning', 'backgroundWaitLabel',
       'chatWaitsOnBackground', 'dmWorking',
-      'dmWorkingLabel', 'groupLabel', 'hasFold', 'hasStatus', 'isCompactNote',
+      'dmStatus', 'dmStatusLabel', 'groupLabel', 'hasFold', 'hasStatus', 'isCompactNote',
       'isCompacting', 'isPaused', 'isSettledCompactNote', 'isSubagentStep', 'isWaiting',
       'shownSegments', 'stepDetail', 'stepImages', 'stepLabel', 'thumbnailStrip', 'traceRows', 'turnSummary',
     ],

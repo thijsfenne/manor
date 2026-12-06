@@ -1,52 +1,75 @@
-import type { AgentConfig } from '@manor/contracts'
-import { personaOf, type Persona } from '@manor/client-runtime/state'
 import { turnFace, type FaceState } from '@manor/client-runtime/face-activity'
-import { dmWorkingLabel, type DmWorking } from '@manor/client-runtime/turn-trace'
-import { useEffect, useRef, useState } from 'react'
+import type { DmStatus, DmWorking } from '@manor/client-runtime/turn-trace'
+import { useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
-import Animated, { Easing, FadeOut, Keyframe, LayoutAnimationConfig, ReduceMotion, withSpring, withTiming } from 'react-native-reanimated'
+import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 
-import { Blobatar } from '@/components/Blobatar'
-import { ARRIVAL_SPRING } from '@/lib/arrival'
-import { useFaceState } from '@/lib/useFaceState'
+import { SENT_BUBBLE_PAD } from '@/components/bubbleShape'
 import { ShimmerText } from '@/components/ShimmerText'
-import { colors, fonts, spacing } from '@/theme'
-
-/** A label stays at least this long, so a run of quick calls cannot make it flicker. */
-const LABEL_HOLD_MS = 2_500
+import { ARRIVAL_SPRING } from '@/lib/arrival'
+import { useDmStatusLabel } from '@/lib/useDmStatusLabel'
+import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /** The Mac's text swap: 150ms, eased both ways, four points of travel. */
-const SWAP_MS = 150
+export const SWAP_MS = 150
 const swapEase = Easing.inOut(Easing.ease)
-const arrive = new Keyframe({
+/** A builder call changes the keyframe it is called on, so each arrival is built on its own. */
+const arrival = () => new Keyframe({
   0: { opacity: 0, transform: [{ translateY: 4 }] },
   100: { opacity: 1, transform: [{ translateY: 0 }], easing: swapEase },
 }).duration(SWAP_MS).reduceMotion(ReduceMotion.System)
-const leave = new Keyframe({
+const wordsArrive = arrival()
+/**
+ * The same arrival once the words before it have left, for a line that centres its
+ * words: two of unequal width fading through each other read as a smear, and a phone
+ * has no blur to hide it.
+ */
+export const wordsArriveAfter = arrival().delay(SWAP_MS)
+export const wordsLeave = new Keyframe({
   0: { opacity: 1, transform: [{ translateY: 0 }] },
   100: { opacity: 0, transform: [{ translateY: -4 }], easing: swapEase },
 }).duration(SWAP_MS).reduceMotion(ReduceMotion.System)
 
-const FACE_SIZE = 32
-/** The room the face takes at the foot of a DM, with the gap above it: a sent row rests above it. */
-export const DM_FACE_ROOM = FACE_SIZE + spacing.xl
-
 /**
  * What a DM's face shows while she works: waiting on a colleague, thinking before a
- * turn has drawn anything, and otherwise whatever her turn is doing. Her face in the
- * header shows the same.
+ * turn has drawn anything, and otherwise whatever her turn is doing.
  */
 export function dmWorkingAsk(working: DmWorking): FaceState | undefined {
   return working.kind === 'consult' ? 'waiting' : working.kind === 'turn' ? turnFace(working.turn) : 'thinking'
 }
 
-/** The band a DM's faces play the working loop in, so her face in the header and the one here move as one. */
-export const dmBand = (chatId: string) => `dm:${chatId}`
+/**
+ * A project thread's one sign of life: a shimmering label at the foot of the chat,
+ * under the last message, from the send until the reply is whole. A project thread
+ * speaks as the project and has no face, so the words stand alone. A DM says the same
+ * words in its header, in place of her name (`DmIdentity`).
+ */
+export function ThreadWorkingLabel({ status }: { status: DmStatus }) {
+  const shown = useDmStatusLabel(status)
+  if (shown === undefined) return null
+  return (
+    <Animated.View accessibilityLabel={shown} accessible entering={wordsArrive} style={styles.indicator}>
+      {/* Keyed by the words, so a new phase swaps in place. The first words arrive with the
+          row itself: their own entering would lift them twice as far. */}
+      <View style={styles.label}>
+        <LayoutAnimationConfig skipEntering>
+          <Animated.View entering={wordsArrive} exiting={wordsLeave} key={shown}>
+            <ShimmerText style={styles.text} text={shown} />
+          </Animated.View>
+        </LayoutAnimationConfig>
+      </View>
+    </Animated.View>
+  )
+}
+
+const DOT = 7
+const DOT_BEAT_MS = 280
+/** One dot starts this long after the one before it, so the three rise as a wave. */
+const DOT_STAGGER_MS = 140
 
 /**
- * A DM's face comes in like a typing bubble: from a little under half size at its foot on
- * the left, on the arrival spring, while the rows above make room for it. Under Reduce
- * Motion it only fades.
+ * A typing bubble comes in from a little under half size at its foot on the left, on the
+ * arrival spring, while the rows above make room for it. Under Reduce Motion it only fades.
  */
 function growIn() {
   'worklet'
@@ -60,101 +83,61 @@ function growIn() {
 }
 
 /** It fades where it stands, as her reply takes its place. */
-const faceOut = FadeOut.duration(120).reduceMotion(ReduceMotion.Never)
+const fadeOut = FadeOut.duration(120).reduceMotion(ReduceMotion.Never)
 
 /**
- * A DM's one sign of life, as on the Mac: her face and a shimmering label at the foot
- * of the chat, under the last message, from the send until her reply is whole.
- * Finished bubbles carry no face; this is the only place it appears. It leaves with
- * the turn, whether the reply landed whole or a stop or a break ended it, without a
- * word about why.
- * A project thread speaks as the project and has no face: on the phone (`bare`) it is
- * this same indicator with the label alone.
+ * The one thing at the foot of a DM while she works: three dots in a reply's own bubble,
+ * and only while she writes that reply. What she does before it stands in the header.
+ * A reply shows once it is whole, so the dots are all there is to see of the writing.
  */
-export function DmWorkingIndicator({ working, persona, agents, bare = false, inStep }: {
-  working: DmWorking
-  persona: Persona
-  agents: AgentConfig[]
-  bare?: boolean
-  /** Plays the working loop in step with the other faces of this band; see `dmBand`. */
-  inStep?: string
-}) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1_000)
-    return () => clearInterval(timer)
-  }, [])
-  const label = working.kind === 'consult'
-    ? `Waiting for ${personaOf(agents, working.peerAgentId).name}…`
-    : dmWorkingLabel(working.kind === 'turn' ? working.turn : undefined, now)
-  const shown = useHeldLabel(label)
-  // The face says what the words say.
-  const face = useFaceState(dmWorkingAsk(working), undefined, true)
+export function DmTypingDots({ name }: { name: string }) {
   return (
-    <Animated.View
-      accessibilityLabel={bare ? shown : `${persona.name}: ${shown}`}
-      accessible
-      entering={bare ? arrive : growIn}
-      {...(bare ? {} : { exiting: faceOut })}
-      style={[styles.indicator, !bare && styles.grows]}
-    >
-      {bare ? null : (
-        <View style={styles.face}>
-          <Blobatar
-            animate
-            working
-            face={face}
-            {...(inStep === undefined ? {} : { inStep })}
-            color={persona.color}
-            name={persona.name}
-            shape={persona.avatarShape}
-            size={FACE_SIZE}
-            src={persona.avatar}
-            finish={persona.avatarFinish}
-            tone={persona.avatarTone}
-          />
-        </View>
-      )}
-      {/* Keyed by the words, so a new phase swaps in place. The first words arrive with the
-          row itself, as on the Mac: their own entering would lift the label twice as far as the face. */}
-      <View style={styles.label}>
-        <LayoutAnimationConfig skipEntering>
-          <Animated.View entering={arrive} exiting={leave} key={shown}>
-            <ShimmerText style={styles.text} text={shown} />
-          </Animated.View>
-        </LayoutAnimationConfig>
-      </View>
+    <Animated.View accessibilityLabel={`${name} is writing`} accessible entering={growIn} exiting={fadeOut} style={styles.typing}>
+      <TypingDot index={0} />
+      <TypingDot index={1} />
+      <TypingDot index={2} />
     </Animated.View>
   )
 }
 
-/** The newest label, but never sooner than `LABEL_HOLD_MS` after the last change. */
-function useHeldLabel(label: string): string {
-  const [shown, setShown] = useState(label)
-  const since = useRef(0)
+/** One dot of the wave. Under Reduce Motion the three stand still. */
+function TypingDot({ index }: { index: number }) {
+  const still = useReducedMotion()
+  const beat = useSharedValue(0)
   useEffect(() => {
-    if (label === shown) return undefined
-    const wait = since.current + LABEL_HOLD_MS - Date.now()
-    const apply = () => {
-      since.current = Date.now()
-      setShown(label)
+    if (still) return undefined
+    const rise = withTiming(1, { duration: DOT_BEAT_MS, easing: swapEase })
+    const fall = withTiming(0, { duration: DOT_BEAT_MS, easing: swapEase })
+    // The rest is as long for every dot, so the wave keeps its shape round after round.
+    beat.set(withDelay(index * DOT_STAGGER_MS, withRepeat(withSequence(rise, fall, withDelay(2 * DOT_BEAT_MS, withTiming(0, { duration: 0 }))), -1)))
+    return () => {
+      cancelAnimation(beat)
+      beat.set(0)
     }
-    if (wait <= 0) {
-      apply()
-      return undefined
-    }
-    const timer = setTimeout(apply, wait)
-    return () => clearTimeout(timer)
-  }, [label, shown])
-  return shown
+  }, [beat, index, still])
+  const dot = useAnimatedStyle(() => ({ opacity: 0.4 + 0.6 * beat.get(), transform: [{ translateY: -3 * beat.get() }] }))
+  return <Animated.View style={[styles.dot, dot]} />
 }
 
 const styles = StyleSheet.create({
   // The list cancels its last row's gap, so the footer brings the feed's own gap: the
   // distance a reply keeps from the bubble above it.
-  indicator: { minHeight: FACE_SIZE, marginTop: spacing.xl, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  grows: { transformOrigin: 'left bottom' },
-  face: { marginLeft: -4 },
+  indicator: { minHeight: 32, marginTop: spacing.xl, flexDirection: 'row', alignItems: 'center' },
   label: { flex: 1, minWidth: 0, flexDirection: 'row' },
   text: { color: colors.muted, fontFamily: fonts.sans, fontSize: 16, fontWeight: '500' },
+  // A reply's bubble, as tall as one line of it.
+  typing: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.xl,
+    height: 25 + 2 * SENT_BUBBLE_PAD.y,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.composer,
+    ...squircle,
+    backgroundColor: colors.bubble,
+    paddingHorizontal: SENT_BUBBLE_PAD.x + 2,
+    transformOrigin: 'left bottom',
+  },
+  dot: { width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.muted },
 })

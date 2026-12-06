@@ -19,6 +19,7 @@ import {
   type LiveSessionItem,
   MessageAttachmentsSchema,
   type AgentConfig,
+  type AgentStatus,
   type BackgroundWait,
   type LiveContext,
   type DeliveredFile,
@@ -464,6 +465,7 @@ export interface ActiveTurnSummary {
   startedAt: number
   messages: { messageId: string; text: string }[]
   background?: BackgroundWait
+  status?: AgentStatus
   context?: LiveContext
 }
 
@@ -586,6 +588,7 @@ export class Orchestrator {
       startedAt: active.startedAt,
       messages: [...active.liveMessages].map(([messageId, text]) => ({ messageId, text })),
       ...(active.background === undefined ? {} : { background: active.background }),
+      ...(active.status === undefined ? {} : { status: active.status }),
       ...(active.context === undefined ? {} : { context: active.context }),
     }
   }

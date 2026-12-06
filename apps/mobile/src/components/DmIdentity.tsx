@@ -1,14 +1,19 @@
 import PencilEdit02Icon from '@hugeicons/core-free-icons/PencilEdit02Icon'
 import type { FaceState } from '@manor/client-runtime/face-activity'
+import type { DmStatus } from '@manor/client-runtime/turn-trace'
 import type { AgentConfig } from '@manor/contracts'
-import { Pressable, StyleSheet, View } from 'react-native'
-import Animated, { useAnimatedStyle, useReducedMotion, ZoomIn, ZoomOut, type SharedValue } from 'react-native-reanimated'
+import { useState } from 'react'
+import { Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
+import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, ZoomIn, ZoomOut, type SharedValue } from 'react-native-reanimated'
 
 import { Blobatar } from '@/components/Blobatar'
+import { SWAP_MS, wordsArriveAfter, wordsLeave } from '@/components/DmWorkingIndicator'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassSurface, LIQUID_GLASS_AVAILABLE } from '@/components/GlassSurface'
+import { ShimmerText } from '@/components/ShimmerText'
 import { Text } from '@/components/Text'
-import { colors, fonts } from '@/theme'
+import { useDmStatusLabel } from '@/lib/useDmStatusLabel'
+import { colors, fonts, spacing } from '@/theme'
 
 /** The face at the top of a DM and of her overview. */
 const FACE = 80
@@ -28,6 +33,15 @@ const ROLE_WIDTH = 200
 const EDIT = 36
 /** How far the edit button sits in from the face's lower right, so about half of it lies over the head. */
 const EDIT_IN = 12
+/**
+ * The pill reaching the width of new words, on the curve the phone's glass moves on. It
+ * lasts as long as the two halves of the words' swap together and is nearly there by the
+ * half, when the new words start to show, so they never arrive clipped.
+ */
+const PILL_RESIZE = { duration: 2 * SWAP_MS, easing: Easing.out(Easing.cubic) }
+/** Under Reduce Motion the words trade places on a short fade, with no travel. */
+const wordsFadeIn = FadeIn.duration(SWAP_MS).delay(SWAP_MS).reduceMotion(ReduceMotion.Never)
+const wordsFadeOut = FadeOut.duration(SWAP_MS).reduceMotion(ReduceMotion.Never)
 
 /** How far under the status bar the face and the name on its chin reach. */
 export const DM_HEADER_HEIGHT = FACE - CHIN + PILL_HEIGHT
@@ -48,12 +62,12 @@ interface DmIdentityProps {
   open: boolean
   /** Opens her overview; absent where she already shows it. */
   onPress?: () => void
-  /** She works: the face plays the working loop, as her face at the foot of the DM does. */
+  /** She works: the face plays the working loop. */
   working?: boolean
-  /** What her work is doing, shown on the face as the face at the foot shows it. */
+  /** What her work is doing, shown on the face. */
   face?: FaceState | undefined
-  /** Plays the working loop in step with the face at the foot of the DM. */
-  inStep?: string
+  /** What she is doing, in words. It takes her name's place on the pill while her turn runs, and the name returns after. */
+  status?: DmStatus | undefined
   /** Opens her Face page; the button shows only while her overview does. */
   onEdit?: () => void
 }
@@ -62,10 +76,15 @@ interface DmIdentityProps {
  * Her face and name, centred at the top of a DM, the one element the DM and her
  * overview share. The overview slides up under it and the face stays put: the pill
  * behind the name goes, the name sinks a little and her role fades in under it.
+ * While she works the pill says what she is doing instead of her name; her overview
+ * always names her.
  */
-export function DmIdentity({ agent, progress, open, onPress, working = false, face, inStep, onEdit }: DmIdentityProps) {
+export function DmIdentity({ agent, progress, open, onPress, working = false, face, status, onEdit }: DmIdentityProps) {
   const hasRole = agent.role !== ''
-  const said = hasRole ? `${agent.name}, ${agent.role}` : agent.name
+  const doing = useDmStatusLabel(open ? undefined : status)
+  // A screen reader still hears who this is while the pill shows her status.
+  const named = hasRole ? `${agent.name}, ${agent.role}` : agent.name
+  const said = doing === undefined ? named : `${named}, ${doing.replace(/…$/u, '')}`
   // Reduced motion fades the overview, so the name takes its place at once instead of sinking.
   const still = useReducedMotion()
   const sunk = open ? 1 : 0
@@ -88,7 +107,7 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
         onPress={onPress}
         style={styles.press}
       >
-        <Blobatar animate={working ? true : 'blink'} {...(face === undefined ? {} : { face })} {...(inStep === undefined ? {} : { inStep })} color={agent.color} finish={agent.avatarFinish} name={agent.name} shape={agent.avatarShape} size={FACE} src={agent.avatar} tone={agent.avatarTone} working={working} />
+        <Blobatar animate={working ? true : 'blink'} {...(face === undefined ? {} : { face })} color={agent.color} finish={agent.avatarFinish} name={agent.name} shape={agent.avatarShape} size={FACE} src={agent.avatar} tone={agent.avatarTone} working={working} />
         <View style={styles.line}>
           <View style={styles.nameSlot}>
             {LIQUID_GLASS_AVAILABLE ? (
@@ -104,7 +123,7 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
               </Animated.View>
             )}
             <Animated.View style={name}>
-              <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.name}>{agent.name}</Text>
+              <NameLine name={agent.name} status={doing} waiting={status?.waiting === true} />
             </Animated.View>
           </View>
         </View>
@@ -126,6 +145,47 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
   )
 }
 
+/**
+ * Her name, or her status in its place, on the pill's one line. The words before leave
+ * upward, then the next arrive from below. The line is as wide as its words and eases to
+ * the width of the next ones, so the pill never jumps as they change. It is never
+ * narrower than words still on show: it widens as the old ones leave, and narrows only
+ * once they have gone. Words too long for the screen end in an ellipsis.
+ */
+function NameLine({ name, status, waiting }: { name: string; status: string | undefined; waiting: boolean }) {
+  const still = useReducedMotion()
+  const room = useWindowDimensions().width - 2 * spacing.lg
+  const width = useSharedValue(0)
+  // Until the first words are measured the line sizes itself; from then on it is given its width.
+  const [sized, setSized] = useState(false)
+  const line = useAnimatedStyle(() => (width.get() === 0 ? {} : { width: width.get() }))
+  const onWords = (event: LayoutChangeEvent) => {
+    const next = Math.ceil(event.nativeEvent.layout.width)
+    const from = width.get()
+    // Reduce Motion takes the width in one step, and still waits for longer words to leave.
+    const settle = still ? withTiming(next, { duration: 0, reduceMotion: ReduceMotion.Never }) : withTiming(next, PILL_RESIZE)
+    width.set(from === 0 ? next : next < from ? withDelay(SWAP_MS, settle, ReduceMotion.Never) : settle)
+    setSized(true)
+  }
+  return (
+    <Animated.View style={[styles.nameLine, line]}>
+      {/* A view of its own, so words on their way out stay centred instead of riding the line's moving edge. */}
+      <View collapsable={false} style={sized ? [styles.wordsFree, { width: room }] : [styles.wordsFlow, { maxWidth: room }]}>
+        <LayoutAnimationConfig skipEntering>
+          <Animated.View entering={still ? wordsFadeIn : wordsArriveAfter} exiting={still ? wordsFadeOut : wordsLeave} key={status ?? name} onLayout={onWords} style={styles.words}>
+            {status === undefined
+              ? <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={styles.name}>{name}</Text>
+              // She holds for the user: nothing works, so nothing shimmers.
+              : waiting
+                ? <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.name, styles.status]}>{status}</Text>
+                : <ShimmerText maxFontSizeMultiplier={1.2} style={styles.name} text={status} />}
+          </Animated.View>
+        </LayoutAnimationConfig>
+      </View>
+    </Animated.View>
+  )
+}
+
 const styles = StyleSheet.create({
   // Wide enough to hold the edit button that overhangs the face, so it stays inside the touch area.
   identity: { alignSelf: 'center', maxWidth: '100%', minWidth: FACE + EDIT, alignItems: 'center' },
@@ -133,7 +193,14 @@ const styles = StyleSheet.create({
   // Centred on the face like the Pressable, so the button's right end overhangs the face by half a button, less the inset.
   editRow: { position: 'absolute', top: FACE - EDIT - EDIT_IN / 2, alignSelf: 'center', width: FACE + EDIT - 2 * EDIT_IN, alignItems: 'flex-end' },
   line: { height: PILL_HEIGHT, marginTop: -CHIN, flexDirection: 'row', alignItems: 'center' },
-  nameSlot: { flexShrink: 1, height: PILL_HEIGHT, justifyContent: 'center', paddingHorizontal: PILL_PAD },
+  nameSlot: { flexShrink: 1, height: PILL_HEIGHT, justifyContent: 'center' },
+  // Clips the words to the pill while it resizes; as tall as the pill, so their four points of travel stay inside.
+  nameLine: { height: PILL_HEIGHT, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
+  wordsFlow: { flexDirection: 'row', justifyContent: 'center' },
+  // Out of the line's layout, so the words are measured at their own width whatever the line is at just then.
+  wordsFree: { position: 'absolute', flexDirection: 'row', justifyContent: 'center' },
+  words: { flexShrink: 1, paddingHorizontal: PILL_PAD },
+  status: { color: colors.muted },
   fill: { flex: 1 },
   // Negative margins as large as the slot keep it out of the layout, so the name stays the
   // only thing that sizes the tap target and the role hangs centred under it.
