@@ -9,7 +9,8 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { accentHue, accentStyle } from '../accent'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '../blobShapes'
 import { BUSY_LOOK, DOTS_LOOK, useBusyFace } from './busyFace'
-import { useFaceEyes, useFaceGesture } from './faceMotion'
+import { useFaceBlink, useFaceEyes, useFaceGesture } from './faceMotion'
+import { useWindowFocused, useWindowShown } from '../windowShown'
 
 /** How long a face that stops working stays live, so its eyes and body can walk home. */
 const SETTLE_MS = 600
@@ -62,9 +63,9 @@ interface AvatarProps {
 export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, center = false, working = false, face }: AvatarProps) {
   const slot = useRef<HTMLSpanElement>(null)
   const [onScreen, setOnScreen] = useState(false)
-  const [pageVisible, setPageVisible] = useState(true)
-  const [windowFocused, setWindowFocused] = useState(false)
   const [hovered, setHovered] = useState(false)
+  const windowShown = useWindowShown()
+  const windowFocused = useWindowFocused()
   const reduceMotion = useReducedMotion() ?? false
   const portrait = src !== undefined && src !== ''
   const lively = !reduceMotion && !portrait
@@ -87,27 +88,14 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   useEffect(() => {
     const element = slot.current
     if (!element) return
-    const updateAttention = () => {
-      setPageVisible(document.visibilityState === 'visible')
-      setWindowFocused(document.hasFocus())
-    }
     const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(([entry]) => {
       setOnScreen(entry?.isIntersecting ?? false)
     })
     if (observer === undefined) setOnScreen(true)
     else observer.observe(element)
-    updateAttention()
-    document.addEventListener('visibilitychange', updateAttention)
-    window.addEventListener('focus', updateAttention)
-    window.addEventListener('blur', updateAttention)
-    return () => {
-      observer?.disconnect()
-      document.removeEventListener('visibilitychange', updateAttention)
-      window.removeEventListener('focus', updateAttention)
-      window.removeEventListener('blur', updateAttention)
-    }
+    return () => observer?.disconnect()
   }, [])
-  const moving = pageVisible && (working || settling || look !== undefined || (onScreen && (hovered || windowFocused)))
+  const moving = windowShown && (working || settling || look !== undefined || (onScreen && (hovered || windowFocused)))
   const square = { width: size, height: size }
   const hue = accentHue(color)
   // The loop is the costly part of a working face, so one scrolled out of view rests
@@ -120,6 +108,8 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   const shown = moving && onScreen ? look : undefined
   useFaceGesture(slot, shown?.gesture, drawn, shown?.passes)
   useFaceEyes(slot, shown?.eyes === 'toward' ? shown.eyes : undefined, drawn)
+  // Blinks only where the face is drawn live and can be seen; the still working face keeps the library's own motion.
+  useFaceBlink(slot, moving && onScreen && lively, drawn)
 
   if (portrait) {
     return (

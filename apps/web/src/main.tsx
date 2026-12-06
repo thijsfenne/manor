@@ -7,6 +7,7 @@ import { applyStoredFonts } from './fonts'
 import { installOverflowTitles } from './overflowTitles'
 import { createOverlayBars, installScrollbarReveal } from './scrollbars'
 import './styles.css'
+import { installWindowShown } from './windowShown'
 
 // Set before the first paint, so the corner the traffic lights land in is already
 // reserved rather than reflowing once React mounts.
@@ -20,6 +21,7 @@ if (desktopTitleBarIsInset()) {
 applyStoredFonts()
 
 installOverflowTitles(document)
+installWindowShown()
 installScrollbarReveal(document, createOverlayBars(document))
 
 const host = document.getElementById('root')

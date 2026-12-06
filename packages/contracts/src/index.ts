@@ -6829,6 +6829,12 @@ export interface DesktopHostBridge {
   /** Native macOS fullscreen, where the traffic lights are gone. */
   onFullscreen?: (listener: (fullscreen: boolean) => void) => () => void
   /**
+   * Fires now, then whenever the window is hidden, minimized or back on screen. Chromium
+   * in the shell keeps a hidden window's page `visible`, so the page pauses its own
+   * drawing on this instead.
+   */
+  onWindowShown?: (listener: (shown: boolean) => void) => () => void
+  /**
    * While true, ⌘W in the Manor window closes the content tab on screen instead of the
    * window: main replays it as a keydown on `window`.
    */

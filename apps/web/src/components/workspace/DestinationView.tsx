@@ -456,6 +456,7 @@ function BrowserPlace({
         style={{ width: hidden ? 0 : sessionPane.width }}
         aria-hidden={hidden}>
       <div className="relative grid h-full min-h-0 border-l border-line"
+        {...(hidden ? { 'data-pane-hidden': '' } : {})}
         style={{ width: sessionPane.width, visibility: hidden ? 'hidden' : 'visible',
           transition: hidden ? 'visibility 0s 200ms' : 'none' }}>
         <div {...sessionPane.resizeProps}

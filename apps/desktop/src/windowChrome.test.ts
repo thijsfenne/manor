@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { bindPageFullscreen, bindWindowChrome, isZoomShortcut, nextZoomLevel, trafficLightPositionForZoom, TRAFFIC_LIGHT_X } from './windowChrome'
+import { bindPageFullscreen, bindWindowChrome, bindWindowShown, isZoomShortcut, nextZoomLevel, trafficLightPositionForZoom, TRAFFIC_LIGHT_X } from './windowChrome'
 
 describe('trafficLightPositionForZoom', () => {
   it('leaves X at 18 and keeps the lights on the zoomed top bar\'s centre line', () => {
@@ -145,5 +145,82 @@ describe('bindPageFullscreen', () => {
     window.pageChange(false)
     window.land()
     expect(window.fullscreen).toBe(true)
+  })
+})
+
+describe('bindWindowShown', () => {
+  // Electron: hide(), showInactive() and Cmd+H fire no event, and a restore can fire a stray `hide`.
+  const electronWindow = () => Object.assign(new EventEmitter(), {
+    visible: true,
+    minimized: false,
+    destroyed: false,
+    isVisible() { return this.visible },
+    isMinimized() { return this.minimized },
+    isDestroyed() { return this.destroyed },
+  })
+
+  it('reports a change the moment an event hints at one', () => {
+    vi.useFakeTimers()
+    try {
+      const window = electronWindow()
+      const report = vi.fn()
+      const read = bindWindowShown(window, report)
+      window.minimized = true
+      window.emit('minimize')
+      expect(report.mock.calls).toEqual([[false]])
+      window.minimized = false
+      window.emit('restore')
+      window.emit('hide')
+      expect(report.mock.calls).toEqual([[false], [true]])
+      expect(read()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('finds a silent hide and a silent show within a second', () => {
+    vi.useFakeTimers()
+    try {
+      const window = electronWindow()
+      const report = vi.fn()
+      bindWindowShown(window, report, 1_000)
+      window.visible = false
+      vi.advanceTimersByTime(1_000)
+      expect(report.mock.calls).toEqual([[false]])
+      window.visible = true
+      vi.advanceTimersByTime(1_000)
+      expect(report.mock.calls).toEqual([[false], [true]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('answers the first read from the record it pushes from', () => {
+    vi.useFakeTimers()
+    try {
+      const window = electronWindow()
+      const report = vi.fn()
+      const read = bindWindowShown(window, report, 1_000)
+      window.visible = false
+      expect(read()).toBe(false)
+      window.visible = true
+      vi.advanceTimersByTime(1_000)
+      expect(report.mock.calls).toEqual([[false], [true]])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops reading once the window is destroyed', () => {
+    vi.useFakeTimers()
+    try {
+      const window = electronWindow()
+      bindWindowShown(window, vi.fn(), 1_000)
+      window.destroyed = true
+      vi.advanceTimersByTime(1_000)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -134,3 +134,41 @@ export function bindPageFullscreen(window: FullscreenWindow): void {
     steer()
   })
 }
+
+type ShownEvent = 'show' | 'hide' | 'minimize' | 'restore' | 'focus' | 'closed'
+type ShownWindow = Pick<BrowserWindow, 'isVisible' | 'isMinimized' | 'isDestroyed'> & {
+  on(event: ShownEvent, listener: () => void): unknown
+}
+/** How often main reads the window's state, whatever the events said. */
+export const SHOWN_RECHECK_MS = 1_000
+
+/**
+ * Tells the page whether the window is on screen at all. Chromium in this shell never
+ * learns that a hidden or minimized window is gone, so the page stays `visible` and its
+ * animations keep drawing; the page pauses them on this signal instead.
+ *
+ * The events are hints, not the truth: `hide()`, `showInactive()` and Cmd+H fire none,
+ * and a restore can fire a stray `hide` on a window that shows. `isVisible()` is always
+ * right, so main reads it every second and on every event, and reports only a change.
+ */
+export function bindWindowShown(window: ShownWindow, report: (shown: boolean) => void, recheckMs = SHOWN_RECHECK_MS): () => boolean {
+  const read = () => !window.isDestroyed() && window.isVisible() && !window.isMinimized()
+  let last = read()
+  const sync = () => {
+    if (window.isDestroyed()) {
+      clearInterval(timer)
+      return
+    }
+    const shown = read()
+    if (shown === last) return
+    last = shown
+    report(shown)
+  }
+  const timer = setInterval(sync, recheckMs)
+  for (const event of ['show', 'hide', 'minimize', 'restore', 'focus', 'closed'] as const) window.on(event, sync)
+  // The page's first read goes through the same record as the pushes, so a later change is never taken for no change.
+  return () => {
+    sync()
+    return last
+  }
+}

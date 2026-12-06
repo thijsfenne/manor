@@ -34,6 +34,7 @@ const NOTIFY_ACTIVATE_CHANNEL = 'manor:notify:activate'
 const PRESENCE_CHANNEL = 'manor:presence'
 const ZOOM_CHANNEL = 'manor:zoom'
 const FULLSCREEN_CHANNEL = 'manor:fullscreen'
+const WINDOW_SHOWN_CHANNEL = 'manor:window-shown'
 const CHOOSE_FOLDER_CHANNEL = 'manor:choose-folder'
 const LOCAL_ACCESS_CHANNEL = 'manor:local-access'
 const PERMISSIONS_STATUS_CHANNEL = 'manor:permissions:status'
@@ -209,6 +210,13 @@ const onFullscreen = (listener: (fullscreen: boolean) => void) => {
   return () => ipcRenderer.off(FULLSCREEN_CHANNEL, handler)
 }
 
+const onWindowShown = (listener: (shown: boolean) => void) => {
+  const handler = (_event: IpcRendererEvent, shown: boolean) => listener(shown)
+  ipcRenderer.on(WINDOW_SHOWN_CHANNEL, handler)
+  void ipcRenderer.invoke(WINDOW_SHOWN_CHANNEL).then(listener, () => undefined)
+  return () => ipcRenderer.off(WINDOW_SHOWN_CHANNEL, handler)
+}
+
 // `platform` rather than a "title bar is inset" flag: the preload cannot see what
 // `createWindow` decided, so it hands over the fact and the renderer applies the same
 // darwin rule main.ts does. `onZoomFactor` is how the page keeps the icon X in
@@ -227,6 +235,7 @@ const host: DesktopHostBridge = {
   platform: process.platform,
   onZoomFactor,
   onFullscreen,
+  onWindowShown,
   claimCloseTab: (claim) => ipcRenderer.send('manor:close-tab-claim', claim),
   claimZoomKeys: (claim) => ipcRenderer.send('manor:zoom-keys-claim', claim),
 }

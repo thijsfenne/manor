@@ -48,10 +48,11 @@ import { bundledServerEntry, serverElsewhere, startBundledServer, waitForManor }
 import { createQuitGuard, readWorking } from './quitGuard'
 import { EmbeddedDriver, embeddedDriverPath } from './embeddedDriver'
 import { registerPermissionsIpc } from './systemPermissions'
-import { bindPageFullscreen, bindWindowChrome, trafficLightPositionForZoom } from './windowChrome'
-import { FULLSCREEN_CHANNEL, ZOOM_CHANNEL } from './zoomChannels'
+import { bindPageFullscreen, bindWindowChrome, bindWindowShown, trafficLightPositionForZoom } from './windowChrome'
+import { FULLSCREEN_CHANNEL, WINDOW_SHOWN_CHANNEL, ZOOM_CHANNEL } from './zoomChannels'
 
 let mainWindow: BrowserWindow | null = null
+let windowShown: (() => boolean) | null = null
 /** Set once the app is quitting, so the bundled server stopping then is expected. */
 let quitting = false
 /** Holds a quit that would stop the bundled server's running work; only set while this app runs that server. */
@@ -354,6 +355,9 @@ async function createWindow(): Promise<void> {
       return zoomKeysClaimed
     },
   )
+  windowShown = bindWindowShown(window, (shown) => {
+    if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(WINDOW_SHOWN_CHANNEL, shown)
+  })
   window.webContents.on('render-process-gone', () => { void browserManager?.stopPreview() })
   window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
     if (!mainFrame || inPlace) return
@@ -370,6 +374,7 @@ async function createWindow(): Promise<void> {
   })
   window.on('closed', () => {
     mainWindow = null
+    windowShown = null
     browserChromeFocused = false
     closeTabClaimed = false
     zoomKeysClaimed = false
@@ -788,6 +793,12 @@ function registerChromeIpc(): void {
       throw new Error('Fullscreen IPC came from outside the Manor window.')
     }
     return mainWindow.isFullScreen()
+  })
+  ipcMain.handle(WINDOW_SHOWN_CHANNEL, (event) => {
+    if (mainWindow === null || event.sender.id !== mainWindow.webContents.id) {
+      throw new Error('Window IPC came from outside the Manor window.')
+    }
+    return windowShown?.() ?? true
   })
 }
 

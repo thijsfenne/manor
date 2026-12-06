@@ -11,3 +11,9 @@ export const ZOOM_CHANNEL = 'manor:zoom'
  * are gone and the titlebar inset would be a hole. Same preload-literal rule.
  */
 export const FULLSCREEN_CHANNEL = 'manor:fullscreen'
+
+/**
+ * False while the window is hidden or minimized, so the page pauses what it draws.
+ * Same preload-literal rule.
+ */
+export const WINDOW_SHOWN_CHANNEL = 'manor:window-shown'

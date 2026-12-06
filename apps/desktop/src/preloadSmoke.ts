@@ -11,7 +11,7 @@ import { LOCAL_ACCESS_CHANNEL } from './localAccess'
 import { NOTIFY_ACTIVATE_CHANNEL } from './notifyChannels'
 import { PRESENCE_CHANNEL } from './presence'
 import { PERMISSIONS_OPEN_CHANNEL, PERMISSIONS_STATUS_CHANNEL } from './systemPermissions'
-import { FULLSCREEN_CHANNEL, ZOOM_CHANNEL } from './zoomChannels'
+import { FULLSCREEN_CHANNEL, WINDOW_SHOWN_CHANNEL, ZOOM_CHANNEL } from './zoomChannels'
 
 /**
  * The preload is the whole capability. If it throws, `window.manorDesktop` is simply
@@ -215,7 +215,7 @@ app.whenReady().then(async () => {
     const exposedHost = await window.webContents.executeJavaScript(
       'Object.keys(globalThis.manorDesktop ?? {})',
     ) as string[]
-    const missingHost = ['onZoomFactor', 'onFullscreen', 'platform'].filter((name) => !exposedHost.includes(name))
+    const missingHost = ['onZoomFactor', 'onFullscreen', 'onWindowShown', 'platform'].filter((name) => !exposedHost.includes(name))
     if (missingHost.length > 0) throw new Error(`The host bridge is missing ${missingHost.join(', ')}.`)
 
     // Zoom and fullscreen use the same literal-in-preload rule. Drift is icons
@@ -242,6 +242,17 @@ app.whenReady().then(async () => {
     const fullscreen = await window.webContents.executeJavaScript('globalThis.__manorFullscreen') as boolean
     if (fullscreen !== true) throw new Error(`The fullscreen channel delivered ${JSON.stringify(fullscreen)}.`)
 
+    await window.webContents.executeJavaScript(`(() => {
+      globalThis.__manorShown = new Promise((resolve, reject) => {
+        globalThis.manorDesktop.onWindowShown((shown) => { if (shown === false) resolve(shown) })
+        setTimeout(() => reject(new Error('no window shown state arrived')), 5000)
+      })
+      return true
+    })()`)
+    window.webContents.send(WINDOW_SHOWN_CHANNEL, false)
+    const shown = await window.webContents.executeJavaScript('globalThis.__manorShown') as boolean
+    if (shown !== false) throw new Error(`The window shown channel delivered ${JSON.stringify(shown)}.`)
+
     console.log(JSON.stringify({
       exposed,
       exposedNotify,
@@ -250,12 +261,14 @@ app.whenReady().then(async () => {
       activateChannel: NOTIFY_ACTIVATE_CHANNEL,
       zoomChannel: ZOOM_CHANNEL,
       fullscreenChannel: FULLSCREEN_CHANNEL,
+      windowShownChannel: WINDOW_SHOWN_CHANNEL,
       dictationAnswers,
       modelsHeard,
       received: state,
       activated,
       zoom,
       fullscreen,
+      shown,
     }, null, 2))
   } finally {
     window.destroy()

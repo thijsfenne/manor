@@ -1701,7 +1701,8 @@ input:focus-visible + .checkbox-box {
 [data-avatar='blobatar']:not([data-working]) .mo-breathe,
 [data-avatar='blobatar']:not([data-working]) .mo-bob,
 [data-avatar='blobatar']:not([data-working]) .mo-eyes,
-[data-avatar='blobatar']:not([data-working]) .mo-eye {
+[data-avatar='blobatar']:not([data-working]) .mo-eye,
+[data-avatar='blobatar']:not([data-working]) .mo-eye > * {
   animation: none;
 }
 
@@ -1712,12 +1713,42 @@ input:focus-visible + .checkbox-box {
   transform: none;
 }
 
+/* One blink at a time, started by `useFaceBlink` on the face's own seeded beat. The
+   library's endless blink holds still for 97% of its period yet still costs a style
+   pass on every frame, so a focused window full of faces never went idle. This is the
+   last 2.8% of that period, the same curve at the same depth. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-avatar='blobatar']:not([data-working]) .mo-eye > * {
-    animation-name: mo-blink;
-    animation-duration: calc(var(--mo-blink, 4800ms) * var(--mo-rate, 1));
-    animation-delay: calc(var(--mo-blink-phase, 0ms) * var(--mo-rate, 1));
+  [data-avatar='blobatar'][data-blink]:not([data-working]) .mo-eye > * {
+    animation: mo-blink-once calc(var(--mo-blink, 4800ms) * var(--mo-rate, 1) * 0.028) linear;
   }
+}
+
+@keyframes mo-blink-once {
+  0% {
+    transform: rotate(calc(var(--mo-lean, 0) * 1deg)) scaleY(1) rotate(calc(var(--mo-lean, 0) * -1deg));
+    animation-timing-function: ease-in;
+  }
+  50% {
+    transform: rotate(calc(var(--mo-lean, 0) * 1deg)) scaleY(calc(1 - 0.92 * var(--mo-amp)))
+      rotate(calc(var(--mo-lean, 0) * -1deg));
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: rotate(calc(var(--mo-lean, 0) * 1deg)) scaleY(1) rotate(calc(var(--mo-lean, 0) * -1deg));
+  }
+}
+
+/* Nobody can see it: every CSS loop holds where it is until the window or pane is back. */
+:root[data-window-hidden] *,
+:root[data-window-hidden] *::before,
+:root[data-window-hidden] *::after,
+.invisible *,
+.invisible *::before,
+.invisible *::after,
+[data-pane-hidden] *,
+[data-pane-hidden] *::before,
+[data-pane-hidden] *::after {
+  animation-play-state: paused !important;
 }
 
 .thought-dots {

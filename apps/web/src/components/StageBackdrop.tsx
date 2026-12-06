@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useState, type ComponentType } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { UnicornSceneProps, UnicornStudioScene } from 'unicornstudio-react'
 import type { Theme } from '../useTheme'
+import { useWindowFocused, useWindowShown } from '../windowShown'
 
 /** Manor's Unicorn Studio scenes, one per theme, authored at 1440×900 for the new-session stage. */
 const STAGE_SCENE_IDS: Record<Theme, string> = {
@@ -42,12 +43,34 @@ function StageScene({ projectId }: { projectId: string }) {
   const reduce = useReducedMotion() ?? false
   const [ready, setReady] = useState(false)
   const reveal = () => requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)))
+  // Idle decoration rests like a resting face: only while the window has the keyboard
+  // and the stage is in view. A hidden window also stops the SDK's own frame loop.
+  const box = useRef<HTMLDivElement>(null)
+  const [inView, setInView] = useState(true)
+  const shown = useWindowShown()
+  const focused = useWindowFocused()
+  const paused = reduce || !shown || !focused || !inView
+  useEffect(() => {
+    const element = box.current
+    if (element === null || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => setInView(entry?.isIntersecting ?? true))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   // The SDK's paused prop misses scenes that finish loading after its effect.
-  const setScene = useCallback((scene: UnicornStudioScene | null) => {
-    if (scene !== null) scene.paused = reduce
-  }, [reduce])
+  const scene = useRef<UnicornStudioScene | null>(null)
+  const pausedNow = useRef(paused)
+  const setScene = useCallback((next: UnicornStudioScene | null) => {
+    scene.current = next
+    if (next !== null) next.paused = pausedNow.current
+  }, [])
+  useEffect(() => {
+    pausedNow.current = paused
+    if (scene.current !== null) scene.current.paused = paused
+  }, [paused])
   return (
     <motion.div
+      ref={box}
       className="absolute right-0 bottom-0 h-screen w-screen"
       initial={false}
       animate={{ opacity: ready ? 1 : 0 }}

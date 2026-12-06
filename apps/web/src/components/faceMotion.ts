@@ -1,6 +1,6 @@
 import { EYE_MOVE_MS, eyeAt, towardStops, type FaceLook } from '@manor/client-runtime/face-activity'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
-import { useLayoutEffect, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, type RefObject } from 'react'
 import { bodyMiddle, headParts } from './busyFace'
 
 /**
@@ -124,4 +124,53 @@ export function useFaceEyes(slot: RefObject<HTMLElement | null>, move: EyeMove |
     if (move === undefined || host === null) return
     return startEyes(host, move)
   }, [slot, move, face])
+}
+
+/** Where the library's blink closes within its period, and how much of it the blink takes. */
+const BLINK_AT = 0.972
+const BLINK_SPAN = 0.028
+
+/**
+ * How long until the first blink, for a face that starts `phase` into its period the
+ * way the library's negative delay does: the beat each face already had.
+ */
+export function firstBlinkIn(period: number, phase: number): number {
+  const into = ((-phase % period) + period) % period
+  return (((BLINK_AT * period - into) % period) + period) % period
+}
+
+/**
+ * Blinks the face inside `slot` on its own seeded beat while `active`, one short
+ * animation per blink through `data-blink`. Between blinks nothing runs, so a still
+ * face costs no frames at all.
+ */
+export function useFaceBlink(slot: RefObject<HTMLElement | null>, active: boolean, face: string) {
+  useEffect(() => {
+    const host = slot.current
+    const root = host?.querySelector('.mo-root')
+    if (!active || host == null || root == null || still()) return
+    const style = getComputedStyle(root)
+    const read = (name: string, fallback: number) => {
+      const value = Number.parseFloat(style.getPropertyValue(name))
+      return Number.isFinite(value) ? value : fallback
+    }
+    const rate = read('--mo-rate', 1)
+    const period = read('--mo-blink', 4800) * rate
+    const phase = read('--mo-blink-phase', 0) * rate
+    if (!(period > 0)) return
+    let timer = 0
+    const close = () => {
+      host.setAttribute('data-blink', '')
+      timer = window.setTimeout(open, BLINK_SPAN * period)
+    }
+    const open = () => {
+      host.removeAttribute('data-blink')
+      timer = window.setTimeout(close, (1 - BLINK_SPAN) * period)
+    }
+    timer = window.setTimeout(close, firstBlinkIn(period, phase))
+    return () => {
+      window.clearTimeout(timer)
+      host.removeAttribute('data-blink')
+    }
+  }, [slot, active, face])
 }
