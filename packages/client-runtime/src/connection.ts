@@ -56,6 +56,13 @@ export interface WorkspaceConnection {
    * follows, because the server then also names what was rewritten meanwhile.
    */
   syncOf(chatId: string): EventSync | undefined
+  /** Drops socket-side tracking and any pending history fill for an evicted chat. */
+  forget(chatId: string): void
+  /**
+   * Limits background `load_older` fills to these chats, pausing fills for anything
+   * else until it becomes active again. Null allows fills for every chat.
+   */
+  setActiveFills(chatIds: ReadonlySet<string> | null): void
   reconnect(): void
   /**
    * The app is back in front, and its socket may have died unannounced while it was
@@ -152,6 +159,27 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     json = JSON.parse(raw)
   } catch {
     return null
+  }
+  // Hot streaming frames: exact contract check without walking the full Zod union.
+  if (isRecord(json)) {
+    if (json.type === 'heartbeat') return { type: 'heartbeat' }
+    if (
+      json.type === 'delta' &&
+      typeof json.chatId === 'string' &&
+      typeof json.turnId === 'string' &&
+      typeof json.agentId === 'string' &&
+      typeof json.messageId === 'string' &&
+      typeof json.text === 'string'
+    ) {
+      return {
+        type: 'delta',
+        chatId: json.chatId,
+        turnId: json.turnId,
+        agentId: json.agentId,
+        messageId: json.messageId,
+        text: json.text,
+      }
+    }
   }
   const parsed = ServerMessageSchema.safeParse(json)
   if (parsed.success) {
@@ -277,13 +305,19 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   const continuedFrom = new Map<string, string>()
   const askedOlder = new Map<string, string>()
   const waitingOlder = new Map<string, ReturnType<typeof setTimeout>>()
+  let activeFills: ReadonlySet<string> | null = null
   const askOlder = (socket: SocketAdapter, chatId: string, before: string, first: boolean) => {
+    if (activeFills !== null && !activeFills.has(chatId)) return
     if (askedOlder.get(chatId) === before) return
     askedOlder.set(chatId, before)
     clearTimeout(waitingOlder.get(chatId))
     const message: ClientMessage = { type: 'load_older', chatId, before }
     waitingOlder.set(chatId, setTimeout(() => {
       waitingOlder.delete(chatId)
+      if (activeFills !== null && !activeFills.has(chatId)) {
+        askedOlder.delete(chatId)
+        return
+      }
       if (!disposed && activeSocket === socket && socket.readyState === options.sockets.openState) socket.send(JSON.stringify(message))
     }, first ? FILL_FIRST_PAUSE_MS : FILL_PAUSE_MS))
   }
@@ -538,6 +572,26 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     },
     holds: (chatId) => activeSocket !== null && held.has(chatId),
     syncOf: (chatId) => synced.get(chatId),
+    forget(chatId) {
+      held.delete(chatId)
+      synced.delete(chatId)
+      continuedFrom.delete(chatId)
+      askedOlder.delete(chatId)
+      opening.delete(chatId)
+      clearTimeout(waitingOlder.get(chatId))
+      waitingOlder.delete(chatId)
+    },
+    setActiveFills(chatIds) {
+      activeFills = chatIds === null ? null : new Set(chatIds)
+      if (activeFills === null) return
+      for (const [chatId, timer] of waitingOlder) {
+        if (!activeFills.has(chatId)) {
+          clearTimeout(timer)
+          waitingOlder.delete(chatId)
+          askedOlder.delete(chatId)
+        }
+      }
+    },
     reconnect() {
       if (disposed) return
       dropRace()
@@ -579,6 +633,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
       clearTimeout(offlineTimer)
+      for (const timer of waitingOlder.values()) clearTimeout(timer)
+      waitingOlder.clear()
       const socket = activeSocket
       activeSocket = null
       socket?.close()

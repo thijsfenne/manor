@@ -56,6 +56,17 @@ import {
   type ThreadMessage,
   type ThreadState,
 } from './threadState'
+import {
+  MAX_CANVAS_BODIES,
+  MAX_DM_FILES,
+  MAX_OUTBOUND_THREADS,
+  MAX_REPO_FILES,
+  MAX_REPO_FILE_PREVIEWS,
+  MAX_SESSION_DIFFS,
+  capRecord,
+  evictDormantThreads,
+  recordThreadAccess,
+} from './threadEviction'
 
 /**
  * The server's answer to a request that went nowhere, an unusable project folder
@@ -1296,14 +1307,16 @@ export function reduce(
       const backgroundThreads = state.backgroundThreads.has(msg.chatId)
         ? new Set([...state.backgroundThreads].filter((id) => id !== msg.chatId))
         : state.backgroundThreads
-      return {
+      const threads = { ...state.threads, [msg.chatId]: thread }
+      recordThreadAccess(state.threads, threads, [msg.chatId])
+      return evictDormantThreads({
         ...state,
         openChatId,
         pendingChatId,
         backgroundThreads,
-        threads: { ...state.threads, [msg.chatId]: thread },
+        threads,
         activity,
-      }
+      }, [msg.chatId])
     }
 
     // The stretch before the first event a thread taken newest first holds. A fill that
@@ -1323,7 +1336,9 @@ export function reduce(
         events: [...msg.events.slice(0, meets).map((event) => rewritten.get(event.id) ?? event), ...thread.events],
         ...(msg.older === true ? { older: true, ...(thread.rewrites === undefined ? {} : { rewrites: thread.rewrites }) } : {}),
       }
-      return { ...state, threads: { ...state.threads, [msg.chatId]: next } }
+      const threads = { ...state.threads, [msg.chatId]: next }
+      recordThreadAccess(state.threads, threads, [msg.chatId])
+      return evictDormantThreads({ ...state, threads })
     }
 
     // Consumed by `useRequest` at the socket boundary. It is transport state, not
@@ -1387,14 +1402,11 @@ export function reduce(
       }
       return {
         ...state,
-        repoFiles: {
-          ...state.repoFiles,
-          [key]: { files: msg.files, truncated: msg.truncated },
-        },
+        repoFiles: capRecord(state.repoFiles, key, { files: msg.files, truncated: msg.truncated }, MAX_REPO_FILES),
       }
     }
     case 'dm_files':
-      return { ...state, dmFiles: { ...state.dmFiles, [msg.chatId]: msg.files } }
+      return { ...state, dmFiles: capRecord(state.dmFiles, msg.chatId, msg.files, MAX_DM_FILES) }
     // A body whose design no list names any more goes with it.
     case 'canvas_designs': {
       const current = state.canvasDesigns[msg.chatId]
@@ -1407,7 +1419,7 @@ export function reduce(
     // a design no list names has nothing to draw.
     case 'canvas_design': {
       if (!listsDesign(state.canvasDesigns, state.canvasOverview, msg.designId)) return state
-      return { ...state, canvasBodies: { ...state.canvasBodies, [msg.designId]: msg.design } }
+      return { ...state, canvasBodies: capRecord(state.canvasBodies, msg.designId, msg.design, MAX_CANVAS_BODIES) }
     }
     // The overview names every live design, so a body neither it nor a chat list names goes.
     case 'canvas_overview': {
@@ -1461,10 +1473,7 @@ export function reduce(
       if (current?.path !== msg.path) return state
       return {
         ...state,
-        repoFilePreviews: {
-          ...state.repoFilePreviews,
-          [key]: { path: msg.path, result: msg.result },
-        },
+        repoFilePreviews: capRecord(state.repoFilePreviews, key, { path: msg.path, result: msg.result }, MAX_REPO_FILE_PREVIEWS),
       }
     }
 
@@ -1685,7 +1694,7 @@ export function reduce(
     case 'outbound_thread':
       return {
         ...state,
-        outboundThreads: { ...state.outboundThreads, [msg.draftId]: msg },
+        outboundThreads: capRecord(state.outboundThreads, msg.draftId, msg, MAX_OUTBOUND_THREADS),
       }
 
     // Reply-only as well, and its `chatId` is the panel's own thread rather than a
@@ -1708,8 +1717,12 @@ export function reduce(
         sessionRepos: { ...state.sessionRepos, [msg.chatId]: msg },
         sessionCommitFailures: settledCommitFailures(state.sessionCommitFailures, msg),
       }
-    case 'session_diff':
-      return { ...state, sessionDiffs: { ...state.sessionDiffs, [msg.chatId]: msg } }
+    case 'session_diff': {
+      const pinned = new Set<string>(state.viewedChatIds)
+      if (state.openChatId !== null) pinned.add(state.openChatId)
+      if (state.pendingChatId !== null) pinned.add(state.pendingChatId)
+      return { ...state, sessionDiffs: capRecord(state.sessionDiffs, msg.chatId, msg, MAX_SESSION_DIFFS, pinned) }
+    }
     case 'session_git_result': {
       const sessionGitResults = { ...state.sessionGitResults, [msg.chatId]: msg }
       if (msg.action === 'push' && msg.ok && msg.link !== undefined) {
@@ -1756,7 +1769,10 @@ export function reduce(
       if (!thread) return activity === state.activity ? base : { ...base, activity }
       const next = reduceThread(thread, msg, now)
       if (next === thread && activity === state.activity) return base
-      return { ...base, threads: { ...state.threads, [msg.chatId]: next }, activity }
+      const threads = next === thread ? state.threads : { ...state.threads, [msg.chatId]: next }
+      if (threads !== state.threads) recordThreadAccess(state.threads, threads, [])
+      const updated = { ...base, threads, activity }
+      return msg.type === 'turn_state' && msg.state !== 'running' ? evictDormantThreads(updated) : updated
     }
   }
 }

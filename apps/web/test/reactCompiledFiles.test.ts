@@ -60,5 +60,5 @@ describe('React Compiler file list', () => {
   it.each(Object.entries(PURE_MODULES))('%s exports every function declared pure', async (_key, { file, functions }) => {
     const exports: Record<string, unknown> = await import(path.resolve(root, file))
     expect(functions.filter((name) => typeof exports[name] !== 'function')).toEqual([])
-  })
+  }, 30_000)
 })

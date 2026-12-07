@@ -64,6 +64,7 @@ import {
   askThreadInBackground,
   askVaultWrite,
   activityOf,
+  bindWorkspaceConnection,
   chatOf,
   clearNotice,
   clearChatSelection,
@@ -1048,8 +1049,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       },
     })
     socketRef.current = connection
+    const unbindConnection = bindWorkspaceConnection(store, connection)
 
     return () => {
+      unbindConnection()
       if (socketRef.current === connection) socketRef.current = null
       workAcceptance.current.cancel()
       browserCursors.disconnect()
@@ -1067,17 +1070,17 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     (chatId: string) => {
       const alreadyOpen = openIdRef.current === chatId && pendingIdRef.current === null
       setWorkspace((current) => selectChat(current, chatId))
-      if (!alreadyOpen) send(openChatRequest(chatId, threadsRef.current[chatId], socketRef.current?.holds(chatId) === true, socketRef.current?.syncOf(chatId)))
+      if (!alreadyOpen) send(openChatRequest(chatId, store.get().threads[chatId], socketRef.current?.holds(chatId) === true, socketRef.current?.syncOf(chatId)))
     },
-    [send],
+    [send, store],
   )
 
   const loadChat = useCallback(
     (chatId: string) => {
-      send(openChatRequest(chatId, threadsRef.current[chatId], socketRef.current?.holds(chatId) === true, socketRef.current?.syncOf(chatId)))
+      send(openChatRequest(chatId, store.get().threads[chatId], socketRef.current?.holds(chatId) === true, socketRef.current?.syncOf(chatId)))
       setWorkspace((current) => askThreadInBackground(current, chatId))
     },
-    [send],
+    [send, store],
   )
 
   const clearChat = useCallback(() => {

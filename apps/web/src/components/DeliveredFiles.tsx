@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   Cancel01Icon,
@@ -338,12 +338,13 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
   const probe = useRef<{ trigger: number; timer: ReturnType<typeof setTimeout> }>()
   const frozen = useRef(false)
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const box = boxRef.current
     if (box === null) return
-    const measure = () => setAvailable(box.clientWidth)
-    measure()
-    const resize = new ResizeObserver(measure)
+    const resize = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? box.clientWidth
+      setAvailable((current) => (current === width ? current : width))
+    })
     resize.observe(box)
     const intersect = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting === true), { rootMargin: LIVE_MARGIN })
     intersect.observe(box)

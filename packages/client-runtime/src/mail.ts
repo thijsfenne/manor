@@ -1,4 +1,9 @@
 import { MAIL_TAB_LABELS, mailBareAddress, type MailCard, type MailLabel, type MailThread, type ServerMessage } from '@manor/contracts'
+import { sameStructure } from './rowReuse'
+import { capRecord } from './threadEviction'
+
+const MAX_MAIL_THREADS = 10
+const MAX_MAIL_RESULTS = 32
 
 /**
  * The Mail door as the client holds it. The host's `mail_state` is the truth; an Archive
@@ -92,7 +97,7 @@ export function reduceMail(state: MailState, msg: MailServerMessage): MailState 
   switch (msg.type) {
     // A repeat of what is already held keeps every identity, so nothing repaints.
     case 'mail_state':
-      return state.snapshot !== null && JSON.stringify(state.snapshot) === JSON.stringify(msg)
+      return state.snapshot !== null && sameStructure(state.snapshot, msg)
         ? state
         : { ...state, snapshot: msg }
     case 'mail_thread': {
@@ -100,12 +105,12 @@ export function reduceMail(state: MailState, msg: MailServerMessage): MailState 
         return { ...state, threadErrors: { ...state.threadErrors, [msg.threadId]: msg.result.message } }
       }
       const held = state.threads[msg.threadId]
-      const same = held !== undefined && JSON.stringify(held) === JSON.stringify(msg.result.thread)
+      const same = held !== undefined && sameStructure(held, msg.result.thread)
       const threadErrors = without(state.threadErrors, msg.threadId)
       if (same && threadErrors === state.threadErrors) return state
       return {
         ...state,
-        threads: same ? state.threads : { ...state.threads, [msg.threadId]: msg.result.thread },
+        threads: same ? state.threads : capRecord(state.threads, msg.threadId, msg.result.thread, MAX_MAIL_THREADS),
         threadErrors,
       }
     }
@@ -118,7 +123,7 @@ export function reduceMail(state: MailState, msg: MailServerMessage): MailState 
     }
     case 'mail_result': {
       const { type: _type, requestId, ...outcome } = msg
-      const results = { ...state.results, [requestId]: outcome }
+      const results = capRecord(state.results, requestId, outcome, MAX_MAIL_RESULTS)
       const move = state.pending.find((entry) => entry.requestId === requestId)
       if (move === undefined) return { ...state, results }
       // An accepted move becomes part of the list itself, so the card does not flash

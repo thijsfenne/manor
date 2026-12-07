@@ -16,6 +16,7 @@ import {
 import type { PendingMessage } from './threadState'
 import { UNHEARD, type WorkspaceState } from './workspaceState'
 import { mailAfterReconnect } from './mail'
+import { MAX_REPO_FILE_PREVIEWS, capRecord, evictDormantThreads } from './threadEviction'
 
 /** Ids for optimistic bubbles. Local and short-lived; nothing durable keys on them. */
 let pendingCounter = 0
@@ -200,10 +201,7 @@ export function askRepoFile(
   const key = repoListingKey(projectId, chatId)
   return {
     ...state,
-    repoFilePreviews: {
-      ...state.repoFilePreviews,
-      [key]: { path, result: null },
-    },
+    repoFilePreviews: capRecord(state.repoFilePreviews, key, { path, result: null }, MAX_REPO_FILE_PREVIEWS),
     repoFileWrites: withoutKey(state.repoFileWrites, key),
   }
 }
@@ -281,12 +279,14 @@ export function selectChat(state: WorkspaceState, chatId: string): WorkspaceStat
     unread: false,
   })
   const pendingChatId = chatId === state.openChatId ? null : chatId
-  if (pendingChatId === state.pendingChatId && activity === state.activity && !state.selectionCleared) return state
-  return { ...state, pendingChatId, activity, selectionCleared: false }
+  if (pendingChatId === state.pendingChatId && activity === state.activity && !state.selectionCleared) {
+    return evictDormantThreads(state, [chatId])
+  }
+  return evictDormantThreads({ ...state, pendingChatId, activity, selectionCleared: false }, [chatId])
 }
 
 export function clearChatSelection(state: WorkspaceState): WorkspaceState {
-  return { ...state, openChatId: null, pendingChatId: null, selectionCleared: true }
+  return evictDormantThreads({ ...state, openChatId: null, pendingChatId: null, selectionCleared: true })
 }
 
 /**
@@ -311,8 +311,10 @@ export function setViewedChats(state: WorkspaceState, chatIds: readonly string[]
     if (current === undefined || !current.unread) continue
     activity = withActivity(activity, chatId, { ...current, unread: false })
   }
-  if (activity === state.activity && sameChatIds(state.viewedChatIds, viewedChatIds)) return state
-  return { ...state, viewedChatIds, activity }
+  if (activity === state.activity && sameChatIds(state.viewedChatIds, viewedChatIds)) {
+    return evictDormantThreads(state, chatIds)
+  }
+  return evictDormantThreads({ ...state, viewedChatIds, activity }, chatIds)
 }
 
 function sameChatIds(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {

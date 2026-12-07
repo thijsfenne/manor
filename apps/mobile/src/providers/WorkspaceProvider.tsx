@@ -29,6 +29,7 @@ import { forgetClosedWorkChanges } from '@manor/client-runtime/work-changes'
 import {
   askMyMindObjects,
   activityOf,
+  bindWorkspaceConnection,
   chatIsViewed,
   chatOf,
   clearArtifactRequest,
@@ -488,6 +489,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
     })
     connectionRef.current = connection
+    const unbindConnection = bindWorkspaceConnection(store, connection)
 
     const stopWatchingForeground = watchForeground(AppState, {
       isLive: () => liveRef.current,
@@ -510,6 +512,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     })
 
     return () => {
+      unbindConnection()
       saveOnLeave.remove()
       stopWatchingForeground()
       framesRef.current?.flush()
