@@ -11,6 +11,7 @@ import {
   SIDE_CHAT_DEFAULTS,
   runtimeOn,
   driverForModel,
+  isAttendedOnly,
 } from '@manor/contracts'
 import type { Orchestrator } from './orchestrator.js'
 import { validateRepoPaths } from './repo.js'
@@ -645,6 +646,10 @@ export class ProjectModule {
       case 'set_side_runtime': {
         if (driverForModel(message.model) === undefined) {
           reply({ type: 'notice', kind: 'error', text: `No installed provider offers ${message.model}.` })
+          return
+        }
+        if (isAttendedOnly(driverForModel(message.model))) {
+          reply({ type: 'notice', kind: 'error', text: 'A side chat does not run on Antigravity.' })
           return
         }
         const room = await store.getChat(message.chatId)

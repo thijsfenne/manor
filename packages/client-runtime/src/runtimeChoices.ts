@@ -3,6 +3,8 @@ import {
   SingleRuntimeSchema,
   autoRequested,
   contextWindowFor,
+  readAntigravityModels,
+  setAntigravityModels,
   effectiveSpeed,
   supportsFastMode,
   type AgentConfig,
@@ -10,6 +12,7 @@ import {
   type ChatOverride,
   type DriverName,
   type Effort,
+  type AntigravityModel,
   type SingleRuntime,
 } from '@manor/contracts'
 import { EFFORTS, MODELS, PROVIDERS, defaultModel, effortsFor, landingModel, modelLabel, type Option } from './runtimes'
@@ -103,6 +106,17 @@ export function setOffModels(next: readonly string[]): void {
 }
 
 /**
+ * What the Google account offers, into the shared catalogue. Every picker that reads the
+ * catalogue also reads the models that are off, so a fresh array there redraws them all.
+ */
+export function applyAntigravityModels(models: readonly AntigravityModel[]): void {
+  if (JSON.stringify(models) === JSON.stringify(readAntigravityModels())) return
+  setAntigravityModels(models)
+  offModels = [...offModels]
+  for (const listener of offModelListeners) listener()
+}
+
+/**
  * Whether Auto is armed for this persona in this chat. Undecided reads as on here,
  * because a chat nobody has touched is the one Auto exists for; the server fills the
  * same gap in with its own conditions.
@@ -175,7 +189,8 @@ export const activeModel = (agent: AgentConfig, override: ChatOverride): string 
 export const activeEffort = (agent: AgentConfig, override: ChatOverride): Effort => {
   const chosen = override.effort ?? agent.effort
   const offered = effortsFor(effectiveDriver(agent, override), activeModel(agent, override))
-  return offered.some((option) => option.value === chosen) ? chosen : 'high'
+  // An Antigravity model may take only some levels, High not among them.
+  return (offered.find((option) => option.value === chosen) ?? offered.find((option) => option.value === 'high') ?? offered[0])?.value ?? 'high'
 }
 
 /**
@@ -279,7 +294,7 @@ export function modelRowsFor(agent: AgentConfig, override: ChatOverride = {}, of
     : option.value === active ? [{ ...option, off: true as const }] : [])
   const own = pinnedDriver(agent, override) === undefined ? agent.model : undefined
   if (own !== undefined && !catalog.some((option) => option.value === own)) {
-    return [{ value: own, label: own }, ...models]
+    return [{ value: own, label: modelLabel(agent.driver, own) }, ...models]
   }
   return models
 }

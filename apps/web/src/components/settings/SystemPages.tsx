@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NOTE_AI_DEFAULTS, type HouseSettings, type ProviderConnection, type ProviderUpdate, type SystemInfo } from '@manor/contracts'
+import { NOTE_AI_DEFAULTS, isAttendedOnly, type HouseSettings, type ProviderConnection, type ProviderUpdate, type SystemInfo } from '@manor/contracts'
 import type { Notice } from '../../state'
 import { ProviderMark } from '../ProviderMark'
 import { SideRuntimeMenu } from '../SideRuntimeMenu'
@@ -16,6 +16,7 @@ const PROVIDER_NAME: Record<SystemInfo['providers'][number]['driver'], string> =
   codex: 'Codex',
   grok: 'Grok',
   cursor: 'Cursor',
+  antigravity: 'Antigravity',
   mock: 'Mock',
 }
 
@@ -35,19 +36,36 @@ const Path = ({ value }: { value: string }) => (
  * The server decides the state; this only words it. Signing in happens in the
  * browser on the Mac, through the provider's own CLI.
  */
-export function ProviderConnectionStatus({ connection, onSignIn, onCancelSignIn, onInstall }: {
+export function ProviderConnectionStatus({ connection, onSignIn, onCancelSignIn, onInstall, onSignOut }: {
   connection: ProviderConnection
   onSignIn: (provider: ProviderConnection['provider']) => void
   /** Stops a sign-in or an install that is under way. */
   onCancelSignIn: (provider: ProviderConnection['provider']) => void
   onInstall: (provider: ProviderConnection['provider']) => void
+  onSignOut?: (provider: ProviderConnection['provider']) => void
 }) {
+  const signOut = onSignOut === undefined || !connection.canSignOut ? null : (
+    <Button size="compact" variant="ghost" onClick={() => onSignOut(connection.provider)}>Sign out</Button>
+  )
   switch (connection.state) {
     case 'ready':
       return (
-        <span className="text-label text-muted" title={connection.account}>
-          Signed in{connection.plan === undefined ? '' : `, ${connection.plan}`}
-        </span>
+        <>
+          <span className="text-label text-muted" title={connection.account}>
+            Signed in{connection.plan === undefined ? '' : `, ${connection.plan}`}
+          </span>
+          {signOut}
+        </>
+      )
+    case 'limit':
+    case 'restricted':
+      return (
+        <>
+          <span className={`text-label ${connection.state === 'limit' ? 'text-warn' : 'text-danger'}`}>
+            {connection.state === 'limit' ? 'Limit reached' : 'Account restricted'}
+          </span>
+          {signOut}
+        </>
       )
     case 'signing_in':
       return (
@@ -77,7 +95,7 @@ export function ProviderConnectionStatus({ connection, onSignIn, onCancelSignIn,
   }
 }
 
-export function ProvidersPage({ info, updates, connections, onRequest, onUpdate, onCheck, onSignIn, onCancelSignIn, onInstall }: {
+export function ProvidersPage({ info, updates, connections, onRequest, onUpdate, onCheck, onSignIn, onCancelSignIn, onInstall, onSignOut }: {
   info: SystemInfo | null
   updates: readonly ProviderUpdate[]
   connections: readonly ProviderConnection[]
@@ -87,6 +105,7 @@ export function ProvidersPage({ info, updates, connections, onRequest, onUpdate,
   onSignIn: (provider: ProviderConnection['provider']) => void
   onCancelSignIn: (provider: ProviderConnection['provider']) => void
   onInstall: (provider: ProviderConnection['provider']) => void
+  onSignOut: (provider: ProviderConnection['provider']) => void
 }) {
   useSystemInfo(onRequest)
   // A login can change outside Manor (a terminal, another app), so opening the page asks again.
@@ -122,7 +141,7 @@ export function ProvidersPage({ info, updates, connections, onRequest, onUpdate,
                 }
               >
                 {connection === undefined ? null : (
-                  <ProviderConnectionStatus connection={connection} onSignIn={onSignIn} onCancelSignIn={onCancelSignIn} onInstall={onInstall} />
+                  <ProviderConnectionStatus connection={connection} onSignIn={onSignIn} onCancelSignIn={onCancelSignIn} onInstall={onInstall} onSignOut={onSignOut} />
                 )}
                 {connection?.state === 'install' || connection?.state === 'installing' ? null : (
                   <span className="text-label text-muted tabular-nums">{version ?? 'Version unknown'}</span>
@@ -246,7 +265,7 @@ function FolderRow({ label, description, variable, state, onChoose, onReveal }: 
 /** Who writes the daily log right now: the first provider that can take the job, in the server's order. */
 export function dailyLogWriter(connections: readonly ProviderConnection[]): ProviderConnection | null | undefined {
   if (connections.length === 0) return undefined
-  return connections.find((connection) => connection.state === 'ready' || connection.state === 'attention') ?? null
+  return connections.find((connection) => !isAttendedOnly(connection.provider) && (connection.state === 'ready' || connection.state === 'attention')) ?? null
 }
 
 export function MemoryPage({ info, settings, connections, onRequest, onCheck, onSave, onReveal }: {

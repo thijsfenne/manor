@@ -1,5 +1,5 @@
 import { observeOutboundDraftEdits } from './outboundDraftEdits'
-import { setHostAuto, setOffModels } from './runtimeChoices'
+import { applyAntigravityModels, setHostAuto, setOffModels } from './runtimeChoices'
 import {
   ServerMessageSchema,
   ThreadEventSchema,
@@ -158,6 +158,7 @@ export function parseServerMessage(raw: string): ServerMessage | null {
     // Here, because web and phone both read every frame through this one function.
     if (parsed.data.type === 'host_capabilities') setHostAuto(parsed.data.auto !== false)
     if (parsed.data.type === 'house_settings') setOffModels(parsed.data.settings.disabledModels)
+    if (parsed.data.type === 'antigravity_models') applyAntigravityModels(parsed.data.models)
     return parsed.data
   }
   if (!isRecord(json) || (json.type !== 'snapshot' && json.type !== 'older_events') || !Array.isArray(json.events)) return null

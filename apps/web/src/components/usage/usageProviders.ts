@@ -9,5 +9,6 @@ export const PROVIDER_PRESENTATION: Record<UsageReportProvider, { label: string;
   claude: { label: 'Claude Code', color: 'var(--color-series-claude)' },
   grok: { label: 'Grok Build', color: 'var(--color-series-grok)' },
   cursor: { label: 'Cursor', color: 'var(--color-series-cursor)' },
+  antigravity: { label: 'Antigravity', color: 'var(--color-series-antigravity)' },
   unknown: { label: 'Unknown provider', color: 'var(--color-series-unknown)' },
 }

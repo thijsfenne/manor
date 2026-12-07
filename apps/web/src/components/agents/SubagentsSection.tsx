@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { subagentChoices, type AgentConfig, type Effort, type SubagentPolicy } from '@manor/contracts'
 import { EFFORTS, MODELS } from '../../runtimes'
-import { ALL_EFFORTS, ALL_MODELS, SUBAGENT_DRIVERS, inOrder, providerLabel } from '../../subagentPolicy'
+import { ALL_EFFORTS, SUBAGENT_DRIVERS, inOrder, modelsInOrder, providerLabel } from '../../subagentPolicy'
 import { formFieldClass, formHintClass, formLabelClass } from '../ui/FormField'
 import { Pill, PillGroup } from '../ui/Pill'
 import { Switch } from '../ui/Switch'
@@ -58,7 +58,7 @@ export function SubagentsSection({ agentId, driver, policy, own, onChange }: {
     const next = new Set(models)
     if (next.has(model)) next.delete(model)
     else next.add(model)
-    onChange({ ...own, models: inOrder(ALL_MODELS, next) })
+    onChange({ ...own, models: modelsInOrder(next) })
   }
   const toggleEffort = (effort: Effort) => {
     const next = new Set(efforts)

@@ -241,6 +241,7 @@
   --color-series-codex: var(--color-text);
   --color-series-grok: color-mix(in oklab, var(--color-text) 55%, var(--color-bg));
   --color-series-cursor: #5b9bbd;
+  --color-series-antigravity: #9b72cb;
   --color-series-unknown: var(--color-dim);
 
   /* File-type marks. The one place colour carries identity rather than state: a

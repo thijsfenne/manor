@@ -4,6 +4,7 @@ import {
   SUBAGENT_TEXT_MAX,
   SUBAGENT_VOICE,
   checkSubagentChoice,
+  isAttendedOnly,
   modelLabel,
   subagentChoices,
   type AgentConfig,
@@ -198,6 +199,7 @@ export class Subagents {
     const off = this.options.offModels?.() ?? []
     const choice = checkSubagentChoice(policy, personaId, request.model, request.effort, off)
     if (!choice.ok) throw new SubagentRefusal(`${choice.reason} ${allowedLine(policy, personaId, off)}`)
+    if (request.review === true && isAttendedOnly(choice.driver)) throw new SubagentRefusal(`${request.model} does not review. Pick another provider for the review.`)
     const rootChatId = nestedIn?.rootChatId ?? context.chatId
     const running = this.runningIn(rootChatId) + (this.reserved.get(rootChatId) ?? 0)
     if (running >= policy.maxConcurrent) {
@@ -545,7 +547,7 @@ export class Subagents {
         agent, threadId: live.chatId, cwd: live.workspace.cwd, repoPaths: live.workspace.repoPaths,
         ...(live.workspace.repoAccess === undefined ? {} : { repoAccess: live.workspace.repoAccess }),
         ...(nestedMcp === undefined ? {} : { mcpServers: [nestedMcp] }),
-        catchUp: [catchUp], isFullCatchUp: true, infrastructure: true,
+        catchUp: [catchUp], isFullCatchUp: true, infrastructure: true, delegated: true,
       })
       if (live.cancelReason !== undefined) live.handle.stop()
       const outcome = await stream.consume(live.handle, live.turnId)

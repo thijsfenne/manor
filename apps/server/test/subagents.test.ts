@@ -7,6 +7,7 @@ import {
   type ServerMessage,
   type SubagentPolicy,
   type TurnInput,
+  setAntigravityModels,
 } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
@@ -181,6 +182,20 @@ describe('a delegated child', () => {
     await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'xhigh' })).rejects.toBeInstanceOf(SubagentRefusal)
     expect(driver.turns).toHaveLength(0)
     expect(await store.loadEvents(parentChat.id)).toHaveLength(0)
+  })
+
+  it('runs a child on Antigravity as work the user started, and never as a reviewer', async () => {
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    try {
+      const { subagents, context, driver } = await setup({ policy: { ...policy, models: ['antigravity:pro'] } })
+      const brief = { task: 'Work.', model: 'antigravity:pro', effort: 'high', wait: false } as const
+      await expect(subagents.delegate(context, { ...brief, review: true })).rejects.toThrow('does not review')
+      await subagents.delegate(context, brief)
+      await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
+      expect(driver.turns[0]!.input).toMatchObject({ infrastructure: true, delegated: true, agent: { driver: 'antigravity', model: 'antigravity:pro' } })
+    } finally {
+      setAntigravityModels([])
+    }
   })
 
   it('holds the concurrency cap per chat, counting children that outlived their turn', async () => {

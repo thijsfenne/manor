@@ -12,6 +12,7 @@ import {
   defaultModel,
   effortsFor,
   effectiveSpeed,
+  isAttendedOnly,
   supportsFastMode,
   type AgentConfig,
   type AttachedMcpServer,
@@ -1326,6 +1327,8 @@ export class TurnRunner {
     )
     const allowRelay =
       resolvedRelay !== undefined &&
+      // The reply would come back in a turn of its own, which such a provider does not run.
+      !isAttendedOnly(runningOn) &&
       resolvedRelay.depth < (this.options.relayDepth ?? DEFAULT_RELAY_DEPTH)
     const allowSubagents = startsDelegates(acting.driver) &&
       !unattended && !aside && relayContext === undefined
@@ -1686,7 +1689,7 @@ export class TurnRunner {
       }
     }
     return {
-      cwd, mapping, repoPaths, manorFollowUp, aside, single, browserRoom, browserSession, isolatedRoutine,
+      cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
       injectedMemoryReads, structuredMemory, agentNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, offersWork, threadTurn,
@@ -1760,7 +1763,7 @@ export class TurnRunner {
     const setup = await this.prepareTurn(turn, state)
     if (setup === undefined) return { kind: 'discarded' }
     const {
-      cwd, mapping, repoPaths, manorFollowUp, aside, single, browserRoom, browserSession, isolatedRoutine,
+      cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
       noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, sessionLead, proofRouteOffer,
@@ -1994,6 +1997,8 @@ export class TurnRunner {
           ...(single ? { singleSession: true } : {}),
           ...(effectiveSpeed(acting, pin) === undefined ? {} : { speed: 'fast' as const }),
           ...(manorFollowUp ? { manorFollowUp: true } : {}),
+          ...(unattended ? { unattended: true as const } : {}),
+          ...(agent.id === CODE_REVIEWER_ID ? { review: true as const } : {}),
           ...(room?.kind === 'dm' ? { dm: true as const } : {}),
           ...(turn.wakes === true ? { live: true as const } : {}),
           ...(turn.wakeRun === true ? { wakeRun: true as const } : {}),

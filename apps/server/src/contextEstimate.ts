@@ -79,7 +79,7 @@ function mcpTokens(driver: AgentConfig['driver'], servers: readonly AttachedMcpS
     return listedNameTokens(deferred) + inline.reduce((sum, attachment) => sum + enabledTools(attachment).length * MANOR_TOOL_TOKENS, 0)
   }
   if (driver === 'grok') return GROK_MCP_GATEWAY_TOKENS + listedNameTokens(servers)
-  if (driver === 'cursor') return listedNameTokens(servers)
+  if (driver === 'cursor' || driver === 'antigravity') return listedNameTokens(servers)
   return 0
 }
 

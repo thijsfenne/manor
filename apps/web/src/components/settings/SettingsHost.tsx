@@ -151,6 +151,7 @@ export function SettingsHost({
             onSignIn={manor.signInProvider}
             onCancelSignIn={manor.cancelProviderSignIn}
             onInstall={manor.installProvider}
+            onSignOut={manor.signOutProvider}
           />
         )
       case 'memory':

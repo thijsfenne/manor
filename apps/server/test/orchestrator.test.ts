@@ -4786,6 +4786,7 @@ describe('Orchestrator, allowlisted specialist summons', () => {
     // Wren's callback locks smith↔wren; Smith may still hand the work to Argus, and
     // Argus's reply reaches Smith but not Wren, whom he has no edge with.
     expect(seen.map((input) => input.agent.id)).toEqual(['smith', 'wren', 'smith', 'argus', 'smith'])
+    expect(seen.map((input) => input.review)).toEqual([undefined, undefined, undefined, true, undefined])
   })
 
   it('keeps Argus off a persona he summoned before the pair locked', async () => {
@@ -5383,6 +5384,7 @@ describe('Orchestrator, goal Sessions', () => {
     expect(seen.map((input) => input.agent.id)).toEqual(['marlow', 'argus', 'marlow'])
     const tools = (index: number) => seen[index]?.mcpServers?.find((server) => server.server.name === 'manor')?.server.tools
     expect(tools(0)).not.toContain('review_passed')
+    expect(seen.map((input) => input.review)).toEqual([undefined, true, undefined])
     expect(tools(1)).toEqual(expect.arrayContaining(['review_passed']))
     expect(tools(1)).not.toContain('goal_reached')
     expect(seen[0]?.agent.character).toContain('Manor refuses goal_reached until then')

@@ -1,5 +1,5 @@
-export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, clampsEffort } from './runtimeCatalog.js'
-import { CATALOG_DRIVERS, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
+export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, readAntigravityModels, setAntigravityModels, type AntigravityModel } from './runtimeCatalog.js'
+import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
 import { DevicePersonNameSchema, PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
@@ -53,9 +53,17 @@ export type Effort = z.infer<typeof EffortSchema>
  * value and a chat's pin have to name the same set: a provider a chat can pin but a
  * persona cannot hold (or the other way round) is a pin that resolves to nothing.
  */
-export const DriverSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'mock'])
+export const DriverSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity', 'mock'])
 /** The name of one, not the interface: `Driver` below is what a driver *is*. */
 export type DriverName = z.infer<typeof DriverSchema>
+
+/**
+ * A provider Manor runs only for the user: its terms are not clear about unattended use
+ * and refuse a raw model backend. Such a provider takes no routine, mail, note or side
+ * chat work, talks to no other agent, and never reviews. The driver refuses these turns
+ * too; this keeps the choice from being offered.
+ */
+export const isAttendedOnly = (driver: DriverName | undefined): boolean => driver === 'antigravity'
 
 // ---------------------------------------------------------------------------
 // MCP servers
@@ -497,7 +505,8 @@ const MODEL_DRIVERS: Record<string, DriverName> = {
 }
 
 /** The provider for a model id, or nothing for one no installed CLI offers. */
-export const driverForModel = (model: string): DriverName | undefined => MODEL_DRIVERS[model]
+export const driverForModel = (model: string): DriverName | undefined =>
+  MODEL_DRIVERS[model] ?? (model.startsWith(ANTIGRAVITY_MODEL_PREFIX) ? 'antigravity' : undefined)
 
 /** Every model the house can name, for a picker that is not keyed by persona. */
 export const KNOWN_MODELS: readonly string[] = Object.keys(MODEL_DRIVERS)
@@ -507,6 +516,8 @@ const DEFAULT_CONTEXT_WINDOWS: Record<AgentConfig['driver'], number> = {
   codex: 258_000,
   grok: 500_000,
   cursor: 200_000,
+  // Only until the runtime reports its own window with the first usage update.
+  antigravity: 1_000_000,
   mock: 1_000_000,
 }
 
@@ -553,7 +564,7 @@ export function supportsFastMode(driver: DriverName, model: string | undefined):
  * One Auto mode task category: what the classifier matches on, and the complete
  * runtime it pins. Owned by `apps/server/auto-runtime.json` and edited from the
  * composer's Auto settings dialog, so server and web validate with this one schema.
- * `mock` is never a destination and `speed` only exists where the CLI has a fast mode.
+ * `mock` and Antigravity are never a destination and `speed` only exists where the CLI has a fast mode.
  */
 export const AutoRuleSchema = z.object({
   description: z.string().trim().min(1, 'a rule needs a description'),
@@ -565,6 +576,8 @@ export const AutoRuleSchema = z.object({
   const issue = (message: string, path: string) =>
     context.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] })
   if (driver === 'mock') return issue('mock is not a runtime Auto can pick', 'driver')
+  // Its models come and go with the Google account, and a rule file is checked without one.
+  if (driver === 'antigravity') return issue('Antigravity is not a runtime Auto can pick', 'driver')
   if (!MODELS[driver].some((option) => option.value === model)) return issue(`${model} is not a ${driver} model`, 'model')
   if (!effortsFor(driver, model).some((option) => option.value === effort)) issue(`${model} does not support ${effort} effort`, 'effort')
   if (speed !== undefined && !supportsFastMode(driver, model)) issue(`${model} has no fast mode`, 'speed')
@@ -667,7 +680,7 @@ export const autoRequested = (override: ChatOverride | undefined): boolean | und
 
 /** A single session uses the existing pin store under a non-persona speaker id. */
 export const SINGLE_CHAT_VOICE = { id: '__single__', name: 'Assistant' } as const
-export const SINGLE_DRIVERS = ['claude', 'codex', 'grok', 'cursor'] as const
+export const SINGLE_DRIVERS = ['claude', 'codex', 'grok', 'cursor', 'antigravity'] as const
 export const SingleRuntimeSchema = ChatOverrideSchema.extend({
   driver: z.enum(SINGLE_DRIVERS),
   model: z.string().min(1),
@@ -682,7 +695,7 @@ export const isSingleDriver = (driver: AgentConfig['driver']): driver is SingleR
 /** Starts a bare session on the house default where that provider supports it. */
 export function defaultSingleRuntime(agents: readonly AgentConfig[]): SingleRuntime {
   const supported = agents.filter((agent): agent is AgentConfig & { driver: SingleRuntime['driver'] } =>
-    isSingleDriver(agent.driver),
+    isSingleDriver(agent.driver) && (agent.model ?? defaultModel(agent.driver)) !== undefined,
   )
   const preferred = supported.find((agent) => agent.isCos) ?? supported[0]
   const driver = preferred?.driver ?? 'claude'
@@ -854,7 +867,7 @@ export const UsageWindowSchema = z.object({
 export type UsageWindow = z.infer<typeof UsageWindowSchema>
 
 export const ProviderUsageSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'grok', 'cursor']),
+  provider: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
   /** `unavailable` is a real answer and the only alternative to a real number. */
   status: z.enum(['ok', 'unavailable']),
   /** The provider's own plan label, verbatim ("max", "plus"). */
@@ -872,7 +885,7 @@ export type ProviderUsage = z.infer<typeof ProviderUsageSchema>
  * updates itself and publishes no version feed), has no entry at all.
  */
 export const ProviderUpdateSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'grok', 'cursor']),
+  provider: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
   /** Empty while Manor installs a runtime it had none of, such as Codex on a fresh start. */
   currentVersion: z.string(),
   latestVersion: z.string(),
@@ -893,7 +906,7 @@ export type ProviderUpdate = z.infer<typeof ProviderUpdateSchema>
  * show it. The server derives `state`, so every client draws the same row.
  */
 export const ProviderConnectionSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'grok', 'cursor']),
+  provider: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
   installed: z.boolean(),
   version: z.string().nullable(),
   /** Null when the CLI could not say, which is not the same as signed out. */
@@ -902,21 +915,41 @@ export const ProviderConnectionSchema = z.object({
   account: z.string().optional(),
   /** The provider's own plan or login label, verbatim ("max", "ChatGPT"). */
   plan: z.string().optional(),
-  state: z.enum(['install', 'installing', 'sign_in', 'signing_in', 'ready', 'attention']),
-  /** Plain words for `attention`, or for an install or a sign-in that did not finish. */
+  /** `limit` and `restricted` are signed in, and the provider refuses work on the account for now. */
+  state: z.enum(['install', 'installing', 'sign_in', 'signing_in', 'ready', 'limit', 'restricted', 'attention']),
+  /** Plain words for `limit`, `restricted` or `attention`, or for an action that did not finish. */
   message: z.string().optional(),
   /** False when this provider has no sign-in command Manor can start. */
   canSignIn: z.boolean(),
   /** True when the CLI is missing and Manor can run the provider's own installer for it. */
   canInstall: z.boolean().default(false),
+  /** True when Manor can ask the CLI to sign out. */
+  canSignOut: z.boolean().optional(),
 })
 export type ProviderConnection = z.infer<typeof ProviderConnectionSchema>
+
+export const AntigravityModelSchema = z.object({
+  value: z.string().startsWith(ANTIGRAVITY_MODEL_PREFIX),
+  label: z.string().min(1),
+  efforts: z.array(EffortSchema).min(1),
+})
 
 /** What a provider CLI says about its own login. */
 export interface ProviderAccount {
   signedIn: boolean | null
   account?: string
   plan?: string
+  /** Why a signed-in account, or the CLI itself, cannot run a turn right now. */
+  problem?: { kind: 'limit' | 'restricted' | 'attention'; message: string }
+  /** The CLI offers a sign-out Manor can ask for. */
+  canSignOut?: boolean
+}
+
+/** A sign-in under way that is not a plain command. */
+export interface ProviderSignInRun {
+  /** Called once, when the sign-in ended, whatever way. */
+  onExit(listener: () => void): void
+  stop(): void
 }
 
 /** The provider's own sign-in command. It opens the browser; Manor never sees a credential. */
@@ -942,7 +975,7 @@ export interface ProviderVersionCheck {
 // ---------------------------------------------------------------------------
 
 /** The providers a usage row can be credited to. `unknown` is a turn that named neither driver nor model. */
-export const UsageReportProviderSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'unknown'])
+export const UsageReportProviderSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity', 'unknown'])
 export type UsageReportProvider = z.infer<typeof UsageReportProviderSchema>
 
 /** The windows the Usage view offers, in days ending today. */
@@ -3187,7 +3220,8 @@ export const SubagentPolicySchema = z.object({
   })),
 }).superRefine((policy, context) => {
   const unknown = [...policy.models, ...Object.values(policy.personas).flatMap((entry) => entry.models ?? [])]
-    .find((model) => !isCatalogModel(model))
+    // An Antigravity choice stands while the account's list is not read yet; starting a child still checks it.
+    .find((model) => !isCatalogModel(model) && !model.startsWith(ANTIGRAVITY_MODEL_PREFIX))
   if (unknown !== undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: `${unknown} is not a model Manor runs`, path: ['models'] })
   }
@@ -4752,6 +4786,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('simulator'), action: SimulatorActionSchema, udid: SimulatorUdidSchema.optional() }),
   // Start, or stop waiting for, the provider's own sign-in. It opens the browser on the Mac.
   z.object({ type: z.literal('sign_in_provider'), provider: ProviderConnectionSchema.shape.provider }),
+  // Ask the provider CLI to sign out. The answer is the ordinary `provider_connections` broadcast.
+  z.object({ type: z.literal('sign_out_provider'), provider: ProviderConnectionSchema.shape.provider }),
   z.object({ type: z.literal('cancel_provider_sign_in'), provider: ProviderConnectionSchema.shape.provider }),
   // Run the provider's own installer for a CLI that is missing. The cancel above stops it too.
   z.object({ type: z.literal('install_provider'), provider: ProviderConnectionSchema.shape.provider }),
@@ -5422,6 +5458,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('provider_updates'), updates: z.array(ProviderUpdateSchema) }),
   // Which provider CLIs are installed and signed in. Sent on connect and on every change.
   z.object({ type: z.literal('provider_connections'), providers: z.array(ProviderConnectionSchema) }),
+  // The models the signed-in Google account offers, its default first. Sent on connect before
+  // anything that names a model, and on every change. Empty while there is no such account.
+  z.object({ type: z.literal('antigravity_models'), models: z.array(AntigravityModelSchema) }),
   // The simulator view, broadcast after every change; see `SimulatorStateSchema`.
   z.object({ type: z.literal('simulator_state'), state: SimulatorStateSchema }),
   // Reply to get_usage_report, to the asking socket only. Not a broadcast: it is a
@@ -6141,6 +6180,12 @@ export interface TurnInput {
    * artifact, not a reply to the user, so the house style pin is left out of the prompt.
    */
   infrastructure?: boolean
+  /** Nobody is there for this turn: a routine, a mail watch, or another agent's message. */
+  unattended?: true
+  /** The household code reviewer's turn. */
+  review?: true
+  /** A `delegate_task` child: `infrastructure` for its prompt, but work an agent on a user's turn asked for. */
+  delegated?: true
   /** A DM turn: prose before a tool call shows as its own bubble, so the house style pin carries the DM rule. */
   dm?: true
   /** Disposable jobs may disable prompt caching. Claude honours this; other drivers use their native default. */
@@ -6253,9 +6298,14 @@ export interface Driver {
   describeAccount?(): Promise<ProviderAccount>
   /** The command that signs the user in; null while there is no CLI to run it. Absent where the provider offers none. */
   signInCommand?(): Promise<ProviderSignIn | null>
+  /** Starts the provider's own sign-in where that is a conversation with the CLI rather than a command. */
+  startSignIn?(): ProviderSignInRun
+  /** Asks the CLI to sign out. Never rejects. */
+  signOut?(): Promise<{ ok: true } | { ok: false; reason: string }>
   /**
    * The provider's own installer, for a CLI that is not on this Mac. Absent where Manor
-   * has no installer it can run unattended. It runs only on the user's click.
+   * has no installer it can run unattended. It runs only on the user's click, and
+   * rejects with the reason to show when it cannot run here.
    */
   installCommand?(): Promise<ProviderSignIn>
   /**
@@ -6273,9 +6323,10 @@ export interface Driver {
    *
    * The probe lives here rather than in feature code because it spawns a CLI, and
    * nothing outside a driver is allowed to do that. Implementations resolve to
-   * `status: 'unavailable'` for every failure and never reject.
+   * `status: 'unavailable'` for every failure and never reject. Null when there is no
+   * account to speak of here, which takes the provider out of the panel.
    */
-  readProviderUsage?(): Promise<ProviderUsage>
+  readProviderUsage?(): Promise<ProviderUsage | null>
   /**
    * Installed version against the newest release on this provider's channel.
    * Null when the newest cannot be known. Never rejects.

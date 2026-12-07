@@ -75,6 +75,7 @@ const entryFrom = (value: unknown, usedAt: string): UsageEntry => {
       codex: safeCount(rawDrivers['codex']),
       grok: safeCount(rawDrivers['grok']),
       cursor: safeCount(rawDrivers['cursor']),
+      antigravity: safeCount(rawDrivers['antigravity']),
     },
   }
 }

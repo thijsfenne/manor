@@ -44,8 +44,12 @@ export function dataPaths(
     skills: path.join(sharedRoot, 'skills'),
     // The home the Grok CLI runs in, with login files linked from the real Grok home.
     grokHome: path.join(sharedRoot, 'grok-home'),
+    // Where Antigravity keeps its settings and conversations for Manor, apart from the user's own.
+    antigravityHome: path.join(sharedRoot, 'antigravity-home'),
     // LiteLLM's public model price table, refreshed daily for the Usage view.
     usageRates: path.join(sharedRoot, 'usage-rates.json'),
+    // The models the signed-in Google account last offered. Safe to delete.
+    antigravityModels: path.join(sharedRoot, 'antigravity-models.json'),
     // What Paper last listed, so its tools show while the app is closed. Safe to delete.
     paperListing: path.join(sharedRoot, 'paper-tools.json'),
     // The key the desktop shell on this Mac presents instead of a password.

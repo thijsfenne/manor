@@ -8,7 +8,7 @@ import {
   type SubagentPolicy,
 } from '@manor/contracts'
 import { EFFORTS, MODELS } from '../../runtimes'
-import { ALL_EFFORTS, ALL_MODELS, SUBAGENT_DRIVERS, effortLabel, inOrder, narrowerModels, providerLabel } from '../../subagentPolicy'
+import { ALL_EFFORTS, SUBAGENT_DRIVERS, effortLabel, inOrder, modelsInOrder, narrowerModels, providerLabel } from '../../subagentPolicy'
 import type { Notice } from '../../state'
 import { Pill, PillGroup } from '../ui/Pill'
 import { RequestNotice } from '../ui/RequestNotice'
@@ -80,7 +80,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
     const next = new Set(models)
     if (next.has(model)) next.delete(model)
     else next.add(model)
-    apply({ models: inOrder(ALL_MODELS, next) })
+    apply({ models: modelsInOrder(next) })
   }
   const toggleEffort = (effort: Effort) => {
     const next = new Set(efforts)
@@ -94,7 +94,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
       if (on) next.add(option.value)
       else next.delete(option.value)
     }
-    apply({ models: inOrder(ALL_MODELS, next) })
+    apply({ models: modelsInOrder(next) })
   }
   // Checked against the persona-free set, which is what every agent without her own
   // narrowing gets; an empty answer means every delegation is refused.

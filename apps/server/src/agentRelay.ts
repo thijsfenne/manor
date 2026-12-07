@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AgentConfig, Chat, ThreadEvent } from '@manor/contracts'
+import { isAttendedOnly, type AgentConfig, type Chat, type ThreadEvent } from '@manor/contracts'
 import type { UserInputContext } from './interactionCapability.js'
 import type { DraftEvent, Store } from './store.js'
 import type { TurnResult } from './turnRunner.js'
@@ -183,6 +183,7 @@ export class AgentRelay {
         throw new Error('Session personas work through a Session. Use start_work for an assignment.')
       }
       if (target.id === asker.id) throw new Error('An agent cannot message itself.')
+      if (isAttendedOnly(target.driver)) throw new Error(`${target.name} runs on a provider that only answers the user. Tell the user to ask ${target.name} directly.`)
       if (relay.parentAgentId === target.id) {
         throw new Error(`Do not message ${target.name} back; your answer already returns to them.`)
       }

@@ -1,10 +1,11 @@
 import type { AgentConfig, AgentDraft, ProviderConnection } from '@manor/contracts'
+import { hasModelOn } from '../../runtimeChoices'
 import { draftToCreate, newAgentDraft } from '../agents/newAgent'
 
 type Provider = ProviderConnection['provider']
 
 /** Which provider the first agent runs on when several are ready. */
-const PREFERENCE: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor']
+const PREFERENCE: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor', 'antigravity']
 
 /** What routing reads for a first agent whose job the user left blank. */
 const CATCH_ALL = 'Takes anything not addressed to someone specific.'
@@ -19,7 +20,8 @@ const inState = (connections: readonly ProviderConnection[], state: ProviderConn
  * have been slow, and refusing it would leave the user with nothing to press.
  */
 export const usableProviders = (connections: readonly ProviderConnection[]): Provider[] =>
-  [...inState(connections, 'ready'), ...inState(connections, 'attention')]
+  // Antigravity has no models to run until its account lists them.
+  [...inState(connections, 'ready'), ...inState(connections, 'attention')].filter((provider) => hasModelOn(provider, []))
 
 /**
  * The first agent: the short New agent form's draft, plus the one thing a workspace

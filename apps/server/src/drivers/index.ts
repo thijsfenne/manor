@@ -2,6 +2,7 @@ import type { AgentConfig, Driver, LiveSessionEvent, LiveSessionInfo, LiveSessio
 import { createClaudeDriver } from './claudeDriver.js'
 import { createCodexDriver } from './codexDriver.js'
 import { createCursorDriver } from './cursorDriver.js'
+import { createAntigravityDriver, type AntigravityDriverOptions } from './antigravityDriver.js'
 import { createGrokDriver } from './grokDriver.js'
 import { createMockDriver, type MockDriverOptions } from './mockDriver.js'
 import type { TurnIdleGate } from './turnTimers.js'
@@ -22,6 +23,10 @@ export interface DriverResolverOptions {
   onLiveSession?: (event: LiveSessionEvent) => void
   /** Moves a turn's capability to the token a live Codex process holds; see `CodexDriverOptions`. */
   rekeyCapability?: (from: string, to: string) => RekeyResult
+  /** The Google account's models; without it they are not kept. */
+  antigravityModels?: AntigravityDriverOptions['models']
+  /** An Antigravity turn ran into the account's standing, or past it. */
+  onAntigravityAccount?: () => void
 }
 
 export interface DriverSet {
@@ -53,7 +58,7 @@ export interface DriverSet {
  * The one place a persona's `driver` field becomes an implementation. Feature code
  * asks for a driver here and then only ever talks to the runtime interface.
  *
- * The five drivers are built once and live as long as the process, which is why the
+ * The drivers are built once and live as long as the process, which is why the
  * roster reaches them as a getter: they must not close over the household as it
  * looked at startup.
  */
@@ -73,6 +78,11 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
   })
   const grok = createGrokDriver({ agents: options.agents, idleGate: options.idleGate })
   const cursor = createCursorDriver({ agents: options.agents, idleGate: options.idleGate })
+  const antigravity = createAntigravityDriver({
+    agents: options.agents, idleGate: options.idleGate,
+    models: options.antigravityModels ?? { read: () => [], write: () => undefined },
+    ...(options.onAntigravityAccount === undefined ? {} : { onAccountChange: options.onAntigravityAccount }),
+  })
 
   return {
     resolve: (agent) => {
@@ -86,13 +96,15 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
           return grok
         case 'cursor':
           return cursor
+        case 'antigravity':
+          return antigravity
         default:
           return claude
       }
     },
     // Mock runs are for UI work on a copy of real data at zero cap; reporting a real
     // subscription there would be the one number on screen that is not mocked.
-    byProvider: options.forceMock === true ? {} : { claude, codex, grok, cursor },
+    byProvider: options.forceMock === true ? {} : { claude, codex, grok, cursor, antigravity },
     liveSessions: {
       info: (threadId, agentId) => {
         for (const driver of [claude, codex, mock]) {

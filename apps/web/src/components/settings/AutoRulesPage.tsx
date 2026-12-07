@@ -52,8 +52,8 @@ export interface RuleRow {
 /** What is wrong with one row, per field, in the server's own words. */
 type RuleProblems = Partial<Record<'key' | 'description' | 'driver' | 'model' | 'effort' | 'speed', string>>
 
-/** Auto never picks the mock, so the form never offers it. */
-const RULE_PROVIDERS = PROVIDERS.filter((option) => option.value !== 'mock')
+/** Auto never picks these, so the form never offers them. */
+const RULE_PROVIDERS = PROVIDERS.filter((option) => option.value !== 'mock' && option.value !== 'antigravity')
 
 const newRule = (): AutoRule => ({
   description: '',

@@ -51,6 +51,8 @@ export class ProviderUsageService {
   private readonly options: Required<Omit<ProviderUsageOptions, 'drivers' | 'broadcast' | 'history'>> &
     Pick<ProviderUsageOptions, 'drivers' | 'broadcast' | 'history'>
   private readonly states = new Map<UsageProvider, ProviderState>()
+  /** Providers with no account here, left out of the panel. */
+  private readonly absent = new Set<UsageProvider>(['antigravity'])
   private readonly capable: UsageProvider[]
   private timer?: NodeJS.Timeout
   private clients = 0
@@ -80,13 +82,14 @@ export class ProviderUsageService {
    * What every client gets on connect and after every probe. Possibly stale, and
    * stamped so the panel can say how stale; a provider that has never answered
    * appears as `unavailable` rather than not appearing, because "we cannot see
-   * Codex" is a fact worth showing and an absent section is not.
+   * Codex" is a fact worth showing and an absent section is not. Antigravity is the one
+   * most people do not have, so it shows only once its driver says there is an account.
    */
   message(): Extract<ServerMessage, { type: 'provider_usage' }> {
     const now = this.options.now()
     return {
       type: 'provider_usage',
-      perProvider: this.capable.map(
+      perProvider: this.capable.filter((provider) => !this.absent.has(provider)).map(
         (provider) =>
           this.states.get(provider)?.last ?? {
             provider,
@@ -107,6 +110,11 @@ export class ProviderUsageService {
     const had = this.clients
     this.clients = count
     if (count > 0 && had === 0) this.refreshAll()
+  }
+
+  /** The account behind this provider changed: ask now, whatever was asked a moment ago. */
+  refresh(provider: UsageProvider): void {
+    this.probe(provider, true)
   }
 
   /**
@@ -186,12 +194,17 @@ export class ProviderUsageService {
       })
   }
 
-  private settle(provider: UsageProvider, usage: ProviderUsage): void {
+  private settle(provider: UsageProvider, usage: ProviderUsage | null): void {
     const state = this.states.get(provider)
     if (state === undefined) return
     state.probing = false
+    if (usage === null) this.absent.add(provider)
+    else this.absent.delete(provider)
 
-    if (usage.status === 'ok') {
+    if (usage === null) {
+      state.failures = 0
+      state.last = undefined
+    } else if (usage.status === 'ok') {
       state.failures = 0
       state.last = usage
       try {
@@ -222,7 +235,7 @@ export class ProviderUsageService {
   }
 }
 
-const PROVIDER_NAMES: Record<UsageProvider, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok', cursor: 'Cursor' }
+const PROVIDER_NAMES: Record<UsageProvider, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok', cursor: 'Cursor', antigravity: 'Antigravity' }
 
 function untilText(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000))

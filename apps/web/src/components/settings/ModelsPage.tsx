@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { HouseSettings, ProviderConnection } from '@manor/contracts'
 import { CATALOG_DRIVERS, MODELS, everyModelOff } from '../../runtimes'
 import type { Notice } from '../../state'
+import { useOffModels } from '../../useOffModels'
 import { ProviderMark } from '../ProviderMark'
 import { RequestNotice } from '../ui/RequestNotice'
 import { Switch } from '../ui/Switch'
@@ -12,6 +13,7 @@ const GROUP_NAME: Record<(typeof CATALOG_DRIVERS)[number], string> = {
   codex: 'Codex',
   grok: 'Grok',
   cursor: 'Cursor',
+  antigravity: 'Antigravity',
 }
 
 /** Why a provider's models cannot answer right now, or nothing when they can. */
@@ -27,6 +29,10 @@ function unavailableReason(connection: ProviderConnection | undefined): string |
       return 'Not installed'
     case 'sign_in':
       return 'Not signed in'
+    case 'limit':
+      return 'Limit reached'
+    case 'restricted':
+      return 'Account restricted'
     case 'attention':
       return connection.message ?? 'Needs attention'
   }
@@ -51,6 +57,8 @@ export function ModelsPage({ settings, connections, notice, onCheck, onSave, onD
 }) {
   const [draft, setDraft] = useState(settings?.disabledModels ?? null)
   const [offline, setOffline] = useState(false)
+  // Redraws the page when the Google account's models arrive.
+  useOffModels()
   // Saves still on their way back. Their echoes are this page's own switches arriving
   // in order and must not flip a later switch back; anything else is another window.
   const inFlight = useRef<string[]>([])
@@ -94,7 +102,8 @@ export function ModelsPage({ settings, connections, notice, onCheck, onSave, onD
       title="Models"
       description="An off model leaves every model picker, Auto skips it and subagents may not use it. A chat already on it keeps running."
     >
-      {CATALOG_DRIVERS.map((driver) => {
+      {/* Antigravity has no models to switch until an account lists them. */}
+      {CATALOG_DRIVERS.filter((driver) => MODELS[driver].length > 0).map((driver) => {
         const reason = unavailableReason(connections.find((entry) => entry.provider === driver))
         return (
           <SettingsGroup key={driver} title={GROUP_NAME[driver]} {...(reason === undefined ? {} : { note: reason })}>

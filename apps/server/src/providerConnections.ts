@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import type { Driver, ProviderConnection, ProviderSignIn, ServerMessage } from '@manor/contracts'
+import type { Driver, ProviderAccount, ProviderConnection, ProviderSignIn, ProviderSignInRun, ServerMessage } from '@manor/contracts'
 
 /**
  * Which provider CLIs are installed and signed in, and the one action a new user
@@ -11,8 +11,10 @@ import type { Driver, ProviderConnection, ProviderSignIn, ServerMessage } from '
 type Provider = ProviderConnection['provider']
 
 /** Reading order of the rows, everywhere they show. */
-const ORDER: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor']
-const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', cursor: 'Cursor' }
+const ORDER: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor', 'antigravity']
+const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', cursor: 'Cursor', antigravity: 'Antigravity' }
+/** Asking these takes a whole program start, so they never hold up the others. */
+const SLOW: readonly Provider[] = ['antigravity']
 /** A browser sign-in somebody walked away from is given up on after this long. */
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000
 
@@ -20,9 +22,10 @@ const SIGN_IN_TIMEOUT_MS = 10 * 60_000
 const INSTALL_TIMEOUT_MS = 15 * 60_000
 
 /** The one state a row shows. Not installed wins, then a sign-in under way, then what the CLI said. */
-export function connectionState(facts: { installed: boolean; signedIn: boolean | null; signingIn: boolean; installing?: boolean }): ProviderConnection['state'] {
+export function connectionState(facts: { installed: boolean; signedIn: boolean | null; signingIn: boolean; installing?: boolean; problem?: ProviderAccount['problem'] }): ProviderConnection['state'] {
   if (!facts.installed) return facts.installing === true ? 'installing' : 'install'
   if (facts.signingIn) return 'signing_in'
+  if (facts.problem !== undefined && facts.signedIn !== false) return facts.problem.kind
   if (facts.signedIn === true) return 'ready'
   return facts.signedIn === false ? 'sign_in' : 'attention'
 }
@@ -58,11 +61,13 @@ export interface ProviderConnectionOptions {
   startSignIn?: StartSignIn
   signInTimeoutMs?: number
   installTimeoutMs?: number
+  /** A sign-in or sign-out ended, so what was read of this account before may be another's. */
+  onAccountChange?: (provider: Provider) => void
 }
 
 export class ProviderConnectionService {
   private readonly rows = new Map<Provider, ProviderConnection>()
-  private readonly signingIn = new Map<Provider, { process: SignInProcess; timer: NodeJS.Timeout }>()
+  private readonly signingIn = new Map<Provider, { process: ProviderSignInRun; timer: NodeJS.Timeout }>()
   private readonly installing = new Map<Provider, { process: SignInProcess; timer: NodeJS.Timeout }>()
   /** Why the last sign-in did not finish; shown until the next attempt or a signed-in check. */
   private readonly failures = new Map<Provider, string>()
@@ -86,9 +91,11 @@ export class ProviderConnectionService {
     if (count > 0 && had === 0) void this.check()
   }
 
-  /** Asks every provider again and tells every client. Calls that overlap share one round. */
+  /** Asks every provider again and tells every client. Calls that overlap share one round; a slow provider reports on its own. */
   check(): Promise<void> {
-    this.checking ??= Promise.all(this.providers.map((provider) => this.probe(provider)))
+    if (this.checking !== undefined) return this.checking
+    for (const provider of this.providers) if (SLOW.includes(provider)) void this.refresh(provider)
+    this.checking = Promise.all(this.providers.filter((provider) => !SLOW.includes(provider)).map((provider) => this.probe(provider)))
       .then(() => this.options.broadcast(this.message()))
       .finally(() => { this.checking = undefined })
     return this.checking
@@ -114,11 +121,12 @@ export class ProviderConnectionService {
     const driver = this.options.drivers[provider]
     const runtime = await driver?.describeRuntime?.().catch(() => undefined)
     const installed = runtime?.version != null
-    const account = installed ? await driver?.describeAccount?.().catch(() => undefined) ?? { signedIn: null } : { signedIn: null }
+    const account: ProviderAccount = installed ? await driver?.describeAccount?.().catch(() => undefined) ?? { signedIn: null } : { signedIn: null }
     if (account.signedIn === true) this.failures.delete(provider)
-    const state = connectionState({ installed, signedIn: account.signedIn, signingIn: this.signingIn.has(provider), installing: this.installing.has(provider) })
-    const message = state === 'attention'
-      ? `${NAMES[provider]} is installed, but it did not say whether it is signed in.`
+    const state = connectionState({ installed, signedIn: account.signedIn, signingIn: this.signingIn.has(provider), installing: this.installing.has(provider), problem: account.problem })
+    const message = account.problem !== undefined && state === account.problem.kind
+      ? account.problem.message
+      : state === 'attention' ? `${NAMES[provider]} is installed, but it did not say whether it is signed in.`
       : state === 'sign_in' || state === 'install' ? this.failures.get(provider) : undefined
     const row: ProviderConnection = {
       provider,
@@ -129,15 +137,17 @@ export class ProviderConnectionService {
       ...(account.plan === undefined ? {} : { plan: account.plan }),
       state,
       ...(message === undefined ? {} : { message }),
-      canSignIn: installed && driver?.signInCommand !== undefined,
+      canSignIn: installed && (driver?.signInCommand ?? driver?.startSignIn) !== undefined,
       canInstall: !installed && driver?.installCommand !== undefined,
+      canSignOut: account.signedIn === true && account.canSignOut === true,
     }
     // The caller still gets what this probe read: the install and sign-in exits decide from it.
     if (this.asked.get(provider) === asked) this.rows.set(provider, row)
     return row
   }
 
-  private async refresh(provider: Provider): Promise<ProviderConnection> {
+  /** Asks one provider again and tells every client. */
+  async refresh(provider: Provider): Promise<ProviderConnection> {
     const row = await this.probe(provider)
     this.options.broadcast(this.message())
     return row
@@ -147,14 +157,15 @@ export class ProviderConnectionService {
   async signIn(provider: Provider): Promise<void> {
     if (this.signingIn.has(provider) || !this.providers.includes(provider)) return
     this.failures.delete(provider)
-    const command = await this.options.drivers[provider]?.signInCommand?.().catch(() => null)
-    if (command == null) {
+    const driver = this.options.drivers[provider]
+    const command = await driver?.signInCommand?.().catch(() => null)
+    if (command == null && driver?.startSignIn === undefined) {
       this.failures.set(provider, `${NAMES[provider]} cannot be signed in from here yet.`)
       await this.refresh(provider)
       return
     }
     if (this.signingIn.has(provider)) return
-    const process = (this.options.startSignIn ?? startSignInProcess)(command)
+    const process: ProviderSignInRun = command == null ? driver!.startSignIn!() : (this.options.startSignIn ?? startSignInProcess)(command)
     const timer = setTimeout(() => process.stop(), this.options.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS)
     timer.unref?.()
     this.signingIn.set(provider, { process, timer })
@@ -168,9 +179,20 @@ export class ProviderConnectionService {
           await this.probe(provider)
         }
         this.options.broadcast(this.message())
+        this.options.onAccountChange?.(provider)
       })
     })
     await this.refresh(provider)
+  }
+
+  /** Asks the provider CLI to sign out, on the user's click. */
+  async signOut(provider: Provider): Promise<void> {
+    const outcome = await this.options.drivers[provider]?.signOut?.()
+    if (outcome === undefined) return
+    const row = await this.probe(provider)
+    if (!outcome.ok && row.signedIn !== false) this.rows.set(provider, { ...row, message: outcome.reason })
+    this.options.broadcast(this.message())
+    this.options.onAccountChange?.(provider)
   }
 
   /**
@@ -187,8 +209,15 @@ export class ProviderConnectionService {
       return
     }
     this.failures.delete(provider)
-    const command = await driver.installCommand().catch(() => null)
-    if (command === null || this.installing.has(provider)) return
+    let command: ProviderSignIn
+    try {
+      command = await driver.installCommand()
+    } catch (error) {
+      this.failures.set(provider, error instanceof Error ? error.message : `${NAMES[provider]} cannot be installed from here.`)
+      await this.refresh(provider)
+      return
+    }
+    if (this.installing.has(provider)) return
     const process = (this.options.startSignIn ?? startSignInProcess)(command)
     const timer = setTimeout(() => process.stop(), this.options.installTimeoutMs ?? INSTALL_TIMEOUT_MS)
     timer.unref?.()

@@ -1,11 +1,13 @@
 import type { DriverName } from '@manor/contracts'
+import { Image } from 'expo-image'
 import Svg, { Path } from 'react-native-svg'
 
 import { colors } from '@/theme'
 
 /**
  * The provider behind a persona, as a small mark beside her model. The same paths
- * the Mac's `ProviderMark` draws: Claude in its own coral, Codex, Grok and Cursor
+ * the Mac's `ProviderMark` draws: Claude in its own coral, Antigravity as a picture because its colours blur
+ * into each other, Codex, Grok and Cursor
  * in the text colour. Brand marks rather than glyphs from the icon set, which has
  * none of these, and the one place in the native app a brand colour is written
  * down. The mock driver gets no mark.
@@ -39,6 +41,9 @@ export function ProviderMark({ driver, size = 14 }: { driver: DriverName; size?:
         <Path d="M457.4 125.9 244.4 3c-6.8-4-15.3-4-22.1 0L9.3 125.9C3.5 129.2 0 135.4 0 142v248c0 6.7 3.5 12.8 9.3 16.1l213 123c6.8 4 15.3 4 22.1 0l213-123c5.8-3.3 9.3-9.5 9.3-16.1V142c0-6.7-3.5-12.8-9.3-16.1ZM444.1 152 238.5 508.2c-1.4 2.4-5.1 1.4-5.1-1.4V273.6c0-4.7-2.5-9-6.5-11.3L24.9 145.7c-2.4-1.4-1.4-5.1 1.4-5.1h411.3c5.8 0 9.5 6.3 6.5 11.4Z" />
       </Svg>
     )
+  }
+  if (driver === 'antigravity') {
+    return <Image source={require('../../assets/images/antigravity-logomark.png')} style={{ height: size, width: size }} />
   }
   return null
 }

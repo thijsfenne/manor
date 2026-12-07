@@ -1663,6 +1663,10 @@ export function reduce(
         ? state
         : { ...state, deviceScope: { agentId: msg.agentId, chatId: msg.chatId } }
 
+    // The connection layer puts these in the shared catalogue, as it does the models that are off.
+    case 'antigravity_models':
+      return state
+
     case 'house_settings':
       return { ...state, houseSettings: msg.settings }
 

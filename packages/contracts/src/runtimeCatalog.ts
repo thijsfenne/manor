@@ -34,10 +34,36 @@ export const MODELS: Record<AgentConfig['driver'], Option<string>[]> = {
     { value: 'cursor-grok-4.7', label: 'Cursor Grok 4.7' },
     { value: 'cursor-muse-wonder-1.0', label: 'Muse Wonder' },
   ],
+  // Filled from the signed-in Google account by `setAntigravityModels`; empty until it answered.
+  antigravity: [],
   mock: [],
 }
 
-const DEFAULT_MODELS: Record<AgentConfig['driver'], string | undefined> = {
+/** Every Antigravity id Manor stores carries this, because the account may list another provider's model ids. */
+export const ANTIGRAVITY_MODEL_PREFIX = 'antigravity:'
+
+/** One model the signed-in Google account offers, with the effort levels it takes. */
+export interface AntigravityModel {
+  value: string
+  label: string
+  efforts: Effort[]
+}
+
+let antigravityModels: readonly AntigravityModel[] = []
+export const readAntigravityModels = (): readonly AntigravityModel[] => antigravityModels
+
+/**
+ * What the Google account offers right now, its own default first. The rows in `MODELS`
+ * are replaced in place, so every reader of the catalogue follows the account.
+ */
+export function setAntigravityModels(models: readonly AntigravityModel[]): void {
+  antigravityModels = models
+  MODELS.antigravity.splice(0, MODELS.antigravity.length, ...models
+    .map(({ value, label }) => ({ value, label }))
+    .sort((left, right) => left.label.localeCompare(right.label)))
+}
+
+const DEFAULT_MODELS: Record<Exclude<AgentConfig['driver'], 'antigravity'>, string | undefined> = {
   claude: 'claude-fable-5-2',
   codex: 'gpt-6-luna',
   grok: 'grok-4.7',
@@ -51,10 +77,11 @@ const DEFAULT_MODELS: Record<AgentConfig['driver'], string | undefined> = {
  * the CLI defaults to": that setting was a label that could not say which model
  * answered. The mock driver reaches no provider and has none.
  */
-export const defaultModel = (driver: AgentConfig['driver']): string | undefined => DEFAULT_MODELS[driver]
+export const defaultModel = (driver: AgentConfig['driver']): string | undefined =>
+  driver === 'antigravity' ? antigravityModels[0]?.value : DEFAULT_MODELS[driver]
 
 /** The providers that run real models, in the order Settings and the pickers list them. */
-export const CATALOG_DRIVERS = ['claude', 'codex', 'grok', 'cursor'] as const satisfies readonly AgentConfig['driver'][]
+export const CATALOG_DRIVERS = ['claude', 'codex', 'grok', 'cursor', 'antigravity'] as const satisfies readonly AgentConfig['driver'][]
 
 /**
  * What a switch to this provider lands on: its default model, or the first model
@@ -93,7 +120,8 @@ const LEGACY_MODEL_LABELS: Record<string, string> = {
 export const modelLabel = (driver: AgentConfig['driver'], model: string | undefined): string => {
   const id = model ?? defaultModel(driver)
   if (id === undefined) return 'No model'
-  return MODELS[driver].find((option) => option.value === id)?.label ?? LEGACY_MODEL_LABELS[id] ?? id
+  return MODELS[driver].find((option) => option.value === id)?.label ?? LEGACY_MODEL_LABELS[id] ??
+    (id.startsWith(ANTIGRAVITY_MODEL_PREFIX) ? id.slice(ANTIGRAVITY_MODEL_PREFIX.length) : id)
 }
 
 export const EFFORTS: Option<Effort>[] = [
@@ -113,6 +141,11 @@ export const effortsFor = (driver: AgentConfig['driver'], model?: string): Optio
   if (driver === 'grok') {
     const supportsXhigh = model === undefined || model === 'grok-4.6' || model === 'grok-4.7'
     return EFFORTS.filter((option) => option.value !== 'max' && (supportsXhigh || option.value !== 'xhigh'))
+  }
+  if (driver === 'antigravity') {
+    // A model the account does not list right now keeps every level; its turn says what went wrong.
+    const offered = antigravityModels.find((option) => option.value === (model ?? defaultModel('antigravity')))?.efforts
+    return offered === undefined ? EFFORTS : EFFORTS.filter((option) => offered.includes(option.value))
   }
   if (driver !== 'cursor') return EFFORTS
   if (model === 'cursor-composer-2.5') return EFFORTS.filter((option) => option.value === 'high')

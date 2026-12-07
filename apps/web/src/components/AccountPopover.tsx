@@ -17,6 +17,7 @@ const PROVIDER_NAME: Record<ProviderUsage['provider'], string> = {
   codex: 'Codex',
   grok: 'Grok',
   cursor: 'Cursor',
+  antigravity: 'Antigravity',
 }
 
 /** What is left of each plan, at its fullest window, the same reading the rail's rings draw. */

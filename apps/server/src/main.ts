@@ -209,6 +209,7 @@ import { createRateLoader } from './usageRates.js'
 import { mockProviderUsage } from './drivers/mockDriver.js'
 import { ProviderUpdateService } from './providerUpdates.js'
 import { ProviderConnectionService } from './providerConnections.js'
+import { createAntigravityModels } from './antigravityModels.js'
 import { ProviderUsageHistory } from './providerUsageHistory.js'
 import { createDesktopPresence } from './desktopPresence.js'
 import { createPushNotifier } from './pushNotifications.js'
@@ -889,11 +890,14 @@ async function main(): Promise<void> {
     // before it reached a CLI, so no reading went anywhere and there is nothing to
     // refresh — a roster fallback there would be a guess dressed as a measurement.
     const ran = message.driver
-    if (ran === 'claude' || ran === 'codex' || ran === 'grok' || ran === 'cursor') usage.noteTurnEnded(ran)
+    if (ran === 'claude' || ran === 'codex' || ran === 'grok' || ran === 'cursor' || ran === 'antigravity') usage.noteTurnEnded(ran)
   }
 
+  const antigravityModels = forceMock ? undefined : createAntigravityModels({ file: paths.antigravityModels, broadcast: send })
   const drivers = createDrivers({
     agents,
+    ...(antigravityModels === undefined ? {} : { antigravityModels }),
+    onAntigravityAccount: () => { void providerConnections.refresh('antigravity') },
     forceMock,
     idleGate,
     // Assigned below before any turn can start a live session.
@@ -943,7 +947,11 @@ async function main(): Promise<void> {
     history: new ProviderUsageHistory(store.db),
   })
   const providerUpdates = new ProviderUpdateService({ drivers: drivers.byProvider, broadcast: send })
-  const providerConnections = new ProviderConnectionService({ drivers: drivers.byProvider, broadcast: send })
+  const providerConnections = new ProviderConnectionService({
+    drivers: drivers.byProvider,
+    broadcast: send,
+    onAccountChange: (provider) => usage.refresh(provider),
+  })
   const artifactMcp = artifactBroker === undefined
     ? undefined
     : (chatId: string, agent: AgentConfig, turnId: string) => serveBuiltIn(artifactMcpAttachment(
@@ -1801,6 +1809,7 @@ async function main(): Promise<void> {
     } else {
       // First, ahead of the directory: what a client draws for a chat depends on it.
       reply(service.hostCapabilities())
+      if (antigravityModels !== undefined) reply(antigravityModels.message())
       // The client picks a chat from this and asks for its snapshot.
       void service
         .directory()
@@ -1911,6 +1920,10 @@ async function main(): Promise<void> {
       }
       if (message.data.type === 'sign_in_provider') {
         void providerConnections.signIn(message.data.provider)
+        return
+      }
+      if (message.data.type === 'sign_out_provider') {
+        void providerConnections.signOut(message.data.provider)
         return
       }
       if (message.data.type === 'install_provider') {

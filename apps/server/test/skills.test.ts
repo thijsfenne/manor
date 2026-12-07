@@ -279,7 +279,7 @@ describe('skill usage telemetry', () => {
         count: 4,
         first_used: '2026-08-24T09:00:00.000Z',
         last_used: '2026-08-24T12:00:00.000Z',
-        by_driver: { claude: 1, codex: 1, grok: 1, cursor: 1 },
+        by_driver: { claude: 1, codex: 1, grok: 1, cursor: 1, antigravity: 0 },
       },
     })
     expect(await readSkillUsage(usagePath)).toEqual(new Map([

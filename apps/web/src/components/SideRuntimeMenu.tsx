@@ -2,13 +2,17 @@ import {
   SIDE_CHAT_DEFAULTS,
   SINGLE_CHAT_VOICE,
   driverForModel,
+  isAttendedOnly,
   type AgentConfig,
   type ChatOverride,
   type Effort,
 } from '@manor/contracts'
 import { activeEffort, activeModel, effectiveDriver } from '../runtimeChoices'
-import { defaultModel } from '../runtimes'
+import { CATALOG_DRIVERS, defaultModel } from '../runtimes'
 import { RuntimeMenu } from './RuntimeMenu'
+
+/** A tool-less model on its own is nothing an attended-only provider does. */
+const SIDE_DRIVERS = CATALOG_DRIVERS.filter((driver) => !isAttendedOnly(driver))
 
 interface RuntimeDefaults {
   model: string
@@ -82,6 +86,7 @@ export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_
       disabled={disabled}
       layout="split"
       compact
+      allowedDrivers={SIDE_DRIVERS}
       allowSpeed={false}
       allowAuto={false}
       drop={drop}

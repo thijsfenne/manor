@@ -2916,6 +2916,24 @@ describe('ManorService, routines', () => {
     expect((await store.listRoutines())[0]).toMatchObject({ id: original.id, agentId: 'sage' })
   })
 
+  it('refuses a scheduled run on Antigravity and still takes a plain reminder', async () => {
+    const store = createMemoryStore({ agents: roster })
+    const { projectId } = await seededChat(store)
+    const { manor, replies, reply } = service(store)
+    const single = { ...routineDraft(projectId), agentId: '__single__', model: 'antigravity:pro', effort: 'high' as const }
+    await manor.handle({ type: 'save_routine', routine: single }, reply)
+    expect(await store.listRoutines()).toEqual([])
+    expect(replies).toContainEqual(expect.objectContaining({ type: 'notice', kind: 'error', text: expect.stringContaining('not available on Antigravity') }))
+    // The same for an agent whose own chat runs on it; a reminder there calls no model.
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    await store.setChatOverride(dm.id, 'sage', { driver: 'antigravity', model: 'antigravity:pro' })
+    const own = { ...routineDraft(projectId), projectId: null, chatId: dm.id }
+    await manor.handle({ type: 'save_routine', routine: own }, reply)
+    expect(await store.listRoutines()).toEqual([])
+    await manor.handle({ type: 'save_routine', routine: { ...own, action: 'remind' } }, reply)
+    expect(await store.listRoutines()).toHaveLength(1)
+  })
+
   it('saves a routine and pushes the whole list, the way roster does', async () => {
     const store = createMemoryStore({ agents: roster })
     const { chatId, projectId } = await seededChat(store)
@@ -3443,6 +3461,7 @@ describe('ManorService, routines', () => {
 
     await manor.handle({ type: 'set_side_runtime', chatId: sideId, model: 'grok-4.6', effort: 'low' }, reply)
     await manor.handle({ type: 'set_side_runtime', chatId: sideId, model: 'gpt-9', effort: 'low' }, reply)
+    await manor.handle({ type: 'set_side_runtime', chatId: sideId, model: 'antigravity:pro', effort: 'low' }, reply)
     // Only a side chat carries one; every other chat pins per persona.
     await manor.handle({ type: 'set_side_runtime', chatId, model: 'grok-4.6', effort: 'low' }, reply)
 
@@ -3450,6 +3469,7 @@ describe('ManorService, routines', () => {
     expect((await store.getChat(sideId))?.sideEffort).toBe('low')
     expect(replies.filter((message) => message.type === 'notice').map((message) => message.text)).toEqual([
       'No installed provider offers gpt-9.',
+      'A side chat does not run on Antigravity.',
       'Only a side chat carries its own model.',
     ])
   })

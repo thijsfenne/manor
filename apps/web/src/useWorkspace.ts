@@ -482,6 +482,7 @@ export interface Manor {
   signInProvider: (provider: ProviderUpdate['provider']) => boolean
   /** Stops waiting for a sign-in that was started and abandoned. */
   cancelProviderSignIn: (provider: ProviderUpdate['provider']) => boolean
+  signOutProvider: (provider: ProviderUpdate['provider']) => boolean
   installProvider: (provider: ProviderUpdate['provider']) => boolean
   /** Asks for the Auto mode rule file; the answer lands in `workspace.autoRules`. */
   requestAutoRules: () => void
@@ -1364,6 +1365,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   )
   const signInProvider = useCallback((provider: ProviderUpdate['provider']) => send({ type: 'sign_in_provider', provider }), [send])
   const cancelProviderSignIn = useCallback((provider: ProviderUpdate['provider']) => send({ type: 'cancel_provider_sign_in', provider }), [send])
+  const signOutProvider = useCallback((provider: ProviderUpdate['provider']) => send({ type: 'sign_out_provider', provider }), [send])
   const installProvider = useCallback((provider: ProviderUpdate['provider']) => send({ type: 'install_provider', provider }), [send])
 
   const requestAutoRules = useCallback(() => {
@@ -1951,6 +1953,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     simulatorAction,
     signInProvider,
     cancelProviderSignIn,
+    signOutProvider,
     installProvider,
     requestAutoRules,
     saveAutoRules,

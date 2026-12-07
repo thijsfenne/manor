@@ -1,4 +1,4 @@
-import type { DriverName, Effort } from '@manor/contracts'
+import { ANTIGRAVITY_MODEL_PREFIX, type DriverName, type Effort } from '@manor/contracts'
 import { CATALOG_DRIVERS, EFFORTS, MODELS, PROVIDERS, effortsFor } from './runtimes'
 
 /** The providers a subagent can run on, in the catalog's order. The mock is a test double. */
@@ -14,7 +14,11 @@ export const effortLabel = (effort: Effort): string =>
 export const inOrder = <T extends string>(all: readonly T[], picked: ReadonlySet<T>): T[] =>
   all.filter((value) => picked.has(value))
 
-export const ALL_MODELS: string[] = SUBAGENT_DRIVERS.flatMap((driver) => MODELS[driver].map((option) => option.value))
+/** Picked models in catalog order, with the Antigravity ones the account does not list right now behind them. */
+export function modelsInOrder(picked: ReadonlySet<string>): string[] {
+  const all = SUBAGENT_DRIVERS.flatMap((driver) => MODELS[driver].map((option) => option.value))
+  return [...inOrder(all, picked), ...[...picked].filter((model) => model.startsWith(ANTIGRAVITY_MODEL_PREFIX) && !all.includes(model))]
+}
 export const ALL_EFFORTS: Effort[] = EFFORTS.map((option) => option.value)
 
 /**

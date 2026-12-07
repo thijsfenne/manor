@@ -22,6 +22,7 @@ export const PROVIDERS: Option<AgentConfig['driver']>[] = [
   { value: 'codex', label: 'Codex' },
   { value: 'grok', label: 'Grok Build' },
   { value: 'cursor', label: 'Cursor' },
+  { value: 'antigravity', label: 'Antigravity' },
   { value: 'mock', label: 'Mock (no provider)' },
 ]
 

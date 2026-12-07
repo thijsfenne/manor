@@ -132,6 +132,86 @@ describe('provider connections', () => {
   })
 })
 
+describe('an account with a problem of its own', () => {
+  const problem = { kind: 'limit' as const, message: 'Spent for now.' }
+
+  it('shows a limit, a restriction or a need for attention in the provider\'s words, and gives it no side job', async () => {
+    for (const kind of ['limit', 'restricted'] as const) {
+      const house = fixture({ version: '2.1.0', account: { signedIn: true, problem: { kind, message: 'Spent for now.' } } })
+      await house.service.check()
+      expect(house.row()).toMatchObject({ state: kind, signedIn: true, message: 'Spent for now.' })
+      expect(house.service.usable()).toEqual([])
+    }
+    const old = fixture({ version: '1.0.0', account: { signedIn: null, problem: { kind: 'attention', message: 'Too old.' } } })
+    await old.service.check()
+    expect(old.row()).toMatchObject({ state: 'attention', message: 'Too old.' })
+  })
+
+  it('asks to sign in before it mentions a limit', () => {
+    expect(connectionState({ installed: true, signedIn: false, signingIn: false, problem })).toBe('sign_in')
+    expect(connectionState({ installed: false, signedIn: null, signingIn: false, problem })).toBe('install')
+  })
+})
+
+describe('a provider that signs in and out through its own program', () => {
+  function own(start: ProviderAccount, signedOut: { ok: true } | { ok: false; reason: string } = { ok: true }) {
+    const cli = { account: start }
+    const exits: (() => void)[] = []
+    const changed: string[] = []
+    const driver: Driver = {
+      startTurn: turn,
+      describeRuntime: () => Promise.resolve({ command: 'agy', version: '1.5.22' }),
+      describeAccount: () => Promise.resolve(cli.account),
+      startSignIn: () => ({ onExit: (listener) => { exits.push(listener) }, stop: () => undefined }),
+      signOut: () => {
+        if (signedOut.ok) cli.account = { signedIn: false }
+        return Promise.resolve(signedOut)
+      },
+    }
+    const service = new ProviderConnectionService({ drivers: { antigravity: driver }, broadcast: () => undefined, onAccountChange: (provider) => changed.push(provider) })
+    return { cli, exits, changed, service, row: () => service.message().providers[0], settle: () => new Promise((resolve) => setTimeout(resolve, 0)) }
+  }
+
+  it('signs in without a command and reports the changed account', async () => {
+    const house = own({ signedIn: false })
+    await house.service.refresh('antigravity')
+    expect(house.row()).toMatchObject({ state: 'sign_in', canSignIn: true, canSignOut: false })
+    await house.service.signIn('antigravity')
+    expect(house.row()?.state).toBe('signing_in')
+    house.cli.account = { signedIn: true, canSignOut: true }
+    house.exits[0]!()
+    await house.settle()
+    expect(house.row()).toMatchObject({ state: 'ready', canSignOut: true })
+    expect(house.changed).toEqual(['antigravity'])
+  })
+
+  it('signs out, and keeps the row with the reason when that fails', async () => {
+    const out = own({ signedIn: true, canSignOut: true })
+    await out.service.signOut('antigravity')
+    expect(out.row()).toMatchObject({ state: 'sign_in', canSignOut: false })
+    const stuck = own({ signedIn: true, canSignOut: true }, { ok: false, reason: 'It did not sign out.' })
+    await stuck.service.signOut('antigravity')
+    expect(stuck.row()).toMatchObject({ state: 'ready', message: 'It did not sign out.' })
+  })
+
+  it('does not hold up the other providers while its program starts', async () => {
+    let answer: (account: ProviderAccount) => void = () => undefined
+    const base = { startTurn: turn, describeRuntime: () => Promise.resolve({ command: 'x', version: '2.0.0' }) }
+    const service = new ProviderConnectionService({
+      drivers: {
+        claude: { ...base, describeAccount: () => Promise.resolve({ signedIn: true }) },
+        antigravity: { ...base, describeAccount: () => new Promise((resolve) => { answer = resolve }) },
+      },
+      broadcast: () => undefined,
+    })
+    await service.check()
+    expect(service.message().providers.map((row) => row.provider)).toEqual(['claude'])
+    answer({ signedIn: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(service.message().providers.map((row) => row.provider)).toEqual(['claude', 'antigravity'])
+  })
+})
+
 describe('installing a missing CLI', () => {
   it('runs the installer on request and reads the result from the CLI', async () => {
     const house = fixture({ version: null, account: { signedIn: false } })

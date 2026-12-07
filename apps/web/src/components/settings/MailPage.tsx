@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { MailWatchSettingsSchema, SIDE_CHAT_DEFAULTS, type AgentConfig, type HouseSettings, type MailWatchSettings } from '@manor/contracts'
+import { MailWatchSettingsSchema, SIDE_CHAT_DEFAULTS, isAttendedOnly, type AgentConfig, type HouseSettings, type MailWatchSettings } from '@manor/contracts'
 import { cosOf } from '../../persona'
 import { activeModel } from '../../runtimeChoices'
 import type { Notice } from '../../state'
@@ -109,7 +109,7 @@ export function MailPage({ settings, agents, notice, requestEvents, onSave, onDi
   const cosModel = cos === null ? undefined : activeModel(cos, {})
   const own = cos === null || cosModel === undefined ? null : { model: cosModel, effort: cos.effort }
   const shown = own ?? SIDE_CHAT_DEFAULTS
-  const agentOptions = [{ value: NOBODY, label: 'Nobody' }, ...agents.map((agent) => ({ value: agent.id, label: agent.name }))]
+  const agentOptions = [{ value: NOBODY, label: 'Nobody' }, ...agents.filter((agent) => !isAttendedOnly(agent.driver) || agent.id === draft?.reportAgentId).map((agent) => ({ value: agent.id, label: agent.name }))]
   const timeClass = `${formInputClass.replace('w-full', 'w-[64px]')} text-center tabular-nums`
 
   return (

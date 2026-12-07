@@ -16,8 +16,10 @@ import {
   readHostAuto,
   readOffModels,
   runtimeLabel,
+  applyAntigravityModels,
   setHostAuto,
   subscribeHostAuto,
+  subscribeOffModels,
   supportsFastMode,
   withDriver,
   withAuto,
@@ -497,5 +499,31 @@ describe('picking a provider', () => {
 
     expect(modelRowsFor(blank, { model: 'claude-sonnet-5' }).map((row) => row.value)).not.toContain(undefined)
     expect(withModel(blank, { model: 'claude-sonnet-5' }, defaultModel('claude'))).toEqual({})
+  })
+})
+
+describe('the models of the Google account', () => {
+  const sage = { id: 'sage', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as unknown as AgentConfig
+
+  it('offer Antigravity only once there are any, redraw the pickers, and stay named on a chat that runs one', () => {
+    const heard = vi.fn()
+    const stop = subscribeOffModels(heard)
+    const before = readOffModels()
+    try {
+      expect(providerRowsFor(sage).map((row) => row.value)).not.toContain('antigravity')
+      parseServerMessage(JSON.stringify({ type: 'antigravity_models', models: [{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['low'] }] }))
+      expect(heard).toHaveBeenCalledOnce()
+      expect(readOffModels()).not.toBe(before)
+      expect(providerRowsFor(sage).map((row) => row.value)).toContain('antigravity')
+      const onAntigravity = withDriver(sage, {}, 'antigravity')
+      expect(onAntigravity).toMatchObject({ driver: 'antigravity', model: 'antigravity:pro' })
+      expect(activeEffort(sage, { ...onAntigravity, effort: 'high' })).toBe('low')
+      expect(modelRowsFor(sage, onAntigravity)).toEqual([{ value: 'antigravity:pro', label: 'Gemini Pro' }])
+    } finally {
+      applyAntigravityModels([])
+      stop()
+    }
+    expect(providerRowsFor(sage).map((row) => row.value)).not.toContain('antigravity')
+    expect(heard).toHaveBeenCalledTimes(2)
   })
 })

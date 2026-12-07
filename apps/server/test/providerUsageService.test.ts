@@ -53,6 +53,20 @@ describe('ProviderUsageService', () => {
     expect(service.message().perProvider).toEqual([])
   })
 
+  it('shows Antigravity only once there is an account, and again leaves it out after sign-out', async () => {
+    const readings: (ProviderUsage | null)[] = [null, down('antigravity', 100), null]
+    const service = new ProviderUsageService({
+      drivers: { antigravity: { readProviderUsage: () => Promise.resolve(readings.shift() ?? null) } },
+      broadcast: () => undefined,
+      now: () => 100,
+    })
+    expect(service.message().perProvider).toEqual([])
+    const read = async () => { service.refresh('antigravity'); await settle(); return service.message().perProvider }
+    expect(await read()).toEqual([])
+    expect(await read()).toEqual([down('antigravity', 100)])
+    expect(await read()).toEqual([])
+  })
+
   it('probes on the zero-to-one client edge and broadcasts the reading', async () => {
     const { driver, state } = stubDriver([async () => ok('codex', 41, 100)])
     const sent: ServerMessage[] = []

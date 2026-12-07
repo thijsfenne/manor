@@ -5,7 +5,7 @@ import type {
   Routine,
   ServerMessage,
 } from '@manor/contracts'
-import { isRoutineDmTarget, SINGLE_CHAT_VOICE } from '@manor/contracts'
+import { driverForModel, isAttendedOnly, isRoutineDmTarget, SINGLE_CHAT_VOICE } from '@manor/contracts'
 import type { Orchestrator } from './orchestrator.js'
 import { routineRuns } from './routineHistory.js'
 import { checkCron, checkTimezone, formatMoment } from './routineSchedule.js'
@@ -194,6 +194,9 @@ export class RoutineModule {
       throw new Error('A routine needs a name, prompt, and schedule: cron for recurring or runAt for one time.')
     }
     const cron = runAt === null ? checkCron(rawCron) : ''
+    const action = fields.action ?? current?.action ?? 'run'
+    const refused = await this.attendedOnlyRefusal({ agentId: context.agentId, chatId: context.chatId, model: null, action })
+    if (refused !== undefined) throw new Error(refused)
 
     const saved = await this.options.store.saveRoutine({
       ...(current === undefined ? {} : { id: current.id }),
@@ -207,7 +210,7 @@ export class RoutineModule {
       timezone,
       runAt,
       lateUntil,
-      action: fields.action ?? current?.action ?? 'run',
+      action,
       // An ended one-time routine is off because it ended, not by choice, so a new time
       // brings it back on. Without a new time the store keeps it ended and off anyway.
       enabled: fields.enabled ?? (current?.endState != null || (current?.enabled ?? true)),
@@ -228,6 +231,16 @@ export class RoutineModule {
       routine: routineToolRow(saved),
       ...(confirm === undefined ? {} : { confirm }),
     }
+  }
+
+  /** Why this routine's runtime may not run on a schedule. A literal reminder calls no model, so it always may. */
+  private async attendedOnlyRefusal(routine: Pick<Routine, 'agentId' | 'chatId' | 'model' | 'action'>): Promise<string | undefined> {
+    if (routine.action === 'remind') return undefined
+    const pinned = routine.chatId === null ? undefined : (await this.options.store.loadChatOverrides(routine.chatId))[routine.agentId]?.driver
+    const driver = routine.model === null
+      ? pinned ?? this.options.agents().find((agent) => agent.id === routine.agentId)?.driver
+      : driverForModel(routine.model)
+    return isAttendedOnly(driver) ? 'Scheduled runs are not available on Antigravity. Pick another model for this routine.' : undefined
   }
 
   /** Scheduled and manual runs share this one execution path. */
@@ -345,6 +358,11 @@ export class RoutineModule {
             reply({ type: 'notice', kind: 'error', text: 'A direct-message routine must target that persona’s own DM.' })
             return
           }
+        }
+        const refused = await this.attendedOnlyRefusal({ ...draft, action: draft.action ?? 'run' })
+        if (refused !== undefined) {
+          reply({ type: 'notice', kind: 'error', text: refused })
+          return
         }
         await this.options.store.saveRoutine(draft)
         await this.broadcast()

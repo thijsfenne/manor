@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   MAIL_DRAFT_BODY_MAX,
   driverForModel,
+  isAttendedOnly,
   type AgentConfig,
   type ClientMessage,
   type Driver,
@@ -90,7 +91,7 @@ async function draftMemory(agent: AgentConfig, target: MemoryTarget | undefined)
 export function mailDraftAgent(agent: AgentConfig, pick: MailDraftModel | undefined): AgentConfig {
   if (pick?.model == null || pick.disabledModels.includes(pick.model)) return agent
   const driver = driverForModel(pick.model)
-  return driver === undefined ? agent : { ...agent, driver, model: pick.model, effort: pick.effort ?? agent.effort }
+  return driver === undefined || isAttendedOnly(driver) ? agent : { ...agent, driver, model: pick.model, effort: pick.effort ?? agent.effort }
 }
 
 /**

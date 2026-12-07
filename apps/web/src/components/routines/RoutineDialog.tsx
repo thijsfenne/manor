@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AgentConfig, Chat, Effort, Project, RoutineDraft } from '@manor/contracts'
-import { SINGLE_CHAT_VOICE, driverForModel, epochToWallClock, readWallClock } from '@manor/contracts'
+import { SINGLE_CHAT_VOICE, driverForModel, epochToWallClock, isAttendedOnly, readWallClock } from '@manor/contracts'
 import { SINGLE_DRIVERS, defaultSingleRuntime, modelOptionsFor, runtimeOn } from '../../runtimeChoices'
 import { useOffModels } from '../../useOffModels'
 import {
@@ -166,7 +166,7 @@ export function RoutineDialog({
   // opening the form never silently changes what a routine runs on.
   const current = draft.model ?? undefined
   const known = single
-    ? SINGLE_DRIVERS.flatMap((driver) => modelOptionsFor(driver, off, current))
+    ? SINGLE_DRIVERS.filter((driver) => !isAttendedOnly(driver)).flatMap((driver) => modelOptionsFor(driver, off, current))
     : persona === undefined ? [] : modelOptionsFor(persona.driver, off, current)
   const modelOptions: SelectOption<string>[] = [
     ...(single ? [] : [{ value: '', label: `${persona?.name ?? 'Persona'}'s own` }]),

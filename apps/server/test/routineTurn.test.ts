@@ -84,6 +84,7 @@ describe('a routine turn', () => {
     // No project named: the task and its run work in the home room, the memory system.
     expect(run).toMatchObject({ mode: 'single', kind: 'run', projectId: 'home', singleDriver: runtime.driver })
     expect(await store.loadChatOverrides(run!.id)).toEqual({ __single__: runtime })
+    expect(seen.every((input) => input.unattended === true)).toBe(true)
     // A run thread takes the outcome protocol; the mock never declares one, so the
     // run gets its one outcome nudge.
     expect(seen).toHaveLength(2)

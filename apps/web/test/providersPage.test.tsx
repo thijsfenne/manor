@@ -41,6 +41,7 @@ it('words each provider state and offers the one action that fits it', async () 
         onSignIn={onSignIn}
         onCancelSignIn={onCancelSignIn}
         onInstall={onInstall}
+        onSignOut={() => undefined}
       />,
     )
   })
@@ -72,7 +73,7 @@ it('offers the installer where Manor can run one, and shows it running', async (
         <ProvidersPage
           info={info} updates={[]} connections={connections}
           onRequest={() => undefined} onUpdate={() => true} onCheck={() => true}
-          onSignIn={() => undefined} onCancelSignIn={onCancelSignIn} onInstall={onInstall}
+          onSignIn={() => undefined} onCancelSignIn={onCancelSignIn} onInstall={onInstall} onSignOut={() => undefined}
         />,
       )
     })
@@ -96,6 +97,32 @@ it('offers the installer where Manor can run one, and shows it running', async (
   expect(onCancelSignIn).toHaveBeenCalledWith('claude')
 })
 
+it('says what keeps a signed-in account from working, and signs it out', () => {
+  const onSignOut = vi.fn()
+  const render = (connection: ProviderConnection) => {
+    let page!: ReactTestRenderer
+    act(() => {
+      page = create(
+        <ProvidersPage
+          info={{ ...info, providers: [{ driver: 'antigravity', command: 'agy', version: '1.5.22' }] }} updates={[]} connections={[connection]}
+          onRequest={() => undefined} onUpdate={() => true} onCheck={() => true}
+          onSignIn={() => undefined} onCancelSignIn={() => undefined} onInstall={() => undefined} onSignOut={onSignOut}
+        />,
+      )
+    })
+    return page
+  }
+  const limit = render(row('antigravity', { state: 'limit', signedIn: true, canSignOut: true, message: 'Resets at 18:00.' }))
+  expect(JSON.stringify(limit.toJSON())).toContain('Limit reached')
+  expect(JSON.stringify(limit.toJSON())).toContain('Resets at 18:00.')
+  act(() => limit.root.findAllByType('button').find((node) => node.children.join('') === 'Sign out')?.props.onClick())
+  expect(onSignOut).toHaveBeenCalledWith('antigravity')
+
+  const restricted = render(row('antigravity', { state: 'restricted', signedIn: true }))
+  expect(JSON.stringify(restricted.toJSON())).toContain('Account restricted')
+  expect(JSON.stringify(restricted.toJSON())).not.toContain('Sign out')
+})
+
 it('says where the keys are kept from the path the server reported', async () => {
   const render = (shown: SystemInfo) => {
     let page!: ReactTestRenderer
@@ -103,7 +130,7 @@ it('says where the keys are kept from the path the server reported', async () =>
       page = create(
         <ProvidersPage
           info={shown} updates={[]} connections={[]} onRequest={() => undefined} onUpdate={() => true}
-          onCheck={() => true} onSignIn={() => undefined} onCancelSignIn={() => undefined} onInstall={() => undefined}
+          onCheck={() => true} onSignIn={() => undefined} onCancelSignIn={() => undefined} onInstall={() => undefined} onSignOut={() => undefined}
         />,
       )
     })

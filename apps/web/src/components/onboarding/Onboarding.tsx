@@ -21,6 +21,7 @@ const SUBSCRIPTION: Record<Provider, string> = {
   codex: 'Your ChatGPT subscription',
   grok: 'Your Grok subscription',
   cursor: 'Your Cursor subscription',
+  antigravity: 'Your Google account, free or paid',
 }
 
 /** Shown first; the others wait behind "More agents" unless an agent could already run on them. */

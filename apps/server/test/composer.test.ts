@@ -114,7 +114,7 @@ describe('Single subagent guidance', () => {
     expect(rule).toContain('Only when no Sol or Grok reviewer is available, fall back: the strongest available model from a provider other than yours reviews')
     expect(rule).toContain('when only your own provider is available, its strongest model reviews (Opus for a Claude lead)')
     expect(rule).toContain('Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer')
-    expect(rule).toContain('Never use GPT Astra or Haiku as a reviewer, fallback included')
+    expect(rule).toContain('Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included')
     expect(rule).toContain('say it was a fallback when it came from one, so the user can weigh it')
     expect(rule).toContain('Report a blocker instead of claiming a review or reporting Done only when no model at all can review')
     expect(rule).not.toContain('If no Sol or Grok reviewer is allowed and available at high, report the blocker')

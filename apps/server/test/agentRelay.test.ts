@@ -289,6 +289,13 @@ describe('AgentRelay', () => {
       .rejects.toThrow(`between 1 and ${AGENT_RELAY_OUTBOUND_MAX}`)
   })
 
+  it('leaves an agent that only answers the user alone', async () => {
+    const roster = agents.map((agent) => agent.id === 'sage' ? { ...agent, driver: 'antigravity' as const, model: 'antigravity:pro' } : agent)
+    const { relay, store, dm } = await relayHarness({ roster })
+    await expect(relay.request(rootContext(dm.id), 'Sage', 'Hello?')).rejects.toThrow('only answers the user')
+    expect(await store.loadEvents(dm.id)).toEqual([])
+  })
+
   it('caps an inbound answer and labels the truncation', async () => {
     const answer = 'x'.repeat(AGENT_RELAY_INBOUND_MAX + 1)
     const { relay, dm, synthesize } = await relayHarness({

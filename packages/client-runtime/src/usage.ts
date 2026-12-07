@@ -71,7 +71,7 @@ export function connectedUsage(
 ): ProviderUsage[] {
   return perProvider.filter((usage) => {
     const row = connections.find((connection) => connection.provider === usage.provider)
-    return row === undefined || row.state === 'ready' || row.state === 'attention'
+    return row === undefined || row.state === 'ready' || row.state === 'limit' || row.state === 'attention'
   })
 }
 
@@ -141,7 +141,7 @@ export const WINDOW_DETAILS: Partial<Record<ProviderUsage['provider'], Record<st
  * row and the single-window providers close it. Anything not listed lands at the
  * end, in the order it arrived.
  */
-const CARD_ORDER: readonly ProviderUsage['provider'][] = ['claude', 'cursor', 'grok', 'codex']
+const CARD_ORDER: readonly ProviderUsage['provider'][] = ['claude', 'cursor', 'grok', 'codex', 'antigravity']
 
 export const byCardOrder = (a: ProviderUsage, b: ProviderUsage): number => {
   const rank = (provider: ProviderUsage['provider']) => {
