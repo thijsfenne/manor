@@ -1179,7 +1179,14 @@ export class StreamParser {
         // Failed runs cost money too; do not charge them again on the next success.
         if (cumulativeCost !== undefined) this.cumulativeCostUsd = cumulativeCost
         this.sessionId = asString(parsed['session_id']) ?? this.sessionId
-        if (cumulativeCost !== undefined && this.sessionId !== undefined) this.costTotals?.set(this.sessionId, cumulativeCost)
+        if (cumulativeCost !== undefined && this.sessionId !== undefined && this.costTotals !== undefined) {
+          this.costTotals.delete(this.sessionId)
+          this.costTotals.set(this.sessionId, cumulativeCost)
+          if (this.costTotals.size > 512) {
+            const oldest = this.costTotals.keys().next().value
+            if (oldest !== undefined) this.costTotals.delete(oldest)
+          }
+        }
         const origin = isRecord(parsed['origin']) ? asString(parsed['origin']['kind']) : undefined
         const answered = parsed['user_message_uuids']
         this.lastResultWasWake = origin !== undefined && origin !== 'human' && !(Array.isArray(answered) && answered.length > 0)

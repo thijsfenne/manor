@@ -436,7 +436,7 @@ const sumBreakdown = (
   return { ...parts, apiPricedInputEquivalent: apiPricedInputEquivalent(parts) }
 }
 
-const sumUsage = (previous: Usage | undefined, next: Usage | undefined): Usage | undefined => {
+export const sumUsage = (previous: Usage | undefined, next: Usage | undefined): Usage | undefined => {
   if (next === undefined) return previous
   if (previous === undefined) return next
   const costUsd =
@@ -894,7 +894,7 @@ export class TurnRunner {
   }
 
   private async usage(chatId: string): Promise<Record<string, Usage>> {
-    return usageFrom(await this.options.store.loadEvents(chatId))
+    return this.options.store.loadChatUsage(chatId)
   }
 
   /**
@@ -2230,7 +2230,7 @@ export class TurnRunner {
           // the seed moves to now: `turnContext` measures a session's fullness from what
           // it holds after this cursor, and an unmoved one makes it roll over too early.
           if (compactedSession) {
-            seededThroughEventId = (await this.options.store.loadEvents(chatId)).at(-1)?.id
+            seededThroughEventId = await this.options.store.lastEventId(chatId)
           }
           // The cursor rides along with the session it belongs to. Only here, so a turn
           // that never came back with one leaves the voice due the parent thread from
@@ -2635,7 +2635,7 @@ export class TurnRunner {
     // The compacted session starts its prompt over on the current preferences.
     this.frozenPreferences.delete(sessionKey(runningOn, sessionId))
     this.frozenMemoryIndexes.delete(sessionKey(runningOn, sessionId))
-    const latest = (await this.options.store.loadEvents(chatId)).at(-1)?.id
+    const latest = await this.options.store.lastEventId(chatId)
     await this.options.store.setSession(chatId, agentId, sessionId, {
       driver: runningOn,
       ...(latest === undefined ? {} : { seededThroughEventId: latest }),

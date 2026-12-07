@@ -1,0 +1,252 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defaultModel, type ServerMessage } from '@manor/contracts'
+import { ChatModule } from './chatModule.js'
+import { createChatMedia } from './chatMedia.js'
+import { createDirectoryChannel } from './directoryChannel.js'
+import { ProjectModule } from './projectModule.js'
+import { SearchModule } from './searchModule.js'
+import { createSqliteStore } from './stores/sqliteStore.js'
+import { usageFrom } from './turnRunner.js'
+import { openVault } from './vault.js'
+import { cachedCurrentBranch, isGitRoot } from './worktree.js'
+
+const tempDirs: string[] = []
+const makeTempDir = (prefix: string) => {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix))
+  tempDirs.push(dir)
+  return dir
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop()!, { recursive: true, force: true })
+  }
+})
+
+describe('server memory, DB, and latency optimizations', () => {
+  it('serves newestFirst snapshots with exact usage and user image stems without reading full transcript', async () => {
+    const dir = makeTempDir('manor-opt-snap-')
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      const [project] = await store.listProjects()
+      const [agent] = await store.loadRoster()
+      const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Long thread', memberIds: [], mode: 'single' })
+
+      // Append enough turns to exceed NEWEST_BYTES (512 KB) so the snapshot is genuinely partial.
+      const bigBody = 'detail line for testing partial newest-first snapshots. '.repeat(260) // ~14 KB
+      for (let i = 0; i < 60; i += 1) {
+        const turnId = `t_${i}`
+        await store.appendEvent(chat.id, {
+          type: 'user_message',
+          text: `Question ${i}`,
+          mentions: [],
+          ...(i === 0 ? { images: [{ name: 'pic.png', dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }] } : {}),
+        })
+        await store.appendEvent(chat.id, {
+          type: 'agent_message',
+          turnId,
+          agentId: agent!.id,
+          messageId: `m_${i}`,
+          text: `${i}: ${bigBody}`,
+        })
+        await store.appendEvent(chat.id, {
+          type: 'turn_result',
+          turnId,
+          agentId: agent!.id,
+          usage: { inputTokens: 100, outputTokens: 50, costUsd: 0.01 },
+        })
+      }
+
+      const fullEvents = await store.loadEvents(chat.id)
+      const expectedUsage = usageFrom(fullEvents)
+
+      // Reopen cold so SqliteTranscript's in-memory cache is empty.
+      store.close()
+      const cold = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: false })
+      try {
+        const loadThreadSpy = vi.spyOn(cold, 'loadThread')
+        const chatMedia = createChatMedia({
+          loadEvents: (id) => cold.loadEvents(id),
+          loadDocument: (id, docId) => cold.loadDocument(id, docId),
+        })
+        const chatModule = new ChatModule({
+          store: cold,
+          agents: () => [agent!],
+          orchestrator: {
+            activeChatIds: () => [],
+            activeGroupRouterThreadIds: () => [],
+            activeTurn: () => undefined,
+            overrides: async () => ({}),
+            setOverride: async () => {},
+            stop: () => {},
+            stopBackgroundWork: async () => false,
+            submitUserMessage: async () => {},
+            usage: async (id) => cold.loadChatUsage(id),
+          },
+          broadcast: () => {},
+          broadcastDirectory: async () => {},
+          noteThread: (id, events) => chatMedia.noteThread(id, events),
+          noteUserImageRefs: (id, refs) => chatMedia.noteUserImageRefs(id, refs),
+        })
+
+        let reply: ServerMessage | undefined
+        await chatModule.handle(
+          { type: 'open_chat', chatId: chat.id, newestFirst: true },
+          (msg) => { reply = chatMedia.forClient(msg) },
+          () => {},
+        )
+
+        expect(loadThreadSpy).not.toHaveBeenCalled()
+        expect(reply?.type).toBe('snapshot')
+        if (reply?.type === 'snapshot') {
+          expect(reply.older).toBe(true)
+          expect(reply.events.length).toBeLessThan(fullEvents.length)
+          expect(reply.usage).toEqual(expectedUsage)
+        }
+        expect(await cold.lastEventId(chat.id)).toBe(fullEvents.at(-1)?.id)
+        expect(await cold.loadChatUsage(chat.id)).toEqual(expectedUsage)
+        expect(await cold.loadUserImageRefs(chat.id)).toEqual([{ eventId: fullEvents[0]!.id, count: 1 }])
+      } finally {
+        cold.close()
+      }
+    } finally {
+      try { store.close() } catch { /* already closed */ }
+    }
+  })
+
+  it('batch-loads listChats, sideChatOf, and chatsForProject with exact parity', async () => {
+    const dir = makeTempDir('manor-opt-list-')
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      const [project] = await store.listProjects()
+      const created = await store.createChat({ kind: 'project', projectId: project!.id, title: 'S1', memberIds: [], mode: 'single' })
+      await store.setChatOverride(created.id, '__single__', { driver: 'claude', model: defaultModel('claude')!, effort: 'high' })
+      await store.appendEvent(created.id, { type: 'user_message', text: 'hello world', mentions: [] })
+      const side = await store.sideChatFor(created.id)
+
+      const listed = await store.listChats()
+      const found = listed.find((c) => c.id === created.id)
+      expect(found?.lastMessagePreview).toBe('hello world')
+      expect(found?.singleDriver).toBe('claude')
+      expect(found?.singleOverride?.model).toBe(defaultModel('claude'))
+      expect((await store.sideChatOf(created.id))?.id).toBe(side.id)
+      expect((await store.chatsForProject(project!.id)).some((c) => c.id === created.id)).toBe(true)
+    } finally {
+      store.close()
+    }
+  })
+
+  it('coalesces same-tick ProjectModule.broadcast() bursts into one directory read', async () => {
+    const dir = makeTempDir('manor-opt-bcast-')
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      let loadCount = 0
+      const origListChats = store.listChats.bind(store)
+      vi.spyOn(store, 'listChats').mockImplementation(async () => {
+        loadCount += 1
+        await new Promise((r) => setTimeout(r, 15))
+        return origListChats()
+      })
+      const sent: ServerMessage[] = []
+      const mod = new ProjectModule({
+        store,
+        agents: () => [],
+        orchestrator: {
+          activeTurn: () => undefined,
+          backgroundChatIds: () => [],
+          backgroundWork: () => ({}),
+          runningTurnId: () => undefined,
+          discard: () => {},
+          runExclusive: async (_id, fn) => fn(),
+          setOverride: async () => {},
+          subagents: {
+            stoppingIds: () => [],
+            nativeRunning: () => [],
+            openAsks: () => new Map(),
+          } as never,
+          tryRunExclusive: async (_id, fn) => ({ occupied: false as const, value: await fn() }),
+        },
+        broadcast: (msg) => sent.push(msg),
+        sendOpeningMessage: async () => {},
+        reloadRoster: async () => {},
+        broadcastRoutines: async () => {},
+        setupProject: async () => {},
+        removeProjectThread: async () => {},
+      })
+
+      await Promise.all([mod.broadcast(), mod.broadcast(), mod.broadcast(), mod.broadcast(), mod.broadcast()])
+      expect(loadCount).toBe(1)
+      expect(sent).toHaveLength(1)
+    } finally {
+      store.close()
+    }
+  })
+
+  it('evicts cached SearchModule vault bodies after idle timeout', async () => {
+    const dir = makeTempDir('manor-opt-search-')
+    const vaultDir = path.join(dir, 'vault')
+    mkdirSync(vaultDir, { recursive: true })
+    writeFileSync(path.join(vaultDir, 'alpha.md'), '# Alpha\n\nunique-token-xyz\n')
+    const opened = await openVault(vaultDir)
+    expect(opened.ok).toBe(true)
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      const search = new SearchModule({ store, vault: opened.ok ? opened.vault : undefined, bodyIdleMs: 25 })
+      const replies: ServerMessage[] = []
+      await search.handle({ type: 'search', requestId: 'r1', query: 'unique-token-xyz' }, (m) => replies.push(m))
+      expect(replies[0]?.type).toBe('search_results')
+      // After idle window, cached bodies are cleared and a subsequent search still works cleanly.
+      await new Promise((r) => setTimeout(r, 60))
+      await search.handle({ type: 'search', requestId: 'r2', query: 'unique-token-xyz' }, (m) => replies.push(m))
+      expect(replies[1]?.type).toBe('search_results')
+      if (replies[1]?.type === 'search_results') {
+        expect(replies[1].notes).toHaveLength(1)
+      }
+    } finally {
+      store.close()
+    }
+  })
+
+  it('detects git roots and symbolic branches directly and updates when HEAD switches', async () => {
+    const dir = makeTempDir('manor-opt-git-')
+    const nonGit = path.join(dir, 'plain')
+    mkdirSync(nonGit)
+    expect(await isGitRoot(nonGit)).toBe(false)
+
+    const repo = path.join(dir, 'repo')
+    mkdirSync(repo)
+    execFileSync('git', ['init', '-b', 'main'], { cwd: repo, stdio: 'ignore' })
+    expect(await isGitRoot(repo)).toBe(true)
+    expect(await isGitRoot(repo)).toBe(true) // cache hit
+    expect(await cachedCurrentBranch(repo)).toBe('main')
+
+    execFileSync('git', ['checkout', '-b', 'feature/perf'], { cwd: repo, stdio: 'ignore' })
+    expect(await cachedCurrentBranch(repo)).toBe('feature/perf')
+  })
+
+  it('computes directory patches accurately using compact hash revisions', () => {
+    const channel = createDirectoryChannel()
+    const socket = {}
+    channel.connect(socket, '/ws?directory=patch')
+    const base = {
+      type: 'directory' as const,
+      projects: [],
+      chats: [],
+      workHandoffs: [],
+      runningTurns: {},
+      subagents: [],
+      nativeSubagents: [],
+      backgroundChatIds: [],
+      backgroundWork: {},
+    }
+    const first = JSON.parse(channel.payload(socket, base))
+    expect(first.type).toBe('directory')
+    const second = JSON.parse(channel.payload(socket, { ...base }))
+    expect(second.type).toBe('directory_patch')
+    expect(second.chats.changed).toEqual([])
+  })
+})

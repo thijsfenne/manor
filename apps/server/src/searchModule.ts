@@ -30,6 +30,8 @@ const NOTE_HIT_LIMIT = 20
  * every answer fast, and a note saved a few seconds ago is found on the next burst.
  */
 const NOTE_CORPUS_TTL_MS = 15_000
+/** Release cached vault note bodies once search has gone quiet, freeing server RAM. */
+const BODY_CACHE_IDLE_MS = 60_000
 
 interface Note { path: string; title: string; body: string; modifiedAt: number }
 
@@ -42,8 +44,28 @@ export class SearchModule {
   private notes: { loadedAt: number; notes: Promise<Note[]> } | null = null
   /** Bodies by path, reread only when the file's modification time moves. */
   private bodies = new Map<string, { modifiedAt: number; body: string }>()
+  private bodyEvictTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages' | 'findInChat'>; vault?: Vault; now?: () => number }) {}
+  constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages' | 'findInChat'>; vault?: Vault; now?: () => number; bodyIdleMs?: number }) {}
+
+  /** Drops cached vault bodies immediately; safe to call at any time. */
+  clearCache(): void {
+    clearTimeout(this.bodyEvictTimer)
+    this.bodyEvictTimer = undefined
+    this.notes = null
+    this.bodies.clear()
+  }
+
+  private scheduleBodyEviction(): void {
+    clearTimeout(this.bodyEvictTimer)
+    const idleMs = this.options.bodyIdleMs ?? BODY_CACHE_IDLE_MS
+    this.bodyEvictTimer = setTimeout(() => {
+      this.bodyEvictTimer = undefined
+      this.notes = null
+      this.bodies.clear()
+    }, idleMs)
+    this.bodyEvictTimer.unref?.()
+  }
 
   async handle(message: SearchMessage, reply: (message: ServerMessage) => void): Promise<void> {
     const [chats, notes] = await Promise.all([this.options.store.listChats(), this.searchNotes(message.query)])
@@ -91,6 +113,7 @@ export class SearchModule {
   }
 
   private corpus(vault: Vault): Promise<Note[]> {
+    this.scheduleBodyEviction()
     const now = (this.options.now ?? Date.now)()
     if (this.notes !== null && now - this.notes.loadedAt < NOTE_CORPUS_TTL_MS) return this.notes.notes
     const notes = this.readCorpus(vault)

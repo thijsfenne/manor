@@ -468,7 +468,10 @@ async function carriedInHistory(
     let verdict = verdicts.get(key)
     if (verdict === undefined) {
       verdict = await carriedChange(cwd, { ...entries, tip })
-      if (verdicts.size >= 20_000) verdicts.clear()
+      if (verdicts.size >= 2_000) {
+        const oldest = verdicts.keys().next().value
+        if (oldest !== undefined) verdicts.delete(oldest)
+      }
       verdicts.set(key, verdict)
     }
     if (verdict === 'yes' || (verdict === 'unknown' && own.has(hash))) return true

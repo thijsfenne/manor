@@ -571,7 +571,7 @@ export class Orchestrator {
 
   /** Cumulative usage per agent id for one chat, for the snapshot and the broadcast. */
   async usage(chatId: string): Promise<Record<string, Usage>> {
-    return usageFrom(await this.options.store.loadEvents(chatId))
+    return this.options.store.loadChatUsage(chatId)
   }
 
   /**
@@ -775,7 +775,7 @@ export class Orchestrator {
     const chat = this.runtimeFor(side.id)
     const reset = chat.acceptanceTail.then(() => this.enqueue(chat, async () => {
       await this.turnRunner.dropSideSession(side.id)
-      if ((await this.options.store.loadEvents(side.id)).length === 0) return
+      if ((await this.options.store.lastEventId(side.id)) === undefined) return
       await this.appendEvent(chat, side.id, { type: 'system_note', kind: 'info', text: CONTEXT_CLEARED_NOTE, contextBoundary: { keepEventIds: [] } })
     }))
     chat.acceptanceTail = reset.catch(async (error: unknown) => {

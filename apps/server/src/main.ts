@@ -1187,6 +1187,7 @@ async function main(): Promise<void> {
     wakeCap: wakes.cap,
     memoryTarget,
     noteThread: (chatId, events) => chatMedia.noteThread(chatId, events),
+    noteUserImageRefs: (chatId, refs) => chatMedia.noteUserImageRefs(chatId, refs),
     mymind,
     onChatsDeleted: (chatIds) => {
       for (const chatId of chatIds) {

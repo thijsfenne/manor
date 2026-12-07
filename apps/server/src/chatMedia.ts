@@ -104,6 +104,7 @@ const DATA_URL = /^data:(image\/(?:png|jpeg|webp|svg\+xml));base64,([A-Za-z0-9+/
 /** Enough for any header Manor's own resizers write; a miss falls back to the whole picture. */
 const HEADER_CHARS = 256 * 1024
 const MAX_SIZES = 4_096
+const MAX_USER_IMAGE_CHATS = 256
 
 export interface ChatMedia {
   /** Every event a client receives passes here, so no image bytes ride a snapshot or frame. */
@@ -115,6 +116,11 @@ export interface ChatMedia {
    * pictures are then known before that snapshot goes out.
    */
   noteThread(chatId: string, events: readonly ThreadEvent[]): void
+  /**
+   * User image attachment counts by event id, for a partial snapshot read without
+   * loading the whole transcript into memory.
+   */
+  noteUserImageRefs(chatId: string, refs: readonly { eventId: string; count: number }[]): void
 }
 
 /**
@@ -165,12 +171,26 @@ export function createChatMedia(options: {
   const linkFile = (chatId: string, eventId: string, file: DeliveredFile): DeliveredFile =>
     ({ ...file, src: signed(mediaPath(chatId, eventId, 'f0')) })
 
+  const setUserImages = (chatId: string, stems: Set<string>) => {
+    userImages.delete(chatId)
+    userImages.set(chatId, stems)
+    if (userImages.size > MAX_USER_IMAGE_CHATS) {
+      const oldest = userImages.keys().next().value
+      if (oldest !== undefined) userImages.delete(oldest)
+    }
+  }
+
   // A snapshot with `after` or `older`, or an older stretch, holds only part of a chat, so
   // it can add to the stems but never start them.
   const noteUserImages = (chatId: string, events: readonly ThreadEvent[], whole: boolean) => {
     const stems = userImages.get(chatId)
-    if (whole) userImages.set(chatId, userImageStems(events))
-    else if (stems !== undefined) for (const event of events) addUserImages(stems, event)
+    if (whole) setUserImages(chatId, userImageStems(events))
+    else if (stems !== undefined) {
+      for (const event of events) addUserImages(stems, event)
+      // Touch for LRU recency.
+      userImages.delete(chatId)
+      userImages.set(chatId, stems)
+    }
   }
 
   const linkToolImages = (chatId: string, event: Extract<ThreadEvent, { type: 'tool_use' }>): ThreadEvent => {
@@ -231,6 +251,13 @@ export function createChatMedia(options: {
     },
     noteThread(chatId, events) {
       noteUserImages(chatId, events, true)
+    },
+    noteUserImageRefs(chatId, refs) {
+      const stems = new Set<string>()
+      for (const { eventId, count } of refs) {
+        for (let index = 0; index < count; index += 1) stems.add(materialisedImageStem(eventId, index))
+      }
+      setUserImages(chatId, stems)
     },
     handle(request, response) {
       if (request.url?.startsWith(CHAT_MEDIA_PREFIX) !== true) return false

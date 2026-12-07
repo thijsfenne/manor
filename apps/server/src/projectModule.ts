@@ -122,6 +122,7 @@ export class ProjectModule {
   // Which broadcast began last, and which of them went out last.
   private directoriesStarted = 0
   private directorySent = 0
+  private pendingBroadcast: Promise<void> | null = null
   private addingFolder: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly options: ProjectModuleOptions) {}
@@ -132,11 +133,21 @@ export class ProjectModule {
 
   /**
    * Each directory is read from the store and then waits on git for branch names, so
-   * two broadcasts can finish out of order. One that started before the last one sent
-   * is older than what clients already hold and is dropped, never sent over it
-   * (2026-10-11: a reached goal's card fell back to Done behind an earlier read).
+   * two broadcasts can finish out of order. Same-tick callers coalesce onto one
+   * `loadDirectory` pass via a microtask, while a later broadcast never blocks behind
+   * a slow earlier one and `started < directorySent` drops any stale finisher.
    */
-  async broadcast(): Promise<void> {
+  broadcast(): Promise<void> {
+    if (this.pendingBroadcast !== null) return this.pendingBroadcast
+    const scheduled = Promise.resolve().then(() => {
+      if (this.pendingBroadcast === scheduled) this.pendingBroadcast = null
+      return this.runBroadcast()
+    })
+    this.pendingBroadcast = scheduled
+    return scheduled
+  }
+
+  private async runBroadcast(): Promise<void> {
     const started = ++this.directoriesStarted
     const directory = await this.loadDirectory('merge')
     if (started < this.directorySent) return

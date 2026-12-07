@@ -1,6 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { diffDirectory, directoryMarks, type DirectoryMarks, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
 
+/** Fast 64-bit string fingerprint (two independent 32-bit FNV/imul hashes plus length). */
+function fastDigest(text: string): string {
+  let h1 = 0xdeadbeef ^ text.length
+  let h2 = 0x41c6ce57 ^ text.length
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return `${text.length}:${(h1 >>> 0).toString(36)}:${(h2 >>> 0).toString(36)}`
+}
+
 /**
  * How each socket receives the directory. A client that opened its socket with
  * `directory=patch` holds the last listing it was sent and gets every later one as a
@@ -37,7 +51,7 @@ export function leanHandoff(handoff: WorkHandoff): WorkHandoff {
 }
 
 /** How many past listings a returning client can still be patched from. */
-export const KEPT_LISTINGS = 64
+export const KEPT_LISTINGS = 16
 
 interface Named {
   listing: string
@@ -57,20 +71,21 @@ export function createDirectoryChannel(): DirectoryChannel {
   const named = new WeakMap<DirectoryMessage, Named>()
   const kept = new Map<string, DirectoryMarks>()
   // The store builds fresh item objects for every listing, so an item is stamped with a
-  // revision that changes only when its encoding does. Marks then hold numbers, not text.
-  let revisions = new Map<string, { text: string; revision: number }>()
+  // revision that changes only when its encoding does. Marks hold numbers, and revisions
+  // hold a compact digest rather than every item's full JSON string.
+  let revisions = new Map<string, { hash: string; revision: number }>()
   let revision = 0
 
   const name = (listed: DirectoryMessage): Named => {
     let entry = named.get(listed)
     if (entry !== undefined) return entry
     const message = { ...listed, workHandoffs: listed.workHandoffs.map(leanHandoff) }
-    const seen = new Map<string, { text: string; revision: number }>()
+    const seen = new Map<string, { hash: string; revision: number }>()
     const marks = directoryMarks(message, (item, list) => {
       const key = `${list}\0${item.id}`
-      const text = JSON.stringify(item)
+      const hash = fastDigest(JSON.stringify(item))
       const before = revisions.get(key)
-      const stamp = before?.text === text ? before : { text, revision: ++revision }
+      const stamp = before?.hash === hash ? before : { hash, revision: ++revision }
       seen.set(key, stamp)
       return stamp.revision
     })

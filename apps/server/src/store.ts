@@ -25,6 +25,7 @@ import type {
   SubagentChild,
   SubagentPolicy,
   ThreadEvent,
+  Usage,
   UserProfile,
   HouseSettings,
   WorkHandoff,
@@ -491,6 +492,17 @@ export interface Store {
   /** Removes a skill and detaches its id from every persona holding it. */
   deleteSkill(skillId: string): Promise<void>
   loadEvents(chatId: string): Promise<readonly ThreadEvent[]>
+  /**
+   * Up to `limit` newest events of a chat, oldest first, with whether older events exist
+   * and the chat's current rewrite position.
+   */
+  loadNewestThread(chatId: string, limit: number): Promise<{ events: readonly ThreadEvent[]; more: boolean; sync: EventSync }>
+  /** Cumulative per-agent usage for one chat without loading full event payloads. */
+  loadChatUsage(chatId: string): Promise<Record<string, Usage>>
+  /** Event ids and image counts for user messages carrying images, without loading text. */
+  loadUserImageRefs(chatId: string): Promise<readonly { eventId: string; count: number }[]>
+  /** Newest event id in a chat, or undefined when empty. */
+  lastEventId(chatId: string): Promise<string | undefined>
   /**
    * Up to `limit` events right before `before`, oldest first, and whether any come before
    * them; undefined when the chat does not hold `before`. Reads only that far back, so an

@@ -287,6 +287,8 @@ export interface ManorServiceOptions {
   memoryTarget?: MemoryTarget
   /** Every whole thread a snapshot was built from; see `ChatMedia.noteThread`. */
   noteThread?: (chatId: string, events: readonly ThreadEvent[]) => void
+  /** Lightweight user-image index for partial newest-first snapshots. */
+  noteUserImageRefs?: (chatId: string, refs: readonly { eventId: string; count: number }[]) => void
   /**
    * Root for per-chat git worktrees. Absent means isolation is unavailable, which
    * tests that do not care about checkout can skip.
@@ -496,6 +498,7 @@ export class ManorService {
       ...(options.advanceChatSummary === undefined ? {} : { advanceChatSummary: options.advanceChatSummary }),
       ...(options.memoryTarget === undefined ? {} : { memoryTarget: options.memoryTarget }),
       ...(options.noteThread === undefined ? {} : { noteThread: options.noteThread }),
+      ...(options.noteUserImageRefs === undefined ? {} : { noteUserImageRefs: options.noteUserImageRefs }),
     })
     this.workModule = new WorkModule({
       store: options.store,

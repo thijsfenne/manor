@@ -309,13 +309,19 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         roster.set(index, { ...agent, skillIds: kept })
     }
   }
+  const stmtSideChat = db.prepare("SELECT value FROM records WHERE collection = 'chats' AND json_extract(value, '$.kind') = 'side' AND json_extract(value, '$.parentChatId') = ? LIMIT 1")
+  const stmtChatsForProject = db.prepare("SELECT value FROM records WHERE collection = 'chats' AND json_extract(value, '$.projectId') = ? ORDER BY ordinal")
+  const stmtSinglePins = db.prepare("SELECT key, value FROM records WHERE collection = 'pins' AND key LIKE ?")
+  const singlePinSuffix = `::${SINGLE_CHAT_VOICE.id}`
+  const participantsFromMeta = (meta: { participants: Record<string, number> } | undefined): string[] =>
+    Object.entries(meta?.participants ?? {}).sort(([, a], [, b]) => b - a).map(([id]) => id)
   const participantsOf = (chatId: string): string[] => events.participants(chatId)
   const singlePin = (pin: ChatOverride | undefined): Pick<Chat, 'singleDriver' | 'singleOverride'> =>
     pin === undefined ? { singleDriver: undefined } : { singleDriver: pin.driver, singleOverride: pin }
-  const withCheckout = (chat: Chat): Chat => ({
+  const withCheckout = (chat: Chat, singlePins?: ReadonlyMap<string, ChatOverride>, worktreeMap?: ReadonlyMap<string, ChatWorktree[]>): Chat => ({
     ...chat,
-    ...(chat.mode === 'single' ? singlePin(pins.get(`${chat.id}::${SINGLE_CHAT_VOICE.id}`)) : {}),
-    checkout: checkoutFromMapping(worktrees.get(chat.id) ?? []),
+    ...(chat.mode === 'single' ? singlePin(singlePins !== undefined ? singlePins.get(chat.id) : pins.get(`${chat.id}${singlePinSuffix}`)) : {}),
+    checkout: checkoutFromMapping((worktreeMap !== undefined ? worktreeMap.get(chat.id) : worktrees.get(chat.id)) ?? []),
   })
   /** Reads the handoffs once and groups them by Session, for a listing that asks for many chats. */
   const handoffsByChat = (): ((chatId: string) => WorkHandoff[]) => {
@@ -328,8 +334,15 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return grouped.get(chatId) ?? []
     }
   }
-  const transcriptLine = (chatId: string, handoffsOf = handoffsByChat()) => {
-    const { preview, fromUser, plan, confirm } = events.summary(chatId)
+  const transcriptLineFromMeta = (
+    chatId: string,
+    meta: { preview: string | null; fromUser?: boolean; plan?: ReturnType<typeof planProgress>; confirm?: { eventId: string; request: Parameters<typeof confirmTasks>[0] } } | undefined,
+    handoffsOf = handoffsByChat(),
+  ) => {
+    const preview = meta?.preview ?? null
+    const fromUser = meta?.fromUser
+    const plan = meta?.plan
+    const confirm = meta?.confirm
     // Confirm's card ticks off with Git, not with a plan event, so its count is read now,
     // by the rules the card itself draws by. Manor's own request has no turn to wait on.
     const confirmed = confirm === undefined ? undefined : planProgress(confirmTasks(
@@ -344,6 +357,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       ...(progress === undefined ? {} : { planProgress: progress }),
     }
   }
+  const transcriptLine = (chatId: string, handoffsOf = handoffsByChat()) =>
+    transcriptLineFromMeta(chatId, events.summary(chatId), handoffsOf)
   if (options.seed) {
     transaction(db, () => {
       for (const agent of options.agents ?? seedAgents)
@@ -432,22 +447,38 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     // Newest activity first, the way the database orders it, each chat carrying who
     // has worked in it — read off the transcript here, off `chat_participants` there.
+    // Batch-loads metadata, worktrees and single pins once instead of per chat.
     listChats: () => {
       const handoffsOf = handoffsByChat()
+      const metaMap = events.allMetadata()
+      const worktreeMap = worktrees.asMap()
+      const singlePinMap = new Map<string, ChatOverride>()
+      for (const row of stmtSinglePins.all(`%${singlePinSuffix}`)) {
+        const key = String(row.key)
+        if (key.endsWith(singlePinSuffix)) {
+          singlePinMap.set(key.slice(0, -singlePinSuffix.length), JSON.parse(String(row.value)) as ChatOverride)
+        }
+      }
       return [...chats.values()]
         .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
         // Invited beats spoken: a dm or a group already knows who is in it, so its
         // avatars are complete from the moment it is made.
-        .map((chat) => withCheckout({
-        ...chat,
-        agentIds: isOpenRoom(chat) ? participantsOf(chat.id) : [...chat.memberIds],
-        ...transcriptLine(chat.id, handoffsOf),
-      }))
+        .map((chat) => {
+          const meta = metaMap.get(chat.id)
+          return withCheckout({
+            ...chat,
+            agentIds: isOpenRoom(chat) ? participantsFromMeta(meta) : [...chat.memberIds],
+            ...transcriptLineFromMeta(chat.id, meta, handoffsOf),
+          }, singlePinMap, worktreeMap)
+        })
     },
     createProject: (name, repoPaths, icon, color, memoryScope, letters) => addProject(name, repoPaths, icon, color, memoryScope, letters),
     createChat: (draft) => addChat(draft),
     pairChatFor: (firstAgentId, secondAgentId) => addChat({ kind: 'pair', memberIds: [firstAgentId, secondAgentId] }),
-    sideChatOf: (parentChatId) => [...chats.values()].find((chat) => chat.kind === 'side' && chat.parentChatId === parentChatId),
+    sideChatOf(parentChatId) {
+      const row = stmtSideChat.get(parentChatId)
+      return row === undefined ? undefined : JSON.parse(String(row.value)) as Chat
+    },
     sideChatFor: (parentChatId) => addChat({ kind: 'side', parentChatId, title: SIDE_CHAT_TITLE }),
     createSubagentChat(parentChatId, title, subagent) {
       if (!chats.has(parentChatId))
@@ -650,7 +681,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return projectId === HOME_PROJECT_ID ? homeProject() : projects.get(projectId)
     },
     chatsForProject(projectId) {
-      return [...chats.values()].filter((chat) => chat.projectId === projectId)
+      return stmtChatsForProject.all(projectId).map((row) => JSON.parse(String(row.value)) as Chat)
     },
     setChatTitle(chatId, title) {
       const chat = chats.get(chatId)
@@ -1150,6 +1181,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     loadEvents: (chatId) => events.get(chatId) ?? [],
+    loadNewestThread: (chatId, limit) => events.newest(chatId, limit),
+    loadChatUsage: (chatId) => events.usage(chatId),
+    loadUserImageRefs: (chatId) => events.userImageRefs(chatId),
+    lastEventId: (chatId) => events.lastEventId(chatId),
     loadEventsBefore: (chatId, before, limit) => events.before(chatId, before, limit),
     turnSweepScope() {
       const mark = turnSweep.get('through')
@@ -1462,7 +1497,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return [...chats.values()]
         .filter((chat) => chat.routineId === routineId)
         .sort((a, b) => b.createdAt - a.createdAt)
-        .map(withCheckout)
+        .map((chat) => withCheckout(chat))
     },
     setRoutineEnabled(routineId, enabled) {
       const routine = routines.get(routineId)
@@ -1667,7 +1702,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
-  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEventsBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
+  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadNewestThread', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',

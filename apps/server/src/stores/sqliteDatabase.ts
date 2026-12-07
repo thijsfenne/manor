@@ -1,7 +1,7 @@
 import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
-import type { DatabaseSync as SqliteDatabase } from 'node:sqlite'
+import type { DatabaseSync as SqliteDatabase, StatementSync } from 'node:sqlite'
 import { saidByUser, splitUserMessage, type ThreadEvent } from '@manor/contracts'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { snapshotBeforeMigration } from '../backupSqlite.js'
@@ -244,33 +244,57 @@ export function readTransaction<T>(db: SqliteDatabase, run: () => T): T {
 
 /** Small domain records. Values are detached on read, so every mutation is an explicit write. */
 export class SqliteRecords<T> {
+  private stmtGet: StatementSync | undefined
+  private stmtHas: StatementSync | undefined
+  private stmtSet: StatementSync | undefined
+  private stmtDelete: StatementSync | undefined
+  private stmtClear: StatementSync | undefined
+  private stmtSize: StatementSync | undefined
+  private stmtEntries: StatementSync | undefined
+  private stmtKeys: StatementSync | undefined
+
   constructor(private db: SqliteDatabase, readonly collection: string) {}
   get(key: string): T | undefined {
-    const row = this.db.prepare('SELECT value FROM records WHERE collection = ? AND key = ?').get(this.collection, key)
+    const stmt = (this.stmtGet ??= this.db.prepare('SELECT value FROM records WHERE collection = ? AND key = ?'))
+    const row = stmt.get(this.collection, key)
     return row === undefined ? undefined : JSON.parse(String(row.value)) as T
   }
   has(key: string): boolean {
-    return this.db.prepare('SELECT 1 FROM records WHERE collection = ? AND key = ?').get(this.collection, key) !== undefined
+    const stmt = (this.stmtHas ??= this.db.prepare('SELECT 1 FROM records WHERE collection = ? AND key = ?'))
+    return stmt.get(this.collection, key) !== undefined
   }
   set(key: string, value: T): this {
-    this.db.prepare(`INSERT INTO records(collection, key, value) VALUES(?, ?, ?)
-      ON CONFLICT(collection, key) DO UPDATE SET value = excluded.value`).run(this.collection, key, JSON.stringify(value))
+    const stmt = (this.stmtSet ??= this.db.prepare(`INSERT INTO records(collection, key, value) VALUES(?, ?, ?)
+      ON CONFLICT(collection, key) DO UPDATE SET value = excluded.value`))
+    stmt.run(this.collection, key, JSON.stringify(value))
     return this
   }
   delete(key: string): boolean {
-    return this.db.prepare('DELETE FROM records WHERE collection = ? AND key = ?').run(this.collection, key).changes !== 0
+    const stmt = (this.stmtDelete ??= this.db.prepare('DELETE FROM records WHERE collection = ? AND key = ?'))
+    return stmt.run(this.collection, key).changes !== 0
   }
-  clear(): void { this.db.prepare('DELETE FROM records WHERE collection = ?').run(this.collection) }
+  clear(): void {
+    const stmt = (this.stmtClear ??= this.db.prepare('DELETE FROM records WHERE collection = ?'))
+    stmt.run(this.collection)
+  }
   get size(): number {
-    return Number(this.db.prepare('SELECT count(*) AS count FROM records WHERE collection = ?').get(this.collection)?.count)
+    const stmt = (this.stmtSize ??= this.db.prepare('SELECT count(*) AS count FROM records WHERE collection = ?'))
+    return Number(stmt.get(this.collection)?.count)
+  }
+  asMap(): Map<string, T> {
+    const out = new Map<string, T>()
+    for (const [key, value] of this.entries()) out.set(key, value)
+    return out
   }
   *entries(): IterableIterator<[string, T]> {
-    for (const row of this.db.prepare('SELECT key, value FROM records WHERE collection = ? ORDER BY ordinal').all(this.collection)) {
+    const stmt = (this.stmtEntries ??= this.db.prepare('SELECT key, value FROM records WHERE collection = ? ORDER BY ordinal'))
+    for (const row of stmt.all(this.collection)) {
       yield [String(row.key), JSON.parse(String(row.value)) as T]
     }
   }
   *keys(): IterableIterator<string> {
-    for (const row of this.db.prepare('SELECT key FROM records WHERE collection = ? ORDER BY ordinal').all(this.collection)) yield String(row.key)
+    const stmt = (this.stmtKeys ??= this.db.prepare('SELECT key FROM records WHERE collection = ? ORDER BY ordinal'))
+    for (const row of stmt.all(this.collection)) yield String(row.key)
   }
   *values(): IterableIterator<T> { for (const [, value] of this.entries()) yield value }
   [Symbol.iterator](): IterableIterator<[string, T]> { return this.entries() }

@@ -94,11 +94,37 @@ async function samePath(left: string, right: string): Promise<boolean> {
   }
 }
 
+const MAX_GIT_CACHE = 256
+const gitRootCache = new Map<string, { stamp: string; isRoot: Promise<boolean> }>()
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > MAX_GIT_CACHE) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
 /** True when `dir` itself is a git work-tree root, not a folder inside one. */
 export async function isGitRoot(dir: string): Promise<boolean> {
-  const result = await git(dir, ['rev-parse', '--show-toplevel'])
-  if (!result.ok) return false
-  return samePath(result.stdout, dir)
+  // A git work-tree root always holds a `.git` directory or file directly inside it.
+  // Caching by its inode and mtime avoids spawning a git subprocess on every directory broadcast.
+  let info: Awaited<ReturnType<typeof stat>>
+  try {
+    info = await stat(path.join(dir, '.git'), { bigint: true })
+  } catch {
+    gitRootCache.delete(dir)
+    return false
+  }
+  const stamp = `${info.ino}:${info.mtimeNs}`
+  const cached = gitRootCache.get(dir)
+  if (cached?.stamp === stamp) return cached.isRoot
+  const isRoot = git(dir, ['rev-parse', '--show-toplevel']).then((result) =>
+    result.ok ? samePath(result.stdout, dir) : false,
+  )
+  setBounded(gitRootCache, dir, { stamp, isRoot })
+  return isRoot
 }
 
 export async function gitRoots(paths: readonly string[]): Promise<string[]> {
@@ -114,7 +140,23 @@ export async function currentBranch(dir: string): Promise<string | null> {
 
 const directoryBranches = new Map<string, { mtime: bigint; branch: Promise<string | null> }>()
 
-/** Directory broadcasts only need another git process when this checkout's HEAD changes. */
+/** Reads a symbolic branch name straight from `.git/HEAD`, avoiding a git subprocess for ordinary checkouts. */
+async function branchFromHeadFile(headPath: string, dir: string): Promise<string | null> {
+  try {
+    const content = (await readFile(headPath, 'utf8')).trim()
+    if (content.startsWith('ref: refs/heads/')) {
+      const name = content.slice('ref: refs/heads/'.length).trim()
+      if (name.length > 0) return name
+    }
+    // Detached commit hash: `git rev-parse --abbrev-ref HEAD` answers `HEAD` → null.
+    if (/^[0-9a-f]{40,64}$/i.test(content)) return null
+  } catch {
+    // Fall back to git below.
+  }
+  return currentBranch(dir)
+}
+
+/** Directory broadcasts only need another git read when this checkout's HEAD changes. */
 export async function cachedCurrentBranch(dir: string): Promise<string | null> {
   const dotGit = path.join(dir, '.git')
   let head = path.join(dotGit, 'HEAD')
@@ -127,8 +169,8 @@ export async function cachedCurrentBranch(dir: string): Promise<string | null> {
     const { mtimeNs } = await stat(head, { bigint: true })
     const cached = directoryBranches.get(head)
     if (cached?.mtime === mtimeNs) return cached.branch
-    const branch = currentBranch(dir)
-    directoryBranches.set(head, { mtime: mtimeNs, branch })
+    const branch = branchFromHeadFile(head, dir)
+    setBounded(directoryBranches, head, { mtime: mtimeNs, branch })
     return branch
   } catch {
     return currentBranch(dir)

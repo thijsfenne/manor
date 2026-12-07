@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { DatabaseSync } from 'node:sqlite'
-import { planProgress, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent } from '@manor/contracts'
+import type { DatabaseSync, StatementSync } from 'node:sqlite'
+import { planProgress, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent, type Usage } from '@manor/contracts'
 import type { SkillBundleFile, TurnSweepMark, UnresolvedOutboundSubmission } from '../store.js'
 import { previewLine } from './previewLine.js'
+import { sumUsage } from '../turnRunner.js'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { SqliteRecords } from './sqliteDatabase.js'
 
@@ -11,14 +12,51 @@ import { SqliteRecords } from './sqliteDatabase.js'
  * request (`confirm`, whose steps follow Git and are counted when the row is read). One
  * replaces the other, so the row follows whichever card the transcript shows last.
  */
-type Metadata = { preview: string | null; fromUser?: boolean; participants: Record<string, number>; plan?: PlanProgress; confirm?: { eventId: string; request: ConfirmRequest } }
+type Metadata = {
+  preview: string | null
+  fromUser?: boolean
+  participants: Record<string, number>
+  plan?: PlanProgress
+  confirm?: { eventId: string; request: ConfirmRequest }
+  usage?: Record<string, Usage>
+  userImageRefs?: { eventId: string; count: number }[]
+}
 
 /** How many rewrites of one chat stay nameable. A client further behind gets the whole thread. */
 const REWRITE_LOG = 256
+const MAX_CACHED_THREADS = 12
+const MAX_CACHED_BYTES = 10 * 1024 * 1024
+const MAX_META_FALLBACK_CACHE = 256
+
+function setLru<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > limit) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
 
 export class SqliteTranscript {
   private cache = new Map<string, { events: ThreadEvent[]; bytes: number }>()
+  /** Fallback cache for pre-existing DB chats whose metadata row lacks incremental usage/image indexes. */
+  private usageCache = new Map<string, Record<string, Usage>>()
+  private userImageCache = new Map<string, { eventId: string; count: number }[]>()
   private dataVersion = -1
+  private stmtDataVersion: StatementSync
+  private stmtGetAll: StatementSync
+  private stmtMarkSeq: StatementSync
+  private stmtBefore: StatementSync
+  private stmtNewest: StatementSync
+  private stmtLastId: StatementSync
+  private stmtUsageRows: StatementSync
+  private stmtUserImageRows: StatementSync
+  private stmtTail: StatementSync
+  private stmtNewestPos: StatementSync
+  private stmtStanding: StatementSync
+  private stmtChatsAfter: StatementSync
+  private stmtInsert: StatementSync
+  private stmtReplace: StatementSync
   /**
    * Which events were rewritten in place, per chat, since this process started. A
    * client that was away asks with the position it last saw and gets those events
@@ -34,14 +72,37 @@ export class SqliteTranscript {
     this.metadata = new SqliteRecords(db, 'transcriptMetadata')
     this.runs = new SqliteRecords(db, 'usageRuns')
     this.outbound = new SqliteRecords(db, 'outboundSubmissions')
+    this.stmtDataVersion = db.prepare('PRAGMA data_version')
+    this.stmtGetAll = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq')
+    this.stmtMarkSeq = db.prepare('SELECT seq FROM events WHERE chat_id = ? AND event_id = ?')
+    this.stmtBefore = db.prepare('SELECT payload FROM events WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
+    this.stmtNewest = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq DESC LIMIT ?')
+    this.stmtLastId = db.prepare('SELECT event_id FROM events WHERE chat_id = ? ORDER BY seq DESC LIMIT 1')
+    this.stmtUsageRows = db.prepare(`SELECT json_extract(payload, '$.agentId') AS agent_id, json_extract(payload, '$.usage') AS usage
+      FROM events WHERE chat_id = ? AND json_extract(payload, '$.type') IN ('agent_message', 'turn_result')
+      AND json_extract(payload, '$.usage') IS NOT NULL ORDER BY seq`)
+    this.stmtUserImageRows = db.prepare(`SELECT event_id, json_array_length(json_extract(payload, '$.images')) AS count
+      FROM events WHERE chat_id = ? AND json_extract(payload, '$.type') = 'user_message'
+      AND json_extract(payload, '$.images') IS NOT NULL`)
+    this.stmtTail = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY CAST(substr(event_id, 5) AS INTEGER) DESC LIMIT 1')
+    this.stmtNewestPos = db.prepare('SELECT seq, chat_id, event_id FROM events ORDER BY seq DESC LIMIT 1')
+    this.stmtStanding = db.prepare('SELECT 1 FROM events WHERE seq = ? AND chat_id = ? AND event_id = ?')
+    this.stmtChatsAfter = db.prepare('SELECT DISTINCT chat_id FROM events WHERE seq > ?')
+    this.stmtInsert = db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)')
+    this.stmtReplace = db.prepare('UPDATE events SET payload = ? WHERE chat_id = ? AND event_id = ?')
   }
   create(chatId: string): void {
-    this.metadata.set(chatId, { preview: null, participants: {} })
+    this.metadata.set(chatId, { preview: null, participants: {}, usage: {}, userImageRefs: [] })
   }
-  clearCache(): void { this.cache.clear() }
+  clearCache(): void {
+    this.cache.clear()
+    this.usageCache.clear()
+    this.userImageCache.clear()
+  }
+  allMetadata(): Map<string, Metadata> { return this.metadata.asMap() }
   private trimCache(): void {
     let bytes = [...this.cache.values()].reduce((total, row) => total + row.bytes, 0)
-    while (this.cache.size > 32 || bytes > 32 * 1024 * 1024) {
+    while (this.cache.size > MAX_CACHED_THREADS || bytes > MAX_CACHED_BYTES) {
       const oldest = this.cache.keys().next().value
       if (oldest === undefined) break
       bytes -= this.cache.get(oldest)?.bytes ?? 0
@@ -49,9 +110,16 @@ export class SqliteTranscript {
     }
   }
   private noticeOutsideWrites(): void {
-    const version = Number(this.db.prepare('PRAGMA data_version').get()?.data_version)
+    const version = Number(this.stmtDataVersion.get()?.data_version)
     // Another connection wrote. What it rewrote is unknown, so no older position holds.
-    if (version !== this.dataVersion) { this.cache.clear(); this.rewrites.clear(); this.epoch = randomUUID(); this.dataVersion = version }
+    if (version !== this.dataVersion) {
+      this.cache.clear()
+      this.usageCache.clear()
+      this.userImageCache.clear()
+      this.rewrites.clear()
+      this.epoch = randomUUID()
+      this.dataVersion = version
+    }
   }
   get(chatId: string): ThreadEvent[] {
     this.noticeOutsideWrites()
@@ -61,13 +129,94 @@ export class SqliteTranscript {
       this.cache.set(chatId, held)
       return held.events
     }
-    const rows = this.db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq').all(chatId)
+    const rows = this.stmtGetAll.all(chatId)
     const events = rows.map((row) => JSON.parse(String(row.payload)) as ThreadEvent)
     // UTF-16 plus object overhead is estimated conservatively; large transcripts are not retained.
     const bytes = rows.reduce((total, row) => total + String(row.payload).length * 4, 0)
-    this.cache.set(chatId, { events, bytes })
-    this.trimCache()
+    if (bytes <= MAX_CACHED_BYTES) {
+      this.cache.set(chatId, { events, bytes })
+      this.trimCache()
+    }
     return events
+  }
+  /**
+   * Up to `limit` newest events of a chat, oldest first, plus whether older events exist
+   * and the chat's current rewrite position. Avoids reading and parsing a huge transcript
+   * whole when serving a `newestFirst` snapshot.
+   */
+  newest(chatId: string, limit: number): { events: ThreadEvent[]; more: boolean; sync: EventSync } {
+    this.noticeOutsideWrites()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) {
+      const start = Math.max(0, held.length - limit)
+      return { events: held.slice(start), more: start > 0, sync: this.sync(chatId) }
+    }
+    const rows = this.stmtNewest.all(chatId, limit + 1)
+    const more = rows.length > limit
+    const events = rows.slice(0, limit).reverse().map((row) => JSON.parse(String(row.payload)) as ThreadEvent)
+    return { events, more, sync: this.sync(chatId) }
+  }
+  /** The newest stored event id in this chat, or undefined when empty. */
+  lastEventId(chatId: string): string | undefined {
+    this.noticeOutsideWrites()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) return held.at(-1)?.id
+    const row = this.stmtLastId.get(chatId)
+    return row === undefined ? undefined : String(row.event_id)
+  }
+  /** Cumulative per-agent usage in O(1) from metadata, falling back to a one-time SQL scan for older rows. */
+  usage(chatId: string): Record<string, Usage> {
+    this.noticeOutsideWrites()
+    const metaUsage = this.metadata.get(chatId)?.usage
+    if (metaUsage !== undefined) return metaUsage
+    const cachedUsage = this.usageCache.get(chatId)
+    if (cachedUsage !== undefined) return cachedUsage
+    const perAgent = new Map<string, Usage>()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) {
+      for (const event of held) {
+        if (event.type !== 'agent_message' && event.type !== 'turn_result') continue
+        const total = sumUsage(perAgent.get(event.agentId), event.usage)
+        if (total !== undefined) perAgent.set(event.agentId, total)
+      }
+      const computed = Object.fromEntries(perAgent)
+      setLru(this.usageCache, chatId, computed, MAX_META_FALLBACK_CACHE)
+      return computed
+    }
+    for (const row of this.stmtUsageRows.all(chatId)) {
+      if (typeof row.agent_id !== 'string' || typeof row.usage !== 'string') continue
+      const total = sumUsage(perAgent.get(row.agent_id), JSON.parse(row.usage) as Usage)
+      if (total !== undefined) perAgent.set(row.agent_id, total)
+    }
+    const computed = Object.fromEntries(perAgent)
+    setLru(this.usageCache, chatId, computed, MAX_META_FALLBACK_CACHE)
+    return computed
+  }
+  /** Event id and image count for user messages with images, O(1) from metadata with fallback cache. */
+  userImageRefs(chatId: string): { eventId: string; count: number }[] {
+    this.noticeOutsideWrites()
+    const metaRefs = this.metadata.get(chatId)?.userImageRefs
+    if (metaRefs !== undefined) return metaRefs
+    const cachedRefs = this.userImageCache.get(chatId)
+    if (cachedRefs !== undefined) return cachedRefs
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) {
+      const refs: { eventId: string; count: number }[] = []
+      for (const event of held) {
+        if (event.type === 'user_message' && event.images !== undefined && event.images.length > 0) {
+          refs.push({ eventId: event.id, count: event.images.length })
+        }
+      }
+      setLru(this.userImageCache, chatId, refs, MAX_META_FALLBACK_CACHE)
+      return refs
+    }
+    const refs: { eventId: string; count: number }[] = []
+    for (const row of this.stmtUserImageRows.all(chatId)) {
+      const count = Number(row.count)
+      if (count > 0) refs.push({ eventId: String(row.event_id), count })
+    }
+    setLru(this.userImageCache, chatId, refs, MAX_META_FALLBACK_CACHE)
+    return refs
   }
   /**
    * Up to `limit` events right before `eventId`, oldest first, and whether the chat holds
@@ -83,17 +232,17 @@ export class SqliteTranscript {
       const start = Math.max(0, end - limit)
       return { events: held.slice(start, end), more: start > 0 }
     }
-    const mark = this.db.prepare('SELECT seq FROM events WHERE chat_id = ? AND event_id = ?').get(chatId, eventId)
+    const mark = this.stmtMarkSeq.get(chatId, eventId)
     if (mark === undefined) return undefined
-    const rows = this.db.prepare('SELECT payload FROM events WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?').all(chatId, Number(mark.seq), limit + 1)
+    const rows = this.stmtBefore.all(chatId, Number(mark.seq), limit + 1)
     return { events: rows.slice(0, limit).reverse().map((row) => JSON.parse(String(row.payload)) as ThreadEvent), more: rows.length > limit }
   }
   tail(chatId: string): ThreadEvent[] {
-    const row = this.db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY CAST(substr(event_id, 5) AS INTEGER) DESC LIMIT 1').get(chatId)
+    const row = this.stmtTail.get(chatId)
     return row === undefined ? [] : [JSON.parse(String(row.payload)) as ThreadEvent]
   }
   newestPosition(): TurnSweepMark | undefined {
-    const row = this.db.prepare('SELECT seq, chat_id, event_id FROM events ORDER BY seq DESC LIMIT 1').get()
+    const row = this.stmtNewestPos.get()
     return row === undefined ? undefined : { seq: Number(row.seq), chatId: String(row.chat_id), eventId: String(row.event_id) }
   }
   /**
@@ -102,14 +251,15 @@ export class SqliteTranscript {
    * Event ids restart in every chat, so the chat id tells a reused seq from the marked row.
    */
   chatsAfter(mark: TurnSweepMark): string[] | undefined {
-    const standing = this.db.prepare('SELECT 1 FROM events WHERE seq = ? AND chat_id = ? AND event_id = ?').get(mark.seq, mark.chatId, mark.eventId)
+    const standing = this.stmtStanding.get(mark.seq, mark.chatId, mark.eventId)
     if (standing === undefined) return undefined
-    return this.db.prepare('SELECT DISTINCT chat_id FROM events WHERE seq > ?').all(mark.seq).map((row) => String(row.chat_id))
+    return this.stmtChatsAfter.all(mark.seq).map((row) => String(row.chat_id))
   }
   append(chatId: string, event: ThreadEvent): void {
-    this.db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)').run(chatId, event.id, JSON.stringify(event))
+    const payload = JSON.stringify(event)
+    this.stmtInsert.run(chatId, event.id, payload)
     const cached = this.cache.get(chatId)
-    if (cached !== undefined) { cached.events.push(event); cached.bytes += JSON.stringify(event).length * 4; this.trimCache() }
+    if (cached !== undefined) { cached.events.push(event); cached.bytes += payload.length * 4; this.trimCache() }
     const meta = this.metadata.get(chatId) ?? { preview: null, participants: {} }
     if ('agentId' in event && event.agentId !== undefined) meta.participants[event.agentId] = Math.max(meta.participants[event.agentId] ?? 0, event.ts)
     const line = previewLine(event)
@@ -129,6 +279,21 @@ export class SqliteTranscript {
       delete meta.plan
       meta.confirm = { eventId: event.id, request: event.confirmRequest }
     }
+    if ((event.type === 'agent_message' || event.type === 'turn_result') && event.usage !== undefined) {
+      if (meta.usage !== undefined) {
+        const total = sumUsage(meta.usage[event.agentId], event.usage)
+        if (total !== undefined) meta.usage[event.agentId] = total
+      } else {
+        this.usageCache.delete(chatId)
+      }
+    }
+    if (event.type === 'user_message' && event.images !== undefined && event.images.length > 0) {
+      if (meta.userImageRefs !== undefined) {
+        meta.userImageRefs.push({ eventId: event.id, count: event.images.length })
+      } else {
+        this.userImageCache.delete(chatId)
+      }
+    }
     this.metadata.set(chatId, meta)
     if (event.type === 'outbound_draft_submission') this.outbound.set(JSON.stringify([chatId, event.draftId]), { chatId, event })
     if (event.type !== 'turn_result' && event.type !== 'agent_message') return
@@ -138,8 +303,7 @@ export class SqliteTranscript {
   }
   replace(chatId: string, event: ThreadEvent): void {
     const payload = JSON.stringify(event)
-    const result = this.db.prepare('UPDATE events SET payload = ? WHERE chat_id = ? AND event_id = ?')
-      .run(payload, chatId, event.id)
+    const result = this.stmtReplace.run(payload, chatId, event.id)
     if (result.changes === 0) throw new Error(`unknown event ${event.id}`)
     // Counted before anything can return early. A rewrite that is rolled back stays
     // counted, which only sends that event once more.
@@ -148,6 +312,22 @@ export class SqliteTranscript {
     rewritten.log.push({ rev: rewritten.rev, id: event.id })
     if (rewritten.log.length > REWRITE_LOG) rewritten.log.shift()
     this.rewrites.set(chatId, rewritten)
+    if (event.type === 'agent_message' || event.type === 'turn_result') {
+      this.usageCache.delete(chatId)
+      const meta = this.metadata.get(chatId)
+      if (meta?.usage !== undefined) {
+        delete meta.usage
+        this.metadata.set(chatId, meta)
+      }
+    }
+    if (event.type === 'user_message') {
+      this.userImageCache.delete(chatId)
+      const meta = this.metadata.get(chatId)
+      if (meta?.userImageRefs !== undefined) {
+        delete meta.userImageRefs
+        this.metadata.set(chatId, meta)
+      }
+    }
     const cached = this.cache.get(chatId)
     if (cached === undefined) return
     const index = cached.events.findIndex((held) => held.id === event.id)
@@ -262,6 +442,8 @@ export class SqliteTranscript {
   }
   delete(chatId: string): void {
     this.cache.delete(chatId)
+    this.usageCache.delete(chatId)
+    this.userImageCache.delete(chatId)
     this.db.prepare('DELETE FROM events WHERE chat_id = ?').run(chatId)
     this.db.prepare('DELETE FROM documents WHERE chat_id = ?').run(chatId)
     this.metadata.delete(chatId)

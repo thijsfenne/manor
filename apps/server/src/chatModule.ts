@@ -20,7 +20,7 @@ type ChatMessage = Extract<
 
 type OpeningMessage = NonNullable<Extract<ClientMessage, { type: 'create_chat' }>['openingMessage']>
 
-type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'>
+type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'> & Partial<Pick<Store, 'loadNewestThread' | 'loadChatUsage' | 'loadUserImageRefs'>>
 
 type ChatRuntime = Pick<
   Orchestrator,
@@ -56,6 +56,8 @@ interface ChatModuleOptions {
   memoryTarget?: MemoryTarget
   /** The whole thread behind a snapshot that leaves part of it out. */
   noteThread?: (chatId: string, events: readonly ThreadEvent[]) => void
+  /** Lightweight user-image index for a partial newest-first snapshot. */
+  noteUserImageRefs?: (chatId: string, refs: readonly { eventId: string; count: number }[]) => void
 }
 
 /**
@@ -379,6 +381,50 @@ export class ChatModule {
    */
   private async snapshot(chatId: string, request: { after?: string; count?: number; from?: string; sync?: EventSync; newestFirst?: true } = {}): Promise<ServerMessage> {
     const { after, count, from, sync: since, newestFirst } = request
+    // Fast path: a fresh newest-first open reads only the newest tail window from SQLite
+    // instead of loading and parsing an entire multi-megabyte transcript into server RAM.
+    if (
+      newestFirst === true &&
+      after === undefined &&
+      this.options.store.loadNewestThread !== undefined &&
+      this.options.store.loadChatUsage !== undefined &&
+      (this.options.noteThread === undefined || this.options.noteUserImageRefs !== undefined)
+    ) {
+      const [overrides, chat] = await Promise.all([
+        this.options.orchestrator.overrides(chatId),
+        this.options.store.getChat(chatId),
+      ])
+      const subagent = chat === undefined ? undefined : subagentSummary(chat)
+      for (let limit = 200; ; limit *= 4) {
+        const window = await this.options.store.loadNewestThread(chatId, limit)
+        const { events, more, sync } = window
+        const activeTurn = this.options.orchestrator.activeTurn(chatId)
+        const running = activeTurn === undefined ? -1 : events.findIndex((event) => 'turnId' in event && event.turnId === activeTurn.turnId)
+        if (activeTurn !== undefined && running <= 0 && more) continue
+        const start = stretchStart(events, events.length, NEWEST_BYTES, running < 0 ? events.length : running)
+        if (start === 0 && more) continue
+        const hasOlder = start > 0 || more
+        const usage = more ? await this.options.store.loadChatUsage(chatId) : usageFrom(events)
+        if (hasOlder) {
+          if (this.options.noteUserImageRefs !== undefined && this.options.store.loadUserImageRefs !== undefined) {
+            this.options.noteUserImageRefs(chatId, await this.options.store.loadUserImageRefs(chatId))
+          } else if (!more) {
+            this.options.noteThread?.(chatId, events)
+          }
+        }
+        return {
+          type: 'snapshot',
+          chatId,
+          events: start > 0 ? events.slice(start) : [...events],
+          ...(hasOlder ? { older: true as const } : {}),
+          sync,
+          usage,
+          ...(activeTurn === undefined ? {} : { activeTurn }),
+          ...(Object.keys(overrides).length === 0 ? {} : { overrides }),
+          ...(subagent === undefined ? {} : { subagent }),
+        }
+      }
+    }
     const [{ events, sync, rewritten }, overrides, chat] = await Promise.all([
       this.options.store.loadThread(chatId, since),
       this.options.orchestrator.overrides(chatId),
