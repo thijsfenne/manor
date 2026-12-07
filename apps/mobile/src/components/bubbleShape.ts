@@ -6,7 +6,8 @@ import { bubbleText, radius, spacing } from '@/theme'
 /** A DM bubble's padding, which his bubble, hers and the send flight's copy all use. */
 export const SENT_BUBBLE_PAD = { x: spacing.md + 2, y: spacing.sm + 1 }
 
-const ONE_LINE = bubbleText.lineHeight + SENT_BUBBLE_PAD.y * 2
+/** How tall a bubble of one line is. */
+export const ONE_LINE = bubbleText.lineHeight + SENT_BUBBLE_PAD.y * 2
 
 /** A one-line bubble is a capsule; a taller one takes a softer corner, so it reads as a block. */
 export const bubbleCorner = (height: number) => height > ONE_LINE + 2 ? radius.lg : radius.composer

@@ -152,7 +152,7 @@ export function Turn({
   const faceState = useFaceState(turnFace(turn, waitingOnAgentId !== undefined), endFace(turn), running)
   // A turn the user steered mid-run carries its live text as `live` segments beside their
   // messages, so the loose stream below would draw it a second time. A DM holds a
-  // reply back until it is whole; the typing dots at its foot say she is writing.
+  // reply back until it is whole; the typing dots at its foot say one is coming.
   const inlineUsers = turn.timeline.some((step) => step.kind === 'user')
   const streaming = inlineUsers || bubbleReplies ? [] : streamedMessages(turn.live)
   // A real failure keeps the one note that says why, except in a DM: there a broken turn

@@ -43,7 +43,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ARRIVAL_SPENT_MS, ArrivalRow, FIELD_FLIGHT_MS, SendFlightField, armArrival, claimFlight, disarmArrival, requestFlight, useArrivalMotion, useSlideStyle, type ArrivalMotion, type FieldFlight } from '@/components/ArrivalMotion'
 import { AskCard } from '@/components/AskCard'
 import { SecretCard } from '@/components/SecretCard'
-import { DmTypingDots, ThreadWorkingLabel, dmWorkingAsk } from '@/components/DmWorkingIndicator'
+import { DM_DOTS_ROOM, DmTypingDots, ThreadWorkingLabel, dmWorkingAsk } from '@/components/DmWorkingIndicator'
 import { useFaceState } from '@/lib/useFaceState'
 import { carryPendingKeys } from '@/lib/listKeys'
 import { NO_ARRIVALS, tailArrivals } from '@/lib/arrival'
@@ -771,7 +771,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     const footer = measureNow(footerRef.current)
     const screen = measureNow(screenRef.current)
     if (field === undefined || footer === undefined || screen === undefined) return undefined
-    const slotBottom = footer.y - FEED_END_GAP
+    // The typing dots stand under the sent row, so it rests above their room. A turn
+    // that holds for his answer shows none, and a message sent into it brings none.
+    const dotsRoom = activeTurn === null || dmWork.on ? DM_DOTS_ROOM : 0
+    const slotBottom = footer.y - FEED_END_GAP - dotsRoom
     return {
       dx: field.x + field.width - (screen.x + screen.width - spacing.lg),
       dy: field.y + field.height - slotBottom,
@@ -1543,8 +1546,9 @@ function LiveTranscript({
   const dmWorkOn = working !== undefined && !projectThread
   const dmWorkAsk = working === undefined || projectThread ? undefined : dmWorkingAsk(working)
   useEffect(() => onDmWork({ on: dmWorkOn, asked: dmWorkAsk, status: dmWorkStatus }), [dmWorkOn, dmWorkAsk, dmWorkStatus, onDmWork])
-  // The foot of a DM holds only the typing dots, and only while she writes her reply.
-  const footed = projectThread ? working !== undefined : dmWorkStatus?.writing === true
+  // The foot of a DM holds only the typing dots, from the send until her reply is whole:
+  // a reply is on its way, and the header says what she does for it.
+  const footed = working !== undefined
   // What came in at the end since the last pass, worked out while rendering like the list
   // keys above, so a new row mounts knowing how it arrives. A message, a reply's first
   // words and the typing dots each arm the slide once; a reply growing as it streams does not.
@@ -1711,7 +1715,7 @@ function LiveTranscript({
       ) : null}
       ListFooterComponent={working === undefined ? null : projectThread
         ? <ThreadWorkingLabel status={dmStatus(working, nameOf)} />
-        : footed && working.kind === 'turn' ? <DmTypingDots name={nameOf(working.turn.agentId)} /> : null}
+        : <DmTypingDots name={nameOf(working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : chat?.memberIds[0] ?? 'unknown')} />}
       recycleItems={false}
       ListEmptyComponent={
         thread.hasSnapshot

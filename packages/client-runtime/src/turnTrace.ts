@@ -533,7 +533,7 @@ export interface DmStatus {
   own?: AgentStatus
   /** When her turn started. Before `DM_THINKING_MS` she only thinks; a long turn says so. Absent where no turn runs. */
   startedAt?: number
-  /** She writes her reply: the words say so at once and the typing dots show. */
+  /** She writes her reply: the words say so at once. */
   writing: boolean
   /** She holds for the user's answer. Nothing works, so nothing shimmers. */
   waiting: boolean
@@ -593,7 +593,7 @@ export interface HeldStatus {
 /**
  * The status on screen, given the one wanted now, and how long until the wanted one may
  * take its place (0 when nothing waits). A status stands `DM_STATUS_HOLD_MS` before the
- * next replaces it. Writing does not wait, because the typing dots come with it; the end
+ * next replaces it. Writing does not wait, because it is the shortest part of a turn; the end
  * of a turn does not either, and needs nothing here: its view just goes.
  */
 export function heldStatus(held: HeldStatus, wanted: string, now: number): { held: HeldStatus; wait: number } {

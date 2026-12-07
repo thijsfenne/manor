@@ -519,7 +519,7 @@ describe('the DM working indicator', () => {
     expect(dmWorkingLabel(turn, START + 1_000)).toBe('Thinking…')
     expect(dmWorkingLabel(turn, START + 10_000)).toBe('Reading…')
     expect(dmWorkingLabel(undefined, START)).toBe('Thinking…')
-    // Writing does not wait for the opening thought: the typing dots come with it.
+    // Writing does not wait for the opening thought.
     const writing = { ...turn, live: { ...turn.live!, messages: [{ messageId: 'm1', text: 'Half' }] } }
     expect(dmWorkingLabel(writing, START + 1_000)).toBe('Writing…')
   })

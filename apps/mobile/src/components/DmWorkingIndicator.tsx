@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 
-import { SENT_BUBBLE_PAD } from '@/components/bubbleShape'
+import { ONE_LINE, SENT_BUBBLE_PAD } from '@/components/bubbleShape'
 import { ShimmerText } from '@/components/ShimmerText'
 import { ARRIVAL_SPRING } from '@/lib/arrival'
 import { useDmStatusLabel } from '@/lib/useDmStatusLabel'
@@ -63,6 +63,10 @@ export function ThreadWorkingLabel({ status }: { status: DmStatus }) {
 }
 
 const DOT = 7
+/** The feed's own gap, which the dots keep from the bubble above them. */
+const DOTS_GAP = spacing.xl
+/** The room the typing dots take at the foot of a DM, with the gap above them: a sent row rests above it. */
+export const DM_DOTS_ROOM = ONE_LINE + DOTS_GAP
 const DOT_BEAT_MS = 280
 /** One dot starts this long after the one before it, so the three rise as a wave. */
 const DOT_STAGGER_MS = 140
@@ -87,12 +91,12 @@ const fadeOut = FadeOut.duration(120).reduceMotion(ReduceMotion.Never)
 
 /**
  * The one thing at the foot of a DM while she works: three dots in a reply's own bubble,
- * and only while she writes that reply. What she does before it stands in the header.
- * A reply shows once it is whole, so the dots are all there is to see of the writing.
+ * from the send until her reply is whole. They say a reply is coming; what she does for
+ * it stands in the header.
  */
 export function DmTypingDots({ name }: { name: string }) {
   return (
-    <Animated.View accessibilityLabel={`${name} is writing`} accessible entering={growIn} exiting={fadeOut} style={styles.typing}>
+    <Animated.View accessibilityLabel={`${name} is replying`} accessible entering={growIn} exiting={fadeOut} style={styles.typing}>
       <TypingDot index={0} />
       <TypingDot index={1} />
       <TypingDot index={2} />
@@ -125,11 +129,11 @@ const styles = StyleSheet.create({
   indicator: { minHeight: 32, marginTop: spacing.xl, flexDirection: 'row', alignItems: 'center' },
   label: { flex: 1, minWidth: 0, flexDirection: 'row' },
   text: { color: colors.muted, fontFamily: fonts.sans, fontSize: 16, fontWeight: '500' },
-  // A reply's bubble, as tall as one line of it.
   typing: {
     alignSelf: 'flex-start',
-    marginTop: spacing.xl,
-    height: 25 + 2 * SENT_BUBBLE_PAD.y,
+    marginTop: DOTS_GAP,
+    // As tall as one line of a reply.
+    height: ONE_LINE,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

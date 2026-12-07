@@ -1179,8 +1179,13 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
     broadcast({ type: 'event', chatId, event: message })
   })
   // A message that names a status gets one of the agent's own, as long as a status may be,
-  // in place of the fixed words for the read below.
-  if (/\bstatus\b/i.test(text)) at(600, () => broadcast({ type: 'turn_status', chatId, turnId, agentId, status: { text: 'Comparing flight options', at: Date.now() } }))
+  // in place of the fixed words for the read below. It comes the way a real one does, with
+  // the opening sentence as a bubble of its own, which lands above the typing dots.
+  if (/\bstatus\b/i.test(text)) at(2_000, () => {
+    // Only a DM has dots for it to land above.
+    if (chatId.startsWith('chat-dm-')) record({ id: `${id}-open`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId: `${id}-open-m`, text: 'Ik vergelijk de twee vluchten voor je.' })
+    broadcast({ type: 'turn_status', chatId, turnId, agentId, status: { text: 'Comparing flight options', at: Date.now() } })
+  })
   at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
   at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-read`, outcome: 'success' }))
   // The thread and the Single Session both edit a file, so a changed-files pill would show
