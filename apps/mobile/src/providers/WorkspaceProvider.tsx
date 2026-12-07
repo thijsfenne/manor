@@ -35,6 +35,7 @@ import {
   clearArtifactRequest,
   clearNotice,
   clearRunningTurns,
+  createListedState,
   createWorkspaceStore,
   emptyWorkspace,
   forgetDirs,
@@ -46,7 +47,7 @@ import {
   shouldSettleOpenRun,
   settleChatOverride,
   WORK_RESULT_CONNECTION_LOST,
-  type LiveWorkspace,
+  type ListedState,
   type QuietWorkspace,
   type ThreadState,
   type WorkspaceState,
@@ -212,10 +213,90 @@ export type ProjectEdit = Pick<Project, 'name' | 'icon' | 'color' | 'repoPaths'>
 
 type WorkspaceContextValue = WorkspaceData & WorkspaceActions & { status: ConnectionStatus }
 
+export interface WorkspaceCreated {
+  createdChat: { chatId: string; requestId?: string } | null
+  createdProject: { projectId: string; requestId?: string } | null
+}
+
+type WorkspaceStore = ReturnType<typeof createWorkspaceStore>
+
 const WorkspaceDataContext = createContext<WorkspaceData | null>(null)
-const WorkspaceLiveContext = createContext<LiveWorkspace | null>(null)
+const WorkspaceCreatedContext = createContext<WorkspaceCreated | null>(null)
+const WorkspaceLiveContext = createContext<WorkspaceStore | null>(null)
 const WorkspaceStatusContext = createContext<ConnectionStatus | null>(null)
 const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null)
+
+/** Extracted so React Compiler can compile `WorkspaceProvider` without bailing on try/catch/throw. */
+async function forgetMacRegistration(args: {
+  signingOutRef: { current: boolean }
+  pushTokenRef: { current: string | null }
+  pushRefreshRef: { current: () => void }
+  ackWaiters: { current: Map<string, () => void> }
+  deviceRef: { current: { forget: () => Promise<void> } }
+  send: (message: ClientMessage) => boolean
+}) {
+  args.signingOutRef.current = true
+  try {
+    const token = args.pushTokenRef.current
+    let serverDeleted = false
+    if (token !== null) {
+      const id = requestId('push-unregister')
+      serverDeleted = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), PUSH_ACK_WAIT_MS)
+        args.ackWaiters.current.set(id, () => {
+          clearTimeout(timer)
+          resolve(true)
+        })
+        if (!args.send({ type: 'unregister_push_token', token, requestId: id })) {
+          clearTimeout(timer)
+          resolve(false)
+        }
+      })
+      args.ackWaiters.current.delete(id)
+    }
+    const nativeDeleted = await unregisterForPushNotifications()
+    if (!serverDeleted && !nativeDeleted) {
+      throw new Error('Push registration could not be removed; the connection stays.')
+    }
+    args.pushTokenRef.current = null
+    await args.deviceRef.current.forget()
+  } catch (error) {
+    args.signingOutRef.current = false
+    args.pushRefreshRef.current()
+    throw error
+  }
+}
+
+function createSelectedReader<T>(
+  initialSelect: (workspace: QuietWorkspace) => T,
+  initialEquals: (a: T, b: T) => boolean,
+) {
+  let initialized = false
+  let lastSource: QuietWorkspace | null = null
+  let lastSelect = initialSelect
+  let lastEquals = initialEquals
+  let lastValue!: T
+  return (
+    source: QuietWorkspace,
+    select: (workspace: QuietWorkspace) => T,
+    equals: (a: T, b: T) => boolean,
+  ): T => {
+    if (initialized && lastSource === source && lastSelect === select && lastEquals === equals) return lastValue
+    const next = select(source)
+    if (initialized && equals(lastValue, next)) {
+      lastSource = source
+      lastSelect = select
+      lastEquals = equals
+      return lastValue
+    }
+    initialized = true
+    lastSource = source
+    lastSelect = select
+    lastEquals = equals
+    lastValue = next
+    return next
+  }
+}
 
 const SEARCH_CONNECTION_LOST = 'Not connected. Search again when Manor is back.'
 const requestId = (prefix: string) => `mobile-${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -256,7 +337,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // Outside React: a text frame changes the store, and only its live readers render.
   const [store] = useState(() => createWorkspaceStore(emptyWorkspace))
   const { update: applyWorkspace } = store
-  const workspace = useSyncExternalStore(store.subscribe, store.quiet, store.quiet)
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
   const liveRef = useRef(false)
   const [createdChat, setCreatedChat] = useState<{ chatId: string; requestId?: string } | null>(null)
@@ -286,33 +366,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const connectionKey = device.credential?.deviceId ?? 'dev'
   const { ready: deviceReady, origin } = device
 
-  const framesRef = useRef<FrameQueue<ServerMessage> | null>(null)
-  if (framesRef.current === null) {
-    framesRef.current = createFrameQueue<ServerMessage>(
-      (batch) => {
-        const found: AppNotice[] = []
-        applyWorkspace((current) => foldBatch(current, batch, found))
-        showNotices(found, store.get())
-      },
-      {
-        request: (run) => requestAnimationFrame(run),
-        cancel: (handle) => cancelAnimationFrame(handle),
-      },
-      (message) => (message.type === 'turn_state' && message.state !== 'running')
-        || (message.type === 'event' && message.event.type === 'user_input_request'),
-    )
-  }
-
-  // Opening a chat clears what it had standing in the notice stack.
-  const { openChatId, viewedChatIds } = workspace
-  useEffect(() => {
-    noticeStore.clearChats((chatId) => chatIsViewed({ openChatId, viewedChatIds }, chatId))
-  }, [openChatId, viewedChatIds])
+  const [frames] = useState<FrameQueue<ServerMessage>>(() => createFrameQueue<ServerMessage>(
+    (batch) => {
+      const found: AppNotice[] = []
+      applyWorkspace((current) => foldBatch(current, batch, found))
+      showNotices(found, store.get())
+    },
+    {
+      request: (run) => requestAnimationFrame(run),
+      cancel: (handle) => cancelAnimationFrame(handle),
+    },
+    (message) => (message.type === 'turn_state' && message.state !== 'running')
+      || (message.type === 'event' && message.event.type === 'user_input_request'),
+  ))
 
   const setWorkspace = useCallback((change: (state: WorkspaceState) => WorkspaceState) => {
-    framesRef.current?.flush()
+    frames.flush()
     applyWorkspace(change)
-  }, [applyWorkspace])
+  }, [applyWorkspace, frames])
 
   const send = useCallback((message: ClientMessage) => connectionRef.current?.send(message) === true, [])
   // Built per call: the React Compiler refuses a ref-reading `send` handed to a function during render.
@@ -468,7 +539,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           return
         }
         if (message.type === 'project_created') {
-          framesRef.current?.flush()
+          frames.flush()
           setCreatedProject({
             projectId: message.projectId,
             ...(message.requestId === undefined ? {} : { requestId: message.requestId }),
@@ -485,7 +556,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             setWorkspace((current) => settleChatOverride(current, chatId, settledRequest))
           }
         }
-        framesRef.current?.push(message)
+        frames.push(message)
       },
     })
     connectionRef.current = connection
@@ -515,13 +586,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       unbindConnection()
       saveOnLeave.remove()
       stopWatchingForeground()
-      framesRef.current?.flush()
+      frames.flush()
       workAcceptance.current.cancel()
       dropResultRequests()
       connection.dispose()
       if (connectionRef.current === connection) connectionRef.current = null
     }
-  }, [connected, connectionKey, deviceReady, origin, setWorkspace, store])
+  }, [connected, connectionKey, deviceReady, frames, origin, setWorkspace, store])
 
   useEffect(() => {
     if (!deviceReady || !connected) return
@@ -673,54 +744,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [send],
   )
 
-  const openRun = chatOf(workspace, workspace.openChatId)
-  const openRunBusy = openRun === null
-    ? false
-    : activityOf(workspace, openRun.id).runningTurns.length > 0
-  useEffect(() => {
-    if (openRun === null || !shouldSettleOpenRun(openRun, openRunBusy)) return
-    // Reading a finished run is itself the external event this effect persists;
-    // the optimistic echo stops the green orb before the server snapshot returns.
-    setChatSettled(openRun.id, true)
-  }, [openRun, openRunBusy, setChatSettled])
-
-  // Request changes feedback is only kept for a result that can still change.
-  useEffect(() => {
-    if (status === 'live') forgetClosedWorkChanges(workspace.workHandoffs, workspace.chats)
-  }, [status, workspace.workHandoffs, workspace.chats])
-
-  const forget = useCallback(async () => {
-    signingOutRef.current = true
-    try {
-      const token = pushTokenRef.current
-      let serverDeleted = false
-      if (token !== null) {
-        const id = requestId('push-unregister')
-        serverDeleted = await new Promise<boolean>((resolve) => {
-          const timer = setTimeout(() => resolve(false), PUSH_ACK_WAIT_MS)
-          ackWaiters.current.set(id, () => {
-            clearTimeout(timer)
-            resolve(true)
-          })
-          if (!send({ type: 'unregister_push_token', token, requestId: id })) {
-            clearTimeout(timer)
-            resolve(false)
-          }
-        })
-        ackWaiters.current.delete(id)
-      }
-      const nativeDeleted = await unregisterForPushNotifications()
-      if (!serverDeleted && !nativeDeleted) {
-        throw new Error('Push registration could not be removed; the connection stays.')
-      }
-      pushTokenRef.current = null
-      await deviceRef.current.forget()
-    } catch (error) {
-      signingOutRef.current = false
-      pushRefreshRef.current()
-      throw error
-    }
-  }, [send])
+  const forget = useCallback(() => forgetMacRegistration({
+    signingOutRef,
+    pushTokenRef,
+    pushRefreshRef,
+    ackWaiters,
+    deviceRef,
+    send,
+  }), [send])
 
   const sendMessage = useCallback((chatId: string, text: string, images: ImageAttachment[] = [], staged: StagedFile[] = [], replyTo?: MessageReply, quotes: InlineQuote[] = []) => {
     const normalized = text.trim()
@@ -924,20 +955,74 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, leaveChat, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
   )
 
-  const data = useMemo<WorkspaceData>(
-    () => ({ workspace, createdChat, createdProject }),
-    [createdChat, createdProject, workspace],
+  const created = useMemo<WorkspaceCreated>(
+    () => ({ createdChat, createdProject }),
+    [createdChat, createdProject],
   )
 
   return (
     <WorkspaceActionsContext.Provider value={actions}>
       <WorkspaceStatusContext.Provider value={status}>
         <WorkspaceLiveContext.Provider value={store}>
-          <WorkspaceDataContext.Provider value={data}>{children}</WorkspaceDataContext.Provider>
+          <WorkspaceCreatedContext.Provider value={created}>
+            <WorkspaceDataBridge created={created} setChatSettled={setChatSettled} status={status} store={store}>
+              {children}
+            </WorkspaceDataBridge>
+          </WorkspaceCreatedContext.Provider>
         </WorkspaceLiveContext.Provider>
       </WorkspaceStatusContext.Provider>
     </WorkspaceActionsContext.Provider>
   )
+}
+
+/**
+ * Holds the quiet-store subscription outside `WorkspaceProvider`, so provider hooks and
+ * narrow `useWorkspaceSelector` / `useWorkspaceListed` readers stay unaffected when
+ * unrelated threads update.
+ */
+function WorkspaceDataBridge({
+  store,
+  status,
+  created,
+  setChatSettled,
+  children,
+}: {
+  store: WorkspaceStore
+  status: ConnectionStatus
+  created: WorkspaceCreated
+  setChatSettled: (chatId: string, settled: boolean) => boolean
+  children: ReactNode
+}) {
+  const workspace = useSyncExternalStore(store.subscribe, store.quiet, store.quiet)
+
+  // Opening a chat clears what it had standing in the notice stack.
+  const { openChatId, viewedChatIds } = workspace
+  useEffect(() => {
+    noticeStore.clearChats((chatId) => chatIsViewed({ openChatId, viewedChatIds }, chatId))
+  }, [openChatId, viewedChatIds])
+
+  const openRun = chatOf(workspace, workspace.openChatId)
+  const openRunBusy = openRun === null
+    ? false
+    : activityOf(workspace, openRun.id).runningTurns.length > 0
+  useEffect(() => {
+    if (openRun === null || !shouldSettleOpenRun(openRun, openRunBusy)) return
+    // Reading a finished run is itself the external event this effect persists;
+    // the optimistic echo stops the green orb before the server snapshot returns.
+    setChatSettled(openRun.id, true)
+  }, [openRun, openRunBusy, setChatSettled])
+
+  // Request changes feedback is only kept for a result that can still change.
+  useEffect(() => {
+    if (status === 'live') forgetClosedWorkChanges(workspace.workHandoffs, workspace.chats)
+  }, [status, workspace.workHandoffs, workspace.chats])
+
+  const data = useMemo<WorkspaceData>(
+    () => ({ workspace, createdChat: created.createdChat, createdProject: created.createdProject }),
+    [created.createdChat, created.createdProject, workspace],
+  )
+
+  return <WorkspaceDataContext.Provider value={data}>{children}</WorkspaceDataContext.Provider>
 }
 
 function required<T>(value: T | null, hook: string): T {
@@ -955,8 +1040,56 @@ export function useWorkspaceStatus(): ConnectionStatus {
   return required(useContext(WorkspaceStatusContext), 'useWorkspaceStatus')
 }
 
+/** Recently created chat/project replies; changes only on creation acks. */
+export function useWorkspaceCreated(): WorkspaceCreated {
+  return required(useContext(WorkspaceCreatedContext), 'useWorkspaceCreated')
+}
+
 export function useWorkspaceData(): WorkspaceData {
   return required(useContext(WorkspaceDataContext), 'useWorkspaceData')
+}
+
+/**
+ * Narrow subscription to the quiet workspace. Re-renders only when the selected slice
+ * changes according to `equals` (default `Object.is`), keeping hidden tabs and chrome
+ * idle while a chat receives snapshots, stretches or tool events.
+ */
+export function useWorkspaceSelector<T>(
+  select: (workspace: QuietWorkspace) => T,
+  equals: (a: T, b: T) => boolean = Object.is,
+): T {
+  const live = required(useContext(WorkspaceLiveContext), 'useWorkspaceSelector')
+  const [readSelected] = useState(() => createSelectedReader(select, equals))
+  const read = () => readSelected(live.quiet(), select, equals)
+  return useSyncExternalStore(live.subscribe, read, read)
+}
+
+/**
+ * The phone marks no row as the open chat, so opening one leaves every list as it was. A
+ * streamed text frame keeps the quiet workspace, so it costs one comparison here.
+ */
+function listedReader(store: WorkspaceStore): () => ListedState {
+  const listedOf = createListedState()
+  let source: QuietWorkspace | null = null
+  let listed: ListedState
+  return () => {
+    const quiet = store.quiet()
+    if (quiet !== source) {
+      source = quiet
+      listed = listedOf({ ...quiet, openChatId: null, pendingChatId: null })
+    }
+    return listed
+  }
+}
+
+/**
+ * The slices of the workspace the phone's lists read, the same object until one of them
+ * moves, so the tabs mounted behind an open chat stay idle while threads load or update.
+ */
+export function useWorkspaceListed(): ListedState {
+  const live = required(useContext(WorkspaceLiveContext), 'useWorkspaceListed')
+  const [read] = useState(() => listedReader(live))
+  return useSyncExternalStore(live.subscribe, read, read)
 }
 
 /**

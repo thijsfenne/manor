@@ -9,7 +9,7 @@ import { FileBrowser, ROOT_PLACE, placeBehind, placeTitles, type BrowserPlace } 
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { UsageButton } from '@/components/UsageButton'
 import { useTabReset } from '@/lib/tabNavigation'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
+import { useWorkspaceActions, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { useBenchScreen } from '@/lib/bench'
 
 export default function KnowledgeScreen() {
@@ -22,9 +22,11 @@ export default function KnowledgeScreen() {
  * nobody pays for them until they open this screen.
  */
 function Vault() {
-  const { workspace, status, listVault, readVaultFile } = useWorkspace()
+  const vault = useWorkspaceSelector((workspace) => workspace.vault)
+  const agents = useWorkspaceSelector((workspace) => workspace.agents)
+  const status = useWorkspaceStatus()
+  const { listVault, readVaultFile } = useWorkspaceActions()
   const [place, setPlace] = useState<BrowserPlace>(ROOT_PLACE)
-  const { vault } = workspace
   const live = status === 'live'
   useTabReset('(knowledge)', () => setPlace(ROOT_PLACE))
 
@@ -54,7 +56,7 @@ function Vault() {
       <EmptyState icon={BookOpen01Icon} title="No Knowledge folder on this Mac" body="Check Settings → Memory & knowledge on your Mac." />
   ) : (
     <FileBrowser
-      agents={workspace.agents}
+      agents={agents}
       emptyText="The vault is empty, or Manor is not allowed to read it."
       files={vault.status === 'unknown' ? null : vault.files}
       live={live}

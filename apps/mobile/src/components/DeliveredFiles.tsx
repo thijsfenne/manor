@@ -52,17 +52,16 @@ function DeliveredFileRow({ file, onRead }: { file: DeliveredFile; onRead: (() =
       if (action === 'open') {
         // A cheap probe first: the in-app browser would otherwise show a bare 404 page.
         const probe = await fetch(src, { method: 'HEAD' }).catch(() => undefined)
-        if (probe === undefined) return setError(FILE_UNREACHABLE)
-        if (!probe.ok) return setError(probe.status === 404 ? FILE_GONE : `Manor could not fetch the file (HTTP ${probe.status}).`)
-        await WebBrowser.openBrowserAsync(src)
-        return
+        if (probe === undefined) setError(FILE_UNREACHABLE)
+        else if (!probe.ok) setError(probe.status === 404 ? FILE_GONE : `Manor could not fetch the file (HTTP ${probe.status}).`)
+        else await WebBrowser.openBrowserAsync(src)
+      } else {
+        await saveToShareSheet(src, file.id, file.name)
       }
-      await saveToShareSheet(src, file.id, file.name)
     } catch (failure: unknown) {
       setError(fileFailure(failure))
-    } finally {
-      setBusy(null)
     }
+    setBusy(null)
   }
 
   return (

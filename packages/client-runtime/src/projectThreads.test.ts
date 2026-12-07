@@ -202,6 +202,11 @@ describe('project thread selectors', () => {
     expect(count([handoff('a', { workChatId: 'a', ...result, goalConfirmedAt: 4, goalCompletion: { status: 'complete', operation: 'none', repos: [] } })])).toBe(0)
   })
 
+  it('orders Sessions archived at the same moment by their last activity', () => {
+    const chats = [chat('older', { archivedAt: 100, lastMessageAt: 1 }), chat('newer', { archivedAt: 100, lastMessageAt: 2 })]
+    expect(inbox(workspace([], { chats })).archived.map((row) => row.chat.id)).toEqual(['newer', 'older'])
+  })
+
   it('lists the thread’s archived sessions newest archived first, and restoring returns them to their group', () => {
     const handoffs = ['a', 'b', 'c'].map((id) => handoff(id, { workChatId: id }))
     const chats = [chat('thread'), chat('a', { archivedAt: 100 }), chat('b', { archivedAt: 300 }), chat('c', { archivedAt: 200 }), chat('loose', { archivedAt: 400 })]

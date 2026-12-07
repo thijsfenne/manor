@@ -3,7 +3,7 @@ import { EmptyState } from '@/components/EmptyState'
 import type { AgentConfig } from '@manor/contracts'
 import { chatList, chatListPins, type ChatListRow } from '@manor/client-runtime/state'
 import { Redirect, router, useFocusEffect, useIsFocused } from 'expo-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { AgentStack } from '@/components/AgentStack'
@@ -15,8 +15,7 @@ import { SectionScaffold } from '@/components/SectionScaffold'
 import { UsageButton } from '@/components/UsageButton'
 import { Text } from '@/components/Text'
 import { relativeTime } from '@/lib/time'
-import { useWorkspace, useWorkspaceData } from '@/providers/WorkspaceProvider'
-import { useListed } from '@/lib/listed'
+import { useWorkspaceActions, useWorkspaceCreated, useWorkspaceListed, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { benchMark } from '@/lib/bench'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -34,7 +33,7 @@ export default function DirectScreen() {
 
 /** A phone limited to one agent has no list: it opens her DM and stays there. */
 function DirectOrLimited() {
-  const scope = useWorkspaceData().workspace.deviceScope
+  const scope = useWorkspaceSelector((workspace) => workspace.deviceScope)
   if (scope !== null) return <Redirect href={{ pathname: '/chat/[id]', params: { id: scope.chatId } }} />
   return <SectionScaffold title="Agents" trailing={<UsageButton />}><DirectList /></SectionScaffold>
 }
@@ -45,18 +44,23 @@ function DirectOrLimited() {
  * with no DM yet is still a row; tapping her creates it before navigating.
  */
 function DirectList() {
-  const { workspace, status, openChat, createChat, createdChat, clearCreatedChat } = useWorkspace()
-  // On the slices the list reads, so a streamed reply elsewhere does not rebuild it.
-  const listed = useListed(workspace)
-  const agents = workspace.agents
+  const listed = useWorkspaceListed()
+  const status = useWorkspaceStatus()
+  const { openChat, createChat, clearCreatedChat } = useWorkspaceActions()
+  const { createdChat } = useWorkspaceCreated()
+  const notice = useWorkspaceSelector((workspace) => workspace.notice)
+  const agents = listed.agents
+  const agentById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents])
   const rows = useMemo(() => chatList(listed), [listed])
   // The personas pinned to the top on the Mac, at most two, chief first.
-  const heads = chatListPins(agents).flatMap((agent) => {
+  const heads = useMemo(() => chatListPins(agents).flatMap((agent) => {
     const row = rows.find((candidate) => candidate.kind === 'dm' && candidate.agentId === agent.id)
     return row === undefined ? [] : [{ agent, row }]
-  })
-  const headKeys = new Set(heads.map((head) => head.row.key))
-  const conversationRows = rows.filter((row) => !headKeys.has(row.key) && row.chat?.kind !== 'pair')
+  }), [agents, rows])
+  const conversationRows = useMemo(() => {
+    const headKeys = new Set(heads.map((head) => head.row.key))
+    return rows.filter((row) => !headKeys.has(row.key) && row.chat?.kind !== 'pair')
+  }, [heads, rows])
   const hasRows = conversationRows.length > 0
   useEffect(() => {
     if (hasRows) benchMark('list')
@@ -81,8 +85,8 @@ function DirectList() {
     setConfirmedChatId(createdChat.chatId)
     setPending(null)
   }
-  if (pending !== null && workspace.notice?.requestId === pending) {
-    setError(workspace.notice.text)
+  if (pending !== null && notice?.requestId === pending) {
+    setError(notice.text)
     setPending(null)
   }
   if (pending !== null && status !== 'live') {
@@ -108,7 +112,7 @@ function DirectList() {
     router.push({ pathname: '/chat/[id]', params: { id: confirmedChatId } })
   }, [clearCreatedChat, confirmedChatId, openChat])
 
-  const enter = (row: ChatListRow) => {
+  const enter = useCallback((row: ChatListRow) => {
     if (row.chat !== null) {
       openChat(row.chat.id)
       router.push({ pathname: '/chat/[id]', params: { id: row.chat.id } })
@@ -119,7 +123,7 @@ function DirectList() {
     setError(null)
     if (createChat({ kind: 'dm', agentId: row.agentId }, { text: '', images: [] }, {}, requestId)) setPending(requestId)
     else setError('Manor could not send the request to your Mac.')
-  }
+  }, [createChat, openChat, pending, status])
 
   return (
     <ScrimFlatList
@@ -140,7 +144,7 @@ function DirectList() {
                   compact={heads.length > 1}
                   focused={focused}
                   disabled={pending !== null && row.chat === null}
-                  onPress={() => enter(row)}
+                  onEnter={enter}
                   row={row}
                 />
               ))}
@@ -149,13 +153,13 @@ function DirectList() {
         </View>
       )}
       renderItem={({ item }) => {
-        const agent = item.agentId === null ? undefined : agents.find((candidate) => candidate.id === item.agentId)
+        const agent = item.agentId === null ? undefined : agentById.get(item.agentId)
         return (
           <ConversationRow
             agent={agent}
             disabled={pending !== null && item.chat === null}
             focused={focused}
-            onPress={() => enter(item)}
+            onEnter={enter}
             row={item}
             roster={agents}
           />
@@ -173,14 +177,14 @@ function DirectList() {
 const busy = (row: ChatListRow) => row.running && !row.waiting
 
 /** A persona pinned above the list, usually the chief of staff. */
-function HeadCard({ row, agent, compact, disabled, focused, onPress }: { row: ChatListRow; agent: AgentConfig; compact: boolean; disabled: boolean; focused: boolean; onPress: () => void }) {
+const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused, onEnter }: { row: ChatListRow; agent: AgentConfig; compact: boolean; disabled: boolean; focused: boolean; onEnter: (row: ChatListRow) => void }) {
   const working = focused && busy(row)
   return (
     <Pressable
       accessibilityLabel={`Open conversation with ${agent.name}`}
       accessibilityRole="button"
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => onEnter(row)}
       style={({ pressed }) => [styles.chief, compact && styles.chiefCompact, pressed && styles.chiefPressed, disabled && styles.disabled]}
     >
       {/* The face plays the working loop while her turn runs and blinks at rest. */}
@@ -210,29 +214,29 @@ function HeadCard({ row, agent, compact, disabled, focused, onPress }: { row: Ch
       </View>
     </Pressable>
   )
-}
+})
 
-function ConversationRow({
+const ConversationRow = memo(function ConversationRow({
   row,
   agent,
   roster,
   disabled,
   focused,
-  onPress,
+  onEnter,
 }: {
   row: ChatListRow
   agent: AgentConfig | undefined
   roster: AgentConfig[]
   disabled: boolean
   focused: boolean
-  onPress: () => void
+  onEnter: (row: ChatListRow) => void
 }) {
   const working = focused && busy(row)
   return (
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => onEnter(row)}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && styles.disabled]}
     >
       <View style={styles.face}>
@@ -265,7 +269,7 @@ function ConversationRow({
       <RowMeta row={row} />
     </Pressable>
   )
-}
+})
 
 /** Her role, or the nearest true answer when she has none written down. */
 const roleLabel = (agent: AgentConfig) => agent.role || (agent.isCos ? 'Default agent' : agent.driver)

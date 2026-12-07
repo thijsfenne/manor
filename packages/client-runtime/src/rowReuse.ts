@@ -19,11 +19,12 @@ type Keyed = { key: string }
  * For plain data: primitives, arrays, plain objects, Maps and Sets. Anything else, a
  * Date or a class instance, is equal only to itself, which costs a redraw at worst.
  */
-export function sameStructure(left: unknown, right: unknown, seen: Map<object, object> = new Map()): boolean {
+export function sameStructure(left: unknown, right: unknown, seen?: Map<object, object>): boolean {
   if (Object.is(left, right)) return true
   if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) return false
   // A pair already being compared further up is taken as equal: a cycle cannot differ on its own.
-  if (seen.get(left) === right) return true
+  if (seen === undefined) seen = new Map()
+  else if (seen.get(left) === right) return true
   seen.set(left, right)
   if (Array.isArray(left) || Array.isArray(right)) {
     if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
@@ -43,8 +44,11 @@ export function sameStructure(left: unknown, right: unknown, seen: Map<object, o
   const prototype = Object.getPrototypeOf(left)
   if (prototype !== Object.getPrototypeOf(right) || (prototype !== Object.prototype && prototype !== null)) return false
   const keys = Object.keys(left)
-  if (keys.length !== Object.keys(right).length) return false
-  for (const key of keys) {
+  let rightCount = 0
+  for (const _ in right) rightCount += 1
+  if (keys.length !== rightCount) return false
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!
     if (!Object.hasOwn(right, key)) return false
     if (!sameStructure((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], seen)) return false
   }
@@ -58,21 +62,37 @@ export function sameStructure(left: unknown, right: unknown, seen: Map<object, o
  */
 export function reuseRows<Row extends Keyed>(previous: readonly Row[] | undefined, next: Row[]): Row[] {
   if (previous === undefined || previous.length === 0 || previous === next) return next
+  const minLen = Math.min(previous.length, next.length)
+  let prefix = 0
+  while (prefix < minLen && previous[prefix] === next[prefix]) prefix += 1
+  if (prefix === previous.length && prefix === next.length) return previous as Row[]
+
   const held = new Map<string, Row>()
-  for (const row of previous) held.set(row.key, row)
-  let reused = 0
-  const rows = next.map((row) => {
+  for (let i = prefix; i < previous.length; i += 1) {
+    const row = previous[i]!
+    held.set(row.key, row)
+  }
+  let reused = prefix
+  let sameAsPrevious = prefix === next.length && prefix === previous.length
+  const rows = new Array<Row>(next.length)
+  for (let i = 0; i < prefix; i += 1) rows[i] = previous[i]!
+  if (next.length === previous.length) sameAsPrevious = true
+  for (let i = prefix; i < next.length; i += 1) {
+    const row = next[i]!
     const before = held.get(row.key)
-    if (before === undefined || (before !== row && !sameStructure(before, row))) return row
+    if (before === undefined || (before !== row && !sameStructure(before, row))) {
+      rows[i] = row
+      sameAsPrevious = false
+      continue
+    }
     // One object stands in one place: a list keyed by row must never see it twice.
     held.delete(row.key)
     reused += 1
-    return before
-  })
+    rows[i] = before
+    if (sameAsPrevious && before !== previous[i]) sameAsPrevious = false
+  }
   if (reused === 0) return next
-  return reused === previous.length && rows.length === previous.length && rows.every((row, index) => row === previous[index])
-    ? previous as Row[]
-    : rows
+  return sameAsPrevious ? (previous as Row[]) : rows
 }
 
 /**

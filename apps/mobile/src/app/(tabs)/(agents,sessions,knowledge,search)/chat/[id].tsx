@@ -91,7 +91,7 @@ import { readsLatest, type TranscriptScroll } from '@/lib/readsLatest'
 import { EMPTY_DRAFT, readDraft, writeDraft } from '@/lib/drafts'
 import { glassRise, glassSink } from '@/lib/glassMotion'
 import { useScreenCovered } from '@/lib/useScreenCovered'
-import { useLiveThread, useWorkspace, useWorkspaceData } from '@/providers/WorkspaceProvider'
+import { useLiveThread, useWorkspace, useWorkspaceData, useWorkspaceSelector } from '@/providers/WorkspaceProvider'
 import { benchMark } from '@/lib/bench'
 import { Text } from '@/components/Text'
 import { bubbleText, colors, fonts, radius, spacing, squircle, transcriptMark } from '@/theme'
@@ -106,9 +106,11 @@ export default function ChatScreen() {
   return <ConnectGate><OnlyItsChat chatId={chatId}><ChatContent chatId={chatId} key={chatId} /></OnlyItsChat></ConnectGate>
 }
 
+const EMPTY_CARD_KEYS: ReadonlySet<string> = new Set()
+
 /** A phone limited to one agent never shows another chat, not from a link or a kept route either. */
 function OnlyItsChat({ chatId, children }: { chatId: string; children: ReactNode }) {
-  const scope = useWorkspaceData().workspace.deviceScope
+  const scope = useWorkspaceSelector((workspace) => workspace.deviceScope)
   if (scope !== null && scope.chatId !== chatId) return <Redirect href={{ pathname: '/chat/[id]', params: { id: scope.chatId } }} />
   return children
 }
@@ -328,13 +330,19 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // Without streamed text: the docks, the question card and Stop read structure only.
   const { baseRows, rows, visibleRows } = useTranscriptRows(thread, workspace, chatId, projectThread, sessionLive)
   // Recheck pending Work when its folders change or this client reconnects.
-  const pendingWorkCheckouts = JSON.stringify(rows.flatMap((row) => {
-    if (row.kind !== 'work_handoff' || row.acceptedAt !== null || row.status !== 'Working') return []
-    const project = workspace.projects.find((project) => project.id === row.projectId)
-    return [{ projectId: row.projectId, repoPaths: project?.repoPaths ?? [] }]
-  }))
+  const pendingWorkCheckouts = useMemo(() => {
+    let pending: { projectId: string; repoPaths: string[] }[] | null = null
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i]
+      if (row === undefined || row.kind !== 'work_handoff' || row.acceptedAt !== null || row.status !== 'Working') continue
+      const project = workspace.projects.find((candidate) => candidate.id === row.projectId)
+      if (pending === null) pending = []
+      pending.push({ projectId: row.projectId, repoPaths: project?.repoPaths ?? [] })
+    }
+    return pending === null ? '' : JSON.stringify(pending)
+  }, [rows, workspace.projects])
   useEffect(() => {
-    if (status !== 'live') return
+    if (status !== 'live' || pendingWorkCheckouts === '') return
     const targets: { projectId: string }[] = JSON.parse(pendingWorkCheckouts)
     for (const projectId of new Set(targets.map((target) => target.projectId))) askProjectCheckout(projectId)
   }, [pendingWorkCheckouts, status, askProjectCheckout])
@@ -714,9 +722,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       if (round !== measureRound.current) return
       setCardsOut((current) => current !== null && current.chatId === chatId && sameKeys(current.keys, keys) ? current : { chatId, keys })
     }
+    if (openCardKeys.length === 0) {
+      report(EMPTY_CARD_KEYS)
+      return
+    }
     const state = listRef.current?.getState()
-    if (openCardKeys.length === 0 || state === undefined) {
-      report(new Set())
+    if (state === undefined) {
+      report(EMPTY_CARD_KEYS)
       return
     }
     void Promise.all([
@@ -802,7 +814,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent
     lastScroll.current = { offset: contentOffset.y, viewport: layoutMeasurement.height, content: contentSize.height, insetEnd: contentInset?.bottom ?? 0 }
     showJumpFor(lastScroll.current)
-    measureWorkCards()
+    if (openCardKeys.length > 0) measureWorkCards()
   }
   // Only ever hides: content that grows at the end is followed by the list, whose scroll
   // event judges it, and showing here first would flash the button on every streamed line.

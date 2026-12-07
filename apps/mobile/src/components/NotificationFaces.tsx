@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import type Svg from 'react-native-svg'
 
 import { NOTIFICATION_FACE_SIZE, faceSignature, facesFolder, nextFaceToDraw, portraitBase64, readDrawn, saveFace, type FaceAgent } from '@/lib/notificationFaces'
-import { useWorkspaceData } from '@/providers/WorkspaceProvider'
+import { useWorkspaceSelector } from '@/providers/WorkspaceProvider'
 import { PlatedFace } from './Blobatar'
 
 /**
@@ -12,7 +12,7 @@ import { PlatedFace } from './Blobatar'
  * renders nothing visible; off iOS, or in a build without the app group, it does nothing.
  */
 export function NotificationFaces() {
-  const { agents } = useWorkspaceData().workspace
+  const agents = useWorkspaceSelector((workspace) => workspace.agents)
   const [folder] = useState(facesFolder)
   const [saved, setSaved] = useState(() => (folder === null ? null : readDrawn(folder)))
   // Faces this launch could not draw or write: skipped until the next launch tries them again.

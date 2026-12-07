@@ -31,10 +31,9 @@ export function MergeFixPanel({ result, onOpenSession }: { result: WorkResult; o
       await approveMergeFix(result.handoffId, fix.tip)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'That did not go through. Try again.')
-    } finally {
-      busyRef.current = false
-      setBusy(false)
     }
+    busyRef.current = false
+    setBusy(false)
   }
   const into = result.completion?.mergeInto ?? 'its branch'
   const files = fix.files.length === 1 ? fix.files[0] : `${fix.files.length} files`

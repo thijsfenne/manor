@@ -147,10 +147,9 @@ function ResultRow({ row, result, onReveal, onRequestChanges }: {
       await acceptWorkResult(result.handoffId, result.mergeInto, result.version)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'That did not go through. Try again.')
-    } finally {
-      busyRef.current = false
-      setBusy(false)
     }
+    busyRef.current = false
+    setBusy(false)
   }
 
   const confirmWait = useConfirmWait(result.handoffId, result)

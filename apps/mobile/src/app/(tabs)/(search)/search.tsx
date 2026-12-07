@@ -26,8 +26,7 @@ import { Text } from '@/components/Text'
 import { useTabReset } from '@/lib/tabNavigation'
 import { leaveEventReveal } from '@/lib/threadReveal'
 import { relativeTime } from '@/lib/time'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
-import { useListed } from '@/lib/listed'
+import { useWorkspaceActions, useWorkspaceListed, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 import { useBenchScreen } from '@/lib/bench'
 
@@ -52,7 +51,10 @@ const KIND = {
  * message opens its chat at that message; a note opens in place, and back returns to the results.
  */
 export default function SearchScreen() {
-  const { workspace, status, openChat, readVaultFile, search } = useWorkspace()
+  const listed = useWorkspaceListed()
+  const vault = useWorkspaceSelector((workspace) => workspace.vault)
+  const status = useWorkspaceStatus()
+  const { openChat, readVaultFile, search } = useWorkspaceActions()
   const insets = useSafeAreaInsets()
   const [query, setQuery] = useState('')
   const [answer, setAnswer] = useState<Answer | null>(null)
@@ -64,8 +66,7 @@ export default function SearchScreen() {
   const keyboardUp = useKeyboardState((state) => state.isVisible)
   useBenchScreen('search', true)
 
-  const listed = useListed(workspace)
-  const agents = workspace.agents
+  const agents = listed.agents
   const searching = needle !== ''
   // Every DM, group, project thread and Session, settled and archived ones included, the way the Mac's palette finds them.
   // Built only while there is a query: the tab stays mounted behind the others.
@@ -116,7 +117,7 @@ export default function SearchScreen() {
   const waiting = needle !== '' && live && answer?.query !== needle
   const failed = needle !== '' && answer?.query === needle && answer.failed === true
 
-  const notes = useMemo(() => buildNoteIndex(workspace.vault.files ?? []), [workspace.vault.files])
+  const notes = useMemo(() => (note === null ? buildNoteIndex([]) : buildNoteIndex(vault.files ?? [])), [note, vault.files])
 
   useTabReset('(search)', () => setNote(null))
   // Knowledge reads its notes through the same slot, so coming back rereads this one.
@@ -132,12 +133,12 @@ export default function SearchScreen() {
         <FileBrowser
           agents={agents}
           emptyText=""
-          files={workspace.vault.files ?? []}
+          files={vault.files ?? []}
           live={live}
           onPlace={(place) => setNote(place.file)}
           onRead={readVaultFile}
           place={{ dir: dirname(note), file: note }}
-          preview={workspace.vault.note}
+          preview={vault.note}
           resolveWikilink={(target) => resolveNote(notes, target)}
           truncated={false}
         />

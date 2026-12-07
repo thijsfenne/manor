@@ -19,7 +19,7 @@ import { glassRise, glassSink } from '@/lib/glassMotion'
 import { rubberBand } from '@/lib/rubberBand'
 import { noticeStore, noticeTitleLines } from '@/lib/notices'
 import { useWindowInsets } from '@/lib/windowInsets'
-import { useWorkspaceActions, useWorkspaceData } from '@/providers/WorkspaceProvider'
+import { useWorkspaceActions, useWorkspaceSelector } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing } from '@/theme'
 import { Blobatar } from './Blobatar'
 import { CardButton } from './CardButton'
@@ -78,7 +78,7 @@ export function NoticeStack({ onOpen }: { onOpen: (target: NoticeTarget) => void
 function NoticeCard({ entry, stackTop, onOpen }: { entry: NoticeEntry; stackTop: number; onOpen: (target: NoticeTarget) => void }) {
   const { key, kind, sticky, target, undo } = entry
   const { undoMemoryWrite } = useWorkspaceActions()
-  const face = useWorkspaceData().workspace.agents.find((agent) => agent.id === entry.face)
+  const face = useWorkspaceSelector((workspace) => workspace.agents.find((agent) => agent.id === entry.face))
   // A card under the finger keeps its place; a card let go of gets its full time again.
   const [held, setHeld] = useState(false)
   useEffect(() => {

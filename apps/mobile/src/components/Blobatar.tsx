@@ -8,7 +8,7 @@ import { happy, sad, sleepy, unsure } from '@manor/blobatar/expression'
 import { _parts } from '@manor/blobatar/internal'
 import type { AvatarFinish } from '@manor/contracts'
 import { Image } from 'expo-image'
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import { memo, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { StyleSheet, View, type ColorValue, type ViewStyle } from 'react-native'
 import Animated, {
   Easing,
@@ -118,7 +118,7 @@ type Play = 'loop' | 'dots' | 'home'
  * native side without a worklet per frame, which is what lets a transcript full of
  * faces scroll at speed. Only a face at work costs more; see `WorkFace`.
  */
-export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state }: BlobatarProps) {
+export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state }: BlobatarProps) {
   const still = useReducedMotion()
   const full = animate === true
   const hue = accentHue(color)
@@ -203,7 +203,11 @@ export function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, fi
       {pinned && full ? <ThoughtDots color={workingDot(name, hue, tone)} size={size} /> : null}
     </View>
   )
-}
+})
+
+const MAX_CACHED_FACES = 256
+const faceCache = new Map<string, Face | null>()
+const rigCache = new WeakMap<Face, Rig | null>()
 
 /** A face taken apart: at rest, in a pose of the library, or pinned to the still working gaze. */
 function faceOf({ name, size, tone, hue, shape, finish, pinned = false, pose }: {
@@ -216,7 +220,14 @@ function faceOf({ name, size, tone, hue, shape, finish, pinned = false, pose }: 
   pinned?: boolean
   pose?: keyof typeof POSES | undefined
 }) {
-  return takeApart(
+  const key = `${name}\0${size}\0${tone}\0${hue ?? ''}\0${shape ?? ''}\0${finish}\0${pinned ? 1 : 0}\0${pose ?? ''}`
+  const cached = faceCache.get(key)
+  if (cached !== undefined) {
+    faceCache.delete(key)
+    faceCache.set(key, cached)
+    return cached
+  }
+  const built = takeApart(
     _parts(name, {
       size,
       tone,
@@ -229,13 +240,24 @@ function faceOf({ name, size, tone, hue, shape, finish, pinned = false, pose }: 
     size,
     finish,
   )
+  if (faceCache.size >= MAX_CACHED_FACES) {
+    const oldest = faceCache.keys().next().value
+    if (oldest !== undefined) faceCache.delete(oldest)
+  }
+  faceCache.set(key, built)
+  return built
 }
 
 /** The loop's rig for a face: its shapes in the library's order, and its eyes from left to right. */
 function rigFor(face: Face): Rig | undefined {
+  const cached = rigCache.get(face)
+  if (cached !== undefined) return cached ?? undefined
   const [left, right, more] = [...face.eyes].sort((a, b) => a.cx - b.cx)
-  if (left === undefined || right === undefined || more !== undefined) return undefined
-  return rigOf(face.body.map((part) => (part.kind === 'path' ? part.d : { cx: part.cx, cy: part.cy, r: part.r })), [left.d, right.d], face.silhouette)
+  const rig = left === undefined || right === undefined || more !== undefined
+    ? null
+    : (rigOf(face.body.map((part) => (part.kind === 'path' ? part.d : { cx: part.cx, cy: part.cy, r: part.r })), [left.d, right.d], face.silhouette) ?? null)
+  rigCache.set(face, rig)
+  return rig ?? undefined
 }
 
 /** Match the dots to the colour the library resolved for this face. */
@@ -302,6 +324,10 @@ interface Face {
 
 const EYE = /<g class="mo-eye" style="([^"]*)">(.*?)<\/g>/g
 const PART = /<(path|circle)\s([^>]*)\/>/g
+const ATTR_D = /\bd="([^"]+)"/
+const ATTR_CX = /\bcx="([^"]+)"/
+const ATTR_CY = /\bcy="([^"]+)"/
+const ATTR_R = /\br="([^"]+)"/
 
 /**
  * The animated markup, split at its seams: the body group as paths and circles, and
@@ -320,12 +346,16 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
   const body: BodyPart[] = []
   for (const match of bodyMarkup.matchAll(PART)) {
     const attrs = match[2] ?? ''
-    const attr = (key: string) => new RegExp(`\\b${key}="([^"]+)"`).exec(attrs)?.[1]
     if (match[1] === 'path') {
-      const d = attr('d')
+      const d = ATTR_D.exec(attrs)?.[1]
       if (d !== undefined) body.push({ kind: 'path', d })
     } else {
-      body.push({ kind: 'circle', cx: Number(attr('cx') ?? 0), cy: Number(attr('cy') ?? 0), r: Number(attr('r') ?? 0) })
+      body.push({
+        kind: 'circle',
+        cx: Number(ATTR_CX.exec(attrs)?.[1] ?? 0),
+        cy: Number(ATTR_CY.exec(attrs)?.[1] ?? 0),
+        r: Number(ATTR_R.exec(attrs)?.[1] ?? 0),
+      })
     }
   }
   const eyeFill = /fill="([^"]+)"/.exec(inner.slice(eyesStart, eyesTag))?.[1]

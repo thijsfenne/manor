@@ -7,7 +7,7 @@ import { ConnectGate } from '@/components/ConnectGate'
 import { Drawer } from '@/components/Drawer'
 import { HouseMenu, type HouseSection } from '@/components/HouseMenu'
 import { HouseDrawerContext } from '@/lib/houseDrawer'
-import { useWorkspaceData } from '@/providers/WorkspaceProvider'
+import { useWorkspaceSelector } from '@/providers/WorkspaceProvider'
 import { colors } from '@/theme'
 
 /**
@@ -46,7 +46,7 @@ export default function TabsLayout() {
   const active: HouseSection = ROOMS.has(leaf) ? (leaf as HouseSection) : (TAB_SECTIONS[segments[1] ?? ''] ?? 'direct')
   // Everywhere else the left edge is the native back swipe, so the menu stays put.
   // A phone limited to one agent has her DM only: no tabs and no house menu, whose rooms would all be refused.
-  const limited = useWorkspaceData().workspace.deviceScope !== null
+  const limited = useWorkspaceSelector((workspace) => workspace.deviceScope !== null)
   const swipeOpens = MENU_SCREENS.has(leaf) && !limited
   const drawer = useMemo(() => ({ open: menuOpen, setOpen: setMenuOpen }), [menuOpen])
 

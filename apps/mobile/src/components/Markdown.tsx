@@ -61,7 +61,7 @@ export const Markdown = memo(function Markdown({
   links,
   sent,
   size,
-  sources = sent === undefined,
+  sources,
   bleed = false,
   vaultImages = false,
   selectable = true,
@@ -98,12 +98,13 @@ export const Markdown = memo(function Markdown({
    */
   selectable?: boolean
 }) {
+  const citeSources = sources ?? sent === undefined
   const blocks = parseBlocks(text)
   return (
     <InBubble.Provider value={size === 'bubble'}>
     <SentContext.Provider value={sent}>
       <Selectable.Provider value={selectable && sent?.onLongPress === undefined}>
-        <CitesSources.Provider value={sources}>
+        <CitesSources.Provider value={citeSources}>
           <VaultImages.Provider value={vaultImages}>
             <View style={styles.body}>
               {blocks.map((block, index) => <Block agents={agents} bleed={bleed} block={block} key={index} links={links} size={size} />)}
@@ -143,12 +144,20 @@ interface SentRef {
   number: number
 }
 
+const EMPTY_SENT_REFS: SentRef[] = []
+
 /** The `[Image #n]` and `[Quote #n]` references in `text` that name something the message carries. */
 function sentRefs(text: string, message: SentMessage | undefined): SentRef[] {
-  if (message === undefined) return []
+  if (message === undefined || !text.includes('[')) return EMPTY_SENT_REFS
+  const imageCount = message.imageCount ?? 0
+  const quoteCount = message.quotes?.length ?? 0
+  if (imageCount === 0 && quoteCount === 0) return EMPTY_SENT_REFS
+  const images = imageCount > 0 ? imageRefSpans(text, imageCount) : []
+  const quotes = quoteCount > 0 ? quoteRefSpans(text, quoteCount) : []
+  if (images.length === 0 && quotes.length === 0) return EMPTY_SENT_REFS
   return [
-    ...imageRefSpans(text, message.imageCount ?? 0).map((span): SentRef => ({ ...span, kind: 'image' })),
-    ...quoteRefSpans(text, message.quotes?.length ?? 0).map((span): SentRef => ({ ...span, kind: 'quote' })),
+    ...images.map((span): SentRef => ({ ...span, kind: 'image' })),
+    ...quotes.map((span): SentRef => ({ ...span, kind: 'quote' })),
   ].sort((a, b) => a.start - b.start)
 }
 
@@ -238,6 +247,7 @@ function splitRow(line: string): string[] {
  * its words and under the rows after it. Such a bubble takes its full width instead.
  */
 export function scrollsSideways(text: string): boolean {
+  if (!text.includes('```') && !text.includes('~~~') && !text.includes('|')) return false
   return parseBlocks(text).some((block) => block.kind === 'table' || block.kind === 'code')
 }
 
@@ -514,7 +524,12 @@ function Table({
   // A cell wraps, so the cells of a row sit in different columns at different heights.
   // Each reports the height its own words need, and the tallest sets the row for all of them.
   const measure = (row: number, column: number, height: number) => {
-    ;(natural.current[row] ??= [])[column] = height
+    let rowCols = natural.current[row]
+    if (rowCols === undefined) {
+      rowCols = []
+      natural.current[row] = rowCols
+    }
+    rowCols[column] = height
     const next = Array.from({ length: block.rows.length + 1 }, (_, index) => (natural.current[index] ?? []).reduce((most, each) => Math.max(most, each), 0))
     setRowHeights((now) => (now.length === next.length && next.every((each, index) => Math.abs(each - (now[index] ?? 0)) < 0.5) ? now : next))
   }
@@ -752,6 +767,37 @@ function useLinkStyle(): TextStyle[] {
   return tint === undefined ? [styles.link] : [styles.link, { color: tint.ink }]
 }
 
+/** Every branch of `INLINE` contains at least one of these characters. */
+const INLINE_TRIGGER = /[*_`[~:]/
+
+const agentsByNameCache = new WeakMap<readonly AgentConfig[], Map<string, AgentConfig>>()
+function agentsByName(agents: readonly AgentConfig[]): Map<string, AgentConfig> {
+  let map = agentsByNameCache.get(agents)
+  if (map === undefined) {
+    map = new Map()
+    for (let i = 0; i < agents.length; i += 1) {
+      const agent = agents[i]
+      if (agent !== undefined) map.set(agent.name.toLowerCase(), agent)
+    }
+    agentsByNameCache.set(agents, map)
+  }
+  return map
+}
+
+const skillsByIdCache = new WeakMap<readonly SkillConfig[], Map<string, SkillConfig>>()
+function skillsById(skills: readonly SkillConfig[]): Map<string, SkillConfig> {
+  let map = skillsByIdCache.get(skills)
+  if (map === undefined) {
+    map = new Map()
+    for (let i = 0; i < skills.length; i += 1) {
+      const skill = skills[i]
+      if (skill !== undefined) map.set(skill.id, skill)
+    }
+    skillsByIdCache.set(skills, map)
+  }
+  return map
+}
+
 /** Emphasis, code, links, wikilinks and mentions inside one run of text, nested one level. */
 function Inline({
   text,
@@ -768,13 +814,14 @@ function Inline({
   // page colours sat on the fill at whatever contrast they happened to get.
   const tint = useBubbleTint()
   const message = useContext(SentContext)
+  const cites = useContext(CitesSources)
+  const plainLinks = useContext(PlainLinks) || !cites
+  if (!INLINE_TRIGGER.test(text)) return <Mentions agents={agents} text={text} />
   // Code too long for a pill follows the pills' colours: the tint, blue in his grey bubble.
   const codeStyle = tint !== undefined
     ? [styles.inlineCode, { color: tint.ink, backgroundColor: tint.wash }]
     : message === undefined ? styles.inlineCode : [styles.inlineCode, styles.inlineCodeBlue]
   const linkStyle = tint === undefined ? styles.link : [styles.link, { color: tint.ink }]
-  const cites = useContext(CitesSources)
-  const plainLinks = useContext(PlainLinks) || !cites
   const out: ReactNode[] = []
   let last = 0
   for (const match of text.matchAll(INLINE)) {
@@ -877,9 +924,13 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
   const message = useContext(SentContext)
   const sent = message !== undefined
   const tint = useBubbleTint()
+  const hasAt = text.includes('@')
+  const hasDollar = text.includes('$')
+  const hasBracket = text.includes('[')
+  if (!hasAt && !hasDollar && !hasBracket) return text
   // His `[Image #n]` and `[Quote #n]` references read as pills: an image opens the
   // picture it names, a quote opens the words it holds.
-  const refs = sentRefs(text, message)
+  const refs = hasBracket ? sentRefs(text, message) : EMPTY_SENT_REFS
   if (refs.length > 0) {
     const parts: ReactNode[] = []
     let at = 0
@@ -900,13 +951,15 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
     if (at < text.length) parts.push(<Mentions agents={agents} key={`t${at}`} text={text.slice(at)} />)
     return <Fragment>{parts}</Fragment>
   }
-  const byName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent]))
+  if (!hasAt && !hasDollar) return text
+  const byName = agentsByName(agents)
   const destination = (handle: string) => sent && (handle === 'browser' || handle === 'work')
   const spans: { start: number; handle: string; skill?: SkillConfig }[] = [
-    ...mentionSpans(text).filter((span) => byName.has(span.handle.toLowerCase()) || destination(span.handle.toLowerCase())),
-    ...skillSpans(text, message?.skills ?? []),
-  ].sort((a, b) => a.start - b.start)
+    ...(hasAt ? mentionSpans(text).filter((span) => byName.has(span.handle.toLowerCase()) || destination(span.handle.toLowerCase())) : []),
+    ...(hasDollar ? skillSpans(text, message?.skills ?? []) : []),
+  ]
   if (spans.length === 0) return text
+  if (spans.length > 1) spans.sort((a, b) => a.start - b.start)
   const out: ReactNode[] = []
   let last = 0
   for (const span of spans) {
@@ -937,7 +990,7 @@ const TRAILING_PUNCTUATION = /[.,;:!?)\]}'"]+$/
 /** The `$slug` tokens in `text` that name one of `skills`; any other `$word` stays text. */
 function skillSpans(text: string, skills: readonly SkillConfig[]) {
   if (skills.length === 0 || !text.includes('$')) return []
-  const byId = new Map(skills.map((skill) => [skill.id, skill]))
+  const byId = skillsById(skills)
   return [...text.matchAll(SKILL_TOKEN)].flatMap((match) => {
     const handle = (match[1] ?? '').replace(TRAILING_PUNCTUATION, '')
     const skill = byId.get(handle.toLowerCase())

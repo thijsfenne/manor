@@ -19,8 +19,12 @@ const HOT: Record<string, readonly string[]> = {
   'components/Composer.tsx': ['Composer'],
   'components/ArrivalMotion.tsx': ['ArrivalRow'],
   'components/Turn.tsx': ['Turn'],
+  'components/Markdown.tsx': ['Markdown', 'Table', 'Inline', 'Mentions'],
+  'components/Blobatar.tsx': ['Blobatar'],
+  'components/WorkResultBody.tsx': ['WorkResultBody'],
+  'providers/WorkspaceProvider.tsx': ['WorkspaceProvider', 'WorkspaceDataBridge', 'useWorkspaceSelector', 'useWorkspaceListed'],
   'app/(tabs)/(sessions)/sessions.tsx': ['ProjectInbox'],
-  'app/(tabs)/(agents)/index.tsx': ['DirectList'],
+  'app/(tabs)/(agents)/index.tsx': ['DirectList', 'HeadCard', 'ConversationRow'],
 }
 
 /** What the compiler said about one phone file, with the options Expo's preset gives it. */

@@ -335,20 +335,20 @@ export function WorkResultBody({ result, docked: inDock = false, blocked = false
     if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST ? null : current)
   }, [connected])
 
-  const run = async (action: () => Promise<void>, after?: () => void) => {
+  const run = (action: () => Promise<void>, after?: () => void) => {
     if (busyRef.current) return
     busyRef.current = true
     setBusy(true)
     setError(null)
-    try {
-      await action()
-      after?.()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'That did not go through. Try again.')
-    } finally {
-      busyRef.current = false
-      setBusy(false)
-    }
+    // A chain, not try/finally: the React Compiler skips a component that holds one.
+    void Promise.resolve()
+      .then(action)
+      .then(() => after?.())
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'That did not go through. Try again.'))
+      .then(() => {
+        busyRef.current = false
+        setBusy(false)
+      })
   }
   const text = feedback.trim()
   const files = workResultFiles(result)

@@ -97,9 +97,8 @@ function FilePager({ files, initialId, agents, onClose }: { files: readonly DmFi
       await saveDmFile(file)
     } catch (failure: unknown) {
       setError(fileFailure(failure))
-    } finally {
-      setSaving(false)
     }
+    setSaving(false)
   }
 
   return (
@@ -272,9 +271,8 @@ function FileCard({ file, uri, note }: { file: DmFile; uri: string | undefined; 
       else await saveDmFile(file)
     } catch (failure: unknown) {
       setError(fileFailure(failure))
-    } finally {
-      setBusy(null)
     }
+    setBusy(null)
   }
 
   return (

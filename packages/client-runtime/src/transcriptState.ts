@@ -581,6 +581,8 @@ export const onlyConsulted = (turn: TurnRow): boolean =>
   (turn.memoryChanges ?? []).length === 0 &&
   turn.segments.every((segment) => segment.kind === 'work' || segment.kind === 'edits')
 
+const dmMemoryMarksCache = new WeakMap<readonly Row[], ReadonlyMap<string, MemoryChange[]>>()
+
 /**
  * Where each DM turn's memory writes are reachable: the notepad in the hover icons of a
  * reply bubble, never a row of their own. A turn that wrote memory without a reply of
@@ -590,6 +592,8 @@ export const onlyConsulted = (turn: TurnRow): boolean =>
  * call, 2026-10-07). Keyed by turn row key.
  */
 export function dmMemoryMarks(rows: readonly Row[]): ReadonlyMap<string, MemoryChange[]> {
+  const cached = dmMemoryMarksCache.get(rows)
+  if (cached !== undefined) return cached
   const turns = rows.filter((row): row is TurnRow => row.kind === 'turn')
   const replies = (turn: TurnRow) => turn.tail.some((segment) => segment.kind === 'reply')
   const carried = new Map<string, MemoryChange[]>()
@@ -608,6 +612,7 @@ export function dmMemoryMarks(rows: readonly Row[]): ReadonlyMap<string, MemoryC
     const shown = extra === undefined ? own : [...own, ...extra]
     if (shown.length > 0) marks.set(turn.key, extra === undefined ? turn.memoryChanges! : shown)
   }
+  dmMemoryMarksCache.set(rows, marks)
   return marks
 }
 
@@ -738,6 +743,8 @@ export function relayMarkerAction(phase: RelayEvent['phase'], exchange?: Pick<Re
   return phase === 'sent' ? 'Messaged' : phase === 'received' ? 'Message from' : 'Message failed from'
 }
 
+const relayExchangesCache = new WeakMap<readonly Row[], ReadonlyMap<string, RelayExchange | null>>()
+
 /**
  * Merges each agent's sent and received markers within one exchange into one line. An
  * exchange is a run of relay markers with nothing visible between them; a silent
@@ -746,9 +753,12 @@ export function relayMarkerAction(phase: RelayEvent['phase'], exchange?: Pick<Re
  * the agent's first marker, keyed by event id; its other markers map to null.
  */
 export function relayExchanges(rows: readonly Row[]): ReadonlyMap<string, RelayExchange | null> {
+  const cached = relayExchangesCache.get(rows)
+  if (cached !== undefined) return cached
   const exchanges = new Map<string, RelayExchange | null>()
   let run: RelayEvent[] = []
   const flush = () => {
+    if (run.length === 0) return
     const byPeer = new Map<string, RelayEvent[]>()
     for (const event of run) {
       if (event.phase === 'failed') continue
@@ -773,8 +783,14 @@ export function relayExchanges(rows: readonly Row[]): ReadonlyMap<string, RelayE
     else if (!(row.kind === 'turn' && onlyConsulted(row))) flush()
   }
   flush()
+  relayExchangesCache.set(rows, exchanges)
   return exchanges
 }
+
+const stackedMarkersCache = new WeakMap<readonly Row[], {
+  exchanges: ReadonlyMap<string, RelayExchange | null>
+  result: ReadonlyMap<string, readonly TurnConsultation[]>
+}>()
 
 /**
  * Marks the first row of a stacked group with the facepile and every later row
@@ -788,6 +804,8 @@ export function stackedConsultationMarkers(
   allRows: readonly Row[],
   exchanges: ReadonlyMap<string, RelayExchange | null> = relayExchanges(allRows),
 ): ReadonlyMap<string, readonly TurnConsultation[]> {
+  const cached = stackedMarkersCache.get(allRows)
+  if (cached !== undefined && cached.exchanges === exchanges) return cached.result
   // Hidden exchange markers drop out; a visible exchange line stays a row, so replies around it never stack across it.
   const rows = exchanges.size === 0 ? allRows : allRows.filter((row) => row.kind !== 'event' || exchanges.get(row.event.id) !== null)
   const merged = (event: RelayEvent) => exchanges.has(event.id)
@@ -826,6 +844,7 @@ export function stackedConsultationMarkers(
     flushReceived()
   }
   flushReceived()
+  stackedMarkersCache.set(allRows, { exchanges, result: markers })
   return markers
 }
 
@@ -933,6 +952,8 @@ export interface WorkHandoffRow {
   followUp?: { sessionChatId: string; title: string; sent: boolean }
 }
 
+const threadFeedCache = new WeakMap<readonly Row[], Row[]>()
+
 /**
  * What a project thread shows (2026-10-17): The user's own messages, the thread's replies to
  * the user, and what waits on the user, each on its own; everything else since the user's last message as
@@ -956,6 +977,8 @@ export interface WorkHandoffRow {
  * it for the thread's context and the memory writer.
  */
 export function projectThreadFeed(rows: readonly Row[]): Row[] {
+  const cached = threadFeedCache.get(rows)
+  if (cached !== undefined) return cached
   const answered = new Set(rows.flatMap((row) =>
     row.kind === 'event' && row.event.type === 'system_note' && row.event.sessionAnswer !== undefined ? [row.event.sessionAnswer.requestId] : []))
   const feed: Row[] = []
@@ -1021,6 +1044,7 @@ export function projectThreadFeed(rows: readonly Row[]): Row[] {
     items.push(row)
   }
   close()
+  threadFeedCache.set(rows, feed)
   return feed
 }
 
@@ -3375,12 +3399,20 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   return derived
 }
 
+const idleRowsCache = new WeakMap<readonly ThreadEvent[], { dm?: Row[]; other?: Row[] }>()
+
 /**
  * Adds the small volatile shell to cached durable rows. A stream frame now clones and
  * recalculates only its active turn; all historical row identities stay stable.
  */
 export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
   const dmBeats = chatKind === 'dm'
+  const idle = state.liveTurns.length === 0 && state.pending.length === 0
+  if (idle) {
+    const cached = idleRowsCache.get(state.events)
+    const hit = dmBeats ? cached?.dm : cached?.other
+    if (hit !== undefined) return hit
+  }
   const durable = durableRowsOf(state.events, dmBeats)
   let rows = durable.rows
   const projected = new Map<string, TurnRow>()
@@ -3472,7 +3504,17 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
     }
   }
   const shown = hidden.size === 0 ? rows : rows.filter((_, index) => !hidden.has(index))
-  return chatKind === 'dm' ? foldDmRoutineMarkers(shown) : shown
+  const result = chatKind === 'dm' ? foldDmRoutineMarkers(shown) : shown
+  if (idle) {
+    let entry = idleRowsCache.get(state.events)
+    if (entry === undefined) {
+      entry = {}
+      idleRowsCache.set(state.events, entry)
+    }
+    if (dmBeats) entry.dm = result
+    else entry.other = result
+  }
+  return result
 }
 
 /** One folded copy per cached turn, so a stream delta elsewhere keeps its props stable. */

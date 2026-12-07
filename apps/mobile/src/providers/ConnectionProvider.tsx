@@ -25,6 +25,11 @@ const credentialStore = createCredentialStore({
   removeItem: deleteItemAsync,
 })
 
+/** Starts the keychain read at module load, in parallel with font loading and `bootSnapshotRead`. */
+let initialCredentialRead: Promise<DeviceCredential | null> | null = devServer === null
+  ? credentialStore.load()
+  : null
+
 interface ConnectionContextValue {
   /** False until the saved connection has been read. */
   ready: boolean
@@ -69,7 +74,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (devServer !== null) return
     let active = true
-    void Promise.all([credentialStore.load(), bootSnapshotRead]).then(([saved]) => {
+    // An early miss is read again: the Keychain may have been locked then and open now.
+    const load = (initialCredentialRead ?? Promise.resolve(null)).then((saved) => saved ?? credentialStore.load())
+    initialCredentialRead = null
+    void Promise.all([load, bootSnapshotRead]).then(([saved]) => {
       if (!active) return
       apply(saved)
       setReady(true)

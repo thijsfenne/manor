@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { hostName } from '@/lib/connection'
 import { openTabActions, resetTab } from '@/lib/tabNavigation'
 import { useConnection } from '@/providers/ConnectionProvider'
-import { useWorkspaceActions, useWorkspaceData, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
+import { useWorkspaceActions, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { AiBotHeadLookingIcon, AiBotHeadLookingSolidIcon } from '@/components/customIcons'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
@@ -57,11 +57,11 @@ export function HouseMenu({ active, onClose }: { active: HouseSection; onClose: 
   const insets = useSafeAreaInsets()
   const connection = useConnection()
   const { forget } = useWorkspaceActions()
-  const { workspace } = useWorkspaceData()
+  const showArtifacts = useWorkspaceSelector((workspace) => workspace.artifacts.status !== 'none')
   // As on the Mac's rail, Artifacts exists only where its host does. Still unknown keeps
   // the row, so it does not blink away while the Mac answers. Knowledge is a tab and
   // always stays; without a vault it says so.
-  const items = ITEMS.filter((item) => item.key !== 'artifacts' || workspace.artifacts.status !== 'none')
+  const items = ITEMS.filter((item) => item.key !== 'artifacts' || showArtifacts)
   const status = useWorkspaceStatus()
   const navigation = useNavigationContainerRef()
 

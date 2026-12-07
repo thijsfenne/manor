@@ -137,7 +137,12 @@ function IdentityFields({ agent, live, onSave }: { agent: AgentConfig; live: boo
     setError(null)
     setSent((current) => ({ ...current, [field]: value }))
     // The roster lands before the ack, so either way the field can fall back to it then.
-    const settle = () => setSent(({ [field]: held, ...rest }) => (held === value ? rest : { ...rest, [field]: held }))
+    const settle = () => setSent((current) => {
+      if (current[field] !== value) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
     onSave({ [field]: value }).then(settle, (reason: unknown) => {
       setError(reason instanceof Error ? reason.message : 'Manor could not save this agent.')
       settle()

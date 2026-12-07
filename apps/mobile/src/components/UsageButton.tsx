@@ -25,13 +25,18 @@ import { ProviderMark } from '@/components/ProviderMark'
 import { ScrimScrollView } from '@/components/EdgeScrim'
 import { Sheet } from '@/components/Sheet'
 import { Text } from '@/components/Text'
-import { useWorkspace, useWorkspaceData } from '@/providers/WorkspaceProvider'
+import { useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 const heatColor = (heat: Heat) =>
   heat === 'critical' ? colors.danger : heat === 'warn' ? colors.warning : colors.muted
 
 const capitalised = (provider: string) => `${provider.charAt(0).toUpperCase()}${provider.slice(1)}`
+
+const sameUsageSources = (
+  a: { providerUsage: ProviderUsage[]; providerConnections: readonly unknown[] },
+  b: { providerUsage: ProviderUsage[]; providerConnections: readonly unknown[] },
+) => a.providerUsage === b.providerUsage && a.providerConnections === b.providerConnections
 
 /**
  * The house's subscription headroom in a tab root's header, and the one usage view
@@ -42,10 +47,16 @@ const capitalised = (provider: string) => `${provider.charAt(0).toUpperCase()}${
  */
 export function UsageButton() {
   const [open, setOpen] = useState(false)
-  const { workspace } = useWorkspaceData()
+  const { providerUsage, providerConnections } = useWorkspaceSelector(
+    (workspace) => ({
+      providerUsage: workspace.providerUsage,
+      providerConnections: workspace.providerConnections,
+    }),
+    sameUsageSources,
+  )
   const { rings, more } = useMemo(
-    () => headerRings(workspace.providerUsage, workspace.providerConnections),
-    [workspace.providerUsage, workspace.providerConnections],
+    () => headerRings(providerUsage, providerConnections),
+    [providerUsage, providerConnections],
   )
   const reading = [
     ...rings.map((ring) => `${capitalised(ring.provider)} ${String(ring.left)}% left`),
@@ -132,10 +143,17 @@ function Ring({ ring, overlap }: { ring: UsageRing; overlap: boolean }) {
  * `@manor/client-runtime/usage`, so the phone can never tell the story differently.
  */
 function UsageList() {
-  const { workspace, status } = useWorkspace()
+  const status = useWorkspaceStatus()
+  const { providerUsage, providerConnections } = useWorkspaceSelector(
+    (workspace) => ({
+      providerUsage: workspace.providerUsage,
+      providerConnections: workspace.providerConnections,
+    }),
+    sameUsageSources,
+  )
   const providers = useMemo(
-    () => connectedUsage(workspace.providerUsage, workspace.providerConnections).sort(byCardOrder),
-    [workspace.providerUsage, workspace.providerConnections],
+    () => connectedUsage(providerUsage, providerConnections).sort(byCardOrder),
+    [providerUsage, providerConnections],
   )
   // The reset labels, pace marks and the stale note read the clock, so the clock
   // ticks on state rather than in render. Thirty seconds: the labels are

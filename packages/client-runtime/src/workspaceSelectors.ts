@@ -351,9 +351,10 @@ export const isSettled = (chat: Chat): boolean =>
 export function sitsSettled(state: Pick<ListedState, 'projects' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>, chat: Chat, live = sessionLiveOf(state)) {
   const handoff = handoffIndex(state).byWorkChat.get(chat.id)
   if (handoff === undefined) return isSettled(chat)
-  const status = sessionStatus(handoff, chat, live(chat.id))
-  return status === 'confirmed' || status === 'settled'
+  return isSettledStatus(sessionStatus(handoff, chat, live(chat.id)))
 }
+
+const isSettledStatus = (status: SessionStatus): boolean => status === 'confirmed' || status === 'settled'
 
 /**
  * Whether a settled chat can be put back on the inbox. A project chat always can:
@@ -397,64 +398,82 @@ export const isArchiveExpired = (archivedAt: number, now: number, keepMs = ARCHI
  * row under its routine.
  */
 export function inbox(state: ListedState, options: { hideThreadSessions?: boolean } = {}): Inbox {
-  const rooms = new Map(state.projects.map((project) => [project.id, project]))
+  const rooms = new Map<string, Project>()
+  const threads = new Set<string>()
+  for (let i = 0; i < state.projects.length; i += 1) {
+    const project = state.projects[i]!
+    rooms.set(project.id, project)
+    if (project.threadChatId !== undefined) threads.add(project.threadChatId)
+  }
   // A project thread has its own row above the list (2026-10-10). The sessions it
   // started stay out of the Mac's list, whose project row carries their state.
   // A hidden project's archived thread stays out as well: it is not a Session, and the
   // project comes back through + in Projects. Its Sessions have no project row to carry
   // them, so they are listed here like any other.
-  const threads = threadChatIds(state)
-  const liveThreads = new Set(state.chats.flatMap((chat) => threads.has(chat.id) && chat.archivedAt === null ? [chat.id] : []))
-  const { threadStarted } = handoffIndex(state)
-  const viaThread = (chat: Chat) => {
-    const handoff = threadStarted.get(chat.id)
-    return handoff !== undefined && liveThreads.has(handoff.sourceChatId)
+  const liveThreads = new Set<string>()
+  for (let i = 0; i < state.chats.length; i += 1) {
+    const chat = state.chats[i]!
+    if (chat.archivedAt === null && threads.has(chat.id)) liveThreads.add(chat.id)
   }
+  const { byWorkChat, threadStarted } = handoffIndex(state)
   const live = sessionLiveOf(state)
-  const rows: InboxChat[] = state.chats
+  const selectedId = selectedChatId(state)
+  const hideThread = options.hideThreadSessions === true
+
+  const unsettledItems: { row: InboxChat; at: number }[] = []
+  const settledItems: { row: InboxChat; at: number }[] = []
+  const archivedItems: { row: InboxChat; at: number }[] = []
+
+  for (let i = 0; i < state.chats.length; i += 1) {
+    const chat = state.chats[i]!
     // Runs live under their routine, never here. Notify lights the routine orb;
     // putting the same thread in the inbox was a second row for the same work.
-    .filter((chat) => chat.kind === 'project' && !threads.has(chat.id) &&
-      !(options.hideThreadSessions === true && viaThread(chat)))
-    .sort((a, b) => orderAt(state, b) - orderAt(state, a))
-    .map((chat) => {
-      const activity = activityOf(state, chat.id)
-      // A project chat always names a room, but the directory may not have listed
-      // it yet, so the row still has to render as something.
-      const project = chat.projectId === null ? undefined : rooms.get(chat.projectId)
-      return {
-        chat: withSessionTitle(chat),
-        projectName: project?.name ?? '',
-        projectIcon: project?.icon ?? DEFAULT_PROJECT_ICON,
-        ...(project?.repoIconSrc === undefined ? {} : { projectIconSrc: project.repoIconSrc }),
-        ...projectLettersField(project),
-        projectColor: project?.color ?? DEFAULT_PROJECT_COLOR,
-        ...(isHomeRoom(chat.projectId) ? { noProject: true as const } : {}),
-        selected: selectedChatId(state) === chat.id,
-        ...listedStanding(state, chat, activity, live),
-        ...(viaThread(chat) ? { viaThread: true as const } : {}),
-      }
-    })
+    if (chat.kind !== 'project' || threads.has(chat.id)) continue
+    const threadHandoff = threadStarted.get(chat.id)
+    const isViaThread = threadHandoff !== undefined && liveThreads.has(threadHandoff.sourceChatId)
+    if (hideThread && isViaThread) continue
+
+    const activity = activityOf(state, chat.id)
+    const handoff = byWorkChat.get(chat.id)
+    const session = live(chat.id)
+    const status = handoff === undefined ? 'closed' : sessionStatus(handoff, chat, session)
+    // A Session's marks come from its shared status, so its sidebar card says what its Work
+    // card and overview row say, settled included. A plain chat, or a closed Session no
+    // list shows, keeps the chat's own reading.
+    const marks = status === 'closed'
+      ? { ...standingOf(activity), waiting: session.asking }
+      : overviewMarks(status, activity.unread)
+    const project = chat.projectId === null ? undefined : rooms.get(chat.projectId)
+    const row: InboxChat = {
+      chat: withSessionTitle(chat),
+      projectName: project?.name ?? '',
+      projectIcon: project?.icon ?? DEFAULT_PROJECT_ICON,
+      ...(project?.repoIconSrc === undefined ? {} : { projectIconSrc: project.repoIconSrc }),
+      ...projectLettersField(project),
+      projectColor: project?.color ?? DEFAULT_PROJECT_COLOR,
+      ...(isHomeRoom(chat.projectId) ? { noProject: true as const } : {}),
+      selected: selectedId === chat.id,
+      ...marks,
+      ...(isViaThread ? { viaThread: true as const } : {}),
+    }
+
+    const at = orderAt(state, chat)
+    if (chat.archivedAt !== null) archivedItems.push({ row, at })
+    // `sitsSettled`, on the status already worked out above.
+    else if (handoff === undefined ? isSettled(chat) : isSettledStatus(status)) settledItems.push({ row, at })
+    else unsettledItems.push({ row, at })
+  }
+
+  unsettledItems.sort((a, b) => b.at - a.at)
+  settledItems.sort((a, b) => b.at - a.at)
+  archivedItems.sort((a, b) => (b.row.chat.archivedAt ?? 0) - (a.row.chat.archivedAt ?? 0) || b.at - a.at)
+
   return {
-    unsettled: rows.filter((row) => row.chat.archivedAt === null && !sitsSettled(state, row.chat, live)),
-    settled: rows.filter((row) => row.chat.archivedAt === null && sitsSettled(state, row.chat, live)),
-    archived: rows
-      .filter((row) => row.chat.archivedAt !== null)
-      .sort((a, b) => (b.chat.archivedAt ?? 0) - (a.chat.archivedAt ?? 0)),
+    unsettled: unsettledItems.map((item) => item.row),
+    settled: settledItems.map((item) => item.row),
+    archived: archivedItems.map((item) => item.row),
     archiveKeepMs: state.houseSettings === null ? ARCHIVE_KEEP_MS : daysToMs(state.houseSettings.archiveRetentionDays),
   }
-}
-
-/**
- * A listed project chat's marks. A Session's come from its shared status, so its sidebar
- * card says what its Work card and overview row say, settled included. A plain chat, or
- * a closed Session no list shows, keeps the chat's own reading.
- */
-function listedStanding(state: Pick<ListedState, 'projects' | 'workHandoffs'>, chat: Chat, activity: ChatActivity, live: (chatId: string) => SessionLive) {
-  const handoff = handoffIndex(state).byWorkChat.get(chat.id)
-  const session = live(chat.id)
-  const status = handoff === undefined ? 'closed' : sessionStatus(handoff, chat, session)
-  return status === 'closed' ? { ...standingOf(activity), waiting: session.asking } : overviewMarks(status, activity.unread)
 }
 
 interface HandoffIndex {
@@ -463,6 +482,8 @@ interface HandoffIndex {
   byWorkChat: ReadonlyMap<string, WorkHandoff>
   /** The same chats' handoffs, kept only where a project thread started them (`threadStartedHandoff`). */
   threadStarted: ReadonlyMap<string, WorkHandoff>
+  /** Unaccepted proposals with no workChat yet, grouped by `sourceChatId`. */
+  proposalsBySource: ReadonlyMap<string, readonly WorkHandoff[]>
 }
 
 const handoffIndexes = new WeakMap<readonly WorkHandoff[], HandoffIndex>()
@@ -478,22 +499,29 @@ function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs'>):
   const threadOfProject = new Map(state.projects.flatMap((project) => project.threadChatId === undefined ? [] : [[project.id, project.threadChatId] as const]))
   const byWorkChat = new Map<string, WorkHandoff>()
   const threadStarted = new Map<string, WorkHandoff>()
+  const proposalsBySource = new Map<string, WorkHandoff[]>()
   for (const handoff of state.workHandoffs) {
-    if (handoff.workChatId === null) continue
+    if (handoff.workChatId === null) {
+      if (handoff.supersededById === undefined) {
+        let list = proposalsBySource.get(handoff.sourceChatId)
+        if (list === undefined) {
+          list = []
+          proposalsBySource.set(handoff.sourceChatId, list)
+        }
+        list.push(handoff)
+      }
+      continue
+    }
     if (!byWorkChat.has(handoff.workChatId)) byWorkChat.set(handoff.workChatId, handoff)
     const thread = threadOfProject.get(handoff.projectId)
     if (thread !== undefined && thread === handoff.sourceChatId && !threadStarted.has(handoff.workChatId)) {
       threadStarted.set(handoff.workChatId, handoff)
     }
   }
-  const index = { projects: state.projects, byWorkChat, threadStarted }
+  const index = { projects: state.projects, byWorkChat, threadStarted, proposalsBySource }
   handoffIndexes.set(state.workHandoffs, index)
   return index
 }
-
-/** Every project's curated thread (decided 2026-10-10), a hidden project's archived one included. */
-const threadChatIds = (state: Pick<WorkspaceShape, 'projects'>): Set<string> =>
-  new Set(state.projects.flatMap((project) => project.threadChatId === undefined ? [] : [project.threadChatId]))
 
 /** Whether this chat is a project's curated thread. */
 export const isProjectThread = (state: WorkspaceShape, chatId: string): boolean =>
@@ -599,7 +627,7 @@ export function projectSessionOverview(
   }
   if (!state.projects.some((entry) => entry.threadChatId === threadChatId)) return groups
   const live = sessionLiveOf(state)
-  const { threadStarted } = handoffIndex(state)
+  const { threadStarted, proposalsBySource } = handoffIndex(state)
   const sessions = state.chats.flatMap((chat) => {
     if (chat.kind !== 'project') return []
     const handoff = threadStarted.get(chat.id)
@@ -624,13 +652,17 @@ export function projectSessionOverview(
     return [row]
   })
   // A proposal has no chat yet, so it is found from its handoff; Accept turns it into the session's row.
-  const proposals = state.workHandoffs.flatMap((handoff) => {
-    if (handoff.sourceChatId !== threadChatId || handoff.workChatId !== null || handoff.supersededById !== undefined) return []
-    return sessionStatus(handoff, undefined, live('')) === 'proposed' ? [proposalRow(handoff, handoff.title)] : []
-  })
+  const sourceProposals = proposalsBySource.get(threadChatId) ?? []
+  const proposals: SessionOverviewRow[] = []
+  for (let i = 0; i < sourceProposals.length; i += 1) {
+    const handoff = sourceProposals[i]!
+    if (sessionStatus(handoff, undefined, live('')) === 'proposed') {
+      proposals.push(proposalRow(handoff, handoff.title))
+    }
+  }
   groups.archived.sort((a, b) => (b.chat?.archivedAt ?? 0) - (a.chat?.archivedAt ?? 0))
   for (const row of [...sessions, ...proposals].sort((a, b) => b.at - a.at)) {
-    const group = row.status === 'done' ? 'working' : sessionGroup(row.status)
+    const group = overviewGroup(row.status)
     if (group !== null) groups[group].push(row)
   }
   return groups
@@ -663,6 +695,9 @@ const proposalRow = (handoff: WorkHandoff, title: string): SessionOverviewRow =>
   key: `work:${handoff.id}`, title, chat: null, status: 'proposed',
   line: handoff.summary ?? handoff.task ?? '', at: handoff.createdAt, ...overviewMarks('proposed', false),
 })
+
+/** The overview lists a `done` Session under Working until it is settled (2026-11-28). */
+const overviewGroup = (status: SessionStatus) => status === 'done' ? 'working' : sessionGroup(status)
 
 /**
  * A Session row's Standing marks from its status, so its spinner and Waiting say what
@@ -777,23 +812,86 @@ export function projectsByRecentActivity(state: Pick<WorkspaceShape, 'projects' 
 
 /** The Projects section, in the projects' own order; a thread whose chat is gone or archived is left out. */
 export function projectThreads(state: ListedState): ProjectThreadRow[] {
-  return state.projects.flatMap((project) => {
-    const chat = project.threadChatId === undefined ? null : chatOf(state, project.threadChatId)
-    if (chat === null || chat.archivedAt !== null) return []
+  const { threadStarted, proposalsBySource } = handoffIndex(state)
+  const live = sessionLiveOf(state)
+  const selectedId = selectedChatId(state)
+
+  // Single pass over chats: find thread chats and group thread-started Sessions by their thread.
+  const threadIds = new Set<string>()
+  for (let i = 0; i < state.projects.length; i += 1) {
+    const id = state.projects[i]!.threadChatId
+    if (id !== undefined) threadIds.add(id)
+  }
+  const threadChats = new Map<string, Chat>()
+  const sessionsByThread = new Map<string, { chat: Chat; handoff: WorkHandoff }[]>()
+  for (let i = 0; i < state.chats.length; i += 1) {
+    const chat = state.chats[i]!
+    if (threadIds.has(chat.id) && !threadChats.has(chat.id)) threadChats.set(chat.id, chat)
+    if (chat.kind !== 'project' || chat.archivedAt !== null) continue
+    const handoff = threadStarted.get(chat.id)
+    if (handoff === undefined) continue
+    let list = sessionsByThread.get(handoff.sourceChatId)
+    if (list === undefined) {
+      list = []
+      sessionsByThread.set(handoff.sourceChatId, list)
+    }
+    list.push({ chat, handoff })
+  }
+
+  const rows: ProjectThreadRow[] = []
+  const idleLive = live('')
+  for (let i = 0; i < state.projects.length; i += 1) {
+    const project = state.projects[i]!
+    const chat = project.threadChatId === undefined ? undefined : threadChats.get(project.threadChatId)
+    if (chat === undefined || chat.archivedAt !== null) continue
     const activity = activityOf(state, chat.id)
-    const overview = projectSessionOverview(state, chat.id)
-    const open = [...overview.waiting, ...overview.working].flatMap((row) => row.chat === null ? [] : [row.chat])
-    return [{
+    let running = 0
+    let waiting = activity.awaitingInput.length > 0
+    let lastActivityAt = chat.lastMessageAt
+
+    const sessions = sessionsByThread.get(chat.id)
+    if (sessions !== undefined) {
+      for (let j = 0; j < sessions.length; j += 1) {
+        const entry = sessions[j]!
+        const status = sessionStatus(entry.handoff, entry.chat, live(entry.chat.id))
+        if (status === 'proposed') {
+          waiting = true
+          continue
+        }
+        const group = overviewGroup(status)
+        if (group === 'waiting') {
+          if (needsUser(status)) waiting = true
+          if (entry.chat.lastMessageAt > lastActivityAt) lastActivityAt = entry.chat.lastMessageAt
+        } else if (group === 'working') {
+          if (status === 'working') running += 1
+          if (entry.chat.lastMessageAt > lastActivityAt) lastActivityAt = entry.chat.lastMessageAt
+        }
+      }
+    }
+
+    if (!waiting) {
+      const proposals = proposalsBySource.get(chat.id)
+      if (proposals !== undefined) {
+        for (let j = 0; j < proposals.length; j += 1) {
+          if (sessionStatus(proposals[j]!, undefined, idleLive) === 'proposed') {
+            waiting = true
+            break
+          }
+        }
+      }
+    }
+
+    rows.push({
       project,
       chat,
-      selected: selectedChatId(state) === chat.id,
+      selected: selectedId === chat.id,
       unread: activity.unread,
-      running: overview.working.filter((row) => row.status === 'working').length,
-      // Only what the user can act on: a proposal, question, result to confirm or blocked commit.
-      waiting: activity.awaitingInput.length > 0 || overview.waiting.some((row) => needsUser(row.status)),
-      lastActivityAt: Math.max(chat.lastMessageAt, ...open.map((session) => session.lastMessageAt)),
-    }]
-  })
+      running,
+      waiting,
+      lastActivityAt,
+    })
+  }
+  return rows
 }
 
 /**
@@ -846,17 +944,29 @@ export function chatList(state: ListedState): ChatListRow[] {
   }
 
   // A DM is one persona's, and the server keeps exactly one per persona, so the
-  // first member is the whole key.
+  // first member is the whole key. Collect DMs, groups and pairs in one scan.
   const dms = new Map<string, Chat>()
-  for (const chat of state.chats) {
-    const member = chat.kind === 'dm' ? chat.memberIds[0] : undefined
-    if (member !== undefined) dms.set(member, chat)
+  const groups: Chat[] = []
+  const pairs: Chat[] = []
+  for (let i = 0; i < state.chats.length; i += 1) {
+    const chat = state.chats[i]!
+    if (chat.kind === 'dm') {
+      const member = chat.memberIds[0]
+      if (member !== undefined) dms.set(member, chat)
+    } else if (chat.kind === 'group') {
+      groups.push(chat)
+    } else if (chat.kind === 'pair' && chat.lastMessagePreview !== null) {
+      pairs.push(chat)
+    }
   }
 
   // Session personas work only inside Sessions, so they have no row to message.
-  const rows: ChatListRow[] = state.agents.filter((agent) => agent.placement !== 'session').map((agent) => {
+  const rows: ChatListRow[] = []
+  for (let i = 0; i < state.agents.length; i += 1) {
+    const agent = state.agents[i]!
+    if (agent.placement === 'session') continue
     const chat = dms.get(agent.id) ?? null
-    return {
+    rows.push({
       key: `dm:${agent.id}`,
       kind: 'dm',
       chat,
@@ -870,11 +980,11 @@ export function chatList(state: ListedState): ChatListRow[] {
       ...(chat === null
         ? { selected: false, unread: false, running: false, waiting: false }
         : standing(chat)),
-    }
-  })
+    })
+  }
 
-  for (const chat of state.chats) {
-    if (chat.kind !== 'group') continue
+  for (let i = 0; i < groups.length; i += 1) {
+    const chat = groups[i]!
     rows.push({
       key: `chat:${chat.id}`,
       kind: 'group',
@@ -888,13 +998,11 @@ export function chatList(state: ListedState): ChatListRow[] {
     })
   }
 
-  for (const chat of state.chats) {
+  for (let i = 0; i < pairs.length; i += 1) {
+    const chat = pairs[i]!
     // Pair rows are created before their opening event can be stored. Keep that
     // implementation gap out of the Agents list; a standing channel begins with its first ask.
-    if (chat.kind !== 'pair' || chat.lastMessagePreview === null) continue
-    const names = chat.memberIds.map(
-      (id) => state.agents.find((agent) => agent.id === id)?.name ?? id,
-    )
+    const names = chat.memberIds.map((id) => state.agents.find((agent) => agent.id === id)?.name ?? id)
     rows.push({
       key: `chat:${chat.id}`,
       kind: 'pair',

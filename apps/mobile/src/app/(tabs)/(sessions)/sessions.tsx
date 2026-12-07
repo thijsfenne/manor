@@ -42,8 +42,7 @@ import { UsageButton } from '@/components/UsageButton'
 import { SessionMark } from '@/components/SessionMark'
 import { Text } from '@/components/Text'
 import { relativeTime } from '@/lib/time'
-import { useWorkspace } from '@/providers/WorkspaceProvider'
-import { useListed } from '@/lib/listed'
+import { useWorkspaceActions, useWorkspaceListed, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, glassTints, radius, spacing, squircle, tracking, useScheme } from '@/theme'
 import { useBenchScreen } from '@/lib/bench'
 
@@ -70,7 +69,10 @@ export default function HomeScreen() {
 }
 
 function ProjectInbox() {
-  const { workspace, status, openChat, setChatSettled } = useWorkspace()
+  const listed = useWorkspaceListed()
+  const hasDirectory = useWorkspaceSelector((workspace) => workspace.hasDirectory)
+  const status = useWorkspaceStatus()
+  const { openChat, setChatSettled } = useWorkspaceActions()
   const insets = useSafeAreaInsets()
   const scheme = useScheme()
   const [settledOpen, setSettledOpen] = useState(true)
@@ -78,10 +80,9 @@ function ProjectInbox() {
   // The desktop sidebar's two sections from the same selectors (2026-10-12): Projects,
   // whose rows carry the Sessions their thread started, then Sessions, which leaves
   // those Sessions out. The Search tab still reaches every Session, a thread's included.
-  // Memoized on the slices the lists read, not on `workspace`: a streamed reply gives the
-  // workspace a new identity every frame, and this screen stays mounted under an open chat.
-  const listed = useListed(workspace)
-  const agents = workspace.agents
+  // Subscribed via `useWorkspaceListed` so this screen stays completely idle while
+  // individual threads load, fill or stream behind an open chat.
+  const agents = listed.agents
   const directory = useMemo(() => inbox(listed, { hideThreadSessions: true }), [listed])
   const threads = useMemo(() => projectThreads(listed), [listed])
   const rows = useMemo<InboxRow[]>(() => {
@@ -122,7 +123,7 @@ function ProjectInbox() {
     router.push({ pathname: '/chat/[id]', params: { id: chatId } })
   }
 
-  const empty = workspace.hasDirectory
+  const empty = hasDirectory
     ? { title: 'No Sessions yet', copy: 'Start one with New session below.' }
     : status === 'offline'
       ? { title: 'No connection to your Mac', copy: 'Open Manor on your Mac.' }
