@@ -31,25 +31,32 @@ const real = (file: string): Promise<string | undefined> => realpath(file).catch
 export async function composeStandingContextBundle(target: MemoryTarget, alreadyCarried: readonly string[]): Promise<StandingContextBundle> {
   const root = memoryRoot(target)
   if (root === undefined) return EMPTY
-  const carried = new Set((await Promise.all(alreadyCarried.map(real))).filter((file) => file !== undefined))
+  const longTermFile = path.join(root, LONG_TERM_FILE)
+  const [carriedList, resolvedFiles, longTermRaw] = await Promise.all([
+    Promise.all(alreadyCarried.map(real)),
+    Promise.all(CONTEXT_FILE_NAMES.map(async (name) => {
+      const file = await real(path.join(root, name))
+      if (file === undefined) return undefined
+      const content = (await readFile(file, 'utf8').catch(() => '')).trim()
+      return content.length === 0 ? undefined : { file, content }
+    })),
+    readFile(longTermFile, 'utf8').catch(() => ''),
+  ])
+  const carried = new Set(carriedList.filter((file): file is string => file !== undefined))
   const sources: StandingContextBundle['sources'] = []
   const dropped: string[] = []
   let used = 0
-  for (const name of CONTEXT_FILE_NAMES) {
-    const file = await real(path.join(root, name))
-    if (file === undefined || carried.has(file)) continue
-    const content = (await readFile(file, 'utf8').catch(() => '')).trim()
-    if (content.length === 0) continue
-    if (used + content.length > MAX_STANDING_CONTEXT_CHARS) {
-      dropped.push(file)
+  for (const entry of resolvedFiles) {
+    if (entry === undefined || carried.has(entry.file)) continue
+    if (used + entry.content.length > MAX_STANDING_CONTEXT_CHARS) {
+      dropped.push(entry.file)
       continue
     }
-    used += content.length
-    sources.push({ path: file, content })
+    used += entry.content.length
+    sources.push({ path: entry.file, content: entry.content })
   }
   // Last, because it changes once a day and everything above it rarely does.
-  const longTermFile = path.join(root, LONG_TERM_FILE)
-  const longTerm = (await readFile(longTermFile, 'utf8').catch(() => '')).trim()
+  const longTerm = longTermRaw.trim()
   const facts = longTerm.split('\n').some((line) => line.startsWith('- ')) && used + longTerm.length <= MAX_STANDING_CONTEXT_CHARS
     ? [`${LONG_TERM_HEADING}\n\n--- ${longTermFile} ---\n${longTerm}`]
     : []

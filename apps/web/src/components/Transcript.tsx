@@ -364,6 +364,8 @@ export function Transcript({
   const arrivals = useRef<RowArrivals>({ ready: false, known: new Set() })
   useEffect(() => {
     if (!hasSnapshot) return
+    const current = arrivals.current
+    if (current.ready && current.known.size === rows.length && rows.every((row) => current.known.has(row.key))) return
     arrivals.current = { ready: true, known: new Set(rows.map((row) => row.key)) }
   }, [rows, hasSnapshot])
   const [quoteAction, setQuoteAction] = useState<{ quote: MessageQuote; left: number; top: number } | null>(null)
@@ -470,11 +472,19 @@ export function Transcript({
     const scroller = scrollerRef.current
     const report = onWorkCardsInView
     if (!scroller || report === undefined) return
+    const cards = scroller.querySelectorAll<HTMLElement>('[data-work-card]')
+    if (cards.length === 0) {
+      if (cardsInViewRef.current !== null && cardsInViewRef.current.size === 0) return
+      const empty = new Set<string>()
+      cardsInViewRef.current = empty
+      report(empty)
+      return
+    }
     const box = scroller.getBoundingClientRect()
     const stage = getComputedStyle(scroller)
     const covered = (parseFloat(stage.getPropertyValue('--composer-dock')) || 0) + (parseFloat(stage.getPropertyValue('--work-dock')) || 0)
     const shown = new Set<string>()
-    for (const card of scroller.querySelectorAll<HTMLElement>('[data-work-card]')) {
+    for (const card of cards) {
       // The card's top scroll margin is the header floating over the thread.
       const header = parseFloat(getComputedStyle(card).scrollMarginTop) || 0
       if (workCardInView(card.getBoundingClientRect(), { top: box.top + header, bottom: box.bottom - covered })) shown.add(card.dataset.workCard!)

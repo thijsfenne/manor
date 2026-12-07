@@ -509,6 +509,10 @@ export interface Store {
    * older stretch of a long thread does not read the whole thread.
    */
   loadEventsBefore(chatId: string, before: string, limit: number): Promise<{ events: readonly ThreadEvent[]; more: boolean } | undefined>
+  /** Events strictly after `after`, oldest first; undefined when `after` is not in the chat. */
+  loadEventsAfter(chatId: string, after: string): Promise<readonly ThreadEvent[] | undefined>
+  /** Whether any `user_message` strictly before `before` still carries `dispatchState: 'started'`. */
+  hasStartedUserBefore(chatId: string, before: string): Promise<boolean>
   /**
    * What the boot sweep reads: the chats with an event after the last mark, or every chat
    * (`chatIds` absent) before the first mark or once the marked event is gone. `through` is

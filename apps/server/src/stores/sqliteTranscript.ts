@@ -47,6 +47,8 @@ export class SqliteTranscript {
   private stmtGetAll: StatementSync
   private stmtMarkSeq: StatementSync
   private stmtBefore: StatementSync
+  private stmtAfter: StatementSync
+  private stmtStartedUserBefore: StatementSync
   private stmtNewest: StatementSync
   private stmtLastId: StatementSync
   private stmtUsageRows: StatementSync
@@ -76,6 +78,10 @@ export class SqliteTranscript {
     this.stmtGetAll = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq')
     this.stmtMarkSeq = db.prepare('SELECT seq FROM events WHERE chat_id = ? AND event_id = ?')
     this.stmtBefore = db.prepare('SELECT payload FROM events WHERE chat_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?')
+    this.stmtAfter = db.prepare('SELECT payload FROM events WHERE chat_id = ? AND seq > ? ORDER BY seq')
+    this.stmtStartedUserBefore = db.prepare(`SELECT 1 FROM events WHERE chat_id = ? AND seq < ?
+      AND json_extract(payload, '$.type') = 'user_message'
+      AND json_extract(payload, '$.dispatchState') = 'started' LIMIT 1`)
     this.stmtNewest = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq DESC LIMIT ?')
     this.stmtLastId = db.prepare('SELECT event_id FROM events WHERE chat_id = ? ORDER BY seq DESC LIMIT 1')
     this.stmtUsageRows = db.prepare(`SELECT json_extract(payload, '$.agentId') AS agent_id, json_extract(payload, '$.usage') AS usage
@@ -236,6 +242,41 @@ export class SqliteTranscript {
     if (mark === undefined) return undefined
     const rows = this.stmtBefore.all(chatId, Number(mark.seq), limit + 1)
     return { events: rows.slice(0, limit).reverse().map((row) => JSON.parse(String(row.payload)) as ThreadEvent), more: rows.length > limit }
+  }
+  /**
+   * Every event strictly after `eventId`, oldest first; undefined when the chat does not
+   * hold `eventId`. Reads only the tail on uncached large transcripts.
+   */
+  after(chatId: string, eventId: string): ThreadEvent[] | undefined {
+    this.noticeOutsideWrites()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) {
+      const index = held.findIndex((event) => event.id === eventId)
+      return index === -1 ? undefined : held.slice(index + 1)
+    }
+    const mark = this.stmtMarkSeq.get(chatId, eventId)
+    if (mark === undefined) return undefined
+    return this.stmtAfter.all(chatId, Number(mark.seq)).map((row) => JSON.parse(String(row.payload)) as ThreadEvent)
+  }
+  /**
+   * True when any user message strictly before `eventId` still has `dispatchState: 'started'`,
+   * or when `eventId` is unknown (conservative fallback to a full transcript read).
+   */
+  hasStartedUserBefore(chatId: string, eventId: string): boolean {
+    this.noticeOutsideWrites()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) {
+      const index = held.findIndex((event) => event.id === eventId)
+      if (index === -1) return true
+      for (let i = 0; i < index; i += 1) {
+        const event = held[i]
+        if (event?.type === 'user_message' && event.dispatchState === 'started') return true
+      }
+      return false
+    }
+    const mark = this.stmtMarkSeq.get(chatId, eventId)
+    if (mark === undefined) return true
+    return this.stmtStartedUserBefore.get(chatId, Number(mark.seq)) !== undefined
   }
   tail(chatId: string): ThreadEvent[] {
     const row = this.stmtTail.get(chatId)

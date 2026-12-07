@@ -449,12 +449,15 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         const initialized = await acp.request('initialize', initializeParams())
         input.onStage?.('processInitialized')
         const capabilities = record(initialized['agentCapabilities'])
+        const imagesPromise = record(capabilities['promptCapabilities'])['image'] === true
+          ? imageBlocks(input.imagePaths ?? [])
+          : Promise.resolve<JsonRecord[]>([])
+        void imagesPromise.catch(() => undefined)
         resuming = input.sessionId !== undefined
         const opened = await open(acp, capabilities, mcpServers)
         resuming = false
         input.onStage?.('threadReady')
-        const model = await choose(acp, opened)
-        const images = record(capabilities['promptCapabilities'])['image'] === true ? await imageBlocks(input.imagePaths ?? []) : []
+        const [model, images] = await Promise.all([choose(acp, opened), imagesPromise])
         if (settled || stopped) return
         const prompt = turnCatchUp(images.length === (input.imagePaths?.length ?? 0) ? { ...input, imagePaths: [] } : input, options.agents, context?.contextBlock)
         prompting = true

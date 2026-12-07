@@ -34,19 +34,14 @@ export function resolveAttachments(
 export async function withMcpOAuth(
   attached: readonly AttachedMcpServer[],
 ): Promise<AttachedMcpServer[]> {
-  const next: AttachedMcpServer[] = []
-  for (const item of attached) {
+  return Promise.all(attached.map(async (item) => {
     const url = mcpHttpUrl(item.server)
     const token = url === undefined ? undefined : await accessTokenFor(url)
-    if (token === undefined) {
-      next.push(item)
-      continue
-    }
+    if (token === undefined) return item
     const key = mcpBearerEnvKey(item.server.name)
-    next.push({
+    return {
       ...item,
       runtimeEnv: { ...item.runtimeEnv, [key]: token },
-    })
-  }
-  return next
+    }
+  }))
 }

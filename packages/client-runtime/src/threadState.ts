@@ -127,44 +127,91 @@ function withoutPending(pending: PendingMessage[], text: string): PendingMessage
 }
 
 // Like the durable row projection, this index follows the immutable event array.
-// Live deltas reuse it; an append or snapshot gets a fresh index, and old arrays
-// can be collected without keeping a second persistent copy of thread state.
-const durableIndexCache = new WeakMap<ThreadEvent[], {
-  ended: Set<string>
-  messages: Map<string, Set<string>>
-}>()
+// Live deltas reuse it; single-event appends chain a lightweight immutable overlay
+// (up to MAX_OVERLAY_DEPTH hops before compacting) so every incoming event avoids
+// rescanning a 10,000-event transcript while keeping previous snapshots untouched.
+const MAX_OVERLAY_DEPTH = 64
 
-function durableIndex(events: ThreadEvent[]) {
+type DurableIndex =
+  | {
+      kind: 'base'
+      depth: 0
+      byId: Map<string, number>
+      ended: Set<string>
+      messages: Map<string, Set<string>>
+    }
+  | {
+      kind: 'overlay'
+      depth: number
+      parent: DurableIndex
+      event: ThreadEvent
+      index: number
+    }
+
+const durableIndexCache = new WeakMap<ThreadEvent[], DurableIndex>()
+
+const endsTurn = (event: ThreadEvent): string | undefined => {
+  if (event.type === 'turn_result') return event.turnId
+  if (event.type === 'system_note' && event.turnId !== undefined && event.kind !== 'info') return event.turnId
+  if (event.type === 'agent_message' && event.messageId === undefined) return event.turnId
+  return undefined
+}
+
+function durableIndex(events: ThreadEvent[]): DurableIndex {
   const cached = durableIndexCache.get(events)
   if (cached !== undefined) return cached
+  const byId = new Map<string, number>()
   const ended = new Set<string>()
   const messages = new Map<string, Set<string>>()
-  for (const event of events) {
-    if (event.type === 'turn_result') {
-      ended.add(event.turnId)
-    } else if (event.type === 'system_note' && event.turnId !== undefined && event.kind !== 'info') {
-      ended.add(event.turnId)
-    } else if (event.type === 'agent_message') {
-      // Legacy messages represented an entire completed turn.
-      if (event.messageId === undefined) ended.add(event.turnId)
-      else {
-        let ids = messages.get(event.turnId)
-        if (ids === undefined) {
-          ids = new Set()
-          messages.set(event.turnId, ids)
-        }
-        ids.add(event.messageId)
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i]!
+    byId.set(event.id, i)
+    const endedTurnId = endsTurn(event)
+    if (endedTurnId !== undefined) ended.add(endedTurnId)
+    else if (event.type === 'agent_message' && event.messageId !== undefined) {
+      let ids = messages.get(event.turnId)
+      if (ids === undefined) {
+        ids = new Set()
+        messages.set(event.turnId, ids)
       }
+      ids.add(event.messageId)
     }
   }
-  const index = { ended, messages }
+  const index: DurableIndex = { kind: 'base', depth: 0, byId, ended, messages }
   durableIndexCache.set(events, index)
   return index
 }
 
+function indexEventAppend(previous: ThreadEvent[], next: ThreadEvent[], event: ThreadEvent): void {
+  const prevIndex = durableIndexCache.get(previous)
+  if (prevIndex === undefined || prevIndex.depth >= MAX_OVERLAY_DEPTH) return
+  durableIndexCache.set(next, {
+    kind: 'overlay',
+    depth: prevIndex.depth + 1,
+    parent: prevIndex,
+    event,
+    index: previous.length,
+  })
+}
+
+function eventIndexOf(events: ThreadEvent[], eventId: string): number {
+  let cursor: DurableIndex = durableIndex(events)
+  while (cursor.kind === 'overlay') {
+    if (cursor.event.id === eventId) return cursor.index
+    cursor = cursor.parent
+  }
+  return cursor.byId.get(eventId) ?? -1
+}
+
 /** A completed turn must never grow a streamed bubble again. */
-export const hasDurableResult = (events: ThreadEvent[], turnId: string) =>
-  durableIndex(events).ended.has(turnId)
+export const hasDurableResult = (events: ThreadEvent[], turnId: string): boolean => {
+  let cursor: DurableIndex = durableIndex(events)
+  while (cursor.kind === 'overlay') {
+    if (endsTurn(cursor.event) === turnId) return true
+    cursor = cursor.parent
+  }
+  return cursor.ended.has(turnId)
+}
 
 /**
  * The questions this turn asked that still hold it, from the durable record. What a
@@ -188,8 +235,18 @@ export function answeredAsks(events: ThreadEvent[]): string[] {
   return events.filter((event) => event.type === 'user_input_response').map((event) => event.requestId)
 }
 
-export const hasDurableMessage = (events: ThreadEvent[], turnId: string, messageId: string) =>
-  durableIndex(events).messages.get(turnId)?.has(messageId) === true
+export const hasDurableMessage = (events: ThreadEvent[], turnId: string, messageId: string): boolean => {
+  let cursor: DurableIndex = durableIndex(events)
+  while (cursor.kind === 'overlay') {
+    if (
+      cursor.event.type === 'agent_message' &&
+      cursor.event.turnId === turnId &&
+      cursor.event.messageId === messageId
+    ) return true
+    cursor = cursor.parent
+  }
+  return cursor.messages.get(turnId)?.has(messageId) === true
+}
 
 const EVENT_NUMBER = /^evt_(\d+)$/
 
@@ -211,7 +268,7 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
   switch (msg.type) {
     case 'event': {
       const event = msg.event
-      const existing = state.events.findIndex((known) => known.id === event.id)
+      const existing = eventIndexOf(state.events, event.id)
       if (existing !== -1) {
         const current = state.events[existing]
         // A reaction lands, changes or goes as a patched copy of the message it sits on.
@@ -249,6 +306,7 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
         return { ...state, rewrites: [...(state.rewrites ?? []).filter((known) => known.id !== event.id), event] }
       }
       const events = [...state.events, event]
+      indexEventAppend(state.events, events, event)
       // The durable message is the same message: the optimistic copy goes the moment
       // it lands, matched on text and oldest first, so no send is ever shown twice.
       const pending =

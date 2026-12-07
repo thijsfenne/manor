@@ -116,12 +116,26 @@ async function retrieveFiles(indexes: Candidate[], routing: Candidate[], request
   }))
   const valid: ((typeof links)[number] & { filePath: string })[] = []
   const seen = new Set<string>()
-  for (const row of links) {
+  const realDirCache = new Map<string, Promise<string | undefined>>()
+  const realDirOf = (directory: string) => {
+    let cached = realDirCache.get(directory)
+    if (cached === undefined) {
+      cached = realpath(directory).catch(() => undefined)
+      realDirCache.set(directory, cached)
+    }
+    return cached
+  }
+  const resolvedLinks = await Promise.all(links.map(async (row) => {
     // Containment is checked on resolved paths; the prompt and the trace keep the
     // caller's path, so a `/var` root does not surface as `/private/var`.
     const directory = path.dirname(row.source.filePath)
-    const realDirectory = await realpath(directory).catch(() => undefined)
-    const real = await realpath(path.resolve(directory, row.link)).catch(() => undefined)
+    const [realDirectory, real] = await Promise.all([
+      realDirOf(directory),
+      realpath(path.resolve(directory, row.link)).catch(() => undefined),
+    ])
+    return { row, directory, realDirectory, real }
+  }))
+  for (const { row, directory, realDirectory, real } of resolvedLinks) {
     if (realDirectory === undefined || real === undefined || !real.startsWith(`${realDirectory}${path.sep}`)
       || path.basename(real) === 'MEMORY.md' || archived(path.relative(realDirectory, real))
       || seen.has(real) || excluded.has(real)) continue
@@ -212,19 +226,19 @@ export async function composeStructuredMemoryBundle(
         .map((name) => path.join(structuredRoot, structuredProjectSlug(name), 'MEMORY.md'))),
     ]),
   ])
-  const indexes: Candidate[] = []
-  for (const filePath of candidatePaths) {
+  const loadedIndexes = await Promise.all([...candidatePaths].map(async (filePath): Promise<Candidate | undefined> => {
     // Index symlinks cannot widen an otherwise valid scope; paths stay as the caller
     // spelled them so the prompt and the trace match the configured root.
-    if (await realpath(filePath).catch(() => undefined) !== path.join(rootDirectory, path.relative(structuredRoot, filePath))) continue
+    if (await realpath(filePath).catch(() => undefined) !== path.join(rootDirectory, path.relative(structuredRoot, filePath))) return undefined
     let content = await readIndex(filePath)
-    if (content === undefined) continue
+    if (content === undefined) return undefined
     if (filePath === rootPath && scoped) {
       content = content.split('\n').filter((row) => /^feedback_[^/\\]+\.md$/.test(indexLink(row) ?? '')).join('\n')
-      if (!content) continue
+      if (!content) return undefined
     }
-    indexes.push({ filePath, content, kind: 'index' })
-  }
+    return { filePath, content, kind: 'index' }
+  }))
+  const indexes: Candidate[] = loadedIndexes.filter((entry): entry is Candidate => entry !== undefined)
   // Wide discovery does not dump every candidate index into the answering prompt.
   const candidates = indexes.filter((index) => index.filePath === projectPath || index.filePath === rootPath)
   const files = request === undefined || (slug.length === 0 && !knowledge) ? []

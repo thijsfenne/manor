@@ -510,3 +510,35 @@ describe('steers in a DM', () => {
     expect(turnOf(rows).timeline.map((item) => item.kind)).toEqual(['say', 'user', 'say'])
   })
 })
+
+describe('incremental durable index overlays', () => {
+  it('stays consistent across more than 64 single-event appends, duplicate ids, and old snapshots', () => {
+    let state = { ...emptyThread, events: [first] as ThreadEvent[], hasSnapshot: true }
+    const snapshotBefore = state
+    for (let i = 1; i <= 80; i += 1) {
+      const turnId = `t_${i}`
+      state = reduceThread(state, {
+        type: 'event',
+        chatId: 'c1',
+        event: { id: `m_${i}`, ts: i * 10, type: 'agent_message', turnId, agentId: 'sage', messageId: `msg_${i}`, text: `Body ${i}` },
+      }, i * 10)
+      state = reduceThread(state, {
+        type: 'event',
+        chatId: 'c1',
+        event: { id: `r_${i}`, ts: i * 10 + 1, type: 'turn_result', turnId, agentId: 'sage' },
+      }, i * 10 + 1)
+    }
+    // Duplicate id across the overlay compaction boundary is ignored cleanly.
+    const dup = reduceThread(state, {
+      type: 'event',
+      chatId: 'c1',
+      event: { id: 'm_10', ts: 9999, type: 'agent_message', turnId: 't_10', agentId: 'sage', messageId: 'msg_10', text: 'Dup' },
+    }, 9999)
+    expect(dup).toBe(state)
+    // Late delta for an already completed turn (both before and after compaction) is dropped.
+    expect(reduceThread(state, { type: 'delta', chatId: 'c1', turnId: 't_5', agentId: 'sage', messageId: 'late', text: 'x' }, 10000)).toBe(state)
+    expect(reduceThread(state, { type: 'delta', chatId: 'c1', turnId: 't_80', agentId: 'sage', messageId: 'late', text: 'x' }, 10000)).toBe(state)
+    // Prior immutable snapshot was never mutated by later overlays.
+    expect(reduceThread(snapshotBefore, { type: 'delta', chatId: 'c1', turnId: 't_5', agentId: 'sage', messageId: 'late', text: 'x' }, 10000).liveTurns).toHaveLength(1)
+  })
+})

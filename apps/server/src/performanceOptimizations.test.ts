@@ -10,6 +10,7 @@ import { createDirectoryChannel } from './directoryChannel.js'
 import { ProjectModule } from './projectModule.js'
 import { SearchModule } from './searchModule.js'
 import { createSqliteStore } from './stores/sqliteStore.js'
+import { createTurnContext } from './turnContext.js'
 import { usageFrom } from './turnRunner.js'
 import { openVault } from './vault.js'
 import { cachedCurrentBranch, isGitRoot } from './worktree.js'
@@ -248,5 +249,85 @@ describe('server memory, DB, and latency optimizations', () => {
     const second = JSON.parse(channel.payload(socket, { ...base }))
     expect(second.type).toBe('directory_patch')
     expect(second.chats.changed).toEqual([])
+  })
+
+  it('uses bounded tail queries for sessionIsOverCeiling and resumed catchUpFor on large transcripts', async () => {
+    const dir = makeTempDir('manor-opt-tail-')
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      const [project] = await store.listProjects()
+      const [agent] = await store.loadRoster()
+      const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Large resumed', memberIds: [], mode: 'single' })
+
+      // Append > 250 events so loadNewestThread(200) has `more: true` and exceeds the tail window.
+      let seededThroughEventId = ''
+      for (let i = 0; i < 90; i += 1) {
+        const turnId = `t_${i}`
+        await store.appendEvent(chat.id, { type: 'user_message', text: `Turn ${i}`, mentions: [] })
+        await store.appendEvent(chat.id, { type: 'agent_message', turnId, agentId: agent!.id, messageId: `m_${i}`, text: `Reply ${i}` })
+        const res = await store.appendEvent(chat.id, { type: 'turn_result', turnId, agentId: agent!.id })
+        if (i === 88) seededThroughEventId = res.id
+      }
+      await store.appendEvent(chat.id, { type: 'user_message', text: 'Latest question', mentions: [] })
+
+      store.close()
+      const cold = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: false })
+      try {
+        const loadEventsSpy = vi.spyOn(cold, 'loadEvents')
+        const turnContext = createTurnContext({ store: cold, agents: () => [agent!] })
+        const room = await cold.getChat(chat.id)
+
+        const over = await turnContext.sessionIsOverCeiling(
+          chat.id,
+          room,
+          { sessionId: 'sess_1', driver: agent!.driver, seededThroughEventId },
+          { agentId: agent!.id, driver: agent!.driver, model: agent!.model },
+          true,
+        )
+        expect(over).toBe(false)
+        expect(loadEventsSpy).not.toHaveBeenCalled()
+
+        const prepared = await turnContext.prepareAttempt({
+          chatId: chat.id,
+          agentId: agent!.id,
+          driver: agent!.driver,
+          sessionId: 'sess_1',
+          room,
+          cwd: dir,
+        })
+        expect(prepared.isFullCatchUp).toBe(false)
+        expect(prepared.catchUp).toHaveLength(1)
+        expect(prepared.catchUp[0]?.type === 'user_message' && prepared.catchUp[0].text).toBe('Latest question')
+        expect(loadEventsSpy).not.toHaveBeenCalled()
+
+        // Verify loadEventsAfter returns undefined for an unknown cursor (triggering safe fallback).
+        expect(await cold.loadEventsAfter(chat.id, 'evt_missing')).toBeUndefined()
+      } finally {
+        cold.close()
+      }
+    } finally {
+      try { store.close() } catch { /* already closed */ }
+    }
+  })
+
+  it('keeps the older turn result as the resume cursor when only a legacy message is in the window', async () => {
+    const dir = makeTempDir('manor-opt-cursor-')
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      const [project] = await store.listProjects()
+      const [agent] = await store.loadRoster()
+      const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Long gap', memberIds: [], mode: 'single' })
+      await store.appendEvent(chat.id, { type: 'user_message', text: 'Start', mentions: [] })
+      await store.appendEvent(chat.id, { type: 'turn_result', turnId: 't_0', agentId: agent!.id })
+      for (let i = 0; i < 220; i += 1) await store.appendEvent(chat.id, { type: 'user_message', text: `Line ${i}`, mentions: [] })
+      await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't_sent', agentId: agent!.id, text: 'Sent' })
+      await store.appendEvent(chat.id, { type: 'user_message', text: 'Latest question', mentions: [] })
+      const prepared = await createTurnContext({ store, agents: () => [agent!] }).prepareAttempt({
+        chatId: chat.id, agentId: agent!.id, driver: agent!.driver, sessionId: 'sess_1', room: await store.getChat(chat.id), cwd: dir,
+      })
+      expect(prepared.catchUp).toHaveLength(222)
+    } finally {
+      store.close()
+    }
   })
 })

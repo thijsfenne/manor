@@ -4,6 +4,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { connect } from 'node:net'
 import {
+  accessTokenFor,
   beginMcpOAuth,
   FIGMA_OAUTH_CLIENT_NAME,
   mcpBearerEnvKey,
@@ -45,6 +46,25 @@ describe('mcp oauth token file', () => {
     )
     const stored = await readMcpOAuthTokens('https://mcp.figma.com/mcp', home)
     expect(stored?.accessToken).toBe('tok')
+  })
+
+  it('spends a rotating refresh token once when two connectors share a server', async () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'manor-oauth-'))
+    const resource = 'https://mcp.example.com/mcp'
+    await writeMcpOAuthTokens(
+      { resource, clientId: 'c', clientSecret: 's', tokenEndpoint: 'https://example.com/token', accessToken: 'old', refreshToken: 'ref', expiresAt: 0 },
+      home,
+    )
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({ access_token: 'new', refresh_token: 'ref2', expires_in: 3600 }))
+    try {
+      expect(await Promise.all([accessTokenFor(resource, home), accessTokenFor(resource, home)])).toEqual(['new', 'new'])
+      expect(fetched).toHaveBeenCalledTimes(1)
+      expect(await accessTokenFor(resource, home)).toBe('new')
+      expect(fetched).toHaveBeenCalledTimes(1)
+    } finally {
+      fetched.mockRestore()
+    }
   })
 })
 

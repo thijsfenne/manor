@@ -56,24 +56,31 @@ export function rehypeRevealWords(from: number, count: RevealCount) {
      * gaps as bare text is what lets a line still wrap: every place a line is
      * allowed to end is one of them.
      */
-    const wordsOf = (value: string): HastNode[] =>
-      value
-        .split(/(\s+)/)
-        .filter((piece) => piece.length > 0)
-        .map((piece) => {
-          if (/^\s+$/.test(piece)) return { type: 'text', value: piece }
+    const OLD_CLASS = ['reveal-word']
+    const NEW_CLASS = ['reveal-word', 'reveal-word-new']
+    const wordsOf = (value: string): HastNode[] => {
+      const nodes: HastNode[] = []
+      const token = /(\s+)|(\S+)/g
+      let match: RegExpExecArray | null
+      while ((match = token.exec(value)) !== null) {
+        if (match[1] !== undefined) {
+          nodes.push({ type: 'text', value: match[1] })
+        } else {
           // Every word is wrapped, new or not, so a word crossing the boundary
           // changes one class rather than turning from an element into text. The
           // second class is the only thing that animates.
-          const className = index >= from ? ['reveal-word', 'reveal-word-new'] : ['reveal-word']
+          const className = index >= from ? NEW_CLASS : OLD_CLASS
           index += 1
-          return {
+          nodes.push({
             type: 'element',
             tagName: 'span',
             properties: { className },
-            children: [{ type: 'text', value: piece }],
-          }
-        })
+            children: [{ type: 'text', value: match[2]! }],
+          })
+        }
+      }
+      return nodes
+    }
 
     /**
      * What a subtree costs the index without being wrapped. Skipping a node has to
@@ -83,10 +90,20 @@ export function rehypeRevealWords(from: number, count: RevealCount) {
      * into an element this skips. Silently, the words behind it would each shift
      * down one, land under the boundary, and never settle in.
      */
-    const spanOf = (node: HastNode): number =>
-      node.type === 'text'
-        ? (node as HastText).value.split(/\s+/).filter((piece) => piece.length > 0).length
-        : ((node as HastParent).children ?? []).reduce((total, child) => total + spanOf(child), 0)
+    const countWords = (value: string): number => {
+      let count = 0
+      const word = /\S+/g
+      while (word.exec(value) !== null) count += 1
+      return count
+    }
+    const spanOf = (node: HastNode): number => {
+      if (node.type === 'text') return countWords((node as HastText).value)
+      const children = (node as HastParent).children
+      if (children === undefined) return 0
+      let total = 0
+      for (let i = 0; i < children.length; i += 1) total += spanOf(children[i]!)
+      return total
+    }
 
     const splitInto = (node: HastNode) => {
       if (node.type === 'text') return

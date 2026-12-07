@@ -93,7 +93,22 @@ export async function writeMcpOAuthTokens(tokens: McpOAuthTokens, home?: string)
   chmodSync(file, 0o600)
 }
 
-export async function accessTokenFor(resource: string, home?: string): Promise<string | undefined> {
+/**
+ * One lookup per token file at a time. A rotated refresh token works once, so a second
+ * caller must not read the old one while the first is still replacing it.
+ */
+const lookups = new Map<string, Promise<string | undefined>>()
+
+export function accessTokenFor(resource: string, home?: string): Promise<string | undefined> {
+  const file = tokenPath(resource, home)
+  const running = lookups.get(file)
+  if (running !== undefined) return running
+  const lookup = lookUpAccessToken(resource, home).finally(() => lookups.delete(file))
+  lookups.set(file, lookup)
+  return lookup
+}
+
+async function lookUpAccessToken(resource: string, home?: string): Promise<string | undefined> {
   const stored = await readMcpOAuthTokens(resource, home)
   if (stored === undefined) return undefined
   if (stored.expiresAt > Date.now() + 30_000) return stored.accessToken

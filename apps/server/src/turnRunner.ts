@@ -103,7 +103,7 @@ import {
   type TurnOutcome,
   type TurnStream,
 } from './turnStream.js'
-import { wantsLiveCompact, type TurnContext } from './turnContext.js'
+import { hasContextBoundary, wantsLiveCompact, type TurnContext } from './turnContext.js'
 import { headroomNote } from './providerUsage.js'
 import {
   awaitSessionCompact,
@@ -1154,9 +1154,17 @@ export class TurnRunner {
     const threadTurn = threadPaths !== undefined && project?.threadChatId === chatId
     const structuredMemoryPromise = !aside && (single || agent.memoryScope || room?.projectId != null)
       ? (async () => {
+          const loadRecentEvents = async (): Promise<readonly ThreadEvent[]> => {
+            if (room?.projectId == null) return []
+            const newest = await this.options.store.loadNewestThread(chatId, 200)
+            // The request below reads at most six messages up to the last one the user sent.
+            const enough = !newest.more || (!hasContextBoundary(newest.events) &&
+              newest.events.filter((event) => event.type === 'user_message' && event.dispatchState !== 'pending').length >= 6)
+            return enough ? newest.events : this.options.store.loadEvents(chatId)
+          }
           const [projects, events] = await Promise.all([
             projectsPromise,
-            room?.projectId == null ? Promise.resolve([]) : this.options.store.loadEvents(chatId),
+            loadRecentEvents(),
           ])
           const messages = contextEvents(events).filter((event) =>
             event.type === 'agent_message' || (event.type === 'user_message' && event.dispatchState !== 'pending'))
@@ -1420,23 +1428,41 @@ export class TurnRunner {
     // the user's own standing instructions: personal context and a memory-loop rule, tens
     // of thousands of characters of it, in a turn whose whole promise is that it is
     // cheap and knows only the conversation it was shown.
-    const folderInstructions = aside
-      ? { text: '', sources: [] }
-      : await composeProjectMemoryBundle(room?.projectId == null ? [] : repoPaths)
-    // The user's standing files lead, for a persona with memory on, unless the folder
-    // instructions already carried them. Both travel as one block of instructions.
-    const standingContext = !aside && agent.memoryScope && this.options.memoryTarget !== undefined
-      ? await composeStandingContextBundle(this.options.memoryTarget, folderInstructions.sources.map((source) => source.path))
-      : { text: '', sources: [] }
-    const projectMemory = {
-      text: [standingContext.text, folderInstructions.text].filter((block) => block.length > 0).join('\n\n'),
-      sources: [...standingContext.sources, ...folderInstructions.sources],
-    }
-    const structuredMemory = await structuredMemoryPromise
     const notesTracked = !aside && !single && agent.memoryScope
-    const agentNotes = notesTracked
-      ? await composeAgentNotesBundle(this.options.memoryTarget, agent.id)
-      : { text: '', sources: [] }
+    const [
+      projectMemory,
+      structuredMemory,
+      agentNotes,
+      preferencesText,
+      notesText,
+      threadSessionsText,
+    ] = await Promise.all([
+      aside
+        ? Promise.resolve({ text: '', sources: [] as { path: string; content: string }[] })
+        : composeProjectMemoryBundle(room?.projectId == null ? [] : repoPaths).then(async (folderInstructions) => {
+            // The user's standing files lead, for a persona with memory on, unless the folder
+            // instructions already carried them. Both travel as one block of instructions.
+            const standingContext = agent.memoryScope && this.options.memoryTarget !== undefined
+              ? await composeStandingContextBundle(this.options.memoryTarget, folderInstructions.sources.map((source) => source.path))
+              : { text: '', sources: [] }
+            return {
+              text: [standingContext.text, folderInstructions.text].filter((block) => block.length > 0).join('\n\n'),
+              sources: [...standingContext.sources, ...folderInstructions.sources],
+            }
+          }),
+      structuredMemoryPromise,
+      notesTracked
+        ? composeAgentNotesBundle(this.options.memoryTarget, agent.id)
+        : Promise.resolve({ text: '', sources: [] as { path: string; content: string }[] }),
+      threadPaths === undefined ? Promise.resolve('') : readThreadFile(threadPaths.preferences),
+      threadTurn && project !== undefined && threadPaths !== undefined
+        ? Promise.all([readThreadFile(threadPaths.notes), this.options.store.loadNoteAges(project.id)])
+            .then(([raw, ages]) => hydrateNotes(threadFileBody(raw), ages, Date.now()))
+        : Promise.resolve(''),
+      threadTurn && project !== undefined && threadPaths !== undefined
+        ? threadSessions(this.options.store, chatId).then(threadSessionsBlock)
+        : Promise.resolve(''),
+    ])
     // The notes as this turn found them, so a file-tool change it makes gets its chat line with View.
     // Undefined where the persona keeps no notes or the file cannot be read.
     const notesPath = notesTracked ? agentNotesPath(this.options.memoryTarget, agent.id) : undefined
@@ -1447,10 +1473,6 @@ export class TurnRunner {
       this.notesTurns.set(agent.id, turns.add(state))
     }
     const notesBefore = notesPath === undefined ? undefined : await readNotesFile(notesPath)
-    const preferencesText = threadPaths === undefined ? '' : await readThreadFile(threadPaths.preferences)
-    const notesText = threadTurn && project !== undefined
-      ? hydrateNotes(threadFileBody(await readThreadFile(threadPaths.notes)), await this.options.store.loadNoteAges(project.id), Date.now())
-      : ''
     // What changes between turns travels in the turn's message rather than the prompt,
     // each block only when it changed for that provider session (`resumedContext`), so
     // the prompt prefix and the provider's cache survive a notes write or a wake.
@@ -1461,7 +1483,7 @@ export class TurnRunner {
         ? [
             { key: 'notes' as const, text: `[Manor] Current notes.md for ${project.name}, from ${threadPaths.notes}:\n${notesContext(notesText) || '(no notes yet)'}` },
             // Every thread turn, so a wake does not withdraw it; only the user's turn can act on it.
-            { key: 'sessions' as const, text: threadSessionsBlock(await threadSessions(this.options.store, chatId)) },
+            { key: 'sessions' as const, text: threadSessionsText },
           ]
         : []),
     ]
@@ -1846,8 +1868,8 @@ export class TurnRunner {
         steeringCatchUpOverride === undefined && !recoveringProvider && !nudgeOnly && !workRetry && answering === undefined
       // Rebuilt per attempt because a fresh retry must receive the canonical thread
       // and side context from the top. Images are materialised only for the visible cut.
-      const prepared =
-        await this.turnContext.prepareAttempt({
+      const [prepared, routes, worktreeBranch] = await Promise.all([
+        this.turnContext.prepareAttempt({
           chatId,
           agentId: agent.id,
           driver: runningOn,
@@ -1871,7 +1893,11 @@ export class TurnRunner {
             : workRetry
               ? { catchUpOverride: [workHandoffNudge(state.userAnswer !== undefined)] }
               : {}),
-        })
+        }),
+        // Read per attempt from the Session's own checkout, so verify skills added mid-Session count at once.
+        proofRouteOffer === undefined ? Promise.resolve<string[]>([]) : screenshotRoutes(repoPaths),
+        mapping.length === 0 ? Promise.resolve<string | null>(null) : liveWorktreeBranch(mapping),
+      ])
       let { catchUp } = prepared
       const { catchUpSummary, isFullCatchUp, imagePaths, side } = prepared
       const seedCursor = catchUp.at(-1)?.id ?? catchUpSummary?.throughEventId
@@ -1973,8 +1999,7 @@ export class TurnRunner {
       }
       // Read per attempt, so a retry after a long wait still sees the current window.
       const headroom = proposesWork && !nudgeOnly ? headroomNote(this.options.providerUsage?.() ?? [], Date.now()) : ''
-      // Read per attempt from the Session's own checkout, so verify skills added mid-Session count at once.
-      const proofRoute = proofRouteOffer === undefined ? '' : proofRouteBlock(await screenshotRoutes(repoPaths), proofRouteOffer)
+      const proofRoute = proofRouteOffer === undefined ? '' : proofRouteBlock(routes, proofRouteOffer)
       const contextBlock = [
         side.block,
         browserContext,
@@ -2013,7 +2038,7 @@ export class TurnRunner {
             : {
                 repoAccess: {
                   mode: 'worktree' as const,
-                  branch: await liveWorktreeBranch(mapping),
+                  branch: worktreeBranch,
                   sources: mapping.map((row) => ({
                     sourcePath: row.sourcePath,
                     worktreePath: row.worktreePath,

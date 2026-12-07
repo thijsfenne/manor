@@ -1594,7 +1594,7 @@ export function projectWorkHandoffs(
     if (anchor.get(handoff.id)?.id !== row.event.id) continue
     projected.push(cachedWorkHandoffRow(handoff, row.event, chats, projects, agents, handoffs, checkoutStatus, live))
   }
-  const shown = changed ? projected : [...rows]
+  const shown = changed ? projected : rows as Row[]
   return chatId === undefined ? shown : withConfirmCards(shown, handoffs.filter((handoff) => handoff.workChatId === chatId))
 }
 
@@ -1651,16 +1651,32 @@ function cachedWorkHandoffRow(
 
 /** Confirm's commit request reads as its steps, following the turn that answers it. */
 function withConfirmCards(rows: Row[], handoffs: readonly WorkHandoff[]): Row[] {
-  const requests = rows.map((row) => row.kind === 'event' && row.event.type === 'user_message' ? confirmRequestOf(row.event) : undefined)
-  let newest = requests.length - 1
-  while (newest >= 0 && requests[newest] === undefined) newest -= 1
+  let newest = -1
+  let requests: (ReturnType<typeof confirmRequestOf> | undefined)[] | undefined
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!
+    if (row.kind !== 'event' || row.event.type !== 'user_message') continue
+    const request = confirmRequestOf(row.event)
+    if (request === undefined) continue
+    requests ??= new Array(rows.length)
+    requests[index] = request
+    newest = index
+  }
+  if (requests === undefined) return rows
   return rows.map((row, index) => {
     if (row.kind !== 'event' || row.event.type !== 'user_message') return row
     const request = requests[index]
     if (request === undefined) return row
     // The turn that answers it comes before anything else the user sends.
-    const next = rows.slice(index + 1).find((candidate) => candidate.kind === 'turn' || candidate.kind === 'pending'
-      || (candidate.kind === 'event' && candidate.event.type === 'user_message'))
+    let next: Row | undefined
+    for (let cursor = index + 1; cursor < rows.length; cursor += 1) {
+      const candidate = rows[cursor]!
+      if (candidate.kind === 'turn' || candidate.kind === 'pending'
+        || (candidate.kind === 'event' && candidate.event.type === 'user_message')) {
+        next = candidate
+        break
+      }
+    }
     const turn = next?.kind === 'turn' ? next : undefined
     const completion = completionFor(handoffs, row.event.id)
     // Manor commits its own request: no turn answers it, and Git's record says how far it got.
@@ -1692,7 +1708,7 @@ export function sessionReadyRow(
 ): WorkHandoffRow | undefined {
   const handoff = handoffs.find((candidate) => candidate.workChatId === chat.id)
   if (handoff?.goalReport === undefined) return undefined
-  const row = workHandoffRow(handoff, undefined, chats, projects, agents, new Map(handoffs.map((item) => [item.id, item])), checkoutStatus, live)
+  const row = workHandoffRow(handoff, undefined, chats, projects, agents, byIdOf(handoffs), checkoutStatus, live)
   return workResultWaits(row) ? row : undefined
 }
 

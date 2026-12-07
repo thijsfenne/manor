@@ -57,6 +57,20 @@ const tieredCatchUp = (
 const seenOn = (event: ThreadEvent, driver: AgentConfig['driver']): boolean =>
   event.type !== 'turn_result' || event.driver === undefined || event.driver === driver
 
+/** The last conversational turn this persona completed on this provider. */
+const lastTurnResultId = (
+  events: readonly ThreadEvent[],
+  agentId: string,
+  driver: AgentConfig['driver'],
+): string | undefined => {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event?.type === 'turn_result' && event.agentId === agentId && event.routineOutcome === undefined &&
+      seenOn(event, driver)) return event.id
+  }
+  return undefined
+}
+
 /**
  * Cursor for a persona's conversation session on one provider: the last turn she
  * completed there, or her last legacy message. Turns she answered on another provider
@@ -70,11 +84,8 @@ const lastAgentCursorId = (
   agentId: string,
   driver: AgentConfig['driver'],
 ): string | undefined => {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index]
-    if (event?.type === 'turn_result' && event.agentId === agentId && event.routineOutcome === undefined &&
-      seenOn(event, driver)) return event.id
-  }
+  const result = lastTurnResultId(events, agentId, driver)
+  if (result !== undefined) return result
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event?.type === 'agent_message' && event.agentId === agentId && event.messageId === undefined) {
@@ -91,16 +102,46 @@ const lastAgentCursorId = (
  * the walk passes both. A marker that landed just before the prompt was built comes
  * again, which costs a line, not a lost message.
  */
-const relaysDuringTurn = (events: readonly ThreadEvent[], cursor: string): ThreadEvent[] => {
+const relaysDuringTurn = (
+  events: readonly ThreadEvent[],
+  cursor: string,
+): { missed: ThreadEvent[]; foundStart: boolean } => {
   const missed: ThreadEvent[] = []
   for (let index = events.findIndex((event) => event.id === cursor) - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event === undefined || (event.type === 'user_message' && event.steersTurnId === undefined &&
-      (event.dispatchState === undefined || event.dispatchState === 'completed'))) break
+      (event.dispatchState === undefined || event.dispatchState === 'completed'))) return { missed, foundStart: true }
     if (event.type === 'agent_relay') missed.unshift(event)
   }
-  return missed
+  return { missed, foundStart: false }
 }
+
+export const hasContextBoundary = (events: readonly ThreadEvent[]): boolean =>
+  events.some((event) => event.type === 'system_note' && event.contextBoundary !== undefined)
+
+const scanExplicitTargets = (
+  events: readonly ThreadEvent[],
+  allowComputerTarget: boolean,
+): { browserTargetMessageId: string | undefined; computerTargeted: boolean; foundStart: boolean } => {
+  // Steering extends the current request. A new ordinary user message resets it. A
+  // wake row reports background results, not a request, so the target looks past it.
+  let browserTargetMessageId: string | undefined
+  let computerTargeted = false
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event?.type !== 'user_message' || event.source === 'background_wake' || ridesAlong(event)) continue
+    if (browserTargetMessageId === undefined && hasBrowserMention(event.text)) browserTargetMessageId = event.id
+    if (allowComputerTarget && hasComputerMention(event.text)) computerTargeted = true
+    if (event.steersTurnId === undefined) return { browserTargetMessageId, computerTargeted, foundStart: true }
+  }
+  return { browserTargetMessageId, computerTargeted, foundStart: false }
+}
+
+const withoutPending = (events: readonly ThreadEvent[]): ThreadEvent[] =>
+  events.filter((event) => event.type !== 'user_message' || event.dispatchState !== 'pending')
+
+/** How much of a long chat a resumed turn reads before it falls back to all of it. */
+const RESUMED_TAIL_WINDOW = 200
 
 export interface PreparedTurnContext {
   catchUp: ThreadEvent[]
@@ -180,17 +221,19 @@ export function createTurnContext(options: {
     liveCompact: boolean,
   ): Promise<boolean> => {
     const parentId = room?.kind === 'side' ? room.parentChatId : null
-    const [events, parentEvents] = await Promise.all([
-      options.store.loadEvents(chatId),
-      parentId === null ? Promise.resolve([]) : options.store.loadEvents(parentId),
+    const loadTail = async (id: string, afterId: string | undefined): Promise<readonly ThreadEvent[]> => {
+      if (afterId !== undefined) {
+        const tail = await options.store.loadEventsAfter(id, afterId)
+        if (tail !== undefined) return tail
+      }
+      const all = await options.store.loadEvents(id)
+      return afterId === undefined ? all : eventsAfter(all, afterId)
+    }
+    const [heldEvents, heldParentEvents] = await Promise.all([
+      loadTail(chatId, session.seededThroughEventId),
+      parentId === null ? Promise.resolve<readonly ThreadEvent[]>([]) : loadTail(parentId, session.parentSeededThroughEventId),
     ])
     const roster = options.agents()
-    const heldEvents = session.seededThroughEventId === undefined
-      ? events
-      : eventsAfter(events, session.seededThroughEventId)
-    const heldParentEvents = session.parentSeededThroughEventId === undefined
-      ? parentEvents
-      : eventsAfter(parentEvents, session.parentSeededThroughEventId)
     // The session's own report of how full it is, read off the last turn it finished.
     // Only turns after the seed on its own provider belong to this session; an older
     // result describes the session that was rolled away, and another provider's
@@ -248,6 +291,32 @@ export function createTurnContext(options: {
     }
   }
 
+  /**
+   * The newest stretch of the chat, when a resumed turn reads the same from it as from
+   * the whole transcript. Undefined means something it needs may lie further back.
+   */
+  const resumeWindow = async (
+    chatId: string,
+    agentId: string,
+    driver: AgentConfig['driver'],
+    overridden: boolean,
+    reviewHop: boolean,
+  ): Promise<readonly ThreadEvent[] | undefined> => {
+    const newest = await options.store.loadNewestThread(chatId, RESUMED_TAIL_WINDOW)
+    const oldest = newest.events[0]
+    if (!newest.more || oldest === undefined) return newest.events
+    if (hasContextBoundary(newest.events)) return undefined
+    const events = withoutPending(newest.events)
+    if (!scanExplicitTargets(events, false).foundStart) return undefined
+    if (overridden) return newest.events
+    // A legacy message is a cursor only when no turn result exists anywhere, which a
+    // window cannot tell.
+    const cursor = lastTurnResultId(events, agentId, driver)
+    if (cursor === undefined || !relaysDuringTurn(events, cursor).foundStart) return undefined
+    if (!reviewHop && await options.store.hasStartedUserBefore(chatId, oldest.id)) return undefined
+    return newest.events
+  }
+
   const catchUpFor = async (
     chatId: string,
     agentId: string,
@@ -258,22 +327,15 @@ export function createTurnContext(options: {
     allowComputerTarget = false,
     routineOnly = false,
   ): Promise<{ browserTargetMessageId: string | undefined; computerTargeted: boolean; catchUp: ThreadEvent[]; catchUpSummary?: CatchUpSummary; isFullCatchUp: boolean }> => {
+    const window = override !== undefined || sessionId !== undefined
+      ? await resumeWindow(chatId, agentId, driver, override !== undefined, reviewHop)
+      : undefined
     const [loaded, summary] = await Promise.all([
-      options.store.loadEvents(chatId),
+      window ?? options.store.loadEvents(chatId),
       options.store.getChatSummary(chatId),
     ])
-    const events = contextEvents(loaded).filter((event) => event.type !== 'user_message' || event.dispatchState !== 'pending')
-    // Steering extends the current request. A new ordinary user message resets it. A
-    // wake row reports background results, not a request, so the target looks past it.
-    let browserTargetMessageId: string | undefined
-    let computerTargeted = false
-    for (let index = events.length - 1; index >= 0; index -= 1) {
-      const event = events[index]
-      if (event?.type !== 'user_message' || event.source === 'background_wake' || ridesAlong(event)) continue
-      if (browserTargetMessageId === undefined && hasBrowserMention(event.text)) browserTargetMessageId = event.id
-      if (allowComputerTarget && hasComputerMention(event.text)) computerTargeted = true
-      if (event.steersTurnId === undefined) break
-    }
+    const events = withoutPending(contextEvents(loaded))
+    const { browserTargetMessageId, computerTargeted } = scanExplicitTargets(events, allowComputerTarget)
     if (override !== undefined) return { browserTargetMessageId, computerTargeted, catchUp: override, isFullCatchUp: false }
     const cursor = sessionId === undefined ? undefined : lastAgentCursorId(events, agentId, driver)
     if (cursor === undefined && routineOnly) {
@@ -299,7 +361,7 @@ export function createTurnContext(options: {
     // Bring its original row into this attempt without copying it in the transcript.
     const waiting = events.filter((event) => !reviewHop && event.type === 'user_message' && event.dispatchState === 'started' &&
       !tail.some((row) => row.id === event.id))
-    const catchUp = await withRelayExchanges(chatId, [...relaysDuringTurn(events, cursor), ...waiting, ...tail], options.store, options.agents())
+    const catchUp = await withRelayExchanges(chatId, [...relaysDuringTurn(events, cursor).missed, ...waiting, ...tail], options.store, options.agents())
     return { browserTargetMessageId, computerTargeted, catchUp, isFullCatchUp: false }
   }
 

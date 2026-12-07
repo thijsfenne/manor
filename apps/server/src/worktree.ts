@@ -190,10 +190,7 @@ export async function liveWorktreeBranch(mapping: readonly ChatWorktree[]): Prom
 /** The one branch every folder is on; null when any is detached, unreadable or elsewhere. */
 async function sharedBranch(dirs: readonly string[]): Promise<string | null> {
   if (dirs.length === 0) return null
-  const names: (string | null)[] = []
-  for (const dir of dirs) {
-    names.push(await currentBranch(dir))
-  }
+  const names = await Promise.all(dirs.map(currentBranch))
   const live = names.filter((name): name is string => name !== null)
   if (live.length !== dirs.length) return null
   if (live.every((name) => name === live[0])) return live[0]!

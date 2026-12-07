@@ -561,9 +561,10 @@ export const Markdown = memo(function Markdown({
 }: MarkdownProps) {
   const remarkPlugins = useMemo(() => plugins === undefined ? BASE_PLUGINS : [GFM, ...plugins], [plugins])
   const merged = useMemo(() => components === undefined ? variants[variant] : { ...variants[variant], ...components }, [variant, components])
-  const collector = useRef(new StreamingMarkdown())
-  const blocks = reveal && stableBlocks ? collector.current.update(text) : [text]
-  const nested = reveal && stableBlocks ? collector.current.nestedTail : undefined
+  const collector = useRef<StreamingMarkdown | null>(null)
+  const streaming = reveal && stableBlocks ? (collector.current ??= new StreamingMarkdown()) : null
+  const blocks = streaming !== null ? streaming.update(text) : [text]
+  const nested = streaming !== null ? streaming.nestedTail : undefined
   return (
     <div className={`[overflow-wrap:anywhere] ${CONTINUATION[variant]}`}>
       <CitesSources.Provider value={sources}>
