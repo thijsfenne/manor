@@ -7738,25 +7738,39 @@ describe('Orchestrator, Single goal Sessions', () => {
       const { chatId } = await acceptedSingle(h.store, h.projectId)
       const module = new WorkModule({ store: h.store, agents: () => roster, orchestrator: h.orchestrator,
         broadcast: () => undefined, broadcastDirectory: async () => undefined })
+      // Each Confirm that commits starts one commit turn; the test waits for its end, never races it.
+      const commitTurns = vi.spyOn(h.orchestrator, 'runStoredUserMessage')
       await h.orchestrator.submitUserMessage(chatId, 'Initial result.')
       let current = (await h.store.workHandoffForTarget(chatId))!
+      // Nothing changed yet, so this Confirm commits nothing and the Session stays open.
       await module.confirmGoal(current.id, undefined, current.version)
-      for (const forwarded of [true, false]) {
+      expect(commitTurns).not.toHaveBeenCalled()
+      for (const [round, forwarded] of [true, false].entries()) {
         const previous = (await h.store.workHandoffForTarget(chatId))!
         if (forwarded) await (await h.orchestrator.forwardUserMessage(chatId, {
           text: 'Follow up.', forwardedFrom: { threadChatId: previous.sourceChatId, eventId: 'source_message' },
         })).finished
-        else await h.orchestrator.submitUserMessage(chatId, 'Another follow up.')
+        else {
+          // The landed commit settled the Session, and a message typed into a settled
+          // Session keeps the stamp and reopens nothing. So Unsettle comes first, as it
+          // does for the user.
+          expect(previous.state).toBe('settled')
+          await module.setSettled(chatId, false)
+          await h.orchestrator.submitUserMessage(chatId, 'Another follow up.')
+        }
         current = (await h.store.workHandoffForTarget(chatId))!
         expect(current.goalConfirmedAt).toBeUndefined()
         expect(current.goalReport).toEqual({ result: `Fixed round ${edits}.` })
         expect(current.goalConfirmations?.at(-1)).toMatchObject({ confirmedAt: previous.goalConfirmedAt, completion: previous.goalCompletion })
         expect(git('status', '--porcelain')).not.toBe('')
         await module.confirmGoal(current.id, undefined, current.version)
-        await until(() => git('status', '--porcelain') === '', 'the new commit to land')
+        expect(commitTurns).toHaveBeenCalledTimes(round + 1)
+        // The whole commit turn, not only its commit: the turn's end is what settles the Session.
+        await commitTurns.mock.results.at(-1)?.value
         await module.reconcileCompletion(chatId)
         expect((await h.store.workHandoffForTarget(chatId))?.goalCompletion?.status).toBe('complete')
         expect(git('status', '--porcelain')).toBe('')
+        expect((await h.store.getChat(chatId))?.settledAt).toEqual(expect.any(Number))
       }
       expect(edits).toBe(2)
       expect(h.seen.filter((input) => input.catchUp.some((event) => event.type === 'system_note' && event.text === GOAL_CONTINUE_NUDGE))).toHaveLength(2)

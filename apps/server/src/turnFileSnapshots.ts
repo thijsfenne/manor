@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { copyFile, lstat, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { EDIT_SIDE_LIMIT, MAX_EDITS_PER_CALL, type FileEdit, type TurnFileChange } from '@manor/contracts'
@@ -142,22 +142,49 @@ export function namesFile(texts: readonly string[], root: string, relative: stri
 }
 
 /**
+ * The real index file, read from `.git` itself: a spawn saved on every snapshot of an
+ * ordinary checkout, a linked worktree or a submodule. Git answers for everything else,
+ * such as a subfolder of a repo or an index that does not exist yet.
+ */
+async function realIndexPath(cwd: string): Promise<string> {
+  const dotGit = path.join(cwd, '.git')
+  try {
+    // A `.git` file names the git directory, relative to the folder it sits in.
+    const pointer = (await stat(dotGit)).isFile() ? await readFile(dotGit, 'utf8') : undefined
+    const gitDir = pointer === undefined ? dotGit
+      : pointer.startsWith('gitdir: ') ? path.resolve(cwd, pointer.slice('gitdir: '.length).replace(/[\r\n]+$/, '')) : undefined
+    if (gitDir !== undefined) {
+      const index = path.join(gitDir, 'index')
+      await stat(index)
+      return index
+    }
+  } catch {
+    // Git decides below.
+  }
+  return (await git(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])).trim()
+}
+
+/**
  * Starts the temporary index as HEAD but with the real index's stat cache, so
  * `add -A` rehashes only files that changed instead of the whole worktree. The
  * copy keeps the real index's mtime, which git's racy-clean check compares against.
- * A real index with assume-unchanged or skip-worktree entries falls back to HEAD.
+ * A real index with assume-unchanged or skip-worktree entries falls back to HEAD. Its
+ * flags are read from the real index while the copy moves to HEAD, which adds no flags.
  */
 async function seedFromRealIndex(cwd: string, index: string): Promise<boolean> {
   try {
-    const real = (await git(cwd, ['rev-parse', '--path-format=absolute', '--git-path', 'index'])).trim()
+    const real = await realIndexPath(cwd)
     const { atime, mtime } = await stat(real)
     await copyFile(real, index)
     await utimes(index, atime, mtime)
-    await git(cwd, ['read-tree', '-m', 'HEAD'], index)
+    // Both run to their end, so nothing writes the copy once this function is done with it.
+    const [moved, listed] = await Promise.allSettled([
+      git(cwd, ['read-tree', '-m', 'HEAD'], index),
+      git(cwd, ['ls-files', '-v', '-z']),
+    ])
     // assume-unchanged and skip-worktree entries would hide edits from `add -A`.
-    const flagged = (await git(cwd, ['ls-files', '-v', '-z'], index)).split('\0')
-      .some((entry) => /^[a-zS]/.test(entry))
-    if (!flagged) return true
+    if (moved.status === 'fulfilled' && listed.status === 'fulfilled' &&
+      !listed.value.split('\0').some((entry) => /^[a-zS]/.test(entry))) return true
   } catch {
     // Any failure falls back to the plain HEAD index below.
   }
@@ -178,14 +205,21 @@ export async function captureTurnTree(cwd: string): Promise<string> {
       }
     }
     await git(cwd, ['add', '-A', '--', '.', ...sensitiveGitPathspecExcludes()], index)
-    const ignored = (await git(cwd, [
-      'ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', ...CAPTURED_IGNORED,
-    ], index)).split('\0').filter((file) => file.length > 0 && isPreviewablePath(file))
-    if (ignored.length > 0) {
-      const pathspecs = path.join(temp, 'ignored')
-      await writeFile(pathspecs, ignored.map((file) => `:(literal)${file}`).join('\0'))
-      await git(cwd, ['add', '-f', `--pathspec-from-file=${pathspecs}`, '--pathspec-file-nul'], index)
+    // Ignored notes are rare, so the tree is written while they are listed. Neither
+    // call changes an index entry, and the tree stands when nothing was listed.
+    const [written, listed] = await Promise.allSettled([
+      git(cwd, ['write-tree'], index),
+      git(cwd, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', ...CAPTURED_IGNORED], index),
+    ])
+    if (listed.status === 'rejected') throw listed.reason
+    const ignored = listed.value.split('\0').filter((file) => file.length > 0 && isPreviewablePath(file))
+    if (ignored.length === 0) {
+      if (written.status === 'rejected') throw written.reason
+      return written.value.trim()
     }
+    const pathspecs = path.join(temp, 'ignored')
+    await writeFile(pathspecs, ignored.map((file) => `:(literal)${file}`).join('\0'))
+    await git(cwd, ['add', '-f', `--pathspec-from-file=${pathspecs}`, '--pathspec-file-nul'], index)
     return (await git(cwd, ['write-tree'], index)).trim()
   } finally {
     await rm(temp, { recursive: true, force: true })
