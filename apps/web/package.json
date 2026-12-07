@@ -98,7 +98,6 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "unicornstudio-react": "2.4.0",
     "unified": "^11.0.5",
     "unpdf": "^1.8.1",
     "uqr": "0.1.2"

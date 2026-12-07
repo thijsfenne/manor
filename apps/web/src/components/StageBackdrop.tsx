@@ -1,93 +1,89 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import type { UnicornSceneProps, UnicornStudioScene } from 'unicornstudio-react'
+import { createDitherGlow, type DitherGlow } from '../ditherGlow'
 import type { Theme } from '../useTheme'
 import { useWindowFocused, useWindowShown } from '../windowShown'
 
-/** Manor's Unicorn Studio scenes, one per theme, authored at 1440×900 for the new-session stage. */
-const STAGE_SCENE_IDS: Record<Theme, string> = {
-  dark: 'VPzq1xVuLROilDwI2VUV',
-  light: 'gdVZtemiYFIOeMylUYJp',
-}
+/** The glow drifts slowly enough that more frames than this are not seen, only paid for. */
+const FRAME_MS = 1000 / 15
 
-// The SDK is close to a megabyte, so it loads with the first stage rather than with the app.
-// A failed load leaves the plain background: decoration never takes the stage down with it.
-const UnicornScene = lazy(
-  (): Promise<{ default: ComponentType<UnicornSceneProps> }> =>
-    import('unicornstudio-react').catch(() => ({ default: () => null })),
-)
+const SETUP_DELAY_MS = 100
+
+/** Dots on white read louder than the same dots on black. */
+const STRENGTH: Record<Theme, number> = { dark: 1, light: 0.5 }
 
 /**
- * The animated layer behind the new-session stage's heading and composer. Fills its
- * positioned parent, ignores the pointer, and carries the scene drawn for the theme on
- * screen. A theme switch starts the other scene fresh, so it fades in like the first.
- *
- * The scene itself is window-sized and pinned to the stage's bottom-right corner, which
- * neither the sidebar nor focus mode moves. Folding those away only uncovers more of it:
- * a resize makes the SDK rebuild its render targets, which reads as the scene restarting.
+ * The animated layer behind the new-session stage's heading and composer: a dithered glow
+ * in `tint`. Fills its positioned parent and ignores the pointer. A change of mode or tint
+ * starts it fresh, so it fades in like the first.
  */
-export function StageBackdrop({ theme }: { theme: Theme }) {
+export function StageBackdrop({ theme, tint }: { theme: Theme; tint: string }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-bg">
-      <StageScene key={theme} projectId={STAGE_SCENE_IDS[theme]} />
+      <StageGlow key={`${theme}${tint}`} theme={theme} tint={tint} />
     </div>
   )
 }
 
-/**
- * Fades in from the plain background. `onLoad` fires when the scene is built, before the
- * GPU has settled its first frames, so the fade waits two frames and then runs slow and
- * even: an ease-out spends its first steps on frames that are still being dropped.
- */
-function StageScene({ projectId }: { projectId: string }) {
+function StageGlow({ theme, tint }: { theme: Theme; tint: string }) {
   const reduce = useReducedMotion() ?? false
-  const [ready, setReady] = useState(false)
-  const reveal = () => requestAnimationFrame(() => requestAnimationFrame(() => setReady(true)))
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [glow, setGlow] = useState<DitherGlow | null>(null)
+  const seconds = useRef(0)
   // Idle decoration rests like a resting face: only while the window has the keyboard
-  // and the stage is in view. A hidden window also stops the SDK's own frame loop.
-  const box = useRef<HTMLDivElement>(null)
+  // and the stage is in view.
   const [inView, setInView] = useState(true)
   const shown = useWindowShown()
   const focused = useWindowFocused()
   const paused = reduce || !shown || !focused || !inView
+
+  // Making a WebGL context holds the page for a moment, so the stage paints first.
   useEffect(() => {
-    const element = box.current
-    if (element === null || typeof IntersectionObserver === 'undefined') return
-    const observer = new IntersectionObserver(([entry]) => setInView(entry?.isIntersecting ?? true))
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-  // The SDK's paused prop misses scenes that finish loading after its effect.
-  const scene = useRef<UnicornStudioScene | null>(null)
-  const pausedNow = useRef(paused)
-  const setScene = useCallback((next: UnicornStudioScene | null) => {
-    scene.current = next
-    if (next !== null) next.paused = pausedNow.current
-  }, [])
+    let made: DitherGlow | null = null
+    const timer = setTimeout(() => {
+      if (canvas.current === null) return
+      made = createDitherGlow(canvas.current, tint, STRENGTH[theme])
+      setGlow(made)
+    }, SETUP_DELAY_MS)
+    return () => {
+      clearTimeout(timer)
+      made?.dispose()
+    }
+  }, [theme, tint])
+
   useEffect(() => {
-    pausedNow.current = paused
-    if (scene.current !== null) scene.current.paused = paused
-  }, [paused])
+    const element = canvas.current
+    if (element === null || glow === null) return
+    const redraw = () => glow.draw(seconds.current)
+    redraw()
+    // A resize clears the canvas, so it is redrawn at once, also while it rests.
+    const sizes = new ResizeObserver(redraw)
+    const views = new IntersectionObserver(([entry]) => setInView(entry?.isIntersecting ?? true))
+    sizes.observe(element)
+    views.observe(element)
+    return () => {
+      sizes.disconnect()
+      views.disconnect()
+    }
+  }, [glow])
+
+  useEffect(() => {
+    if (glow === null || paused) return
+    // Counts its own frames rather than the clock, so a rest never shows as a jump.
+    const timer = setInterval(() => {
+      seconds.current += FRAME_MS / 1000
+      glow.draw(seconds.current)
+    }, FRAME_MS)
+    return () => clearInterval(timer)
+  }, [glow, paused])
+
   return (
-    <motion.div
-      ref={box}
-      className="absolute right-0 bottom-0 h-screen w-screen"
+    <motion.canvas
+      ref={canvas}
+      className="absolute inset-x-0 top-0 h-[65%] w-full"
       initial={false}
-      animate={{ opacity: ready ? 1 : 0 }}
+      animate={{ opacity: glow === null ? 0 : 1 }}
       transition={reduce ? { duration: 0 } : { duration: 1.2, ease: 'easeInOut' }}
-    >
-      <Suspense fallback={null}>
-        <UnicornScene
-          projectId={projectId}
-          width="100%"
-          height="100%"
-          lazyLoad={false}
-          sceneRef={setScene}
-          showPlaceholderWhileLoading={false}
-          showPlaceholderOnError={false}
-          onLoad={reveal}
-        />
-      </Suspense>
-    </motion.div>
+    />
   )
 }

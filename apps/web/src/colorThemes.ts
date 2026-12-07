@@ -36,7 +36,7 @@ export interface Palette {
   dim: string
   primary: string
   onPrimary: string
-  /** The theme's own hue. Only its card's orbs show it; the house's one loud colour stays `primary`. */
+  /** The theme's own hue. Only its card's orbs and the new-session glow show it; the house's one loud colour stays `primary`. */
   accent: string
   ok: string
   warn: string
@@ -96,6 +96,12 @@ export const DEFAULT_THEMES: ThemePair = { light: DEFAULT_HOUSE_SETTINGS.lightTh
 /** The theme on screen in `mode`; the house tones until the settings record arrives. */
 export const stageTheme = (settings: HouseSettings | null, mode: Mode): ColorTheme =>
   settings === null ? 'manor' : mode === 'light' ? settings.lightTheme : settings.darkTheme
+
+/** The new-session glow's colour: the theme's own hue, except in Manor, which stays neutral. */
+export function stageTint(theme: ColorTheme, mode: Mode): string {
+  const palette = COLOR_THEMES[theme][mode]
+  return theme === 'manor' ? palette.muted : palette.accent
+}
 
 const mix = (a: string, b: string, share: number) => `color-mix(in srgb, ${a} ${100 - share}%, ${b})`
 

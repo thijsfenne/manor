@@ -16,9 +16,8 @@ const CONTENT_TYPES: Record<string, string> = {
 export const SECURITY_HEADERS = {
   'content-security-policy':
     "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; " +
-    // assets.unicorn.studio carries the new-session stage scene's glyph texture;
-    // logos.composio.dev the brand marks on the Connectors page.
-    "img-src 'self' data: https://assets.unicorn.studio https://logos.composio.dev; font-src 'self'; style-src 'self' 'unsafe-inline'; " +
+    // logos.composio.dev carries the brand marks on the Connectors page.
+    "img-src 'self' data: https://logos.composio.dev; font-src 'self'; style-src 'self' 'unsafe-inline'; " +
     "script-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss: https: http://127.0.0.1:43179 http://localhost:43179",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',

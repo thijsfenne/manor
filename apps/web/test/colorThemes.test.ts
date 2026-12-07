@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ColorTheme } from '@manor/contracts'
-import { COLOR_THEME_IDS, COLOR_THEMES, modeTokens, paletteCss, type Palette } from '../src/colorThemes'
+import { COLOR_THEME_IDS, COLOR_THEMES, modeTokens, paletteCss, stageTint, type Palette } from '../src/colorThemes'
 
 const styles = readFileSync(fileURLToPath(new URL('../src/styles.css', import.meta.url)), 'utf8')
 
@@ -112,4 +112,13 @@ describe('colour themes', () => {
     expect(COLOR_THEMES.manor.dark.sidebar).toBe(COLOR_THEMES.manor.dark.tray)
     expect(token(lightBlock, 'sidebar')).toBe(COLOR_THEMES.manor.light.sidebar)
   })
+})
+
+it('lights the new-session stage in each theme\'s own hue, and Manor\'s in a neutral', () => {
+  for (const mode of ['light', 'dark'] as const) {
+    for (const theme of COLOR_THEME_IDS) {
+      const { accent, muted } = COLOR_THEMES[theme][mode]
+      expect([theme, stageTint(theme, mode)]).toEqual([theme, theme === 'manor' ? muted : accent])
+    }
+  }
 })

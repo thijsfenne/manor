@@ -6,8 +6,8 @@ import { useSyncExternalStore } from 'react'
  * Chromium in the desktop shell never learns that a hidden or minimized window is gone:
  * `document.hidden` stays false and every loop keeps drawing. The shell reports the
  * window itself, and while it is gone this module tells the page the truth, so code
- * that already rests on `visibilitychange` (the stage scene's SDK among it) rests here
- * too. `<html>` carries `data-window-hidden` meanwhile, which pauses every CSS animation.
+ * that already rests on `visibilitychange` rests here too. `<html>` carries
+ * `data-window-hidden` meanwhile, which pauses every CSS animation.
  */
 let desktopShown = true
 let bridged = false
