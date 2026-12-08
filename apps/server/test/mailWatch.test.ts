@@ -55,7 +55,7 @@ async function setup(watch: Partial<MailWatchSettings> = {}) {
   stores.push(store)
   let clock = THURSDAY_1300
   const source = new MailFixtureSource({ now: clock - 60 * MINUTE })
-  const inner = createMockDriver()
+  const inner = createMockDriver({ deltaDelayMs: 0 })
   const turns: TurnInput[] = []
   const driver: Driver = { startTurn: (input) => { turns.push(input); return inner.startTurn(input) } }
   const settings: MailWatchSettings = { ...DEFAULT_HOUSE_SETTINGS.mailWatch, on: true, reportAgentId: marlow.id, ...watch }

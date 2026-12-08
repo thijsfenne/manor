@@ -161,9 +161,9 @@ describe('CodexInstallation', () => {
 
   it('leaves the old release active when the update times out', async () => {
     const { installation, pointer } = harness({
-      pinned: '1.0.0', latest: '1.1.0', timeoutMs: 2_000,
+      pinned: '1.0.0', latest: '1.1.0', timeoutMs: 150,
       check: async (command) => {
-        if (command.includes('1.1.0')) await new Promise((resolve) => setTimeout(resolve, 2_100))
+        if (command.includes('1.1.0')) await new Promise((resolve) => setTimeout(resolve, 350))
         return { ok: true }
       },
     })

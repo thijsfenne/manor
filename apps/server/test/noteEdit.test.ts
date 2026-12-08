@@ -66,7 +66,7 @@ describe('note edit job', () => {
   })
 
   it('answers nobody once it is stopped', async () => {
-    const edit = createNoteEditor({ resolve: () => createMockDriver({}), ensureScratchDir: scratch })
+    const edit = createNoteEditor({ resolve: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratch })
     const run = edit({ note: NOTE, instruction: 'slow turn' }, { model: 'claude-sonnet-5-5', effort: 'medium' })
     await new Promise((resolve) => setTimeout(resolve, 10))
     run.stop()
@@ -74,7 +74,7 @@ describe('note edit job', () => {
   })
 
   it('gets a real diff from the mock driver', async () => {
-    const edit = createNoteEditor({ resolve: () => createMockDriver({}), ensureScratchDir: scratch })
+    const edit = createNoteEditor({ resolve: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratch })
     const result = await edit({ note: NOTE, instruction: 'Tighten' }, { model: 'claude-sonnet-5-5', effort: 'medium' }).result
     expect(result).toEqual({ status: 'ready', text: NOTE.replace('eigenlijk ', '') })
   })
@@ -114,7 +114,7 @@ describe('note AI setting', () => {
 
   it('stops a job on cancel and sends no answer for it', async () => {
     const host = new HostModule({
-      editNote: createNoteEditor({ resolve: () => createMockDriver({}), ensureScratchDir: scratch }),
+      editNote: createNoteEditor({ resolve: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratch }),
       noteAi: () => ({ model: 'claude-sonnet-5-5', effort: 'medium' }),
     })
     const replies: ServerMessage[] = []

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Runs the tests of every workspace package this commit touches, and of the packages
-# that depend on them, so a change to shared code cannot break a test elsewhere
-# unnoticed until the pre-push hook runs everything. Tests see only the commit's
-# index, never other Sessions' working files. Typecheck stays at pre-push.
+# Runs the tests affected by this commit's staged files (via cross-package static imports
+# plus registered source-scanning guards, falling back to full suites on config, lockfile
+# or non-Vitest changes). Tests see only the commit's index, never other Sessions' working
+# files. Typecheck, check-public and the full workspace suite stay in pre-push.
 set -e
 hooks=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
@@ -10,9 +10,12 @@ cd "$(git rev-parse --show-toplevel)"
 # Read what the commit carries before the env is cleared: `git commit --only` (Manor's
 # Commit and Confirm) hands the hook a temporary index through GIT_INDEX_FILE.
 staged=$(git diff --cached --name-only --no-renames)
+[ -z "$staged" ] && exit 0
 
-filters=$(printf '%s\n' "$staged" | grep -v '\.md$' | sed -nE 's#^((apps|packages)/[^/]+)/.*#\1#p' | sort -u | sed 's#.*#--filter=...{./&}#')
-[ -z "$filters" ] && exit 0
+# Docs-only commits (markdown other than the mirrored reviewer prompt) exit immediately
+# without waiting on the lock or creating a snapshot.
+needs_check=$(printf '%s\n' "$staged" | grep -E '^(apps/|packages/|\.claude/|\.codex/|\.githooks/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' | grep -vE '^(apps/|packages/).*\.md$' || true)
+[ -z "$needs_check" ] && exit 0
 
 if ! command -v pnpm >/dev/null 2>&1; then
   echo "pre-commit: pnpm is required. Install it and retry; do not bypass the hook." >&2
@@ -22,6 +25,9 @@ fi
 # One hook run at a time, in a run folder that goes away however the run ends. See lib.sh.
 . "$hooks/lib.sh"
 hook_begin pre-commit
+
+# Record exact staged paths (NUL-delimited) before clearing GIT_INDEX_FILE.
+git diff --cached --name-only --no-renames -z > "$hook_dir/staged"
 
 # The installed node_modules of the last run, kept in the shared git folder so every
 # worktree of this clone reuses them. Only a rename moves them: a move across file
@@ -42,9 +48,9 @@ snapshot=$hook_dir/snapshot
 [ -n "$kept" ] && hook_rename "$kept" "$snapshot" || mkdir "$snapshot"
 git checkout-index --all --prefix="$snapshot/"
 
-# A linked worktree hands the hook GIT_DIR, and every `git init` the tests run in a temp
-# dir would then re-initialise this repository instead. See pre-push.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# A linked worktree hands the hook GIT_DIR, and agent shells may export GIT_EDITOR=false.
+# Clear them before running tests in temp repos. See lib.sh.
+hook_clean_git_env
 cd "$snapshot"
 
 # Install from the staged lockfile, offline and without lifecycle scripts. Symlinking
@@ -66,11 +72,12 @@ fi
 
 # --stream prefixes every line with its package, also when only one runs, so Manor
 # can name the failing files. Output goes to stderr, where git sends hook output.
-# One suite at a time. Each one already puts a worker on every core, and side by side
-# on a busy machine they failed on timing in every measured run.
+# One package at a time (affected tests or full suite on fallback). Running suites
+# side by side on a busy machine failed on timing in every measured run.
 status=0
-# shellcheck disable=SC2086
-hook_run pnpm --stream --workspace-concurrency=1 $filters test 1>&2 || status=$?
+planner=$hooks/affected-tests.mjs
+[ -f "$snapshot/.githooks/affected-tests.mjs" ] && planner=$snapshot/.githooks/affected-tests.mjs
+hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" || status=$?
 
 # Hand the node_modules to the next run, whether the tests passed or not: a failed
 # commit is the one that comes back. They are gathered inside the run folder first,

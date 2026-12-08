@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { transformSync } from '@babel/core'
-import reactCompiler from 'babel-plugin-react-compiler'
 import { describe, expect, it } from 'vitest'
 
 const phone = path.resolve(import.meta.dirname, '../../mobile/src')
@@ -27,8 +25,35 @@ const HOT: Record<string, readonly string[]> = {
   'app/(tabs)/(agents)/index.tsx': ['DirectList', 'HeadCard', 'ConversationRow'],
 }
 
+function hookScope(): Set<string> | null {
+  const raw = process.env.MANOR_HOOK_CHANGED_FILES
+  if (raw === undefined || raw.trim() === '') return null
+  const changed = new Set(raw.split('\n').map((line) => line.trim()).filter(Boolean))
+  const fullTriggers = ['apps/web/test/phoneCompiledComponents.test.ts', 'apps/web/package.json', 'apps/mobile/package.json', 'package.json', 'pnpm-lock.yaml']
+  if (fullTriggers.some((file) => changed.has(file))) return null
+  return changed
+}
+
+const changedFiles = hookScope()
+const targetHot = changedFiles === null
+  ? Object.entries(HOT)
+  : Object.entries(HOT).filter(([file]) => changedFiles.has(`apps/mobile/src/${file}`))
+
+let babelPromise: Promise<{
+  transformSync: typeof import('@babel/core')['transformSync']
+  reactCompiler: typeof import('babel-plugin-react-compiler')['default']
+}> | undefined
+
+function loadBabel() {
+  babelPromise ??= Promise.all([import('@babel/core'), import('babel-plugin-react-compiler')]).then(
+    ([babel, compiler]) => ({ transformSync: babel.transformSync, reactCompiler: compiler.default }),
+  )
+  return babelPromise
+}
+
 /** What the compiler said about one phone file, with the options Expo's preset gives it. */
-function compile(file: string) {
+async function compile(file: string) {
+  const { transformSync, reactCompiler } = await loadBabel()
   const compiled: string[] = []
   const skipped: string[] = []
   transformSync(readFileSync(path.join(phone, file), 'utf8'), {
@@ -53,8 +78,14 @@ function compile(file: string) {
 }
 
 describe('the phone components the React Compiler must keep', () => {
-  it.each(Object.entries(HOT))('%s compiles its hot components', (file, components) => {
-    const { compiled, skipped } = compile(file)
-    expect(components.filter((name) => !compiled.includes(name)), skipped.join('\n')).toEqual([])
-  }, 30_000)
+  it('lists hot phone components', () => {
+    expect(Object.keys(HOT).length).toBeGreaterThan(0)
+  })
+
+  if (targetHot.length > 0) {
+    it.each(targetHot)('%s compiles its hot components', async (file, components) => {
+      const { compiled, skipped } = await compile(file)
+      expect(components.filter((name) => !compiled.includes(name)), skipped.join('\n')).toEqual([])
+    }, 30_000)
+  }
 })

@@ -309,7 +309,7 @@ describe('ManorService', () => {
     const project = (await store.listProjects())[0]!
     const before = await store.listChats()
     const seen: TurnInput[] = []
-    const { manor, replies, reply } = service({ ...store, setChatOverride: async () => { throw new Error('disk refused') } }, recording(createMockDriver(), seen))
+    const { manor, replies, reply } = service({ ...store, setChatOverride: async () => { throw new Error('disk refused') } }, recording(createMockDriver({ deltaDelayMs: 0 }), seen))
     await manor.handle(ClientMessageSchema.parse({
       type: 'create_chat', projectId: project.id, mode: 'single',
       overrides: { __single__: { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' } },

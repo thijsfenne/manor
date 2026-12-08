@@ -13,7 +13,7 @@ record=$fixture/record
 mkdir -p "$TMPDIR" "$record" "$fixture/repo/apps/probe" "$fixture/repo/packages/shared"
 install_hooks() {
   mkdir "$1/.githooks"
-  cp "$source_root/.githooks/pre-commit" "$source_root/.githooks/lib.sh" "$1/.githooks/"
+  cp "$source_root/.githooks/pre-commit" "$source_root/.githooks/lib.sh" "$source_root/.githooks/affected-tests.mjs" "$1/.githooks/"
   chmod +x "$1/.githooks/pre-commit"
 }
 cd "$fixture/repo"
@@ -87,27 +87,47 @@ test "$(git rev-parse HEAD)" = "$before"
 test "$(git rev-parse :packages/shared/index.js)" = "$foreign_blob"
 echo 'PASS: isolated gate blocks broken committed content without changing HEAD or index'
 
-# Linked worktrees hand hooks GIT_DIR. A test's git init must stay in its own temp.
+# Linked worktrees hand hooks GIT_DIR, and agent shells may export GIT_EDITOR=false.
+# A test's git init and rebase --continue must stay isolated from both.
 git worktree add -q --detach "$fixture/linked" HEAD
 install_hooks "$fixture/linked"
 cd "$fixture/linked"
 printf 'export default 3\n' > apps/probe/own.js
 cat >> apps/probe/test.mjs <<'EOF'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 const temp = mkdtempSync(join(tmpdir(), 'hook-git-init-'))
-try { execFileSync('git', ['init', '-q'], { cwd: temp }) }
-finally { rmSync(temp, { recursive: true, force: true }) }
+try {
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: temp })
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: temp })
+  execFileSync('git', ['config', 'user.email', 'test@example.test'], { cwd: temp })
+  writeFileSync(join(temp, 'a.txt'), 'base\n')
+  execFileSync('git', ['add', '.'], { cwd: temp })
+  execFileSync('git', ['commit', '-qm', 'base'], { cwd: temp })
+  execFileSync('git', ['checkout', '-qb', 'feat'], { cwd: temp })
+  writeFileSync(join(temp, 'a.txt'), 'feat\n')
+  execFileSync('git', ['commit', '-qam', 'feat'], { cwd: temp })
+  execFileSync('git', ['checkout', '-q', 'main'], { cwd: temp })
+  writeFileSync(join(temp, 'a.txt'), 'main\n')
+  execFileSync('git', ['commit', '-qam', 'main'], { cwd: temp })
+  execFileSync('git', ['checkout', '-q', 'feat'], { cwd: temp })
+  try { execFileSync('git', ['rebase', 'main'], { cwd: temp, stdio: 'ignore' }) } catch {}
+  writeFileSync(join(temp, 'a.txt'), 'both\n')
+  execFileSync('git', ['add', 'a.txt'], { cwd: temp })
+  execFileSync('git', ['-c', 'core.editor=true', 'rebase', '--continue'], { cwd: temp, stdio: 'ignore' })
+} finally {
+  rmSync(temp, { recursive: true, force: true })
+}
 EOF
 git add apps/probe
-git commit -qm 'Linked worktree' > "$fixture/linked.log" 2>&1 || {
+GIT_EDITOR=false git commit -qm 'Linked worktree' > "$fixture/linked.log" 2>&1 || {
   cat "$fixture/linked.log" >&2; exit 1;
 }
 test "$(git config --get core.bare)" = false
 test "$(git -C "$fixture/repo" config --get core.bare)" = false
-echo 'PASS: linked-worktree environment cannot leak into test repositories'
+echo 'PASS: linked-worktree and GIT_EDITOR=false environment cannot leak into test repositories'
 
 # Two Sessions commit in the same second. The second waits; the probes never overlap.
 cd "$fixture/repo"

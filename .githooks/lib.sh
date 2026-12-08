@@ -2,6 +2,7 @@
 #
 #   hook_begin <name>     waits for the lock, then makes the run folder $hook_dir and
 #                         points TMPDIR into it. Call it from inside the repository.
+#   hook_clean_git_env    unsets Git hook/editor variables so test repos stay isolated.
 #   hook_run <command>    runs one step so that a signal, or git going away, stops
 #                         everything the step started.
 #
@@ -30,6 +31,7 @@ hook_begin() {
   hook_root=${hook_root%/}/manor-hooks
   mkdir -p "$hook_root"
   hook_lock
+  hook_fast_git
   hook_sweep
   trap hook_end 0
   trap 'exit 1' 1 2 3 13 15
@@ -38,6 +40,27 @@ hook_begin() {
   mkdir "$hook_dir/tmp"
   TMPDIR=$hook_dir/tmp
   export TMPDIR
+}
+
+# On macOS without Homebrew git, /usr/bin/git is an xcrun shim that resolves Xcode on
+# every spawn. Putting the underlying git first on PATH avoids that overhead for every
+# git call inside the hook and the test suites without altering the user's shell.
+hook_fast_git() {
+  if [ "$(command -v git 2>/dev/null || true)" = "/usr/bin/git" ] && [ -x /usr/bin/xcrun ]; then
+    hook_real_git=$(/usr/bin/xcrun --find git 2>/dev/null || true)
+    if [ -n "$hook_real_git" ] && [ -x "$hook_real_git" ]; then
+      PATH=$(dirname "$hook_real_git"):$PATH
+      export PATH
+    fi
+  fi
+}
+
+# A linked worktree hands the hook GIT_DIR, and agent shells often export GIT_EDITOR=false
+# which overrides `-c core.editor=true` in rebase tests. Clear both before running tests.
+hook_clean_git_env() {
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR \
+    GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+    GIT_EDITOR GIT_SEQUENCE_EDITOR
 }
 
 # True once the process that started this hook is gone. Manor stops a git that takes

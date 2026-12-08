@@ -19,7 +19,11 @@ export default defineConfig({
   // Node static server. Manor has no client-side route whose trailing slash can
   // change that resolution.
   base: './',
-  plugins: [hugeiconsDeepImports(import.meta.dirname), react({ babel: reactCompilerBabel(import.meta.dirname) }), tailwindcss()],
+  plugins: [
+    hugeiconsDeepImports(import.meta.dirname),
+    react({ babel: reactCompilerBabel(import.meta.dirname) }),
+    ...(process.env.VITEST === undefined ? [tailwindcss()] : []),
+  ],
   ...(profile ? {
     resolve: { alias: [{ find: /^react-dom$/, replacement: 'react-dom/profiling' }] },
     build: { minify: false },

@@ -64,7 +64,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "vitest run src",
+    "test": "vitest run --dir src",
     "test:shared": "pnpm --filter @manor/client-runtime test",
     "typecheck": "tsc --noEmit",
     "generate:tab-icons": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-tab-icons.mjs"
