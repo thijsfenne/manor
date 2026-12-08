@@ -1280,6 +1280,7 @@ export const MessageAttachmentsSchema = z.object(messageAttachmentFields).refine
 })
 
 export const MAX_PAGE_CONTEXT_ATTACHMENTS = 3
+export const PAGE_CONTEXT_TEXT_MAX = 6_000
 
 /**
  * A deliberate quote from the live in-app browser. It is durable enough to explain
@@ -1288,17 +1289,17 @@ export const MAX_PAGE_CONTEXT_ATTACHMENTS = 3
  */
 export const PageContextAttachmentSchema = z.object({
   id: z.string().min(1).max(120),
-  // `mail` is a thread from the Mail door: its text is the whole source and it has no page,
-  // so its url is the mailbox's web link when there is one and empty otherwise.
-  kind: z.enum(['text', 'element', 'artifact', 'mail']),
+  // `mail` is a thread from the Mail door and `reminder` one from the Reminders door. The
+  // text is the whole source and neither is a page, so the url is empty.
+  kind: z.enum(['text', 'element', 'artifact', 'mail', 'reminder']),
   url: z.string().max(10_000),
   title: z.string().max(500),
   label: z.string().min(1).max(240),
-  text: z.string().max(6_000),
+  text: z.string().max(PAGE_CONTEXT_TEXT_MAX),
   html: z.string().max(8_000),
   selector: z.string().max(2_000).optional(),
 }).superRefine((context, issues) => {
-  if (context.kind === 'mail' && context.url === '') return
+  if ((context.kind === 'mail' || context.kind === 'reminder') && context.url === '') return
   try {
     const { protocol } = new URL(context.url)
     if (protocol === 'http:' || protocol === 'https:') return

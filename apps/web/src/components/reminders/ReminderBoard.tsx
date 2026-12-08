@@ -179,7 +179,10 @@ export function ReminderBoard({
                   selected ? 'bg-user-bg' : 'bg-surface-2 hover:bg-user-bg'
                 } ${dragging?.id === reminder.id ? 'opacity-50' : ''} ${draggable ? 'cursor-grab active:cursor-grabbing' : ''}`}
               >
-                <CompleteRing reminder={reminder} list={list} size={16} disabled={!canWrite || isPendingId(reminder.id)} onToggle={onToggle} />
+                {/* As tall as the title's first line and as far down, so the ring centres on it. */}
+                <span className="my-[3px] flex h-[1lh] flex-none items-center text-[14px] leading-snug">
+                  <CompleteRing reminder={reminder} list={list} size={16} disabled={!canWrite || isPendingId(reminder.id)} onToggle={onToggle} />
+                </span>
                 <button
                   type="button"
                   data-reminder-row={reminder.id}

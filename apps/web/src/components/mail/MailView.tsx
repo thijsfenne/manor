@@ -11,10 +11,11 @@ import { toast } from '../../notices'
 import { cosOf } from '../../persona'
 import type { ConnectionStatus } from '../../useWorkspace'
 import { useStableCallback } from '../../useStableCallback'
+import type { ChatDoor } from '../SourceAddToChatDialog'
 import { useHeaderRows } from '../TopBar'
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { IconButton } from '../ui/IconButton'
-import { MailAddToChatDialog, type MailChatDoor } from './MailAddToChatDialog'
+import { MailAddToChatDialog } from './MailAddToChatDialog'
 import { MailDraftPane } from './MailDraftPane'
 import { MailReader } from './MailReader'
 import { MailSidebar, MailTriageButton, type MailPick } from './MailSidebar'
@@ -43,7 +44,7 @@ export function MailView({ mail, agents, projects, chats, chatDoor, status, comm
   agents: AgentConfig[]
   projects: readonly Project[]
   chats: readonly Chat[]
-  chatDoor: MailChatDoor
+  chatDoor: ChatDoor
   status: ConnectionStatus
   commands: MailCommands
   settingsOpen: boolean

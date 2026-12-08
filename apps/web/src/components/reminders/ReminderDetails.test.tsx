@@ -24,6 +24,7 @@ it('Escape throws the edit away instead of saving it on the blur it causes', () 
         canWrite
         onUpdate={onUpdate}
         onToggle={() => {}}
+        onAddToChat={() => {}}
         onDelete={() => {}}
         onAddSubtask={() => {}}
         onSelect={() => {}}

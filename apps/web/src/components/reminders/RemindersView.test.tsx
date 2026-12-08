@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Reminder, ReminderList } from '@manor/contracts'
+import type { AgentConfig, Chat, Reminder, ReminderList } from '@manor/contracts'
 import type { RequestResponse } from '../../useRequest'
 import type { RemindersSnapshot } from '@manor/client-runtime/reminders'
 import { RemindersSidebar } from './RemindersSidebar'
@@ -12,6 +12,7 @@ vi.mock('react-dom', async (original) => ({
   ...(await original<typeof import('react-dom')>()),
   createPortal: (children: unknown) => children,
 }))
+vi.mock('../Avatar', () => ({ Avatar: () => null }))
 vi.mock('motion/react', async (original) => {
   const actual = await original<typeof import('motion/react')>()
   const { createElement, forwardRef } = await import('react')
@@ -35,6 +36,12 @@ vi.mock('motion/react', async (original) => {
   }
   return { ...actual, motion, Reorder, AnimatePresence: ({ children }: { children: unknown }) => children, useReducedMotion: () => true }
 })
+
+const chat = {
+  agents: [{ id: 'chief', name: 'Chief', color: 'teal', isCos: true }] as unknown as AgentConfig[],
+  chats: [{ id: 'chief-dm', kind: 'dm', memberIds: ['chief'], archivedAt: null }] as unknown as Chat[],
+  chatDoor: { staged: {}, creating: false, canStartChat: true, stage: vi.fn(), openChat: vi.fn(), openDm: vi.fn(), startChat: vi.fn() },
+}
 
 const todo: ReminderList = {
   id: 'todo',
@@ -69,6 +76,7 @@ const render = (state: RemindersSnapshot | null, stored: unknown) => {
   })
   return renderToStaticMarkup(
     <RemindersView
+      {...chat}
       reminders={{ available: true, snapshot: state, completed: null }}
       status="live"
       requestEvents={{ subscribe: () => () => {} }}
@@ -122,6 +130,46 @@ describe('Reminders door', () => {
   })
 })
 
+describe('Reminders door Add to chat', () => {
+  it('stages the open reminder in the picked chat and goes there, without a write', () => {
+    vi.stubGlobal('window', {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      setInterval, clearInterval, setTimeout, clearTimeout,
+      localStorage: { getItem: (key: string) => (key === 'manor:reminders-scope' ? JSON.stringify({ kind: 'list', listId: 'todo' }) : null), setItem: () => {} },
+    })
+    vi.stubGlobal('document', { visibilityState: 'visible', body: {} })
+    const onWrite = vi.fn(() => true)
+    let view: ReactTestRenderer | undefined
+    act(() => {
+      view = create(
+        <RemindersView
+          {...chat}
+          reminders={{ available: true, snapshot: snapshot(), completed: null }}
+          status="live"
+          requestEvents={{ subscribe: () => () => {} }}
+          sidebarCollapsed={false}
+          sidebarSlot={null}
+          onLoad={() => true}
+          onLoadCompleted={() => true}
+          onWrite={onWrite}
+        />,
+      )
+    })
+    const press = (name: string) => act(() => view!.root.findAllByType('button').find((button) => button.children.includes(name))!.props.onClick())
+    act(() => view!.root.findByProps({ 'data-reminder-row': 'a' }).props.onClick())
+    press('Add to chat')
+    const text = 'Paint the hall\nList: To do, Prioriteit deze week\nFlagged: yes'
+    expect(view!.root.findByProps({ 'data-source-preview': true }).children).toEqual([text])
+    press('Add')
+    expect(chat.chatDoor.stage.mock.calls).toEqual([['chief-dm', expect.objectContaining({ id: 'reminder:a', kind: 'reminder', title: 'Paint the hall', text })]])
+    expect(chat.chatDoor.openDm).toHaveBeenCalledWith('chief')
+    expect(view!.root.findAllByProps({ role: 'dialog' })).toEqual([])
+    expect(onWrite).not.toHaveBeenCalled()
+    act(() => view!.unmount())
+  })
+})
+
 describe('Reminders door writes', () => {
   it('keeps a confirmed delete out of Completed until a page without it arrives, and re-reads it', () => {
     vi.useFakeTimers()
@@ -141,6 +189,7 @@ describe('Reminders door writes', () => {
     let view: ReactTestRenderer | undefined
     const door = (reminders: Parameters<typeof RemindersView>[0]['reminders']) => (
       <RemindersView
+        {...chat}
         reminders={reminders}
         status="live"
         requestEvents={{ subscribe: (listener) => { answer = listener; return () => {} } }}
@@ -189,6 +238,7 @@ describe('Reminders door writes', () => {
     act(() => {
       view = create(
         <RemindersView
+          {...chat}
           reminders={{ available: true, snapshot: snapshot({ source: 'eventkit', reminders: [] }), completed: { reminders: [], total: 0, nextOffset: null } }}
           status="live"
           requestEvents={{ subscribe: () => () => {} }}
@@ -222,6 +272,7 @@ describe('Reminders door writes', () => {
     let view: ReactTestRenderer | undefined
     const door = (current: RemindersSnapshot) => (
       <RemindersView
+        {...chat}
         reminders={{ available: true, snapshot: current, completed: null }}
         status="live"
         requestEvents={{ subscribe: (listener) => { answer = listener; return () => {} } }}
@@ -268,6 +319,7 @@ describe('Reminders door writes', () => {
     act(() => {
       view = create(
         <RemindersView
+          {...chat}
           reminders={{ available: true, snapshot: snapshot(), completed: null }}
           status="live"
           requestEvents={{ subscribe: () => () => {} }}
@@ -310,6 +362,7 @@ describe('Reminders door writes', () => {
     act(() => {
       view = create(
         <RemindersView
+          {...chat}
           reminders={{ available: true, snapshot: snapshot(), completed: null }}
           status="live"
           requestEvents={{ subscribe: () => () => {} }}
@@ -353,6 +406,7 @@ describe('Reminders door writes', () => {
   }
   const door = (state: RemindersSnapshot) => (
     <RemindersView
+      {...chat}
       reminders={{ available: true, snapshot: state, completed: null }}
       status="live"
       requestEvents={{ subscribe: () => () => {} }}

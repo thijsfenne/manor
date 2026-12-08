@@ -1,4 +1,4 @@
-import type { Reminder, ReminderChanges, ReminderDue, ReminderList } from '@manor/contracts'
+import type { Reminder, ReminderChanges, ReminderDue, ReminderList, ReminderRepeat } from '@manor/contracts'
 import {
   addDays,
   pendingReminderId,
@@ -482,4 +482,18 @@ export function dateShortcuts(today: string): { label: string; day: string }[] {
     // Next Monday, as Reminders.app means it; on a Monday that is a week out.
     { label: 'Next week', day: addDays(today, 7 - weekday) },
   ]
+}
+
+const UNIT: Record<ReminderRepeat['frequency'], [string, string]> = {
+  daily: ['Daily', 'days'],
+  weekly: ['Weekly', 'weeks'],
+  monthly: ['Monthly', 'months'],
+  yearly: ['Yearly', 'years'],
+}
+
+/** How a repeat reads in Reminders.app's own words, custom rules as the label they came with. */
+export function describeRepeat(repeat: ReminderRepeat): string {
+  if (repeat.custom !== undefined) return repeat.custom
+  const [single, plural] = UNIT[repeat.frequency]
+  return repeat.interval === 1 ? single : `Every ${repeat.interval} ${plural}`
 }

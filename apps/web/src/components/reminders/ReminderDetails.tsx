@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Cancel01Icon, Delete02Icon, Link01Icon } from '@hugeicons/core-free-icons'
+import { BubbleChatIcon, Cancel01Icon, Delete02Icon, Link01Icon } from '@hugeicons/core-free-icons'
 import type { Reminder, ReminderChanges, ReminderList, ReminderPriority, ReminderRepeat } from '@manor/contracts'
 import { ConfirmModal } from '../Confirm'
 import { ExternalLink } from '../ExternalLink'
@@ -12,7 +12,7 @@ import { Select, type SelectOption } from '../ui/Select'
 import { Switch } from '../ui/Switch'
 import { ReminderDatePicker } from './ReminderDatePicker'
 import { CompleteRing } from './ReminderRow'
-import { dateShortcuts, dayLabel, isPendingId } from './reminderViews'
+import { dateShortcuts, dayLabel, describeRepeat, isPendingId } from './reminderViews'
 
 const PRIORITIES: readonly SelectOption<ReminderPriority>[] = [
   { value: 'none', label: 'None' },
@@ -22,20 +22,6 @@ const PRIORITIES: readonly SelectOption<ReminderPriority>[] = [
 ]
 
 type RepeatChoice = 'never' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'current'
-
-const UNIT: Record<ReminderRepeat['frequency'], [string, string]> = {
-  daily: ['Daily', 'days'],
-  weekly: ['Weekly', 'weeks'],
-  monthly: ['Monthly', 'months'],
-  yearly: ['Yearly', 'years'],
-}
-
-/** How a repeat reads in Reminders.app's own words, custom rules as the label they came with. */
-export function describeRepeat(repeat: ReminderRepeat): string {
-  if (repeat.custom !== undefined) return repeat.custom
-  const [single, plural] = UNIT[repeat.frequency]
-  return repeat.interval === 1 ? single : `Every ${repeat.interval} ${plural}`
-}
 
 /** A rule the panel can only show, not rewrite, keeps its own option so the field never lies. */
 const isPlainRepeat = (repeat: ReminderRepeat | undefined) => repeat === undefined || (repeat.custom === undefined && repeat.interval === 1)
@@ -205,6 +191,7 @@ interface ReminderDetailsProps {
   canWrite: boolean
   onUpdate: (changes: ReminderChanges) => void
   onToggle: (reminder: Reminder) => void
+  onAddToChat: () => void
   onDelete: () => void
   onAddSubtask: (title: string) => void
   onSelect: (id: string) => void
@@ -225,6 +212,7 @@ export function ReminderDetails({
   canWrite,
   onUpdate,
   onToggle,
+  onAddToChat,
   onDelete,
   onAddSubtask,
   onSelect,
@@ -546,6 +534,10 @@ export function ReminderDetails({
         <span className="min-w-0 flex-1 truncate px-2 text-meta text-dim">
           {reminder.createdAt === undefined ? '' : `Created ${dayLabel(reminder.createdAt.slice(0, 10), now.day)}`}
         </span>
+        <Button variant="ghost" size="compact" disabled={pending} className="flex items-center gap-1.5" onClick={onAddToChat}>
+          <Icon icon={BubbleChatIcon} size={14} />
+          Add to chat
+        </Button>
         <Button
           variant="ghost"
           size="compact"

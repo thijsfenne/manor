@@ -1,6 +1,7 @@
 import {
   Archive02Icon,
   Cancel01Icon,
+  CheckListIcon,
   CursorRectangleSelection01Icon,
   Mail01Icon,
   TextSelectionIcon,
@@ -16,24 +17,26 @@ export function PageContextChip({
   context: PageContextAttachment
   onRemove?: () => void
 }) {
-  // A mail has no page to name it by, and its label only repeats its subject.
-  const mail = context.kind === 'mail'
-  const title = context.title.trim() || (mail ? context.label : hostOf(context.url))
+  // A mail or reminder has no page to name it by, and its label only repeats its title.
+  const pageless = context.kind === 'mail' || context.kind === 'reminder'
+  const title = context.title.trim() || (pageless ? context.label : hostOf(context.url))
   return (
     <SourceContextChip
-      {...(mail ? {} : { detail: context.label })}
+      {...(pageless ? {} : { detail: context.label })}
       icon={
-        mail
+        context.kind === 'mail'
           ? Mail01Icon
-          : context.kind === 'artifact'
-            ? Archive02Icon
-            : context.kind === 'text'
-              ? TextSelectionIcon
-              : CursorRectangleSelection01Icon
+          : context.kind === 'reminder'
+            ? CheckListIcon
+            : context.kind === 'artifact'
+              ? Archive02Icon
+              : context.kind === 'text'
+                ? TextSelectionIcon
+                : CursorRectangleSelection01Icon
       }
       name={title}
       removeLabel={`Remove context from ${title}`}
-      title={mail ? title : `${title}\n${context.label}\n${context.url}`}
+      title={pageless ? title : `${title}\n${context.label}\n${context.url}`}
       {...(onRemove === undefined ? {} : { onRemove })}
     />
   )

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Calendar03Icon, Cancel01Icon, CheckListIcon, PlusSignIcon, Search01Icon, SearchRemoveIcon } from '@hugeicons/core-free-icons'
-import type { Reminder, ReminderChanges, ReminderWrite } from '@manor/contracts'
+import type { AgentConfig, Chat, PageContextAttachment, Reminder, ReminderChanges, ReminderWrite } from '@manor/contracts'
 import {
   amsterdamNow,
   reminderCounts,
@@ -15,6 +15,7 @@ import type { RequestEvents } from '../../useRequest'
 import type { ConnectionStatus } from '../../useWorkspace'
 import { workspaceShortcut } from '../../useWorkspaceNav'
 import { Icon } from '../Icon'
+import { SourceAddToChatDialog, type ChatDoor } from '../SourceAddToChatDialog'
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { useHeaderRows } from '../TopBar'
 import { Button } from '../ui/Button'
@@ -26,6 +27,7 @@ import { ReminderCalendar } from './ReminderCalendar'
 import { ReminderDetails } from './ReminderDetails'
 import { ReminderListView } from './ReminderListView'
 import { RemindersSidebar } from './RemindersSidebar'
+import { reminderPageContext } from './reminderContext'
 import {
   boardColumns,
   inScope,
@@ -118,6 +120,9 @@ let selectedMemory: string | null = null
 
 interface RemindersViewProps {
   reminders: RemindersState
+  agents: readonly AgentConfig[]
+  chats: readonly Chat[]
+  chatDoor: ChatDoor
   status: ConnectionStatus
   requestEvents: RequestEvents
   sidebarCollapsed: boolean
@@ -142,6 +147,9 @@ interface RemindersViewProps {
  */
 export function RemindersView({
   reminders,
+  agents,
+  chats,
+  chatDoor,
   status,
   requestEvents,
   sidebarCollapsed,
@@ -173,6 +181,8 @@ export function RemindersView({
   const [leftCompleted, setLeftCompleted] = useState<ReadonlySet<string>>(() => new Set())
   const [undo, setUndo] = useState<{ reminder: Reminder; key: string } | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  // The reminder as it read when Add to chat was pressed, so what is previewed is what goes along.
+  const [adding, setAdding] = useState<PageContextAttachment | null>(null)
   const writesRef = useRef(writes)
   writesRef.current = writes
   const snapshotRef = useRef(snapshot)
@@ -311,6 +321,7 @@ export function RemindersView({
 
   const selectedPool = completedScope ? [...open, ...completedRows] : open
   const selected = selectedId === null ? undefined : selectedPool.find((reminder) => reminder.id === selectedId)
+  const selectedSubtasks = selected === undefined ? [] : open.filter((reminder) => reminder.parentId === selected.id)
 
   const setScope = (next: ReminderScope) => {
     if (sameScope(next, shownScope)) return
@@ -467,12 +478,13 @@ export function RemindersView({
       key="details"
       reminder={selected}
       lists={lists}
-      subtasks={open.filter((reminder) => reminder.parentId === selected.id)}
+      subtasks={selectedSubtasks}
       now={now}
       plain={plain}
       canWrite={canWrite}
       onUpdate={(changes) => update(selected.id, changes)}
       onToggle={toggle}
+      onAddToChat={() => setAdding(reminderPageContext(selected, { lists, subtasks: selectedSubtasks, parent: selectedPool.find((reminder) => reminder.id === selected.parentId) }))}
       onDelete={() => remove(selected)}
       onAddSubtask={(text) => create(selected.listId, text, {}, selected.id)}
       onSelect={setSelected}
@@ -701,6 +713,9 @@ export function RemindersView({
           </AnimatePresence>
         </div>
       </div>
+      {adding === null ? null : (
+        <SourceAddToChatDialog context={adding} agents={agents} chats={chats} door={chatDoor} onClose={() => setAdding(null)} />
+      )}
     </section>
   )
 }

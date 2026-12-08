@@ -6,7 +6,8 @@ import { clearDrafts, NEW_CHAT_DRAFT_KEY, readDraft } from '../../composerDrafts
 import { usePageContexts } from '../../useChatSide'
 import { Avatar } from '../Avatar'
 import { PageContextChip } from '../PageContextChip'
-import { MailAddToChatDialog, mailPageContext, type MailChatDoor } from './MailAddToChatDialog'
+import type { ChatDoor } from '../SourceAddToChatDialog'
+import { MailAddToChatDialog, mailPageContext } from './MailAddToChatDialog'
 
 vi.mock('react-dom', () => ({ createPortal: (children: ReactNode) => children }))
 vi.mock('../Avatar', () => ({ Avatar: () => null }))
@@ -35,10 +36,10 @@ function Harness({ creating = false, canStartChat = true, onClose, held = {} }: 
   creating?: boolean
   canStartChat?: boolean
   onClose: () => void
-  held?: MailChatDoor['staged']
+  held?: ChatDoor['staged']
 }) {
   sources = usePageContexts()
-  const door: MailChatDoor = {
+  const door: ChatDoor = {
     staged: { ...held, ...sources.pageContextsByChat },
     creating,
     canStartChat,
@@ -62,7 +63,7 @@ const names = () => radios().map((node) => node.props['aria-label'])
 const checked = () => radios().find((node) => node.props['aria-checked'] === true)?.props['aria-label']
 const radio = (name: string) => radios().find((node) => node.props['aria-label'] === name)!
 const button = (name: string) => host((node) => node.type === 'button' && textOf(node) === name)[0]!
-const preview = () => textOf(host((node) => node.props['data-mail-preview'] !== undefined)[0]!)
+const preview = () => textOf(host((node) => node.props['data-source-preview'] !== undefined)[0]!)
 const dialog = () => host((node) => node.props.role === 'dialog')[0]!
 const keyDown = (key: string, onRadio = true) => act(() => dialog().props.onKeyDown({
   key, repeat: false, preventDefault: () => {}, target: { matches: () => onRadio },

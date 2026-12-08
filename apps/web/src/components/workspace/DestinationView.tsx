@@ -7,6 +7,7 @@ import { PluginsTabs, PluginsView } from '../plugins/PluginsView'
 import { ScheduledTabs } from '../routines/ScheduledTabs'
 import type { ChatDestination } from '../artifacts/AddToChatButton'
 import { agentTargets, newSessionTarget } from '../AddToChatDialog'
+import type { ChatDoor } from '../SourceAddToChatDialog'
 import { retryableLazy } from '../RecoveryBoundary'
 import { BrowserSessionEmpty, BrowserSessionMenu } from '../BrowserSessionMenu'
 import { BrowserPanel } from '../BrowserPanel'
@@ -135,6 +136,10 @@ export function DestinationView({
 }) {
   const { workspace, status } = manor
   const sidebarToggle = onToggleSidebar === undefined ? {} : { onToggleSidebar }
+  const chatDoor: ChatDoor = {
+    staged: pageContextsByChat, creating, canStartChat: newChatProject !== undefined,
+    stage: onAddPageContext, openChat: onOpenChat, openDm: onOpenDm, startChat: onStartChat,
+  }
 
   if (view === 'knowledge') {
     return (
@@ -189,6 +194,9 @@ export function DestinationView({
       // Like Knowledge: tiles and lists in the workspace sidebar, the rest on the stage.
       <RemindersView
         reminders={workspace.reminders}
+        agents={workspace.agents}
+        chats={workspace.chats}
+        chatDoor={chatDoor}
         status={status}
         requestEvents={manor.requestEvents}
         sidebarCollapsed={sidebarCollapsed}
@@ -210,10 +218,7 @@ export function DestinationView({
         agents={workspace.agents}
         projects={workspace.projects}
         chats={workspace.chats}
-        chatDoor={{
-          staged: pageContextsByChat, creating, canStartChat: newChatProject !== undefined,
-          stage: onAddPageContext, openChat: onOpenChat, openDm: onOpenDm, startChat: onStartChat,
-        }}
+        chatDoor={chatDoor}
         status={status}
         commands={manor.mailCommands}
         settingsOpen={settingsOpen}

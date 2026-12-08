@@ -144,7 +144,10 @@ export function ReminderRow({
       }`}
     >
       <span className="grid w-5 flex-none place-items-center self-stretch">{leading}</span>
-      <CompleteRing reminder={reminder} list={list} size={nested ? 16 : 18} disabled={!canWrite || pending} onToggle={onToggle} />
+      {/* As tall as the title's first line and as far down, so the ring centres on it. */}
+      <span className={`my-[5px] flex h-[1lh] flex-none items-center ${nested ? 'text-[14px]' : 'text-[15px]'}`}>
+        <CompleteRing reminder={reminder} list={list} size={nested ? 16 : 18} disabled={!canWrite || pending} onToggle={onToggle} />
+      </span>
       <button
         type="button"
         data-reminder-row={reminder.id}
