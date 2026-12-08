@@ -250,6 +250,7 @@ export function SideChatPanel({
           draftKey={`side:${parentChatId}`}
           controls={
             <SideRuntimeMenu
+              key={parentChatId}
               model={runtime?.model ?? SIDE_CHAT_DEFAULTS.model}
               effort={runtime?.effort ?? SIDE_CHAT_DEFAULTS.effort}
               disabled={!connected || runtime === undefined}

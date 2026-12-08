@@ -10,7 +10,8 @@ const isPinned = (override: ChatOverride): boolean =>
   override.driver !== undefined ||
   override.model !== undefined ||
   override.effort !== undefined ||
-  override.speed !== undefined
+  override.speed !== undefined ||
+  override.lastOn !== undefined
 
 function withOverride(
   overrides: Record<string, ChatOverride>,

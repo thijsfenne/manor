@@ -10,7 +10,7 @@ import Animated, { Easing, FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useR
 import { router } from 'expo-router'
 import { workReopenedLine, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
 import { ProjectMark } from './ProjectMark'
-import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentCount, workProposalInThread, workProposalMultipleBlock, workProposalRuntimeName } from '@manor/client-runtime/work-proposals'
+import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentCount, workProposalInThread, workProposalMultipleBlock, workProposalRuntimeName, workProposalStart } from '@manor/client-runtime/work-proposals'
 import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
 import { modelLabel } from '@manor/client-runtime/runtimes'
 import { useWorkspaceActions } from '@/providers/WorkspaceProvider'
@@ -56,6 +56,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   const { acceptWorkHandoff } = useWorkspaceActions()
   const proposal = useWorkProposal(row, agents)
   const { mode, runtime, isolate, accepting, error } = proposal
+  const start = workProposalStart(row, agents)
   const editedTask = proposal.task
   const setMode = (next: ChatMode) => updateWorkProposal(row.handoffId, { mode: next })
   const setIsolate = (next: boolean) => updateWorkProposal(row.handoffId, { isolate: next })
@@ -329,7 +330,8 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
       <SingleRuntimeSheet
         open={runtimeOpen}
         override={runtime}
-        fallback={runtime}
+        fallback={start}
+        standard={start}
         allowAuto={false}
         disabled={accepting}
         onChange={(next) => {
@@ -344,6 +346,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
               model,
               effort,
               ...(next.speed === 'fast' ? { speed: 'fast' as const } : {}),
+              ...(next.lastOn === undefined ? {} : { lastOn: next.lastOn }),
             },
           })
         }}

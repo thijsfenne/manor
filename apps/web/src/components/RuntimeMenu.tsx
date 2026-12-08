@@ -11,7 +11,6 @@ import {
   isAutoOn,
   isAutoPending,
   modelRowsFor,
-  pinnedDriver,
   providerRowsFor,
   runtimeParts,
   supportsFastMode,
@@ -37,6 +36,8 @@ import { SegmentedControl, type SymbolSegmentOption } from './ui/SegmentedContro
 import { useHostAuto } from '../useHostAuto'
 import { useOffModels } from '../useOffModels'
 
+type RuntimeDefaults = Pick<AgentConfig, 'driver' | 'model' | 'effort'>
+
 interface RuntimeMenuProps {
   agent: AgentConfig
   /** This chat's pin for this agent; empty when the roster config is in charge. */
@@ -51,8 +52,8 @@ interface RuntimeMenuProps {
   /** Side chat has no speed field, so it must not offer one. */
   allowSpeed?: boolean
   allowAuto?: boolean
-  /** Single's synthetic voice follows its pin; its reset target stays with the fallback. */
-  effortDefault?: AgentConfig['effort']
+  /** What Default marks, where that is not the agent's own: Single's synthetic voice follows its pin. */
+  defaults?: RuntimeDefaults
   /** Which way the menu opens: up from a composer's bottom row, down from a row high on a page. */
   drop?: 'up' | 'down'
   title?: string
@@ -77,7 +78,7 @@ export function RuntimeMenu({
   compact = false,
   allowSpeed = true,
   allowAuto = true,
-  effortDefault,
+  defaults,
   drop = 'up',
   title,
   onChange,
@@ -169,7 +170,7 @@ export function RuntimeMenu({
           layout={layout}
           allowSpeed={allowSpeed}
           allowAuto={allowAuto}
-          {...(effortDefault === undefined ? {} : { effortDefault })}
+          {...(defaults === undefined ? {} : { defaults })}
           onChange={onChange}
           onConfigureAuto={() => setFrozenLabel(null)}
         />
@@ -253,7 +254,7 @@ export function RuntimeSections({
   layout = 'stacked',
   allowSpeed = true,
   allowAuto = true,
-  effortDefault = agent.effort,
+  defaults = agent,
   marksDefault = true,
 }: {
   agent: AgentConfig
@@ -265,7 +266,7 @@ export function RuntimeSections({
   layout?: 'stacked' | 'split'
   allowSpeed?: boolean
   allowAuto?: boolean
-  effortDefault?: AgentConfig['effort']
+  defaults?: RuntimeDefaults
   /** False where the pick is the agent's own setting: nothing is a pin, so no Default mark and no reset. */
   marksDefault?: boolean
 }) {
@@ -275,7 +276,7 @@ export function RuntimeSections({
   const model = activeModel(agent, override)
   const effort = activeEffort(agent, override)
   const effortOptions = effortsFor(driver, model)
-  const defaultEffort = activeEffort(agent, { ...override, effort: effortDefault })
+  const defaultEffort = activeEffort(agent, { ...override, effort: defaults.effort })
   const speed = activeSpeed(agent, override)
   const fastCapable = allowSpeed && supportsFastMode(driver, model)
   const autoControl = allowAuto && hostAuto && driver !== 'mock' ? (
@@ -289,8 +290,8 @@ export function RuntimeSections({
     .filter((option) => allowedDrivers === undefined || allowedDrivers.includes(option.value))
     .map((option) => ({
       value: option.value,
-      label: `${option.label}${marksDefault && option.value === agent.driver ? ', Default' : ''}`,
-      title: `${option.label}${marksDefault && option.value === agent.driver ? ', Default' : ''}`,
+      label: `${option.label}${marksDefault && option.value === defaults.driver ? ', Default' : ''}`,
+      title: `${option.label}${marksDefault && option.value === defaults.driver ? ', Default' : ''}`,
       symbol: <ProviderMark driver={option.value} size={18} />,
     }))
 
@@ -329,8 +330,8 @@ export function RuntimeSections({
               // nothing here is her default and the provider row above is the way back.
               isDefault={
                 marksDefault &&
-                pinnedDriver(agent, override) === undefined &&
-                row.value === (agent.model ?? defaultModel(agent.driver))
+                driver === defaults.driver &&
+                row.value === (defaults.model ?? defaultModel(defaults.driver))
               }
               onSelect={() => onChange(withModel(agent, override, row.value))}
             />
@@ -372,7 +373,7 @@ export function RuntimeSections({
             size={24}
             label="Reset reasoning to default"
             disabled={effort === defaultEffort}
-            onClick={() => onChange(withEffort(agent, override, effortDefault))}
+            onClick={() => onChange(withEffort(agent, override, defaults.effort))}
           />
         ) : <span aria-hidden="true" />}
       </div>

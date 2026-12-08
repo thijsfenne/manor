@@ -218,7 +218,8 @@ export const isPinned = (override: ChatOverride): boolean =>
   override.speed !== undefined ||
   // Either value, because switching Auto off is itself a decision this chat holds.
   override.auto !== undefined ||
-  override.autoResolved === true
+  override.autoResolved === true ||
+  override.lastOn !== undefined
 
 /**
  * True when this chat is actually running her on something other than her own
@@ -311,15 +312,16 @@ export function modelOptionsFor(driver: DriverName, off: readonly string[], curr
 
 /**
  * The whole next override after picking a provider. The model does not travel to a
- * CLI that has never heard of it, so a switch lands on the new provider's default
- * model, named, and the next model pick is a fresh choice from its own list.
+ * CLI that has never heard of it, so a switch lands on the model and effort this chat
+ * last ran there. A provider it has not run yet, or whose model is gone or off since,
+ * lands on its default model, named.
  *
  * Effort survives where the new model honours it. It is one shared field by design
  * rather than a per-provider id, so resetting it on every switch would throw away a
  * deliberate setting; dropping only what would be silently clamped keeps the stored
  * pin equal to what actually runs.
  *
- * Picking the persona's own provider back drops the whole provider half, which is
+ * Picking the persona's own provider back drops the provider pin, which is
  * what makes her own row the way out, and on the server is what stops her pinned
  * session being resumed and hands the thread back to her own CLI.
  */
@@ -342,21 +344,23 @@ export function withDriver(
   // A pinned level the new provider's default model does not honour goes with the old
   // model, for the same reason: keeping it would store a setting that quietly becomes
   // another one. Grok's default is 4.7, so a switch to Grok still accepts xhigh.
-  const nextModel = landingModel(value, off)
+  const ownModel = value === agent.driver ? agent.model ?? defaultModel(value) : undefined
+  const held = override.lastOn?.[value]
+  const remembered = held !== undefined && !off.includes(held.model) &&
+    (held.model === ownModel || MODELS[value].some((option) => option.value === held.model)) ? held : undefined
   // Her own model turned off in Settings is no way out: going back to her provider
   // then pins a model still on, so the pick lands on something that may be picked.
-  const ownModel = agent.model ?? defaultModel(value)
-  const ownOff = value === agent.driver && ownModel !== undefined && off.includes(ownModel) && nextModel !== ownModel
-  const keepsEffort =
-    override.effort !== undefined && effortsFor(value, nextModel).some((option) => option.value === override.effort)
+  const ownOn = ownModel !== undefined && !off.includes(ownModel)
+  const nextModel = remembered?.model ?? (ownOn ? ownModel : landingModel(value, off))
+  const effort = remembered === undefined ? override.effort : remembered.effort === agent.effort ? undefined : remembered.effort
+  const keepsEffort = effort !== undefined && effortsFor(value, nextModel).some((option) => option.value === effort)
   const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(value, nextModel)
   return {
-    ...(value !== agent.driver
-      ? { driver: value, ...(nextModel === undefined ? {} : { model: nextModel }) }
-      : ownOff && nextModel !== undefined ? { model: nextModel } : {}),
-    ...(keepsEffort ? { effort: override.effort } : {}),
-    ...speedPin(agent, keepsSpeed, value, value === agent.driver && !ownOff ? agent.model : nextModel),
-    ...(override.autoResolved ? { autoResolved: true } : {}),
+    ...(value === agent.driver ? {} : { driver: value }),
+    ...(nextModel === undefined || nextModel === ownModel ? {} : { model: nextModel }),
+    ...(keepsEffort ? { effort } : {}),
+    ...speedPin(agent, keepsSpeed, value, nextModel),
+    ...carried({ ...override, lastOn: leaving(agent, override, value) }),
   }
 }
 
@@ -384,7 +388,7 @@ export function withModel(
     ...(value === ownModel || value === undefined ? {} : { model: value }),
     ...(keepsEffort ? { effort: override.effort } : {}),
     ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override), value),
-    ...(override.autoResolved ? { autoResolved: true } : {}),
+    ...carried(override),
   }
 }
 
@@ -397,8 +401,24 @@ export function withEffort(agent: AgentConfig, override: ChatOverride, value: Ef
     ...(override.model === undefined ? {} : { model: override.model }),
     ...(value === agent.effort ? {} : { effort: value }),
     ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override), activeModel(agent, override)),
-    ...(override.autoResolved ? { autoResolved: true } : {}),
+    ...carried(override),
   }
+}
+
+/** What a pick never changes: the Auto marker, and where this chat was on its other providers. */
+const carried = ({ autoResolved, lastOn }: ChatOverride): Pick<ChatOverride, 'autoResolved' | 'lastOn'> => ({
+  ...(autoResolved ? { autoResolved } : {}),
+  ...(lastOn === undefined ? {} : { lastOn }),
+})
+
+/** `lastOn` as it reads after a switch to `next`: the provider left is in it, `next` itself is not. */
+function leaving(agent: AgentConfig, override: ChatOverride, next: DriverName): ChatOverride['lastOn'] {
+  const lastOn = { ...override.lastOn }
+  delete lastOn[next]
+  const driver = effectiveDriver(agent, override)
+  const model = activeModel(agent, override)
+  if (driver !== next && model !== undefined) lastOn[driver] = { model, effort: activeEffort(agent, override) }
+  return Object.keys(lastOn).length === 0 ? undefined : lastOn
 }
 
 /** Standard needs an explicit pin only when the persona defaults to Fast. */
@@ -423,7 +443,7 @@ export function withSpeed(
     ...(override.model === undefined ? {} : { model: override.model }),
     ...(override.effort === undefined ? {} : { effort: override.effort }),
     ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override), activeModel(agent, override)),
-    ...(override.autoResolved ? { autoResolved: true } : {}),
+    ...carried(override),
   }
 }
 

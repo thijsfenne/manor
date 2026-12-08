@@ -236,6 +236,36 @@ describe('the single session runtime control', () => {
     act(() => tree.unmount())
   })
 
+  it('returns to the model and effort a provider had, also after closing, and leaves Default on the house model', () => {
+    let pin: ChatOverride = { driver: 'claude', model: 'claude-opus-5-5', effort: 'medium', auto: false }
+    const render = () => <SingleRuntimeControl override={pin} fallback={defaultSingleRuntime([])} allowAuto={false} disabled={false} onChange={(next) => { pin = next }} />
+    let tree!: ReactTestRenderer
+    act(() => { tree = create(render()) })
+    const press = (find: (node: ReactTestRenderer['root']) => boolean) => {
+      act(() => tree.root.find(find).props.onClick())
+      act(() => tree.update(render()))
+    }
+    const toggle = () => press((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')
+    const provider = (label: string) => press((node) => node.type === 'button' && node.props.role === 'radio' && node.props['aria-label'] === label)
+    const defaults = () => tree.root.findAllByType(MenuRow).filter((row) => row.props.isDefault && row.props.label.trim() !== '').map((row) => row.props.label)
+    toggle()
+    provider('Codex')
+    expect(defaults()).toEqual([])
+    act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '4' } }))
+    act(() => tree.update(render()))
+    expect(pin).toMatchObject({ driver: 'codex', effort: 'max' })
+    toggle()
+    toggle()
+    provider('Claude Code, Default')
+    expect(pin).toMatchObject({ driver: 'claude', model: 'claude-opus-5-5', effort: 'medium' })
+    expect(defaults()).toEqual(['Opus 5.5'])
+    act(() => tree.root.findAllByType(MenuRow).find((row) => row.props.label === 'Fable 5.2')!.props.onSelect())
+    act(() => tree.update(render()))
+    expect(pin.model).toBe('claude-fable-5-2')
+    expect(defaults()).toEqual(['Opus 5.5'])
+    act(() => tree.unmount())
+  })
+
   it('preserves the raw Max reset on Gemini Flash until a supporting model is selected', () => {
     const fallback = { driver: 'cursor' as const, model: 'cursor-claude-opus-5-5', effort: 'max' as const }
     let pin: ChatOverride = { ...fallback, model: 'cursor-gemini-3.8-flash', effort: 'low', auto: false }

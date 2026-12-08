@@ -655,6 +655,8 @@ export const ChatOverrideSchema = z.object({
   auto: z.boolean().optional(),
   /** Durable once-only marker, retained when a manual pick disables Auto. */
   autoResolved: z.literal(true).optional(),
+  /** Where the chat was on each provider it switched away from, so a switch back returns there. Runs nothing by itself. */
+  lastOn: z.partialRecord(DriverSchema, z.object({ model: z.string(), effort: EffortSchema })).optional(),
 })
 export type ChatOverride = z.infer<typeof ChatOverrideSchema>
 

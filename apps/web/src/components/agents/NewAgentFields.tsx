@@ -148,7 +148,12 @@ export function ModelField({ draft, providers, disabled, opens = 'up', pin = NO_
   const voice: AgentConfig = { ...draft, id: draft.id ?? '', allowedTools: [] }
   const parts = runtimeParts(voice, pin, false)
 
-  const pick = (next: ChatOverride) => onChange(withRuntimePick(draft, next))
+  // An agent's own runtime has no room for it, so where each provider was lasts as long as the field.
+  const [lastOn, setLastOn] = useState<ChatOverride['lastOn']>()
+  const pick = (next: ChatOverride) => {
+    setLastOn(next.lastOn)
+    onChange(withRuntimePick(draft, next))
+  }
 
   return (
     <div
@@ -194,7 +199,7 @@ export function ModelField({ draft, providers, disabled, opens = 'up', pin = NO_
       >
         <RuntimeSections
           agent={voice}
-          override={pin}
+          override={{ ...pin, lastOn: lastOn ?? pin.lastOn }}
           allowedDrivers={providers}
           layout="split"
           allowAuto={false}

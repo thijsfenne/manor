@@ -51,6 +51,8 @@ export function DmRuntimePicker({ agent, pin = NO_PIN, disabled, onSaveAgent, on
   // already on its way out, so the menu no longer reads it either.
   const [sent, setSent] = useState<{ base: AgentConfig; draft: AgentDraft } | null>(null)
   const pending = sent?.base === agent ? sent.draft : undefined
+  // An agent's own runtime has no room for it, so where each provider was lasts as long as the picker.
+  const [lastOn, setLastOn] = useState<ChatOverride['lastOn']>()
   const { speed: _speed, ...unsped } = voice
   // Speed from the pick alone: a pick that turned Fast off carries no speed at all.
   const menuVoice: AgentConfig = pending === undefined ? voice : { ...unsped, ...pending, id: agent.id }
@@ -60,6 +62,7 @@ export function DmRuntimePicker({ agent, pin = NO_PIN, disabled, onSaveAgent, on
     const draft = cleanDraft(withRuntimePick(pending ?? draftOf(voice), next))
     if (!onSaveAgent(draft, crypto.randomUUID())) return
     setSent({ base: agent, draft })
+    setLastOn(next.lastOn)
     if (Object.keys(pin).length > 0) onClearPin?.()
   }
 
@@ -90,7 +93,7 @@ export function DmRuntimePicker({ agent, pin = NO_PIN, disabled, onSaveAgent, on
       >
         <RuntimeSections
           agent={menuVoice}
-          override={menuPin}
+          override={{ ...menuPin, lastOn: lastOn ?? menuPin.lastOn }}
           allowedDrivers={CATALOG_DRIVERS}
           layout="split"
           allowAuto={false}

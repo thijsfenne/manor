@@ -1,4 +1,4 @@
-import { SIDE_CHAT_DEFAULTS } from '@manor/contracts'
+import { SIDE_CHAT_DEFAULTS, type Effort } from '@manor/contracts'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
@@ -69,6 +69,25 @@ describe('the menu in the composer', () => {
     expect(tree.root.findAll((node) => node.type === 'p' && node.children.some((child) => typeof child === 'string' && child.includes('This panel only')))).toHaveLength(0)
     act(() => tree.root.findByProps({ 'aria-label': 'Codex' }).props.onClick())
     expect(onChange).toHaveBeenCalledWith('gpt-6-luna', 'medium')
+    act(() => tree.unmount())
+  })
+
+  it('returns to the model and effort it had on a provider', () => {
+    const runtime = { model: 'claude-opus-5-5', effort: 'low' as Effort }
+    const render = () => <SideRuntimeMenu {...runtime} disabled={false} onChange={(model, effort) => { Object.assign(runtime, { model, effort }) }} />
+    let tree!: ReactTestRenderer
+    act(() => { tree = create(render()) })
+    const trigger = () => act(() => tree.root.find((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu').props.onClick())
+    trigger()
+    act(() => tree.root.findByProps({ 'aria-label': 'Codex' }).props.onClick())
+    act(() => tree.update(render()))
+    act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '4' } }))
+    act(() => tree.update(render()))
+    expect(runtime).toEqual({ model: 'gpt-6-luna', effort: 'max' })
+    trigger()
+    trigger()
+    act(() => tree.root.findByProps({ 'aria-label': 'Claude Code, Default' }).props.onClick())
+    expect(runtime).toEqual({ model: 'claude-opus-5-5', effort: 'low' })
     act(() => tree.unmount())
   })
 

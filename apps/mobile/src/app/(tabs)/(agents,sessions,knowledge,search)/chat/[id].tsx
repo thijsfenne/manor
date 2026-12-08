@@ -1313,6 +1313,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           open={sheet === 'model'}
           override={singleOverride}
           fallback={singleDefault}
+          {...(browserChat ? { standard: singleDefault } : {})}
           allowAuto={!browserChat && !startedAgentIds.includes(SINGLE_CHAT_VOICE.id) && singleOverride.autoResolved !== true}
           disabled={status !== 'live'}
           onChange={(override) => setChatOverride(chatId, SINGLE_CHAT_VOICE.id, override)}

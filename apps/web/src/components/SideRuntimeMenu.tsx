@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   SIDE_CHAT_DEFAULTS,
   SINGLE_CHAT_VOICE,
@@ -63,12 +64,15 @@ interface SideRuntimeMenuProps {
 export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_DEFAULTS, drop = 'up', title = 'Provider, model and reasoning for this side chat', onChange }: SideRuntimeMenuProps) {
   const voice = voiceOn(defaults)
   const driver = driverOf(model, defaults)
+  // The stored runtime has no room for it, so where each provider was lasts as long as the menu.
+  const [lastOn, setLastOn] = useState<ChatOverride['lastOn']>()
   const override: ChatOverride = {
     // Side chats are outside Auto, and absent means on, so the label is told.
     auto: false,
     ...(driver === voice.driver ? {} : { driver }),
     ...(model === defaults.model ? {} : { model }),
     ...(effort === defaults.effort ? {} : { effort }),
+    ...(lastOn === undefined ? {} : { lastOn }),
   }
 
   const select = (next: ChatOverride) => {
@@ -76,6 +80,7 @@ export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_
     const nextModel = activeModel(voice, next) ?? defaultModel(nextDriver)
     if (nextModel === undefined) return
     const nextEffort = activeEffort(voice, next)
+    setLastOn(next.lastOn)
     if (nextModel !== model || nextEffort !== effort) onChange(nextModel, nextEffort)
   }
 

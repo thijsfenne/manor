@@ -1,4 +1,6 @@
 import {
+  NEW_SINGLE_CHAT_DEFAULT,
+  runtimeOn,
   type ChatOverride,
   type SingleRuntime,
 } from '@manor/contracts'
@@ -17,12 +19,15 @@ import {
 import { defaultModel } from '../runtimes'
 import { RuntimeMenu } from './RuntimeMenu'
 import { useHostAuto } from '../useHostAuto'
+import { useOffModels } from '../useOffModels'
 
 export { defaultSingleRuntime, readSingleRuntime }
 
 interface SingleRuntimeControlProps {
   override: ChatOverride
   fallback: SingleRuntime
+  /** The runtime marked Default: what a new Session starts on, unless the room starts elsewhere. */
+  standard?: SingleRuntime
   disabled: boolean
   allowAuto?: boolean
   onChange: (override: ChatOverride) => void
@@ -32,11 +37,14 @@ interface SingleRuntimeControlProps {
 export function SingleRuntimeControl({
   override,
   fallback,
+  standard,
   disabled,
   allowAuto = true,
   onChange,
 }: SingleRuntimeControlProps) {
   const hostAuto = useHostAuto()
+  const sessionStart = runtimeOn(NEW_SINGLE_CHAT_DEFAULT, useOffModels())
+  const { driver, model } = standard ?? sessionStart
   const voice = singleRuntimeVoice(readSingleRuntime(override, fallback))
 
   const select = (next: ChatOverride) => {
@@ -55,6 +63,7 @@ export function SingleRuntimeControl({
       effort: next.effort ?? activeEffort(voice, next),
       auto: false,
       ...(speed === 'fast' ? { speed } : {}),
+      ...(next.lastOn === undefined ? {} : { lastOn: next.lastOn }),
     })
   }
 
@@ -66,7 +75,7 @@ export function SingleRuntimeControl({
       allowedDrivers={SINGLE_DRIVERS}
       layout="split"
       allowAuto={allowAuto}
-      effortDefault={fallback.effort}
+      defaults={{ driver, model, effort: fallback.effort }}
       title="Provider, model, reasoning and speed for this chat"
       onChange={select}
     />

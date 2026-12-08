@@ -3,6 +3,8 @@ import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon'
 import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import {
+  NEW_SINGLE_CHAT_DEFAULT,
+  runtimeOn,
   type AgentConfig,
   type ChatOverride,
   type SingleRuntime,
@@ -17,7 +19,6 @@ import {
   isSingleDriver,
   readSingleRuntime,
   modelRowsFor,
-  pinnedDriver,
   providerRowsFor,
   runtimeLabel,
   runtimeParts,
@@ -42,6 +43,8 @@ import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
 import { useOffModels } from '@/useOffModels'
+
+type RuntimeDefaults = Pick<AgentConfig, 'driver' | 'model' | 'effort'>
 
 interface RuntimeSheetProps {
   open: boolean
@@ -158,10 +161,12 @@ export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds,
  * One persona's runtime without the roster in front of it, for a DM's model chip:
  * the room has one voice, so the list would be a step with a single row.
  */
-export function AgentRuntimeSheet({ open, onClose, agent, override, allowAuto, disabled = false, onChange }: {
+export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, override, allowAuto, disabled = false, onChange }: {
   open: boolean
   onClose: () => void
   agent: AgentConfig
+  /** What Default marks, where that is not the agent's own: Single's synthetic voice follows its pin. */
+  defaults?: RuntimeDefaults
   override: ChatOverride
   allowAuto: boolean
   disabled?: boolean
@@ -171,6 +176,7 @@ export function AgentRuntimeSheet({ open, onClose, agent, override, allowAuto, d
     <Sheet onClose={onClose} open={open} subtitle={<RuntimeSummary agent={agent} override={override} />} title="Model">
       <RuntimeSections
         agent={agent}
+        defaults={defaults}
         allowAuto={allowAuto}
         disabled={disabled}
         onChange={onChange}
@@ -187,6 +193,7 @@ export function SingleRuntimeSheet({
   onClose,
   override,
   fallback,
+  standard,
   disabled = false,
   allowAuto = true,
   onChange,
@@ -195,11 +202,15 @@ export function SingleRuntimeSheet({
   onClose: () => void
   override: ChatOverride
   fallback: SingleRuntime
+  /** The runtime marked Default: what a new Session starts on, unless the room starts elsewhere. */
+  standard?: SingleRuntime
   disabled?: boolean
   allowAuto?: boolean
   onChange: (override: ChatOverride) => void
 }) {
   const hostAuto = useHostAuto()
+  const sessionStart = runtimeOn(NEW_SINGLE_CHAT_DEFAULT, useOffModels())
+  const { driver, model } = standard ?? sessionStart
   const voice = singleRuntimeVoice(readSingleRuntime(override, fallback))
 
   const select = (next: ChatOverride) => {
@@ -218,12 +229,14 @@ export function SingleRuntimeSheet({
       effort: activeEffort(voice, next),
       auto: false,
       ...(speed === 'fast' ? { speed } : {}),
+      ...(next.lastOn === undefined ? {} : { lastOn: next.lastOn }),
     })
   }
 
   return (
     <AgentRuntimeSheet
       agent={voice}
+      defaults={{ driver, model, effort: fallback.effort }}
       allowAuto={allowAuto}
       disabled={disabled}
       onChange={select}
@@ -253,6 +266,7 @@ function RuntimeSummary({ agent, override }: { agent: AgentConfig; override: Cha
  */
 function RuntimeSections({
   agent,
+  defaults = agent,
   override,
   disabled,
   onChange,
@@ -260,6 +274,7 @@ function RuntimeSections({
   allowAuto = true,
 }: {
   agent: AgentConfig
+  defaults?: RuntimeDefaults
   override: ChatOverride
   disabled: boolean
   onChange: (override: ChatOverride) => void
@@ -286,7 +301,7 @@ function RuntimeSections({
       <View accessibilityLabel="Provider" accessibilityRole="radiogroup" style={styles.providerTabs}>
         {providerRowsFor(agent, override, off).map((option) => {
           const selected = option.value === driver
-          const isDefault = option.value === agent.driver
+          const isDefault = option.value === defaults.driver
           return (
             <Pressable
               accessibilityLabel={`${option.label}${isDefault ? ', Default' : ''}`}
@@ -313,7 +328,7 @@ function RuntimeSections({
             <MenuRow
               // A row turned off in Settings shows only while this chat still runs on it.
               disabled={disabled || row.off === true}
-              isDefault={pinnedDriver(agent, override) === undefined && row.value === (agent.model ?? defaultModel(agent.driver))}
+              isDefault={driver === defaults.driver && row.value === (defaults.model ?? defaultModel(defaults.driver))}
               key={row.value}
               label={row.off ? `${row.label}, off` : row.label}
               last={index === all.length - 1}
@@ -327,7 +342,7 @@ function RuntimeSections({
         {effortsFor(driver, model).map((option, index, all) => (
           <MenuRow
             disabled={disabled}
-            isDefault={option.value === agent.effort}
+            isDefault={option.value === defaults.effort}
             key={option.value}
             label={option.label}
             last={index === all.length - 1}

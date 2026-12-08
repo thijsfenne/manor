@@ -1403,6 +1403,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         // A DM is the exception: Auto never claims it, and an empty pin there is the
         // user handing the chat back to its agent's own Model, so nothing is kept.
         ...(override.autoResolved === true || (chats.get(chatId)!.kind !== 'dm' && pins.get(key)?.autoResolved === true) ? { autoResolved: true } : {}),
+        ...(override.lastOn === undefined ? {} : { lastOn: override.lastOn }),
       }
       // Nothing left in it is the delete the `chat_overrides_not_empty` check forces.
       if (pin.driver === undefined &&
@@ -1410,7 +1411,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         pin.effort === undefined &&
         pin.speed === undefined &&
         pin.auto === undefined &&
-        pin.autoResolved === undefined)
+        pin.autoResolved === undefined &&
+        pin.lastOn === undefined)
         pins.delete(key)
       else
         pins.set(key, pin)

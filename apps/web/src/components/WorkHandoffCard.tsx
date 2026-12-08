@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEve
 import { motion, useReducedMotion } from 'motion/react'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { Attachment01Icon, CellsIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
-import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentLine, workProposalInThread, workProposalMultipleBlock } from '@manor/client-runtime/work-proposals'
+import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentLine, workProposalInThread, workProposalMultipleBlock, workProposalStart } from '@manor/client-runtime/work-proposals'
 import { SingleRuntimeSchema, workReopenedLine, type AgentConfig } from '@manor/contracts'
 import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type ThreadWorkCard, type WorkHandoffRow, type WorkStatus } from '../state'
 import { modelLabel } from '../runtimes'
@@ -70,6 +70,7 @@ export function WorkHandoffCard({
   const proposal = useWorkProposal(row, agents, identityAgents)
   const tile = useContext(InBundle)
   const { mode, runtime, isolate, accepting, error } = proposal
+  const start = workProposalStart(row, agents)
   const editedTask = proposal.task
   const [promptOpen, setPromptOpen] = useState(false)
   // False until the card has shown once, so only a later change of shape fades.
@@ -318,7 +319,8 @@ export function WorkHandoffCard({
             {followUp !== undefined ? null : canAccept && singleMode ? (
               <SingleRuntimeControl
                 override={runtime}
-                fallback={runtime}
+                fallback={start}
+                standard={start}
                 allowAuto={false}
                 disabled={accepting}
                 onChange={(next) => {

@@ -507,6 +507,16 @@ describe('persistent SQLite store', () => {
     await reopened.setChatOverride(chat.id, sage.id, { auto: true })
     expect((await reopened.loadChatOverrides(chat.id))[sage.id]).toEqual({ auto: true, autoResolved: true })
   })
+  it('keeps where a chat was on its other providers across a restart', async () => {
+    const { store, filename } = fixture()
+    const chat = (await store.listChats())[0]!
+    const lastOn = { codex: { model: 'gpt-6.2-sol', effort: 'low' as const } }
+    await store.setChatOverride(chat.id, sage.id, { lastOn })
+    store.close()
+    const reopened = createSqliteStore({ filename })
+    opened.push(reopened)
+    expect((await reopened.loadChatOverrides(chat.id))[sage.id]).toEqual({ lastOn })
+  })
   it('drops a DM pin whole when it is cleared, the Auto lock included', async () => {
     const { store } = fixture()
     const dm = await store.createChat({ kind: 'dm', memberIds: [sage.id], title: 'Sage' })

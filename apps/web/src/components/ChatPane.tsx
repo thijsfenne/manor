@@ -563,6 +563,7 @@ export function ChatPane({
         <SingleRuntimeControl
           override={singleOverride}
           fallback={singleDefault}
+          {...(browserChat ? { standard: singleDefault } : {})}
           allowAuto={false}
           disabled={status !== 'live'}
           onChange={(override) => setChatOverride(SINGLE_CHAT_VOICE.id, override, chat.id)}

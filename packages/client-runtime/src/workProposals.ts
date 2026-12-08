@@ -55,6 +55,11 @@ export function setWorkChangesOpen(handoffId: string, open: boolean): void {
   for (const listener of listeners) listener()
 }
 
+/** The runtime the card opens on, before any edit: what its picker marks Default. */
+export function workProposalStart(row: Pick<WorkHandoffRow, 'proposedRuntime'>, agents: readonly AgentConfig[], off: readonly string[] = readOffModels()): SingleRuntime {
+  return row.proposedRuntime?.runtime ?? workSingleDefault(agents, off)
+}
+
 /**
  * The card's defaults with the user's edits on top. A card that starts in a project thread is
  * always Single (2026-11-17, DM briefs 2026-11-21), on the runtime the thread proposed; any other card is Multiple for a team and Single
@@ -63,7 +68,7 @@ export function setWorkChangesOpen(handoffId: string, open: boolean): void {
 export function workProposalDraft(row: WorkHandoffRow, agents: readonly AgentConfig[], changed = readWorkProposalEdits(row.handoffId), household: readonly AgentConfig[] = agents, off: readonly string[] = readOffModels()): WorkProposalDraft {
   const draft: WorkProposalDraft = {
     mode: row.supportingAgentIds.length === 0 ? 'single' : 'house',
-    runtime: row.proposedRuntime?.runtime ?? workSingleDefault(agents, off),
+    runtime: workProposalStart(row, agents, off),
     isolate: true,
     accepting: false,
     error: null,
