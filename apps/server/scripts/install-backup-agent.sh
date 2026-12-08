@@ -1,12 +1,32 @@
 #!/bin/bash
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
-pnpm_bin="$(command -v pnpm)"
-node_dir="$(dirname "$(command -v node)")"
-# launchd PATH is /usr/bin:/bin. Hermes pnpm is `#!/usr/bin/env node`.
-launch_path="${node_dir}:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 plist="$HOME/Library/LaunchAgents/com.thijsfenne.manor-backup.plist"
-mkdir -p "$HOME/Library/LaunchAgents"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --plist)
+      if [ "$#" -lt 2 ]; then
+        echo "install-backup-agent: --plist requires a path" >&2
+        exit 1
+      fi
+      plist="$2"
+      shift
+      ;;
+    --) ;;
+    *)
+      echo "install-backup-agent: unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+manor_node_bin="$(bash "${repo}/scripts/ensure-node.sh" --print-bin)"
+pnpm_bin="${manor_node_bin}/pnpm"
+# launchd PATH is /usr/bin:/bin. Keep Manor's own pinned Node and pnpm first.
+launch_path="${manor_node_bin}:/usr/bin:/bin:/usr/sbin:/sbin"
+mkdir -p "$(dirname "$plist")"
 cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

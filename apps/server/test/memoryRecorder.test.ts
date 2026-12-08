@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error ESM script module without declaration file
 import { analyzeSamples, buildSample, classifyProcesses, findDesktopRootPid, formatReport, parseProcessTable, PROCESS_KINDS, slopeMbPerHour } from '../../../scripts/lib/memoryRecorder.mjs'
+import { seedCompetingNodeBin, seedFakeManorNode } from './manorNodeFixture.js'
 
 const REPO = path.resolve(fileURLToPath(new URL('../../..', import.meta.url)))
 const RECORDER_SCRIPT = path.join(REPO, 'scripts/record-memory.mjs')
@@ -173,12 +174,23 @@ describe('memoryRecorder privacy and growth analysis', () => {
     expect(slopeMbPerHour([[0, 100], [2, 130]])).toBe(15)
   })
 
-  it('installs and removes a StartInterval LaunchAgent plist cleanly in --no-load mode', () => {
+  it('installs and removes a StartInterval LaunchAgent plist cleanly in --no-load mode using Manor\'s own Node', () => {
     tmpDir = mkdtempSync(path.join(os.tmpdir(), 'manor-memrec-test-'))
+    const home = path.join(tmpDir, 'home')
+    const otherBin = seedCompetingNodeBin(tmpDir)
+    const manorBin = seedFakeManorNode(home)
+
     const plist = path.join(tmpDir, 'test.plist')
     const out = path.join(tmpDir, 'mem.jsonl')
+    const env = {
+      ...process.env,
+      HOME: home,
+      MANOR_TOOLS_DIR: '',
+      PATH: `${otherBin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+    }
 
     execFileSync(process.execPath, [RECORDER_SCRIPT, '--install', '--no-load', '--interval', '300', '--plist', plist, '--out', out], {
+      env,
       stdio: 'ignore',
     })
     expect(existsSync(plist)).toBe(true)
@@ -187,9 +199,13 @@ describe('memoryRecorder privacy and growth analysis', () => {
     expect(xml).toContain('<integer>300</integer>')
     expect(xml).toContain('<string>--once</string>')
     expect(xml).toContain(out)
+    expect(xml).toContain(`<string>${path.join(manorBin, 'node')}</string>`)
+    expect(xml).toContain(`<string>${manorBin}:/usr/bin:/bin:/usr/sbin:/sbin</string>`)
+    expect(xml).not.toContain(otherBin)
 
     writeFileSync(out, '{"ts":"2026-12-08T12:00:00.000Z","t":1,"totalMb":100,"procs":1,"kinds":{}}\n')
     execFileSync(process.execPath, [RECORDER_SCRIPT, '--uninstall', '--no-load', '--plist', plist, '--out', out], {
+      env,
       stdio: 'ignore',
     })
     expect(existsSync(plist)).toBe(false)

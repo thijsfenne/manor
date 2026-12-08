@@ -213,7 +213,15 @@ function escapeXml(value) {
     .replaceAll("'", '&apos;')
 }
 
+function resolveManorNodeBin() {
+  const ensureScript = path.join(REPO, 'scripts', 'ensure-node.sh')
+  return execFileSync('/bin/bash', [ensureScript, '--print-bin'], { encoding: 'utf8' }).trim()
+}
+
 function installAgent({ intervalSec, outPath, port, plistPath, noLoad }) {
+  const manorNodeBin = resolveManorNodeBin()
+  const manorNode = path.join(manorNodeBin, 'node')
+  const launchPath = `${manorNodeBin}:/usr/bin:/bin:/usr/sbin:/sbin`
   const errLog = path.join(path.dirname(outPath), 'memory-footprint.err.log')
   mkdirSync(path.dirname(plistPath), { recursive: true })
   mkdirSync(path.dirname(outPath), { recursive: true })
@@ -225,9 +233,14 @@ function installAgent({ intervalSec, outPath, port, plistPath, noLoad }) {
   <string>${LABEL}</string>
   <key>WorkingDirectory</key>
   <string>${escapeXml(REPO)}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${escapeXml(launchPath)}</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
-    <string>${escapeXml(process.execPath)}</string>
+    <string>${escapeXml(manorNode)}</string>
     <string>${escapeXml(SCRIPT_PATH)}</string>
     <string>--once</string>
     <string>--port</string>

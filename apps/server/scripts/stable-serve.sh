@@ -16,13 +16,30 @@ build_info="${bundle}/build-info.json"
 
 say() { printf '[stable] %s\n' "$*" >&2; }
 
+# Under the LaunchAgent (MANOR_OWN_NODE=1), strictly use Manor's pinned Node and
+# never fall back to another Node on PATH. Outside it, prefer Manor's installed
+# Node when present and fall back to PATH so contributors without the setup keep
+# working.
+node_bin="node"
+if [ "${MANOR_OWN_NODE:-}" = "1" ]; then
+  manor_node_bin="$(bash "${repo}/scripts/ensure-node.sh" --print-bin)"
+  export PATH="${manor_node_bin}:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+  node_bin="${manor_node_bin}/node"
+else
+  manor_node_bin="$(bash "${repo}/scripts/ensure-node.sh" --installed-bin 2>/dev/null || true)"
+  if [ -n "$manor_node_bin" ]; then
+    export PATH="${manor_node_bin}:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+    node_bin="${manor_node_bin}/node"
+  fi
+fi
+
 needs_build=""
 if [ ! -f "$entry" ] || [ ! -f "$build_info" ]; then
   needs_build="missing bundle"
 else
   head_commit="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
   if [ -n "$head_commit" ]; then
-    built_commit="$(node -e '
+    built_commit="$("$node_bin" -e '
       const fs = require("node:fs");
       try { process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1], "utf8")).commit || "")); }
       catch {}
@@ -53,7 +70,7 @@ if [ -n "$needs_build" ]; then
   previous="${bundle}.old.$$"
   cleanup() { rm -rf "$staging" "$previous"; }
   trap cleanup EXIT
-  node "${server_dir}/scripts/build-bundle.mjs" "$staging" >&2
+  "$node_bin" "${server_dir}/scripts/build-bundle.mjs" "$staging" >&2
   if [ -d "$bundle" ]; then mv "$bundle" "$previous"; fi
   mv "$staging" "$bundle"
   rm -rf "$previous"
@@ -67,4 +84,4 @@ export MANOR_CHECKOUT_SERVER_DIR="${MANOR_CHECKOUT_SERVER_DIR:-${server_dir}}"
 unset MANOR_MCP_COMPILED_DIR
 
 cd "$server_dir"
-exec node --optimize-for-size "$entry"
+exec "$node_bin" --optimize-for-size "$entry"

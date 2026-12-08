@@ -94,8 +94,11 @@ const runShell: RunShell = (shell, args, env) => new Promise((resolve, reject) =
  */
 export async function loginShellPath(env: NodeJS.ProcessEnv, home: string = os.homedir(), run: RunShell = runShell): Promise<string> {
   const given = env['PATH'] ?? '/usr/bin:/bin:/usr/sbin:/sbin'
+  const toolsDir = env['MANOR_TOOLS_DIR']?.trim() || path.join(home, '.manor', 'tools')
+  const manorNodeBin = path.join(toolsDir, 'node', 'current', 'bin')
+  const own = existsSync(path.join(manorNodeBin, 'node')) ? [manorNodeBin] : []
   const usual = [path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
-  const merged = (first: string) => [...new Set([...first.split(':'), ...given.split(':'), ...usual].filter((dir) => dir.startsWith('/')))].join(':')
+  const merged = (first: string) => [...new Set([...own, ...first.split(':'), ...given.split(':'), ...usual].filter((dir) => dir.startsWith('/')))].join(':')
   try {
     const shell = env['SHELL'] ?? '/bin/zsh'
     const out = await run(shell, ['-ilc', `printf '%s' "${PATH_MARK}$PATH${PATH_MARK}"`], env)

@@ -51,6 +51,17 @@ describe('the PATH a server started from Finder gets', () => {
     expect(await loginShellPath(env, '/Users/sam', async () => { throw new Error('no shell') })).toBe(usual)
     expect(await loginShellPath(env, '/Users/sam', async () => 'nothing useful')).toBe(usual)
   })
+
+  it('prepends Manor\'s own Node bin ahead of the login shell PATH when installed', async () => {
+    const home = temp()
+    const manorBin = path.join(home, '.manor', 'tools', 'node', 'current', 'bin')
+    mkdirSync(manorBin, { recursive: true })
+    writeFileSync(path.join(manorBin, 'node'), '')
+    const found = await loginShellPath(env, home, async () =>
+      '__MANOR_PATH__/Users/sam/.other-app/node/bin:/opt/homebrew/bin:/usr/bin__MANOR_PATH__',
+    )
+    expect(found.split(':')[0]).toBe(manorBin)
+  })
 })
 
 describe('what the bundled server is started with', () => {

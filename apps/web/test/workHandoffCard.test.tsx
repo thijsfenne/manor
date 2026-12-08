@@ -140,7 +140,7 @@ describe('Work handoff card verbs', () => {
   })
 
   it('shows the proposed task until Accept and puts Accept after Reject', () => {
-    const task = 'Research how Hermes keeps memory per bot.'
+    const task = 'Research how local assistants keep memory per bot.'
     const pending = renderToStaticMarkup(<Transcript rows={[{ ...card('Working'), task }]} agents={[sage]} skills={[]} hasSnapshot
       onAcceptWork={() => undefined} onRejectWork={() => undefined} />)
     expect(pending).toContain(task)

@@ -29,12 +29,22 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-node_dir="$(dirname "$(command -v node)")"
-# launchd PATH is /usr/bin:/bin. Keep the active node dir first for node/pnpm and CLIs.
-launch_path="${node_dir}:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+manor_node_bin="$(bash "${repo}/scripts/ensure-node.sh" --print-bin)"
+# launchd PATH is /usr/bin:/bin. Keep Manor's own pinned Node and pnpm first so
+# nothing falls through to Homebrew or another app's Node.
+launch_path="${manor_node_bin}:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+extra_env=""
+if [ -n "${MANOR_TOOLS_DIR:-}" ]; then
+  extra_env=$(cat <<ENV
+    <key>MANOR_TOOLS_DIR</key>
+    <string>${MANOR_TOOLS_DIR}</string>
+ENV
+)
+fi
 
 if [ "$mode" = "source" ]; then
-  pnpm_bin="$(command -v pnpm)"
+  pnpm_bin="${manor_node_bin}/pnpm"
   program_args=$(cat <<ARGS
     <string>${pnpm_bin}</string>
     <string>stable:serve:source</string>
@@ -64,6 +74,9 @@ cat > "$plist" <<EOF
     <string>${launch_path}</string>
     <key>MANOR_ROUTINES</key>
     <string>on</string>
+    <key>MANOR_OWN_NODE</key>
+    <string>1</string>${extra_env:+
+${extra_env}}
   </dict>
   <key>ProgramArguments</key>
   <array>

@@ -16,6 +16,12 @@ pnpm dev
 pnpm desktop:dev
 ```
 
+### Pinned Node for installed LaunchAgents
+
+Contributors do not need a separate Node install to build, test or run Manor from source. The local LaunchAgent commands (`pnpm stable:install`, `pnpm stable:restart`, `pnpm --filter @manor/server backup:install`, `pnpm desktop:install`, `pnpm memory:watch:start`) install and use a pinned Node and pnpm under `~/.manor/tools/node` (`scripts/node-toolchain.conf`, verified against official checksums) so background services do not depend on Homebrew or another app's Node.
+
+To update the pinned Node version in one step, update `NODE_VERSION` and its official `SHASUMS256.txt` checksums in `scripts/node-toolchain.conf` (and `PNPM_VERSION` + `PNPM_SHA512` if updating pnpm, matching `packageManager` in `package.json`), then run `pnpm stable:restart` (or `pnpm node:install`).
+
 `pnpm install` also points git at the hooks in `.githooks`. The commit hook runs the tests of the packages you touched. Hook runs in one clone wait for each other, also across its worktrees, so a commit can sit for a while behind another one.
 
 To try a change without touching your own Manor data or a provider subscription, use the isolated server with the mock driver.

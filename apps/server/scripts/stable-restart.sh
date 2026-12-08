@@ -21,10 +21,35 @@ if [ ! -f "$plist" ]; then
   exit 1
 fi
 
+manor_node_bin="$(bash "${repo}/scripts/ensure-node.sh" --print-bin)"
+export PATH="${manor_node_bin}:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+
+if grep -q 'stable:serve:source' "$plist" 2>/dev/null; then
+  if ! grep -Fq "<string>${manor_node_bin}/pnpm</string>" "$plist" 2>/dev/null || ! grep -Fq "<string>${manor_node_bin}:" "$plist" 2>/dev/null; then
+    say "updating ${plist} to use Manor's pinned Node"
+    bash apps/server/scripts/install-stable-agent.sh --source --plist "$plist" >/dev/null
+  fi
+else
+  if ! grep -Fq "<string>${manor_node_bin}:" "$plist" 2>/dev/null || ! grep -Fq "<key>MANOR_OWN_NODE</key>" "$plist" 2>/dev/null; then
+    say "updating ${plist} to use Manor's pinned Node"
+    bash apps/server/scripts/install-stable-agent.sh --built --plist "$plist" >/dev/null
+  fi
+fi
+
 # A tree whose node_modules predate the current lockfile builds against the wrong
 # packages, which is how a restart used to fail inside the agent where nobody saw it.
 say 'installing workspace dependencies'
 pnpm install --silent
+
+# Keep native modules matched to Manor's pinned Node ABI when the Node version
+# changes or another Node ran pnpm install since the last Manor rebuild.
+node_abi="$(node -p 'process.versions.modules')"
+abi_stamp="node_modules/.manor-node-abi"
+if [ -d node_modules ] && { [ "$(cat "$abi_stamp" 2>/dev/null || true)" != "$node_abi" ] || [ "node_modules/.modules.yaml" -nt "$abi_stamp" ]; }; then
+  say "rebuilding native dependencies for Node ABI ${node_abi}"
+  pnpm rebuild --silent
+  printf '%s\n' "$node_abi" > "$abi_stamp"
+fi
 
 # Into a staging directory, because the running server serves apps/web/dist and Vite
 # empties its outDir first: building straight into it would leave that server answering

@@ -33,6 +33,16 @@ target="/Applications/Manor.app"
 binary="$target/Contents/MacOS/Manor"
 
 cd "$repo"
+manor_node_bin="$(bash "${repo}/scripts/ensure-node.sh" --print-bin)"
+export PATH="${manor_node_bin}:${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+if [ -d node_modules ]; then
+  node_abi="$(node -p 'process.versions.modules')"
+  abi_stamp="node_modules/.manor-node-abi"
+  if [ "$(cat "$abi_stamp" 2>/dev/null || true)" != "$node_abi" ] || [ "node_modules/.modules.yaml" -nt "$abi_stamp" ]; then
+    pnpm rebuild --silent
+    printf '%s\n' "$node_abi" > "$abi_stamp"
+  fi
+fi
 # macOS ties Accessibility and Screen Recording to the app's signature. An ad hoc build
 # never matches an earlier grant, so with a Developer ID in the keychain every install
 # is signed with it and the grants stay. `security` prints `1) <SHA-1> "<name>"`.
