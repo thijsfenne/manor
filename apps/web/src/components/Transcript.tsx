@@ -1,5 +1,6 @@
 import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode, type WheelEvent } from 'react'
 import { clockLabel, dateDividers, isUserBubble, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
+import { providerSwitches } from '@manor/client-runtime/provider-switches'
 import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
@@ -7,7 +8,7 @@ import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
-import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
+import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type ChatKind, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
 import { attachTimeReveal } from '../timeReveal'
 import { turnChangedFiles } from '../changedFiles'
 import { useLiveThread } from '../liveThread'
@@ -85,6 +86,7 @@ import { useAgentMentions } from './mentionMarkdown'
 import { useStableCallback } from '../useStableCallback'
 import { quoteSourceOf } from '../quoteSelection'
 import { scrollWithin } from './scrollWithin'
+import { ProviderSwitchLine } from './ProviderSwitchLine'
 
 const NO_CONSULTATION_MARKERS: ReadonlyMap<string, readonly TurnConsultation[]> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
@@ -258,6 +260,8 @@ interface TranscriptProps {
   forwardSource?: string
   /** Standing pair threads span days and make those boundaries explicit. */
   showDates?: boolean
+  /** The chat's kind, which decides whether a provider switch draws its line. Absent draws none. */
+  chatKind?: ChatKind
   /**
    * Filled with a function that scrolls a row into view by key, loading older history
    * when it is not shown yet. `focus` is a selector inside the row to focus instead of it.
@@ -338,6 +342,7 @@ export function Transcript({
   onOpenReport,
   forwardSource,
   showDates = false,
+  chatKind,
   revealRef,
   revealEvent,
   onEventRevealed,
@@ -421,6 +426,7 @@ export function Transcript({
   const detached = end < visibleRows.length
   const pageRows = visibleRows.slice(start, end)
   const dateLabels = dateDividers(pageRows, bubbleReplies ? 'gaps' : showDates ? 'days' : 'off')
+  const switches = providerSwitches(visibleRows, chatKind)
   // The same speaker again stands at the bubble gap, as one reply's beats do.
   const joined = pageRows.map((row, index) => joinsBubbleAbove(row, pageRows[index - 1], dateLabels[index], bubbleReplies))
   const working = bubbleReplies ? dmWorking(rows, runningChatIds) : undefined
@@ -1068,12 +1074,14 @@ export function Transcript({
             </div>
           ) : (
             pageRows.map((row, pageIndex) => {
-              const spacing = dateLabels[pageIndex] === undefined
+              const switched = switches.get(row.key)
+              const spacing = dateLabels[pageIndex] === undefined && switched === undefined
                 ? relaySpacing(row, pageRows[pageIndex - 1], variant === 'panel') + (threadProject === undefined ? '' : threadRhythm(row, pageRows[pageIndex - 1], variant === 'panel'))
                 : ''
               return (
                 <Fragment key={row.key}>
                   {dateLabels[pageIndex] === undefined ? null : <DateSeparator label={dateLabels[pageIndex]} />}
+                  {switched === undefined ? null : <ProviderSwitchLine {...switched} />}
                   {/* `empty:hidden` drops a row with nothing to draw out of the column's gap. */}
                   <div data-transcript-row={row.key} className={`flex min-w-0 flex-col empty:hidden${bubbleReplies ? ' relative' : ''}${joined[pageIndex] === true ? variant === 'panel' ? ' -mt-[18px]' : ' -mt-[26px]' : spacing}`}>
                     {/* His own bubble moves aside for the times; an agent's stays where it is. */}

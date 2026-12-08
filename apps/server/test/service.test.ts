@@ -926,6 +926,7 @@ describe('ManorService', () => {
       agentId: 'sage',
       startedAt: announced?.type === 'turn_state' ? announced.startedAt : 0,
       messages: [],
+      runtime: { driver: 'mock' },
     })
     // Contract check: the extra field has to survive the schema the client validates with.
     expect(ServerMessageSchema.safeParse(snapshot).success).toBe(true)

@@ -7,6 +7,7 @@ import {
   runtimeOn,
   type AgentConfig,
   type ChatOverride,
+  type DriverName,
   type SingleRuntime,
 } from '@manor/contracts'
 import {
@@ -25,12 +26,11 @@ import {
   singleRuntimeVoice,
   supportsFastMode,
   withAuto,
-  withDriver,
   withEffort,
   withModel,
   withSpeed,
 } from '@manor/client-runtime/runtime-choices'
-import { MODELS, defaultModel, effortsFor } from '@manor/client-runtime/runtimes'
+import { MODELS, defaultModel, effortsFor, modelLabel } from '@manor/client-runtime/runtimes'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Switch, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useReducedMotion } from 'react-native-reanimated'
@@ -262,7 +262,8 @@ function RuntimeSummary({ agent, override }: { agent: AgentConfig; override: Cha
 
 /**
  * Provider, model, reasoning and optional speed for one persona, in the same order
- * as the Mac. Provider decides the models; model decides reasoning and Fast support.
+ * as the Mac. A tap on a provider only shows its models; the rest stays on what the
+ * chat runs, with a dot on its provider, until a model is picked.
  */
 function RuntimeSections({
   agent,
@@ -288,6 +289,15 @@ function RuntimeSections({
   const effort = activeEffort(agent, override)
   const speed = activeSpeed(agent, override)
   const fastCapable = supportsFastMode(driver, model)
+  const [looking, setLooking] = useState<DriverName>()
+  const providers = providerRowsFor(agent, override, off)
+  const viewed = providers.find((option) => option.value === looking)?.value ?? driver
+  // Under another provider's models, what stays on the model in use says whose it is.
+  const inUse = viewed === driver ? '' : ` for ${modelLabel(driver, model)}`
+  const pickModel = (value: string | undefined, on: DriverName) => {
+    setLooking(undefined)
+    onChange(withModel(agent, override, value, on))
+  }
 
   return (
     <ScrimScrollView contentContainerStyle={styles.list}>
@@ -299,17 +309,19 @@ function RuntimeSections({
         </View>
       ) : null}
       <View accessibilityLabel="Provider" accessibilityRole="radiogroup" style={styles.providerTabs}>
-        {providerRowsFor(agent, override, off).map((option) => {
-          const selected = option.value === driver
+        {providers.map((option) => {
+          const selected = option.value === viewed
+          const dotted = option.value === driver && !selected
           const isDefault = option.value === defaults.driver
           return (
             <Pressable
-              accessibilityLabel={`${option.label}${isDefault ? ', Default' : ''}`}
+              accessibilityLabel={`${option.label}${isDefault ? ', Default' : ''}${dotted ? ', in use' : ''}`}
               accessibilityRole="radio"
               accessibilityState={{ selected, disabled }}
               disabled={disabled}
               key={option.value}
-              onPress={() => onChange(withDriver(agent, override, option.value, off))}
+              // A provider without models (the mock) has nothing to look at, so the tap is the pick.
+              onPress={() => MODELS[option.value].length === 0 && option.value !== driver ? pickModel(undefined, option.value) : setLooking(option.value)}
               style={({ pressed }) => [
                 styles.providerTab,
                 selected && styles.providerTabSelected,
@@ -317,28 +329,31 @@ function RuntimeSections({
                 disabled && styles.disabled,
               ]}
             >
-              <ProviderMark driver={option.value} size={20} />
+              <View>
+                <ProviderMark driver={option.value} size={20} />
+                {dotted ? <View style={styles.inUse} /> : null}
+              </View>
             </Pressable>
           )
         })}
       </View>
-      {MODELS[driver].length > 0 ? (
+      {MODELS[viewed].length > 0 ? (
         <Section title="Model">
-          {modelRowsFor(agent, override, off).map((row, index, all) => (
+          {modelRowsFor(agent, override, off, viewed).map((row, index, all) => (
             <MenuRow
               // A row turned off in Settings shows only while this chat still runs on it.
               disabled={disabled || row.off === true}
-              isDefault={driver === defaults.driver && row.value === (defaults.model ?? defaultModel(defaults.driver))}
+              isDefault={viewed === defaults.driver && row.value === (defaults.model ?? defaultModel(defaults.driver))}
               key={row.value}
               label={row.off ? `${row.label}, off` : row.label}
               last={index === all.length - 1}
-              onSelect={() => onChange(withModel(agent, override, row.value))}
-              selected={row.value === model}
+              onSelect={() => pickModel(row.value, viewed)}
+              selected={viewed === driver && row.value === model}
             />
           ))}
         </Section>
       ) : null}
-      <Section title="Reasoning">
+      <Section title={`Reasoning${inUse}`}>
         {effortsFor(driver, model).map((option, index, all) => (
           <MenuRow
             disabled={disabled}
@@ -355,7 +370,7 @@ function RuntimeSections({
         ))}
       </Section>
       {fastCapable ? (
-        <Section title="Speed">
+        <Section title={`Speed${inUse}`}>
           <MenuRow
             disabled={disabled}
             isDefault
@@ -438,6 +453,7 @@ const styles = StyleSheet.create({
   providerTab: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, ...squircle },
   providerTabSelected: { backgroundColor: colors.sheetPressed },
   providerTabPressed: { opacity: 0.65 },
+  inUse: { position: 'absolute', right: -8, bottom: -8, width: 6, height: 6, borderRadius: 3, backgroundColor: colors.text },
   row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg },
   rowPressed: { backgroundColor: colors.sheetPressed },
   identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md },

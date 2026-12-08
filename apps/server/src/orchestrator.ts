@@ -22,6 +22,7 @@ import {
   type AgentStatus,
   type BackgroundWait,
   type LiveContext,
+  type TurnRuntime,
   type DeliveredFile,
   type DocumentUpload,
   type AttachedMcpServer,
@@ -467,6 +468,7 @@ export interface ActiveTurnSummary {
   background?: BackgroundWait
   status?: AgentStatus
   context?: LiveContext
+  runtime?: TurnRuntime
 }
 
 /**
@@ -590,6 +592,7 @@ export class Orchestrator {
       ...(active.background === undefined ? {} : { background: active.background }),
       ...(active.status === undefined ? {} : { status: active.status }),
       ...(active.context === undefined ? {} : { context: active.context }),
+      ...(active.runtime === undefined ? {} : { runtime: active.runtime }),
     }
   }
 
@@ -2842,7 +2845,7 @@ export class Orchestrator {
    * persona gets told next turn. A loud failed turn beats a quiet incomplete one.
    */
   private async append(chat: ChatRuntime, chatId: string, draft: DraftEvent): Promise<ThreadEvent | undefined> {
-    return this.appendEvent(chat, chatId, this.subagents.noteNative(chatId, draft, chat.active?.driver))
+    return this.appendEvent(chat, chatId, this.subagents.noteNative(chatId, draft, chat.active?.runtime?.driver))
   }
 
   private async appendEvent(

@@ -49,6 +49,7 @@
     "./work-changes": "./src/workChanges.ts",
     "./suggestions": "./src/suggestions.ts",
     "./search-ranking": "./src/searchRanking.ts",
+    "./provider-switches": "./src/providerSwitches.ts",
     "./date-dividers": "./src/dateDividers.ts",
     "./notices": "./src/notices.ts"
   },

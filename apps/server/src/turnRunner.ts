@@ -29,6 +29,7 @@ import {
   type TurnHandle,
   type PromptFingerprint,
   type TurnInput,
+  type TurnRuntime,
   type VolatileBlock,
   type TurnFileChange,
   type Usage,
@@ -265,15 +266,15 @@ export interface ActiveTurn {
   /** Undefined while the turn's inputs are still being prepared: there is no process yet. */
   handle: TurnHandle | undefined
   /**
-   * The provider this turn is being spent on, pin included, set as soon as the pin has
-   * been read. Undefined means no CLI was ever reached, so nothing was spent and the
+   * The provider and model this turn is being spent on, pin included, set as its CLI
+   * starts. Undefined means no CLI was ever reached, so nothing was spent and the
    * subscription readings this turn could go stale are none.
    *
    * Held here rather than passed back, because the failure that needs it most is the
    * one thrown out of `driveTurn` into the catch a level up, where the merged agent is
    * already out of scope.
    */
-  driver: AgentConfig['driver'] | undefined
+  runtime?: TurnRuntime
   /** Prepared working copy for a turn-scoped helper; never the parent transcript. */
   helperWorkspace?: Pick<TurnInput, 'agent' | 'cwd' | 'repoPaths' | 'repoAccess' | 'mcpServers'>
   /** See `TurnRequest.wakes`. */
@@ -362,7 +363,6 @@ const blankTurn = (turnId: string, agentId: string) => ({
   agentId,
   startedAt: Date.now(),
   handle: undefined,
-  driver: undefined,
   aborted: false,
   terminal: false,
   notice: undefined,
@@ -546,9 +546,16 @@ const steeringNudge = (): ThreadEvent => ({
   text: 'The user added this while you were working. Treat it as steering for the same answer, respond to the combined request once, and do not repeat tools or external actions that already completed.',
 })
 
-/** Spread into a terminal note: what a turn that writes no `turn_result` changed. */
-async function changedFilesOf(state: ActiveTurn): Promise<{ changedFiles?: string[]; fileChangesFailed?: true }> {
-  return await state.measureFiles?.().catch(() => ({ fileChangesFailed: true as const })) ?? {}
+/** Spread into a terminal note: what a turn that writes no `turn_result` changed and ran on. */
+async function terminalFacts(state: ActiveTurn): Promise<TerminalFacts> {
+  const changed = await state.measureFiles?.().catch(() => ({ fileChangesFailed: true as const })) ?? {}
+  return { ...changed, ...(state.runtime === undefined ? {} : { runtime: state.runtime }) }
+}
+
+interface TerminalFacts {
+  changedFiles?: string[]
+  fileChangesFailed?: true
+  runtime?: TurnRuntime
 }
 
 export const GOAL_CONTINUE_NUDGE =
@@ -834,7 +841,7 @@ export class TurnRunner {
       type: 'turn_state', chatId, turnId: state.turnId, agentId: state.agentId, state: outcome,
       ...(routineOutcome === undefined ? {} : { routineOutcome }),
       ...(state.notice === undefined ? {} : { notice: state.notice }),
-      ...(state.driver === undefined ? {} : { driver: state.driver }),
+      ...(state.runtime === undefined ? {} : { driver: state.runtime.driver }),
     })
   }
 
@@ -1028,7 +1035,7 @@ export class TurnRunner {
       await this.persistProviderFailure(
         chat, chatId, agent, turnId, quietRoutine && room?.kind === 'dm',
         `${agent.name}'s turn ended on an internal failure: ${message}`,
-        await changedFilesOf(state),
+        await terminalFacts(state),
       ).catch(() => undefined)
       this.emitTerminal(chatId, state, 'error')
       return { kind: 'error' }
@@ -1283,7 +1290,7 @@ export class TurnRunner {
     const pin = aside ? undefined : overrides[agent.id]
     // Which provider this turn is actually spent on: what the driver is resolved from,
     // and what the session below is compared against. It reaches the terminal
-    // `turn_state` through `state.driver`, which is set only once a CLI has actually
+    // `turn_state` through `state.runtime`, which is set only once a CLI has actually
     // been started — see there.
     const runningOn = pin?.driver ?? agent.driver
     const acting = withUserName(single
@@ -2085,7 +2092,10 @@ export class TurnRunner {
         // this provider was actually started". Set beside the pin instead, a turn that
         // died preparing its skills or its images would have asked for a re-probe of a
         // provider that never ran anything.
-        state.driver = runningOn
+        if (state.runtime === undefined) {
+          state.runtime = { driver: runningOn, ...(acting.model === undefined ? {} : { model: acting.model }) }
+          this.options.emit({ type: 'turn_runtime', chatId, turnId, agentId: agent.id, runtime: state.runtime })
+        }
         attemptSteerable = state.steerable
         const onRepeatedCall = (call: RepeatedCall): 'continue' | 'finish' => {
           if (state.aborted || chat.discarded || state.steeringVersion !== attemptSteeringVersion) return 'continue'
@@ -2165,7 +2175,7 @@ export class TurnRunner {
           text: `${agent.name}'s turn was stopped.`,
           agentId: agent.id,
           turnId,
-          ...await changedFilesOf(state),
+          ...await terminalFacts(state),
         })
         this.emitTerminal(chatId, state, 'aborted')
         return { kind: 'stopped' }
@@ -2354,7 +2364,7 @@ export class TurnRunner {
               text: `${agent.name} could not create the explicitly requested session handoff.`,
               agentId: agent.id,
               turnId,
-              ...await changedFilesOf(state),
+              ...await terminalFacts(state),
             })
             this.emitTerminal(chatId, state, 'error')
             return { kind: 'error' }
@@ -2455,7 +2465,7 @@ export class TurnRunner {
       await this.persistProviderFailure(
         chat, chatId, agent, turnId, quietRoutine && room?.kind === 'dm',
         `${agent.name} could not answer: ${outcome.message}`,
-        await changedFilesOf(state),
+        await terminalFacts(state),
       )
       this.emitTerminal(chatId, state, 'error')
       return { kind: 'error' }
@@ -2796,7 +2806,7 @@ export class TurnRunner {
     turnId: string,
     dmRoutine: boolean,
     detail: string,
-    changed: { changedFiles?: string[]; fileChangesFailed?: true } = {},
+    facts: TerminalFacts = {},
   ): Promise<void> {
     if (!dmRoutine) {
       await this.append(chat, chatId, {
@@ -2805,7 +2815,7 @@ export class TurnRunner {
         text: detail,
         agentId: agent.id,
         turnId,
-        ...changed,
+        ...facts,
       })
       return
     }

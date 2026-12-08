@@ -57,6 +57,10 @@ export const DriverSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'antigr
 /** The name of one, not the interface: `Driver` below is what a driver *is*. */
 export type DriverName = z.infer<typeof DriverSchema>
 
+/** What a turn runs on. No model means the provider picked its own default. */
+export const TurnRuntimeSchema = z.object({ driver: DriverSchema, model: z.string().optional() })
+export type TurnRuntime = z.infer<typeof TurnRuntimeSchema>
+
 /**
  * A provider Manor runs only for the user: its terms are not clear about unattended use
  * and refuse a raw model backend. Such a provider takes no routine, mail, note or side
@@ -655,7 +659,11 @@ export const ChatOverrideSchema = z.object({
   auto: z.boolean().optional(),
   /** Durable once-only marker, retained when a manual pick disables Auto. */
   autoResolved: z.literal(true).optional(),
-  /** Where the chat was on each provider it switched away from, so a switch back returns there. Runs nothing by itself. */
+  /**
+   * Where the chat was on each provider it switched away from, so a model picked there
+   * again takes its effort. Runs nothing by itself. `model` is no longer read: it stays
+   * because an app from before that still requires it.
+   */
   lastOn: z.partialRecord(DriverSchema, z.object({ model: z.string(), effort: EffortSchema })).optional(),
 })
 export type ChatOverride = z.infer<typeof ChatOverrideSchema>
@@ -2872,6 +2880,8 @@ export const SystemNoteEventSchema = z.object({
   changedFiles: z.array(z.string().max(1_024)).max(1_000).optional(),
   // A stopped or failed turn's checkout could not be measured; see the same field on `turn_result`.
   fileChangesFailed: z.literal(true).optional(),
+  // What a stopped or failed turn ran on, on that same note. Absent when no CLI started.
+  runtime: TurnRuntimeSchema.optional(),
   // A write to a project thread's own file. Clients show it as a small card labelled
   // "Saved to preferences.md" with the line under it; `text` is the plain fallback.
   projectFileWrite: ProjectFileWriteSchema.optional(),
@@ -5547,6 +5557,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
         status: AgentStatusSchema.optional(),
         // The latest `turn_context` of this turn, when the driver reported one.
         context: LiveContextSchema.optional(),
+        // What the turn runs on, once its CLI has started.
+        runtime: TurnRuntimeSchema.optional(),
       })
       .optional(),
     // The chat's session-only runtime overrides, keyed by agent id. Part of the
@@ -5688,6 +5700,14 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     turnId: z.string(),
     agentId: z.string(),
     context: LiveContextSchema,
+  }),
+  // A running turn's CLI started: what the turn runs on. An older client drops it.
+  z.object({
+    type: z.literal('turn_runtime'),
+    chatId: z.string(),
+    turnId: z.string(),
+    agentId: z.string(),
+    runtime: TurnRuntimeSchema,
   }),
   // Cumulative usage per agent id for one chat, pushed after each completed turn.
   z.object({

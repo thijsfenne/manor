@@ -193,6 +193,9 @@
 
   /* A translucent hairline reads against whatever surface sits behind it. */
   --color-line: rgb(255 255 255 / 8%);
+  /* The wavy rule of a provider switch: a step past the hairline, which such a thin curve
+     would lose. Text laid over the stage, so it follows both modes and every theme. */
+  --color-wave: color-mix(in srgb, var(--color-text) 22%, transparent);
 
   --color-text: #f7f8f8;
   --color-muted: #8a8f98;

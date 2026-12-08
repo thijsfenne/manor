@@ -271,8 +271,42 @@ describe('runtime sections', () => {
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('High')
     expect(reset().props.disabled).toBe(true)
     act(() => tree.root.findByProps({ 'aria-label': 'Claude Code, Default' }).props.onClick())
+    act(() => tree.root.findAllByType(MenuRow).find((row) => row.props.label === 'Opus 5')!.props.onSelect())
     act(() => tree.update(render()))
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('Max')
+    act(() => tree.unmount())
+  })
+
+  it('only shows the models of a provider that is clicked, until one of them is picked', () => {
+    let pin: ChatOverride = { auto: false, lastOn: { grok: { model: 'grok-4.5', effort: 'low' } } }
+    const changed = vi.fn((next: ChatOverride) => { pin = next })
+    const render = () => <RuntimeSections agent={agent('codex', 'gpt-6.2-sol')} override={pin} onChange={changed} />
+    let tree!: ReactTestRenderer
+    act(() => { tree = create(render()) })
+    const rows = () => tree.root.findAllByType(MenuRow).filter((row) => row.props.label.trim() !== '')
+    const radio = (label: string) => tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === label)
+    const dots = () => tree.root.findAllByProps({ 'data-in-use': true })
+    const level = () => tree.root.findByProps({ type: 'range' }).props['aria-valuetext']
+    expect(dots()).toHaveLength(0)
+
+    act(() => radio('Grok Build').props.onClick())
+    expect(changed).not.toHaveBeenCalled()
+    expect(rows().map((row) => [row.props.label, row.props.selected])).toEqual(MODELS.grok.map((option) => [option.label, false]))
+    expect(radio('Codex, Default, in use').findAllByProps({ 'data-in-use': true })).toHaveLength(1)
+    expect(dots()).toHaveLength(1)
+    expect(level()).toBe('High')
+
+    act(() => radio('Codex, Default, in use').props.onClick())
+    expect(changed).not.toHaveBeenCalled()
+    expect(dots()).toHaveLength(0)
+    expect(rows().filter((row) => row.props.selected).map((row) => row.props.label)).toEqual(['GPT-6.2 Sol'])
+
+    act(() => radio('Grok Build').props.onClick())
+    act(() => rows().find((row) => row.props.label === 'Grok 4.7')!.props.onSelect())
+    act(() => tree.update(render()))
+    expect(pin).toMatchObject({ driver: 'grok', model: 'grok-4.7', effort: 'low' })
+    expect(dots()).toHaveLength(0)
+    expect(level()).toBe('Low')
     act(() => tree.unmount())
   })
 

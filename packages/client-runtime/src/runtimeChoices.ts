@@ -15,7 +15,7 @@ import {
   type AntigravityModel,
   type SingleRuntime,
 } from '@manor/contracts'
-import { EFFORTS, MODELS, PROVIDERS, defaultModel, effortsFor, landingModel, modelLabel, type Option } from './runtimes'
+import { EFFORTS, MODELS, PROVIDERS, defaultModel, effortsFor, modelLabel, type Option } from './runtimes'
 
 /**
  * The rules behind the composer's runtime controls, kept out of the components
@@ -274,26 +274,27 @@ export const hasModelOn = (driver: DriverName, off: readonly string[]): boolean 
   MODELS[driver].some((model) => !off.includes(model.value))
 
 /**
- * The model rows this persona's menu offers, for the provider this chat runs her on.
- * A persona can be configured with a model the curated list does not know (typed
- * before the list existed, or added to a CLI since). That value gets its own row,
- * because the roster value is the way out of a pin: without its row, a pin could
- * never be cleared.
- *
- * Under a pinned provider none of that applies, her own model belongs to the other
- * CLI, so the list is that provider's. There is no unnamed default row. The driver's
- * default model is what a switch lands on, and a leftover provider-only pin shows
- * it as selected.
+ * The model rows this persona's menu offers for a provider, the one this chat runs her
+ * on unless the user looks at another. A persona can be configured with a model the
+ * curated list does not know (typed before the list existed, or added to a CLI since).
+ * That value gets its own row, because the roster value is the way out of a pin: without
+ * its row, a pin could never be cleared. Under another provider than her own none of
+ * that applies, her model belongs to the other CLI, so the list is that provider's.
  *
  * A model turned off in Settings (`off`) leaves the list, except the one this chat
  * runs on now: that row stays, marked off, so the menu still says what answers.
  */
-export function modelRowsFor(agent: AgentConfig, override: ChatOverride = {}, off: readonly string[] = []): ModelRow[] {
-  const catalog = MODELS[effectiveDriver(agent, override)]
-  const active = activeModel(agent, override)
+export function modelRowsFor(
+  agent: AgentConfig,
+  override: ChatOverride = {},
+  off: readonly string[] = [],
+  driver: DriverName = effectiveDriver(agent, override),
+): ModelRow[] {
+  const catalog = MODELS[driver]
+  const active = driver === effectiveDriver(agent, override) ? activeModel(agent, override) : undefined
   const models: ModelRow[] = catalog.flatMap((option) => !off.includes(option.value) ? [option]
     : option.value === active ? [{ ...option, off: true as const }] : [])
-  const own = pinnedDriver(agent, override) === undefined ? agent.model : undefined
+  const own = driver === agent.driver ? agent.model : undefined
   if (own !== undefined && !catalog.some((option) => option.value === own)) {
     return [{ value: own, label: modelLabel(agent.driver, own) }, ...models]
   }
@@ -311,84 +312,36 @@ export function modelOptionsFor(driver: DriverName, off: readonly string[], curr
 }
 
 /**
- * The whole next override after picking a provider. The model does not travel to a
- * CLI that has never heard of it, so a switch lands on the model and effort this chat
- * last ran there. A provider it has not run yet, or whose model is gone or off since,
- * lands on its default model, named.
+ * The whole next override after picking a model, on `driver` where that is another
+ * provider than the chat runs on now: looking at a provider chooses nothing, so the model
+ * picked there brings its provider along. Picking the persona's own value back drops that
+ * half of the pin, which is what makes her roster model the way out. A leftover persona
+ * with no roster model treats the driver's default model as that value, the same as the
+ * persona form does on open. Under a pinned provider her own value is not on offer at
+ * all, so anything picked there is a pin.
  *
- * Effort survives where the new model honours it. It is one shared field by design
- * rather than a per-provider id, so resetting it on every switch would throw away a
- * deliberate setting; dropping only what would be silently clamped keeps the stored
- * pin equal to what actually runs.
- *
- * Picking the persona's own provider back drops the provider pin, which is
- * what makes her own row the way out, and on the server is what stops her pinned
- * session being resumed and hands the thread back to her own CLI.
- */
-export function withDriver(
-  agent: AgentConfig,
-  override: ChatOverride,
-  value: DriverName,
-  off: readonly string[] = [],
-): ChatOverride {
-  // Picking the row that is already *pinned* changes nothing, rather than dropping a
-  // model pin under it: a stray click on the current provider should cost nothing.
-  // Deliberately not "already effective", which would also swallow the click that
-  // clears a pin naming the provider she has since been given as her default — the one
-  // click that has to keep working, because it is the only way out of that state.
-  if (value === effectiveDriver(agent, override) && pinnedDriver(agent, override) === override.driver) {
-    // A stray click on the current provider costs nothing, except that it is still a
-    // pick: an Auto switched on by hand is switched off by it.
-    return override.auto === true ? { ...override, auto: false } : override
-  }
-  // A pinned level the new provider's default model does not honour goes with the old
-  // model, for the same reason: keeping it would store a setting that quietly becomes
-  // another one. Grok's default is 4.7, so a switch to Grok still accepts xhigh.
-  const ownModel = value === agent.driver ? agent.model ?? defaultModel(value) : undefined
-  const held = override.lastOn?.[value]
-  const remembered = held !== undefined && !off.includes(held.model) &&
-    (held.model === ownModel || MODELS[value].some((option) => option.value === held.model)) ? held : undefined
-  // Her own model turned off in Settings is no way out: going back to her provider
-  // then pins a model still on, so the pick lands on something that may be picked.
-  const ownOn = ownModel !== undefined && !off.includes(ownModel)
-  const nextModel = remembered?.model ?? (ownOn ? ownModel : landingModel(value, off))
-  const effort = remembered === undefined ? override.effort : remembered.effort === agent.effort ? undefined : remembered.effort
-  const keepsEffort = effort !== undefined && effortsFor(value, nextModel).some((option) => option.value === effort)
-  const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(value, nextModel)
-  return {
-    ...(value === agent.driver ? {} : { driver: value }),
-    ...(nextModel === undefined || nextModel === ownModel ? {} : { model: nextModel }),
-    ...(keepsEffort ? { effort } : {}),
-    ...speedPin(agent, keepsSpeed, value, nextModel),
-    ...carried({ ...override, lastOn: leaving(agent, override, value) }),
-  }
-}
-
-/**
- * The whole next override after picking a model. Picking the persona's own value
- * back drops that half of the pin, which is what makes her roster model the way out.
- * A leftover persona with no roster model treats the driver's default model
- * as that value, the same as the persona form does on open. Under a pinned provider
- * her own value is not on offer at all, so anything picked there is a pin.
+ * A switch takes the effort the chat last had on that provider, else the one it has now.
+ * Effort stays only where the new model honours it: dropping what would be silently
+ * clamped keeps the stored pin equal to what actually runs.
  */
 export function withModel(
   agent: AgentConfig,
   override: ChatOverride,
   value: string | undefined,
+  driver: DriverName = effectiveDriver(agent, override),
 ): ChatOverride {
-  const pinned = pinnedDriver(agent, override)
-  const ownModel = pinned === undefined ? (agent.model ?? defaultModel(agent.driver)) : undefined
-  const keepsEffort =
-    override.effort !== undefined &&
-    effortsFor(effectiveDriver(agent, override), value).some((option) => option.value === override.effort)
-  const keepsSpeed =
-    activeSpeed(agent, override) === 'fast' && supportsFastMode(effectiveDriver(agent, override), value)
+  const switches = driver !== effectiveDriver(agent, override)
+  const ownModel = driver === agent.driver ? agent.model ?? defaultModel(driver) : undefined
+  const remembered = switches ? override.lastOn?.[driver]?.effort : undefined
+  const effort = remembered === undefined ? override.effort : remembered === agent.effort ? undefined : remembered
+  const keepsEffort = effort !== undefined && effortsFor(driver, value).some((option) => option.value === effort)
+  const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(driver, value)
   return {
-    ...(pinned === undefined ? {} : { driver: pinned }),
+    ...(driver === agent.driver ? {} : { driver }),
     ...(value === ownModel || value === undefined ? {} : { model: value }),
-    ...(keepsEffort ? { effort: override.effort } : {}),
-    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override), value),
-    ...carried(override),
+    ...(keepsEffort ? { effort } : {}),
+    ...speedPin(agent, keepsSpeed, driver, value),
+    ...carried(switches ? { ...override, lastOn: leaving(agent, override, driver) } : override),
   }
 }
 

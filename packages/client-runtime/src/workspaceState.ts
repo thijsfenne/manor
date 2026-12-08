@@ -922,6 +922,7 @@ function nextActivity(
       case 'turn_background':
       case 'turn_status':
       case 'turn_context':
+      case 'turn_runtime':
         return current.runningTurns
       case 'event':
         return current.runningTurns
@@ -1252,6 +1253,7 @@ export function reduce(
                   ...(active.background === undefined ? {} : { background: active.background }),
                   ...(active.status === undefined ? {} : { status: active.status }),
                   ...(active.context === undefined ? {} : { context: active.context }),
+                  ...(active.runtime === undefined ? {} : { runtime: active.runtime }),
                 },
               ],
         // Anything the user sent is either in these events or was lost with the

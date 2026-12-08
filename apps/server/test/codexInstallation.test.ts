@@ -160,15 +160,19 @@ describe('CodexInstallation', () => {
   })
 
   it('leaves the old release active when the update times out', async () => {
-    const { installation, pointer } = harness({
-      pinned: '1.0.0', latest: '1.1.0', timeoutMs: 150,
-      check: async (command) => {
-        if (command.includes('1.1.0')) await new Promise((resolve) => setTimeout(resolve, 350))
+    // The first install keeps the normal limit: a busy machine can need more than the update gets.
+    const { root, installation, pointer, release } = harness({ pinned: '1.0.0' })
+    await installation.ensure()
+    const updating = new CodexInstallation({
+      root, pinned: release('1.0.0').release, timeoutMs: 150,
+      fetchFn: (async () => new Response(new Uint8Array(release('1.1.0').archive))) as typeof fetch,
+      latest: async () => release('1.1.0').release,
+      check: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 350))
         return { ok: true }
       },
     })
-    await installation.ensure()
-    expect(await installation.update()).toEqual({ ok: false, reason: 'Codex 1.1.0 timed out, kept 1.0.0.' })
+    expect(await updating.update()).toEqual({ ok: false, reason: 'Codex 1.1.0 timed out, kept 1.0.0.' })
     expect(await pointer()).toEqual({ version: '1.0.0' })
   })
 

@@ -29,6 +29,7 @@ import type {
   ServerMessage,
   SubagentLaunch,
   ThreadEvent,
+  TurnRuntime,
   Usage,
   UserInputAnswers,
   UserInputQuestion,
@@ -468,6 +469,13 @@ export interface TurnRow {
    * only reason this exists is that the two can differ and a persona cannot be asked.
    */
   reportedModel?: string
+  /**
+   * What the turn ran on: the provider whose CLI started and the model it was asked for.
+   * Absent on older turns, and on turns no provider ran. See `providerSwitches`.
+   */
+  runtime?: TurnRuntime
+  /** Background work or a Session started this turn, not the user. See `providerSwitches`. */
+  woken?: true
   /** Observed sources plus the separate model's post-turn usage judgment. */
   memoryTrace?: MemoryTrace
   /**
@@ -1032,7 +1040,7 @@ export function projectThreadFeed(rows: readonly Row[]): Row[] {
     }
     const event = row.event
     if (event.type === 'user_message') {
-      if (event.source === 'project_thread' && event.threadReason !== undefined && SESSION_WAKES.has(event.threadReason)) woken = true
+      if (event.source === 'project_thread' && isWake(event)) woken = true
       else if (event.source !== 'project_thread' && event.source !== 'background_wake') feed.push(row)
       continue
     }
@@ -1136,6 +1144,10 @@ function perRow<R extends object, V>(read: (row: R) => V): (row: R) => V {
 
 /** The wakes that bring a Session's report, result or question; a brief or the seed is the user's business. */
 const SESSION_WAKES: ReadonlySet<string> = new Set(['question', 'report', 'result'])
+
+/** A message Manor wrote to start a turn by itself. */
+const isWake = ({ source, threadReason }: Extract<ThreadEvent, { type: 'user_message' }>): boolean =>
+  source === 'background_wake' || (source === 'project_thread' && threadReason !== undefined && SESSION_WAKES.has(threadReason))
 
 /** A question mark at the end, past any closing emphasis, quote or bracket. */
 const ENDS_ON_QUESTION = /\?[\s*_`"'”’)\]]*$/
@@ -2746,6 +2758,8 @@ interface DurableRows {
   waiting: Row[]
   /** Non-DM steers whose turn has no durable event yet, by turn id; a live turn claims them. */
   unattached: Map<string, Extract<Row, { kind: 'event' }>[]>
+  /** A wake was the last to speak, so a turn with no durable event yet is its turn. */
+  woken: boolean
 }
 
 const turnIdentity = (turnId: string, agentId: string): string => `${turnId}\0${agentId}`
@@ -2932,6 +2946,9 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   /** In a DM, each steered turn's part shown before its last steer, which stands above that steer. */
   const shownBefore = new Map<TurnRow, TurnRow>()
 
+  /** Who spoke since the newest turn began. The user outranks a wake folded into their turn. */
+  let asker: 'user' | 'wake' | undefined
+
   const turnFor = (turnId: string, agentId: string, ts?: number): TurnRow => {
     const identity = turnIdentity(turnId, agentId)
     const known = open.get(identity)
@@ -2956,7 +2973,9 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
       answer: [],
       tail: [],
       ...(ts === undefined ? {} : { startedAt: ts, endedAt: ts }),
+      ...(asker === 'wake' ? { woken: true as const } : {}),
     }
+    asker = undefined
     // A steer sent before the turn wrote anything opens this turn's timeline.
     const early = unattached.get(turnId)
     if (early !== undefined) {
@@ -2987,6 +3006,9 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
           waiting.push(row)
           break
         }
+        // A steer joins a turn that already began.
+        if (isWake(event)) asker ??= 'wake'
+        else if (event.steersTurnId === undefined) asker = 'user'
         if (event.queuedAfter !== undefined) {
           queuedBehind.set(event.queuedAfter, [...queuedBehind.get(event.queuedAfter) ?? [], row])
           break
@@ -3271,6 +3293,10 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
       case 'turn_result': {
         const turn = turnFor(event.turnId, event.agentId, event.ts)
         if (event.reportedModel !== undefined) turn.reportedModel = event.reportedModel
+        if (event.driver !== undefined) {
+          const model = event.promptFingerprint?.model ?? event.reportedModel
+          turn.runtime = { driver: event.driver, ...(model === undefined ? {} : { model }) }
+        }
         if (event.memoryTrace !== undefined) turn.memoryTrace = event.memoryTrace
         if (event.memoryChanges !== undefined) turn.memoryChanges = event.memoryChanges
         if (event.notesUpdate !== undefined) turn.notesUpdate = event.notesUpdate
@@ -3336,7 +3362,9 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
           break
         }
         if (event.turnId !== undefined && event.agentId !== undefined) {
-          turnFor(event.turnId, event.agentId, event.ts).note = event
+          const turn = turnFor(event.turnId, event.agentId, event.ts)
+          turn.note = event
+          if (event.runtime !== undefined) turn.runtime = event.runtime
           // An error or an abort ends the turn; the info note is the mid-turn
           // "hit a problem and carried on", which the same turn keeps writing past.
           if (event.kind !== 'info') open.delete(turnIdentity(event.turnId, event.agentId))
@@ -3392,7 +3420,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
     lastDurableRows.set(first, lastByMode)
   }
 
-  const derived = { rows: kept, open: unfinished, occurrences, waiting: keptWaiting, unattached }
+  const derived = { rows: kept, open: unfinished, occurrences, waiting: keptWaiting, unattached, woken: asker === 'wake' }
   const cachedByMode = durableRowsCache.get(events) ?? new Map<boolean, DurableRows>()
   cachedByMode.set(dmBeats, derived)
   durableRowsCache.set(events, cachedByMode)
@@ -3445,6 +3473,7 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
           segments: [],
           answer: [],
           tail: [],
+          ...(durable.woken ? { woken: true as const } : {}),
         }
         // By key: a row that did not change keeps an earlier object than the one `unattached` holds.
         if (early !== undefined) rows = rows.filter((row) => !early.some((steer) => steer.key === row.key))
@@ -3455,6 +3484,7 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
       projected.set(identity, turn)
     }
     turn.live = live
+    if (live.runtime !== undefined) turn.runtime = live.runtime
   }
   for (const turn of projected.values()) finishTurn(turn, dmBeats)
 

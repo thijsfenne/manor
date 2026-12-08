@@ -740,6 +740,7 @@ export function ChatPane({
             {...(onOpenReport === undefined ? {} : { onOpenReport })}
             {...(project === undefined || project.name === '' ? {} : { forwardSource: project.name })}
             showDates={chat.kind === 'pair'}
+            chatKind={chat.kind}
             bubbleReplies={chat.kind === 'dm'}
             {...(dmAgent === undefined ? {} : { dmAgentId: dmAgent.id, runningChatIds })}
             {...(userBubbleTint === undefined ? {} : { userBubbleTint })}

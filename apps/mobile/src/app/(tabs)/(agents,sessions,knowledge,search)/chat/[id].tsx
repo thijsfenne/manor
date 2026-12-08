@@ -31,6 +31,7 @@ import { actionNotice } from '@manor/client-runtime/notices'
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
 import { dateDividers, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
+import { providerSwitches, type ProviderSwitch } from '@manor/client-runtime/provider-switches'
 import { historyStart, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { plainDraftText } from '@manor/client-runtime/plain-preview'
 import type { LegendListRef } from '@legendapp/list/react-native'
@@ -83,6 +84,7 @@ import { TaskCard } from '@/components/TaskCard'
 import { SubagentsSheet } from '@/components/SubagentsSheet'
 import { RelayedAgentMessage } from '@/components/RelayedAgentMessage'
 import { ProjectFileWriteCard } from '@/components/ProjectFileWriteCard'
+import { ProviderSwitchLine } from '@/components/ProviderSwitchLine'
 import { ThreadBundle } from '@/components/ThreadBundle'
 import { AnswerChange, OTHER_ANSWER } from '@/components/bundleTile'
 import { takeEventReveal } from '@/lib/threadReveal'
@@ -1522,6 +1524,7 @@ function LiveTranscript({
   const listKeyOf = useCallback((row: Row) => listKeys.carried.get(row.key) ?? row.key, [listKeys.carried])
   const stretch = useMemo(() => threadStretch(visibleRows), [visibleRows])
   const dateLabels = useMemo(() => dateDividers(pageRows, chatKind === 'dm' ? 'gaps' : isPair ? 'days' : 'off'), [chatKind, isPair, pageRows])
+  const switches = useMemo(() => providerSwitches(visibleRows, chatKind), [chatKind, visibleRows])
   const waitingOnByTurn = useMemo(() => {
     const waiting = new Map<string, string>()
     for (const row of rows) {
@@ -1604,7 +1607,7 @@ function LiveTranscript({
    */
   const [aroundMemory] = useState(() => createValueMemory<{
     /** By row key, so an equal map means every row keeps its own values, wherever it moved. */
-    places: Map<string, { dateLabel: string | undefined; joinsAbove: boolean; relayOffset: number | undefined; threadOffset: number | undefined }>
+    places: Map<string, { dateLabel: string | undefined; switched: ProviderSwitch | undefined; joinsAbove: boolean; relayOffset: number | undefined; threadOffset: number | undefined }>
     waitingOnByTurn: Map<string, string>
     consultationMarkers: ReturnType<typeof stackedConsultationMarkers>
     exchanges: ReturnType<typeof relayExchanges>
@@ -1615,11 +1618,13 @@ function LiveTranscript({
     places: new Map(pageRows.map((item, index) => {
       const dateLabel = dateLabels[index]
       const previous = pageRows[index - 1]
+      const switched = switches.get(item.key)
       return [item.key, {
         dateLabel,
+        switched,
         joinsAbove: joinsBubbleAbove(item, previous, dateLabel, chatKind === 'dm'),
-        relayOffset: dateLabel === undefined ? relayOffset(item, previous) : undefined,
-        threadOffset: projectThread && dateLabel === undefined ? threadOffset(item, previous) : undefined,
+        relayOffset: dateLabel === undefined && switched === undefined ? relayOffset(item, previous) : undefined,
+        threadOffset: projectThread && dateLabel === undefined && switched === undefined ? threadOffset(item, previous) : undefined,
       }]
     })),
     waitingOnByTurn,
@@ -1627,7 +1632,7 @@ function LiveTranscript({
     exchanges,
     memoryMarks,
     stretch,
-  }), [aroundMemory, chatKind, consultationMarkers, dateLabels, exchanges, memoryMarks, pageRows, projectThread, stretch, waitingOnByTurn])
+  }), [aroundMemory, chatKind, consultationMarkers, dateLabels, exchanges, memoryMarks, pageRows, projectThread, stretch, switches, waitingOnByTurn])
   // An isolated Session names its branch above its opening brief, which a later `/goal` brief is not.
   const isolatedBranch = chat?.kind === 'project' && chat.checkout.mode === 'worktree' ? chat.checkout.branch ?? undefined : undefined
   const opening = isolatedBranch === undefined ? undefined : rows.find((row) => row.kind === 'event' && row.event.type === 'user_message')
@@ -1666,6 +1671,7 @@ function LiveTranscript({
       row={item}
       {...(item.kind === 'thread_bundle' ? { bundleOpen: threadBundleOpen(openBundles, around.stretch, item.key), bundleOpenItems: threadBundleOpenItems(openBundles, around.stretch, item), onBundleOpen } : {})}
       dateLabel={around.places.get(item.key)?.dateLabel}
+      switched={around.places.get(item.key)?.switched}
       waitingOnAgentId={item.kind === 'turn' ? around.waitingOnByTurn.get(item.turnId) : undefined}
       consultationMarker={item.kind === 'event' ? around.consultationMarkers.get(item.event.id) : undefined}
       exchange={item.kind === 'event' ? around.exchanges.get(item.event.id) ?? undefined : undefined}
@@ -1798,6 +1804,8 @@ interface TranscriptRowProps {
   onOpenQuoteSource: (eventId: string) => void
   draftActions: DraftActions
   dateLabel?: string
+  /** This turn ran on another provider than the one before it: the line above it. */
+  switched?: ProviderSwitch | undefined
   waitingOnAgentId?: string
   consultationMarker?: readonly TurnConsultation[]
   /** Set when this relay marker stands for the agent's whole exchange: "N messages with". */
@@ -1849,6 +1857,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     onOpenQuoteSource,
     draftActions,
     dateLabel,
+    switched,
     waitingOnAgentId,
     consultationMarker,
     exchange,
@@ -2043,6 +2052,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
   return (
     <View style={[styles.transcriptItem, joinsAbove ? styles.joinedItem : relayOffset !== undefined ? { marginTop: relayOffset } : threadOffset === undefined ? null : { marginTop: threadOffset }]}>
       {dateLabel === undefined ? null : <Text style={styles.dateSeparator}>{dateLabel}</Text>}
+      {switched === undefined ? null : <ProviderSwitchLine {...switched} />}
       {/* In a DM a swipe to the left slides the row and shows when it was written; the time line above stays. */}
       {bubbleReplies && content !== null ? (
         <TimeRevealSlide>

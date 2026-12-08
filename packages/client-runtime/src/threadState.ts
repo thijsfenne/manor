@@ -12,6 +12,7 @@ import type {
   ServerMessage,
   SubagentSummary,
   ThreadEvent,
+  TurnRuntime,
   TurnState,
   Usage,
 } from '@manor/contracts'
@@ -46,6 +47,8 @@ export interface LiveTurn {
   status?: AgentStatus
   /** The CLI's context reading between requests, and whether it compacts right now. */
   context?: LiveContext
+  /** What it runs on, known once its CLI has started. */
+  runtime?: TurnRuntime
 }
 
 /**
@@ -118,7 +121,7 @@ export const emptyThread: ThreadState = {
 }
 
 /** Everything that carries a chatId and changes exactly one thread. */
-export type ThreadMessage = Extract<ServerMessage, { type: 'event' | 'delta' | 'turn_state' | 'turn_background' | 'turn_status' | 'turn_context' | 'usage' | 'chat_overrides' }>
+export type ThreadMessage = Extract<ServerMessage, { type: 'event' | 'delta' | 'turn_state' | 'turn_background' | 'turn_status' | 'turn_context' | 'turn_runtime' | 'usage' | 'chat_overrides' }>
 
 /** Drops the oldest optimistic copy of a text, and only that one. */
 function withoutPending(pending: PendingMessage[], text: string): PendingMessage[] {
@@ -437,6 +440,10 @@ export function reduceThread(state: ThreadState, msg: ThreadMessage, now: number
       liveTurns[at] = { ...liveTurns[at]!, context: msg.context }
       return { ...state, liveTurns }
     }
+
+    case 'turn_runtime':
+      if (!state.liveTurns.some((turn) => turn.turnId === msg.turnId)) return state
+      return { ...state, liveTurns: state.liveTurns.map((turn) => turn.turnId === msg.turnId ? { ...turn, runtime: msg.runtime } : turn) }
 
     case 'usage':
       return { ...state, usage: msg.perAgent }

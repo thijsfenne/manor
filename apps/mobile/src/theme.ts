@@ -22,6 +22,8 @@ export const colors = {
   // metadata and placeholders retain readable contrast on inset surfaces.
   dim: adaptive('#616773', '#8a8f98'),
   line: adaptive('rgba(0, 0, 0, 0.11)', 'rgba(255, 255, 255, 0.08)'),
+  // The Mac's `--color-wave`: `text` at 22%, for the wavy rule of a provider switch.
+  wave: adaptive('rgba(22, 24, 27, 0.22)', 'rgba(247, 248, 248, 0.22)'),
   fill: adaptive('#e8eaee', '#26262b'),
   // The marker under the selected segment of a switch. Light needs a clear step darker than
   // the track (`surface2`) it slides on; dark equals `fill`.

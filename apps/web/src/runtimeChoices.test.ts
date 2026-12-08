@@ -21,7 +21,6 @@ import {
   subscribeHostAuto,
   subscribeOffModels,
   supportsFastMode,
-  withDriver,
   withAuto,
   withEffort,
   withModel,
@@ -121,7 +120,7 @@ describe('Auto runtime choices', () => {
     const persona = agent('codex', 'gpt-5.6-sol')
     const automatic = { ...withAuto({}, true), autoResolved: true as const }
     const manual = [
-      withDriver(persona, automatic, 'codex'),
+      withModel(persona, automatic, 'grok-4.7', 'grok'),
       withModel(persona, automatic, 'gpt-6-astra'),
       withEffort(persona, automatic, 'high'),
       withSpeed(persona, automatic, 'fast'),
@@ -257,14 +256,11 @@ describe('models turned off in Settings', () => {
     ])
   })
 
-  it('drops a provider with every model off unless the chat runs on it, and a switch lands on a model still on', () => {
+  it('drops a provider with every model off unless the chat runs on it, and hides an off model while looking at one', () => {
     const grokOff = MODELS.grok.map((option) => option.value)
     expect(providerRowsFor(sage, {}, grokOff).map((row) => row.value)).toEqual(['claude', 'codex', 'cursor'])
     expect(providerRowsFor(sage, { driver: 'grok' }, grokOff).map((row) => row.value)).toContain('grok')
-    expect(withDriver(sage, {}, 'grok', ['grok-4.7'])).toMatchObject({ driver: 'grok', model: 'grok-4.5' })
-    // Back to her own provider with her own model off pins one still on.
-    expect(landsOn(sage, { driver: 'codex', model: 'gpt-6-luna' }, 'claude', ['claude-opus-5-5'])).toEqual({ model: 'claude-fable-5-2' })
-    expect(landsOn(sage, { driver: 'codex', model: 'gpt-6-luna' }, 'claude')).toEqual({})
+    expect(modelRowsFor(sage, {}, ['grok-4.7'], 'grok').map((row) => row.value)).toEqual(['grok-4.5', 'grok-4.6'])
   })
 
   it('follows the house settings frame', () => {
@@ -344,7 +340,7 @@ describe('fast mode', () => {
     expect(isPinned(standard)).toBe(true)
     expect(withEffort(fast, standard, 'high')).toMatchObject({ speed: 'standard' })
     expect(withModel(fast, standard, 'gpt-6-astra')).toMatchObject({ speed: 'standard' })
-    expect(withDriver(fast, standard, 'cursor')).toMatchObject({ speed: 'standard' })
+    expect(withModel(fast, standard, 'cursor-composer-2.5', 'cursor')).toMatchObject({ speed: 'standard' })
     expect(activeSpeed(fast, { driver: 'claude' })).toBe('standard')
     expect(withOptimisticOverrides({}, [{ requestId: 'standard', agentId: fast.id, override: standard }]))
       .toEqual({ [fast.id]: standard })
@@ -365,7 +361,7 @@ describe('fast mode', () => {
   })
 
   it('never revives a stale Fast pin when a later provider or model supports it', () => {
-    expect(landsOn(agent('claude', 'claude-opus-5'), { speed: 'fast' }, 'cursor')).toEqual({
+    expect(landsOn(agent('claude', 'claude-opus-5'), { speed: 'fast' }, 'cursor-grok-4.6', 'cursor')).toEqual({
       driver: 'cursor',
       model: 'cursor-grok-4.6',
     })
@@ -377,63 +373,50 @@ describe('fast mode', () => {
   })
 })
 
-/** Where a provider pick lands, without what it remembers of the provider it left. */
-function landsOn(...pick: Parameters<typeof withDriver>): ChatOverride {
-  const { lastOn: _lastOn, ...landed } = withDriver(...pick)
+/** Where picking another provider's model lands, without what it remembers of the provider it left. */
+function landsOn(...pick: Parameters<typeof withModel>): ChatOverride {
+  const { lastOn: _lastOn, ...landed } = withModel(...pick)
   return landed
 }
 
 describe('switching back to a provider', () => {
   const sage = agent('claude', 'claude-opus-5-5')
 
-  it('lands on the model and effort the chat had there, however many picks came between', () => {
-    let pin: ChatOverride = withModel(sage, {}, 'claude-sonnet-5-5')
-    pin = withEffort(sage, pin, 'low')
-    pin = withDriver(sage, pin, 'codex')
+  it('takes the effort the chat had there with the model picked, however many picks came between', () => {
+    let pin: ChatOverride = withEffort(sage, {}, 'low')
+    pin = withModel(sage, pin, 'gpt-6-luna', 'codex')
     pin = withEffort(sage, withModel(sage, pin, 'gpt-6.2-sol'), 'xhigh')
     pin = withSpeed(sage, pin, 'fast')
-    const back = withDriver(sage, pin, 'claude')
+    const back = withModel(sage, pin, 'claude-sonnet-5-5', 'claude')
     expect(activeModel(sage, back)).toBe('claude-sonnet-5-5')
     expect(activeEffort(sage, back)).toBe('low')
-    expect(withDriver(sage, back, 'codex')).toMatchObject({ driver: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh' })
+    expect(withModel(sage, back, 'gpt-6-astra', 'codex')).toMatchObject({ driver: 'codex', model: 'gpt-6-astra', effort: 'xhigh' })
   })
 
   it('stays with her own settings when that is what the chat ran there', () => {
-    const back = withDriver(sage, withEffort(sage, withDriver(sage, {}, 'codex'), 'max'), 'claude')
+    const away = withEffort(sage, withModel(sage, {}, 'gpt-6-luna', 'codex'), 'max')
+    const back = withModel(sage, away, 'claude-opus-5-5', 'claude')
     expect(differsFromRoster(sage, back)).toBe(false)
     // The only thing in it is where Codex was, and that has to reach the store.
     expect(withOptimisticOverrides({}, [{ requestId: 'back', agentId: sage.id, override: back }])).toEqual({ [sage.id]: back })
     expect(isPinned(back)).toBe(true)
   })
-
-  it('takes the default when the model it had is off or gone', () => {
-    const away = withDriver(sage, { model: 'claude-sonnet-5-5' }, 'codex')
-    expect(activeModel(sage, withDriver(sage, away, 'claude', ['claude-sonnet-5-5']))).toBe('claude-opus-5-5')
-    const gone = withDriver(sage, { model: 'claude-retired' }, 'codex')
-    expect(activeModel(sage, withDriver(sage, gone, 'claude'))).toBe('claude-opus-5-5')
-  })
 })
 
-describe('picking a provider', () => {
+describe('picking a model of another provider', () => {
   const sage = agent('claude', 'claude-opus-5')
 
-  it('drops the old provider model, names the new first model, and keeps the effort', () => {
-    expect(landsOn(sage, { model: 'claude-sonnet-5', effort: 'max' }, 'codex')).toEqual({
+  it('brings its provider along and keeps the effort', () => {
+    expect(landsOn(sage, { model: 'claude-sonnet-5', effort: 'max' }, 'gpt-6.2-sol', 'codex')).toEqual({
       driver: 'codex',
-      model: 'gpt-6-luna',
+      model: 'gpt-6.2-sol',
       effort: 'max',
     })
   })
 
-  it('clears the whole pin when her own provider is picked back', () => {
+  it('clears the whole pin when her own model is picked back', () => {
     // The way out, and on the server the same move that ends the pinned session.
-    expect(landsOn(sage, { driver: 'codex', model: 'gpt-5.6-sol' }, 'claude')).toEqual({})
-  })
-
-  it('changes nothing when the provider already in charge is picked again', () => {
-    const pinned = { driver: 'codex' as const, model: 'gpt-5.6-sol' }
-    expect(withDriver(sage, pinned, 'codex')).toBe(pinned)
-    expect(withDriver(sage, { model: 'claude-sonnet-5' }, 'claude')).toEqual({ model: 'claude-sonnet-5' })
+    expect(landsOn(sage, { driver: 'codex', model: 'gpt-5.6-sol' }, 'claude-opus-5', 'claude')).toEqual({})
   })
 
   it('can still be cleared once her default has caught up with it', () => {
@@ -449,33 +432,18 @@ describe('picking a provider', () => {
     expect(differsFromRoster(onCodex, stale)).toBe(false)
     expect(isPinned(stale)).toBe(true)
 
-    // And the click that removes it is not swallowed as a no-op.
-    expect(withDriver(onCodex, stale, 'codex')).toEqual({})
+    // And the click on her own model removes it.
+    expect(withModel(onCodex, stale, 'gpt-5.6-sol')).toEqual({})
     expect(withEffort(onCodex, stale, 'low')).toEqual({ effort: 'low' })
   })
 
-  it('drops only the levels the new provider would silently clamp', () => {
-    // Grok's first model is 4.7: it accepts xhigh but still caps max.
-    expect(landsOn(sage, { effort: 'max' }, 'grok')).toEqual({
-      driver: 'grok',
-      model: 'grok-4.7',
-    })
-    expect(landsOn(sage, { effort: 'xhigh' }, 'grok')).toEqual({
-      driver: 'grok',
-      model: 'grok-4.7',
-      effort: 'xhigh',
-    })
+  it('drops only the levels the new model would silently clamp', () => {
+    // Grok 4.7 accepts xhigh but still caps max.
+    expect(landsOn(sage, { effort: 'max' }, 'grok-4.7', 'grok')).toEqual({ driver: 'grok', model: 'grok-4.7' })
+    expect(landsOn(sage, { effort: 'xhigh' }, 'grok-4.7', 'grok')).toEqual({ driver: 'grok', model: 'grok-4.7', effort: 'xhigh' })
     // Everything Grok honours survives, and Codex honours all five.
-    expect(landsOn(sage, { effort: 'low' }, 'grok')).toEqual({
-      driver: 'grok',
-      model: 'grok-4.7',
-      effort: 'low',
-    })
-    expect(landsOn(sage, { effort: 'max' }, 'codex')).toEqual({
-      driver: 'codex',
-      model: 'gpt-6-luna',
-      effort: 'max',
-    })
+    expect(landsOn(sage, { effort: 'low' }, 'grok-4.7', 'grok')).toEqual({ driver: 'grok', model: 'grok-4.7', effort: 'low' })
+    expect(landsOn(sage, { effort: 'max' }, 'gpt-6-luna', 'codex')).toEqual({ driver: 'codex', model: 'gpt-6-luna', effort: 'max' })
   })
 
   it('shows the level that will actually run, not the one that was picked', () => {
@@ -552,7 +520,7 @@ describe('the models of the Google account', () => {
       expect(heard).toHaveBeenCalledOnce()
       expect(readOffModels()).not.toBe(before)
       expect(providerRowsFor(sage).map((row) => row.value)).toContain('antigravity')
-      const onAntigravity = withDriver(sage, {}, 'antigravity')
+      const onAntigravity = withModel(sage, {}, 'antigravity:pro', 'antigravity')
       expect(onAntigravity).toMatchObject({ driver: 'antigravity', model: 'antigravity:pro' })
       expect(activeEffort(sage, { ...onAntigravity, effort: 'high' })).toBe('low')
       expect(modelRowsFor(sage, onAntigravity)).toEqual([{ value: 'antigravity:pro', label: 'Gemini Pro' }])

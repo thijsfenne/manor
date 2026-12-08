@@ -15,12 +15,11 @@ import {
   runtimeParts,
   supportsFastMode,
   withAuto,
-  withDriver,
   withEffort,
   withModel,
   withSpeed,
 } from '../runtimeChoices'
-import { MODELS, defaultModel, effortsFor } from '../runtimes'
+import { MODELS, defaultModel, effortsFor, modelLabel } from '../runtimes'
 import { INSTANT, TEXT_SWAP } from '../motion'
 import { useAutoRulesConfig } from './settings/AutoRulesPage'
 import { IconButton } from './ui/IconButton'
@@ -240,10 +239,8 @@ export const SPLIT_PICKER_WIDTH = 'w-[360px] max-w-[calc(100vw-24px)]'
  *
  * Provider comes before Model because it decides what that list contains. In the
  * model-heavy split layout it becomes the left rail instead of taking vertical room.
- * Picking one costs more than the other two:
- * the CLI session for this chat ends and the whole thread is replayed into a fresh one
- * on the new provider, which is why it is a pick here and not something a message
- * carries.
+ * A click on a provider only shows its models; everything else here stays on what the
+ * chat runs, with a dot on its provider, until a model is picked.
  */
 export function RuntimeSections({
   agent,
@@ -273,6 +270,7 @@ export function RuntimeSections({
   const hostAuto = useHostAuto()
   const off = useOffModels()
   const driver = effectiveDriver(agent, override)
+  const [looking, setLooking] = useState<DriverName>()
   const model = activeModel(agent, override)
   const effort = activeEffort(agent, override)
   const effortOptions = effortsFor(driver, model)
@@ -286,54 +284,66 @@ export function RuntimeSections({
       {...(onConfigureAuto === undefined ? {} : { onConfigure: onConfigureAuto })}
     />
   ) : null
-  const providerOptions: readonly SymbolSegmentOption<AgentConfig['driver']>[] = providerRowsFor(agent, override, off)
+  const providers = providerRowsFor(agent, override, off)
     .filter((option) => allowedDrivers === undefined || allowedDrivers.includes(option.value))
-    .map((option) => ({
+  const viewed = providers.find((option) => option.value === looking)?.value ?? driver
+  const providerOptions: readonly SymbolSegmentOption<DriverName>[] = providers.map((option) => {
+    const inUse = option.value === driver && viewed !== driver
+    const label = `${option.label}${marksDefault && option.value === defaults.driver ? ', Default' : ''}${inUse ? ', in use' : ''}`
+    return {
       value: option.value,
-      label: `${option.label}${marksDefault && option.value === defaults.driver ? ', Default' : ''}`,
-      title: `${option.label}${marksDefault && option.value === defaults.driver ? ', Default' : ''}`,
-      symbol: <ProviderMark driver={option.value} size={18} />,
-    }))
+      label,
+      title: label,
+      symbol: (
+        <span className="relative grid">
+          <ProviderMark driver={option.value} size={18} />
+          {inUse ? <span data-in-use className="absolute -right-[7px] -bottom-[7px] size-1.5 rounded-full bg-text" /> : null}
+        </span>
+      ),
+    }
+  })
+  const pickModel = (value: string | undefined, on: DriverName) => {
+    setLooking(undefined)
+    onChange(withModel(agent, override, value, on))
+  }
 
   const providerControl = (
     <SegmentedControl
       label="Provider"
       options={providerOptions}
-      value={driver}
+      value={viewed}
       variant="symbols"
       floating
       orientation={layout === 'split' ? 'vertical' : 'horizontal'}
-      onChange={(next) => onChange(withDriver(agent, override, next, off))}
+      // A provider without models (the mock) has nothing to look at, so the click is the pick.
+      onChange={(next) => MODELS[next].length === 0 && next !== driver ? pickModel(undefined, next) : setLooking(next)}
     />
   )
 
-  // Every provider's list keeps the longest list's height, so switching provider never
-  // resizes the menu under the pointer.
-  const tallestModelList = Math.max(
-    0,
-    ...providerOptions.map((option) => modelRowsFor(agent, withDriver(agent, override, option.value, off), off).length),
-  )
+  // Every provider's list keeps the longest list's height, so looking at another provider
+  // never resizes the menu under the pointer.
+  const tallestModelList = Math.max(0, ...providers.map((option) => modelRowsFor(agent, override, off, option.value).length))
   const modelHeading = <p className="m-0 px-3 pt-1.5 pb-0.5 text-meta font-medium text-dim">Model</p>
 
   const scrollableSettings = tallestModelList === 0 ? null : (
     <div className="grid">
-      {MODELS[driver].length > 0 ? (
+      {MODELS[viewed].length > 0 ? (
         <div className="col-start-1 row-start-1">
           {modelHeading}
-          {modelRowsFor(agent, override, off).map((row) => (
+          {modelRowsFor(agent, override, off, viewed).map((row) => (
             <MenuRow
               key={row.value}
               label={row.label}
-              selected={row.value === model}
+              selected={viewed === driver && row.value === model}
               {...(row.off ? { unavailable: 'Off' } : {})}
-              // Under a pinned provider her own model belongs to the other CLI, so
-              // nothing here is her default and the provider row above is the way back.
+              // Under another provider her own model belongs to the other CLI, so
+              // nothing here is her default and her own provider's list is the way back.
               isDefault={
                 marksDefault &&
-                driver === defaults.driver &&
+                viewed === defaults.driver &&
                 row.value === (defaults.model ?? defaultModel(defaults.driver))
               }
-              onSelect={() => onChange(withModel(agent, override, row.value))}
+              onSelect={() => pickModel(row.value, viewed)}
             />
           ))}
         </div>
@@ -363,7 +373,8 @@ export function RuntimeSections({
             onClick={() => onChange(withSpeed(agent, override, speed === 'fast' ? 'standard' : 'fast'))}
           />
         ) : <span aria-hidden="true" />}
-        <span className="text-center text-label font-medium text-text">
+        <span className="truncate text-center text-label font-medium text-text">
+          <span className="mr-0.5 font-normal text-muted">{modelLabel(driver, model)}</span>{' '}
           {effortOptions.find((option) => option.value === effort)?.label}
         </span>
         {marksDefault ? (

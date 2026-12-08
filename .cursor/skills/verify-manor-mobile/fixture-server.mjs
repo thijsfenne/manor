@@ -1149,10 +1149,18 @@ const REACTION_ANSWERS = [
   'Top, dan zet ik het ook in je agenda voor vrijdagochtend.',
 ]
 
+/** What a turn sent now runs on: the chat's pin over the agent's own provider and model. */
+function runtimeOf(chatId, agentId) {
+  const pin = overrides.get(chatId)?.[agentId] ?? {}
+  const own = roster.agents.find((agent) => agent.id === agentId) ?? { driver: 'claude', model: 'claude-opus-5-5' }
+  return { driver: pin.driver ?? own.driver, model: pin.model ?? own.model }
+}
+
 function reply(chatId, agentId, text, images = [], quotes = []) {
   const id = `reply-${++replies}`
   const turnId = `turn-${id}`
   const messageId = `${id}-m`
+  const runtime = runtimeOf(chatId, agentId)
   const record = (event) => {
     snapshots[chatId] = [...(snapshots[chatId] ?? []), event]
     broadcast({ type: 'event', chatId, event })
@@ -1171,7 +1179,10 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
     record(message)
   })
   at(100, () => dispatch('started'))
-  at(120, () => broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'running', startedAt: Date.now() }))
+  at(120, () => {
+    broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'running', startedAt: Date.now() })
+    broadcast({ type: 'turn_runtime', chatId, turnId, agentId, runtime })
+  })
   // A message that names a reaction gets the agent's 🎉 on it, as the `react` tool puts one there.
   if (/\breact\b/i.test(text)) at(1_200, () => {
     message = { ...message, reaction: { emoji: '🎉', at: Date.now(), agentId } }
@@ -1214,7 +1225,7 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
   }
   at(14_500, () => {
     record({ id: `${id}-a`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId, text: REPLY_TEXT })
-    record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, agentId, ...(live ? { contextTokens: 52_000, contextWindow: 400_000 } : {}) })
+    record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, agentId, driver: runtime.driver, reportedModel: runtime.model, ...(live ? { contextTokens: 52_000, contextWindow: 400_000 } : {}) })
     broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'done' })
     dispatch('completed')
   })

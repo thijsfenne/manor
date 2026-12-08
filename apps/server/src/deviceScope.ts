@@ -113,6 +113,7 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
     case 'turn_background':
     case 'turn_status':
     case 'turn_context':
+    case 'turn_runtime':
     case 'usage':
     case 'chat_overrides':
     case 'dm_files':
