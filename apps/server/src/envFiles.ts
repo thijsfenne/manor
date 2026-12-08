@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { serverFile } from './serverRoot.js'
+import { checkoutFile } from './serverRoot.js'
 
 /**
  * Local runtime configuration, from two optional files, read before anything else.
@@ -15,18 +15,7 @@ import { serverFile } from './serverRoot.js'
  * from either file is ever printed.
  */
 
-/** The data folder's file. Manor itself writes it, for the Composio key the Connectors page saves. */
-export const DATA_ENV_FILE = path.join(process.env.MANOR_DATA_DIR ?? path.join(homedir(), '.manor'), '.env')
-
-/**
- * The file Settings points the user to for keys: the checkout's file when there is one (it
- * is read first and wins), else the data folder's, which is where the desktop app's server
- * looks. A setting one variable decides names that variable's own file, see `pinState`.
- */
-export const ENV_FILE = existsSync(serverFile('.env')) ? serverFile('.env') : DATA_ENV_FILE
-
-/** Both files by where `envOrigin` says a value came from. */
-export const ENV_FILES = { checkout: serverFile('.env'), data: DATA_ENV_FILE }
+const CHECKOUT_ENV_FILE = checkoutFile('.env')
 
 const filled = () => new Set(Object.entries(process.env).flatMap(([name, value]) => value ? [name] : []))
 const load = (file: string) => {
@@ -38,9 +27,22 @@ const load = (file: string) => {
 }
 
 const fromEnvironment = filled()
-load(serverFile('.env'))
+load(CHECKOUT_ENV_FILE)
 const fromCheckout = new Set([...filled()].filter((name) => !fromEnvironment.has(name)))
+
+/** The data folder's file. Manor itself writes it, for the Composio key the Connectors page saves. */
+export const DATA_ENV_FILE = path.join(process.env.MANOR_DATA_DIR ?? path.join(homedir(), '.manor'), '.env')
 load(DATA_ENV_FILE)
+
+/**
+ * The file Settings points the user to for keys: the checkout's file when there is one (it
+ * is read first and wins), else the data folder's, which is where the desktop app's server
+ * looks. A setting one variable decides names that variable's own file, see `pinState`.
+ */
+export const ENV_FILE = existsSync(CHECKOUT_ENV_FILE) ? CHECKOUT_ENV_FILE : DATA_ENV_FILE
+
+/** Both files by where `envOrigin` says a value came from. */
+export const ENV_FILES = { checkout: CHECKOUT_ENV_FILE, data: DATA_ENV_FILE }
 
 /**
  * Where a variable that had a value at startup came from, when that was outside the

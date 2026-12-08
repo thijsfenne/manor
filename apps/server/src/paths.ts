@@ -1,10 +1,10 @@
 import { LOCAL_ACCESS_FILE } from './localAccess.js'
 import os from 'node:os'
 import path from 'node:path'
-import { serverFile } from './serverRoot.js'
+import { checkoutFile } from './serverRoot.js'
 
 /** Dev-only state, gitignored. `MANOR_DATA_DIR` points it elsewhere (tests use a temp dir). */
-const defaultRoot = `${serverFile('data')}/`
+const defaultRoot = `${checkoutFile('data')}/`
 
 /**
  * `ephemeral` is a store that starts empty (`MANOR_STORE=memory`). Its sweeps see no

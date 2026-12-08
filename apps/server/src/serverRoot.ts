@@ -15,6 +15,28 @@ export const SERVER_ROOT = fileURLToPath(new URL('..', import.meta.url)).replace
 /** A path inside the server's own files. */
 export const serverFile = (...parts: string[]): string => path.join(SERVER_ROOT, ...parts)
 
+/**
+ * Whether this bundled server runs out of a local checkout (such as the stable
+ * LaunchAgent) rather than inside a packaged desktop app.
+ */
+export function hasCheckoutServerDir(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.MANOR_CHECKOUT_SERVER_DIR ?? '').trim() !== ''
+}
+
+/**
+ * The checkout's `apps/server` folder when a bundled server runs from one, or
+ * `SERVER_ROOT` otherwise. Keeps `.env`, default `data/`, and `auto-runtime.json`
+ * in the checkout instead of inside the replaceable bundle folder, while packaged
+ * app bundles leave `MANOR_CHECKOUT_SERVER_DIR` unset.
+ */
+export function checkoutServerDir(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = (env.MANOR_CHECKOUT_SERVER_DIR ?? '').trim()
+  return configured !== '' ? path.resolve(configured) : SERVER_ROOT
+}
+
+/** A path inside the checkout's server package, or `SERVER_ROOT` when not in one. */
+export const checkoutFile = (...parts: string[]): string => path.join(checkoutServerDir(), ...parts)
+
 /** What the bundle was built from. Absent when the server runs from source. */
 export interface BuildInfo {
   version: string

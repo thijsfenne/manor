@@ -6,19 +6,27 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 describe('install-stable-agent', () => {
-  it('writes an agent that only serves, so a failing build cannot loop it', () => {
+  it('writes the built-server agent by default and supports --source rollback', () => {
     const home = mkdtempSync(path.join(os.tmpdir(), 'manor-stable-agent-'))
     const script = fileURLToPath(new URL('../scripts/install-stable-agent.sh', import.meta.url))
-    execFileSync('bash', [script], { env: { ...process.env, HOME: home } })
-    const plist = readFileSync(path.join(home, 'Library/LaunchAgents/com.thijsfenne.manor.plist'), 'utf8')
-    const args = [...(plist.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? '')
-      .matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1])
-    // `stable:serve`, never `dev:stable`: the web build belongs in stable-restart.sh,
-    // where a failure is seen and leaves the running server alone.
-    expect(args.slice(1)).toEqual(['stable:serve'])
-    const dirs = plist.match(/<key>PATH<\/key>\s*<string>([^<]+)<\/string>/)?.[1]?.split(':') ?? []
-    expect(dirs.some((dir) => existsSync(path.join(dir, 'node')))).toBe(true)
     const repo = fileURLToPath(new URL('../../..', import.meta.url)).replace(/\/$/, '')
-    expect(plist).toContain(`<key>WorkingDirectory</key>\n  <string>${repo}</string>`)
+    const plistPath = path.join(home, 'Library/LaunchAgents/com.thijsfenne.manor.plist')
+
+    execFileSync('bash', [script], { env: { ...process.env, HOME: home } })
+    const builtPlist = readFileSync(plistPath, 'utf8')
+    const builtArgs = [...(builtPlist.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? '')
+      .matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1])
+    expect(builtArgs).toEqual(['/bin/bash', `${repo}/apps/server/scripts/stable-serve.sh`])
+    const dirs = builtPlist.match(/<key>PATH<\/key>\s*<string>([^<]+)<\/string>/)?.[1]?.split(':') ?? []
+    expect(dirs.some((dir) => existsSync(path.join(dir, 'node')))).toBe(true)
+    expect(builtPlist).toContain(`<key>WorkingDirectory</key>\n  <string>${repo}</string>`)
+    expect(builtPlist).toContain('<key>MANOR_ROUTINES</key>')
+
+    execFileSync('bash', [script, '--source'], { env: { ...process.env, HOME: home } })
+    const sourcePlist = readFileSync(plistPath, 'utf8')
+    const sourceArgs = [...(sourcePlist.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? '')
+      .matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1])
+    // `--source` rolls back to `stable:serve:source`, never `dev:stable`.
+    expect(sourceArgs.slice(1)).toEqual(['stable:serve:source'])
   })
 })

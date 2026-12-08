@@ -186,7 +186,7 @@ import { ensureMemoryFolder } from './memoryScaffold.js'
 import { validateRepoPath } from './repo.js'
 import { createMemoryWriter, MEMORY_WRITER_FALLBACK_MODEL, MEMORY_WRITER_MODEL } from './memoryWriter.js'
 import { liveAttempts, type SideAttempt } from './sideAttempts.js'
-import { readBuildInfo, SERVER_ROOT, serverFile } from './serverRoot.js'
+import { checkoutServerDir, hasCheckoutServerDir, readBuildInfo, SERVER_ROOT, serverFile } from './serverRoot.js'
 import { createMemoryCompressor, MEMORY_COMPRESS_INTERVAL_MS } from './memoryCompress.js'
 import {
   MEMORY_TRACE_FALLBACK_MODEL,
@@ -266,7 +266,9 @@ async function main(): Promise<void> {
   }
   process.once('SIGTERM', () => { stop('SIGTERM') })
   process.once('SIGINT', () => { stop('SIGINT') })
-  let commit = readBuildInfo()?.commit ?? 'unknown'
+  const built = readBuildInfo()
+  let commit = built?.commit ?? 'unknown'
+  const mode = built === undefined ? 'source' : 'built'
   if (commit === 'unknown') try {
     commit = execFileSync(gitBinary(), ['rev-parse', 'HEAD'], {
       cwd: path.resolve(SERVER_ROOT, '..', '..'),
@@ -277,7 +279,22 @@ async function main(): Promise<void> {
   } catch {
     // A packaged server may have no git checkout or git executable.
   }
-  console.log(`[manor] ${new Date().toISOString()} starting pid=${process.pid} ppid=${process.ppid} commit=${commit}`)
+  console.log(`[manor] ${new Date().toISOString()} starting pid=${process.pid} ppid=${process.ppid} commit=${commit} mode=${mode}`)
+  if (built !== undefined && built.commit !== 'unknown' && hasCheckoutServerDir()) {
+    try {
+      const head = execFileSync(gitBinary(), ['rev-parse', 'HEAD'], {
+        cwd: path.resolve(checkoutServerDir(), '..', '..'),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 1_000,
+      }).trim()
+      if (head !== '' && head !== built.commit) {
+        console.warn(`[manor] server bundle commit ${built.commit.slice(0, 7)} differs from checkout HEAD ${head.slice(0, 7)}; rebuild with pnpm stable:restart`)
+      }
+    } catch {
+      // Git unavailable; startup continues without a freshness check.
+    }
+  }
   const resolved = resolveStoreConfig(process.env)
   if (!resolved.ok) {
     console.error(`[manor] ${resolved.message}`)

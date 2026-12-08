@@ -2,17 +2,17 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { AutoRulesSchema, type AutoRules } from '@manor/contracts'
-import { readBuildInfo, serverFile } from './serverRoot.js'
+import { checkoutFile, hasCheckoutServerDir, readBuildInfo, serverFile } from './serverRoot.js'
 
 /**
  * The rule file Auto mode classifies against; edited from the composer's Auto settings.
- * Run from source it is the file in the package folder. A bundle is read-only, so
- * there the rules live in the data folder and read as the bundled defaults until the
- * first save.
+ * Run from source (or a checkout bundle) it is the file in the package folder. A
+ * packaged app bundle is read-only, so there the rules live in the data folder and
+ * read as the bundled defaults until the first save.
  */
 export const AUTO_RULES_DEFAULTS = serverFile('auto-runtime.json')
-export const AUTO_RULES_PATH = readBuildInfo() === undefined
-  ? AUTO_RULES_DEFAULTS
+export const AUTO_RULES_PATH = readBuildInfo() === undefined || hasCheckoutServerDir()
+  ? checkoutFile('auto-runtime.json')
   : path.join(process.env.MANOR_DATA_DIR ?? path.join(os.homedir(), '.manor'), 'auto-runtime.json')
 
 export interface AutoRulesFile {

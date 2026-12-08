@@ -1,15 +1,54 @@
 #!/bin/bash
-# Writes the launch agent that keeps the stable Manor server on 43179. The agent only
-# serves: the web build and the install happen in `stable-restart.sh`, where a failure
-# is visible and leaves the running server alone, instead of inside a KeepAlive loop.
+# Writes the launch agent that keeps the stable Manor server on 43179. Defaults to
+# the built server (`stable-serve.sh`, single node process via exec); pass `--source`
+# to roll back to running from TypeScript source (`tsx`). The web and server builds
+# happen in `stable-restart.sh`, where a failure leaves the running server alone.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
-pnpm_bin="$(command -v pnpm)"
-node_dir="$(dirname "$(command -v node)")"
-# launchd PATH is /usr/bin:/bin. Hermes pnpm is `#!/usr/bin/env node`.
-launch_path="${node_dir}:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+mode="built"
 plist="$HOME/Library/LaunchAgents/com.thijsfenne.manor.plist"
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --built) mode="built" ;;
+    --source) mode="source" ;;
+    --plist)
+      if [ "$#" -lt 2 ]; then
+        echo "install-stable-agent: --plist requires a path" >&2
+        exit 1
+      fi
+      plist="$2"
+      shift
+      ;;
+    --) ;;
+    *)
+      echo "install-stable-agent: unknown option: $1 (use --built or --source)" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+node_dir="$(dirname "$(command -v node)")"
+# launchd PATH is /usr/bin:/bin. Keep the active node dir first for node/pnpm and CLIs.
+launch_path="${node_dir}:${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+if [ "$mode" = "source" ]; then
+  pnpm_bin="$(command -v pnpm)"
+  program_args=$(cat <<ARGS
+    <string>${pnpm_bin}</string>
+    <string>stable:serve:source</string>
+ARGS
+)
+else
+  program_args=$(cat <<ARGS
+    <string>/bin/bash</string>
+    <string>${repo}/apps/server/scripts/stable-serve.sh</string>
+ARGS
+)
+fi
+
+mkdir -p "$(dirname "$plist")" "$HOME/Library/Logs"
 cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,8 +67,7 @@ cat > "$plist" <<EOF
   </dict>
   <key>ProgramArguments</key>
   <array>
-    <string>${pnpm_bin}</string>
-    <string>stable:serve</string>
+${program_args}
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -44,5 +82,5 @@ cat > "$plist" <<EOF
 </dict>
 </plist>
 EOF
-echo "Wrote ${plist}"
+echo "Wrote ${plist} (${mode} server)"
 echo "Load it with: pnpm stable:restart"

@@ -30,9 +30,22 @@ pnpm install --silent
 # empties its outDir first: building straight into it would leave that server answering
 # 404 for a hashed chunk for the length of the build. Called as `vite build` rather than
 # the package script so the staging outDir cannot be lost to argument forwarding.
+# Stage both web and server builds while the old server keeps serving, so a failure
+# in either leaves the running server and its matching web assets untouched.
 say 'building the web app while the running server keeps serving'
 rm -rf apps/web/dist.next apps/web/dist.old
 pnpm --filter @manor/web exec vite build --outDir dist.next --emptyOutDir >/dev/null
+
+build_server=1
+if grep -q 'stable:serve:source' "$plist" 2>/dev/null; then
+  build_server=0
+fi
+if [ "$build_server" -eq 1 ]; then
+  say 'building the server bundle while the running server keeps serving'
+  rm -rf apps/server/.stable-bundle.next apps/server/.stable-bundle.old
+  node apps/server/scripts/build-bundle.mjs .stable-bundle.next >/dev/null
+fi
+
 if [ -d apps/web/dist ]; then mv apps/web/dist apps/web/dist.old; fi
 mv apps/web/dist.next apps/web/dist
 rm -rf apps/web/dist.old
@@ -61,6 +74,12 @@ while lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 || alive; do
   sleep 0.25
   waited=$((waited + 1))
 done
+
+if [ "$build_server" -eq 1 ] && [ -d apps/server/.stable-bundle.next ]; then
+  if [ -d apps/server/.stable-bundle ]; then mv apps/server/.stable-bundle apps/server/.stable-bundle.old; fi
+  mv apps/server/.stable-bundle.next apps/server/.stable-bundle
+  rm -rf apps/server/.stable-bundle.old
+fi
 
 say 'starting the server'
 # launchd can refuse a bootstrap that lands on the heels of a bootout. Failing here

@@ -5,6 +5,9 @@ dist.next/
 dist.old/
 .mcp-build/
 .bundle/
+.stable-bundle/
+.stable-bundle.next/
+.stable-bundle.old/
 data/
 apps/desktop/release/
 # The patched Cua driver that release-mac.sh stages for the app bundle.
