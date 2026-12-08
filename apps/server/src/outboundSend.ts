@@ -11,7 +11,6 @@ import {
   type OutboundChannel,
   type OutboundMailAccount,
 } from '@manor/contracts'
-import nodemailer from 'nodemailer'
 import type { ComposioExecution } from './mcp/composioRegistration.js'
 import { readMailReplyHeaders, type MailReplyHeaders } from './mcp/mailMcp.js'
 
@@ -105,7 +104,12 @@ interface GmailTransport {
 
 type GmailTransportFactory = (options: GmailTransportOptions) => GmailTransport
 
-const defaultGmailTransport: GmailTransportFactory = (options) => nodemailer.createTransport(options)
+const defaultGmailTransport: GmailTransportFactory = (options) => ({
+  sendMail: async (message) => {
+    const { default: nodemailer } = await import('nodemailer')
+    return nodemailer.createTransport(options).sendMail(message)
+  },
+})
 
 type GmailReplyResolver = (threadId: string) => Promise<MailReplyHeaders>
 

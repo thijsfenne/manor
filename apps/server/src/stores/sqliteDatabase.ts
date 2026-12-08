@@ -98,7 +98,7 @@ export function openSqlite(filename: string, options: { migrate?: boolean } = {}
     db.close()
     throw new Error('This database is from an older Manor. Start Manor once so it can update the database, then run this again.')
   }
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA cache_size = -32768;')
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA cache_size = -4096;')
   // A fresh database has nothing to lose; an existing one about to change gets a copy
   // first. Failing to copy stops the start, before any migration has touched the file.
   if (filename !== ':memory:' && startVersion > 0 && startVersion < SQLITE_SCHEMA_VERSION) {

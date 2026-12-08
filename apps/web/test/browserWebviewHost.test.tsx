@@ -376,7 +376,13 @@ describe('persistent browser guests', () => {
     await paint()
     await act(async () => push({ revision: 1, surfaces: [surface({ fill: true })] }))
     const style = () => tree!.root.findByProps({ 'data-browser-webview': 'tab' }).props.style
-    expect(style()).toMatchObject({ left: 46, top: 120, width: 700, height: 676, borderRadius: '0px 0px 0px 33px' })
+    const cornerSizes = () => [0, 1, 2, 3].map((index) => {
+      const matches = tree!.root.findAllByProps({ 'data-webview-corner': index })
+      return matches[0]?.props.style.width ?? 0
+    })
+    expect(style()).toMatchObject({ left: 46, top: 120, width: 700, height: 676 })
+    expect(style().borderRadius).toBeUndefined()
+    expect(cornerSizes()).toEqual([0, 0, 0, 33])
     expect(shell.show).toHaveBeenLastCalledWith({ x: 46, y: 120, width: 700, height: 676 }, 'chat', undefined, 'sidebar')
 
     // A fractional edge reaches the guest as it is, so it meets the divider exactly; the host gets whole pixels.
@@ -388,13 +394,14 @@ describe('persistent browser guests', () => {
     // Mid-slide, 20px short of the inset's right edge: the corner curves in step, inside the inset's arc.
     width = 1210
     await act(async () => resized())
-    expect(style()).toMatchObject({ borderRadius: '0px 0px 13px 33px' })
+    expect(cornerSizes()).toEqual([0, 0, 13, 33])
 
     // The chat hidden: the page reaches the inset's right edge and takes that corner too.
     width = 1230
     await act(async () => resized())
-    expect(style()).toMatchObject({ width: 1230, borderRadius: '0px 0px 33px 33px' })
-    expect(tree!.root.findByProps({ 'data-browser-plate': true }).props.style.borderRadius).toBe('0px 0px 49.5px 49.5px')
+    expect(style()).toMatchObject({ width: 1230 })
+    expect(cornerSizes()).toEqual([0, 0, 33, 33])
+    expect(tree!.root.findByProps({ 'data-browser-plate': true }).props.style).toBeUndefined()
     expect(shell.show).toHaveBeenLastCalledWith({ x: 46, y: 120, width: 1230, height: 676 }, 'chat', undefined, 'sidebar')
 
     // A device preview stands centred in the slot with the house corner, not the inset's.

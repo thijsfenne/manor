@@ -9,13 +9,13 @@ import type { WorkspaceState } from './workspaceState'
  * the combined estimated byte ceiling across those dormant threads. Active, viewed,
  * running, waiting, pending, or side-paired threads are never evicted.
  */
-export const MAX_DORMANT_THREADS = 3
-export const MAX_DORMANT_BYTES = 12 * 1024 * 1024
+export const MAX_DORMANT_THREADS = 2
+export const MAX_DORMANT_BYTES = 4 * 1024 * 1024
 /**
  * Ceiling for the single most-recently-left dormant thread so toggling between one
  * large project thread and another chat stays instant without re-fetching it on every switch.
  */
-export const MAX_SINGLE_DORMANT_BYTES = 48 * 1024 * 1024
+export const MAX_SINGLE_DORMANT_BYTES = 12 * 1024 * 1024
 /** Tighter dormant ceiling used on the phone so Hermes stays well clear of iOS memory limits. */
 export const MAX_MOBILE_DORMANT_BYTES = 4 * 1024 * 1024
 

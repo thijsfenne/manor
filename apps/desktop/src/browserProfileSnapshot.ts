@@ -174,6 +174,13 @@ export class BrowserProfileSnapshot {
     }
   }
 
+  /** Removes any orphaned copied snapshot when import consent is off, without opening Chromium. */
+  async cleanupIfDisabled(): Promise<void> {
+    if (!(await this.isEnabled())) {
+      await rm(this.snapshotsPath, { recursive: true, force: true })
+    }
+  }
+
   /**
    * Runs once per app session before the browser Session opens. Keeps the current
    * generation and merges the source's newer cookies into it; copies afresh only when no

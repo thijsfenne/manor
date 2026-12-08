@@ -1,4 +1,4 @@
-import { createDAVClient, type DAVCalendar } from 'tsdav'
+import type { createDAVClient, DAVCalendar } from 'tsdav'
 import { CALENDAR_ENV_KEYS } from './calendarCreate.js'
 import { occurrencesInRange, type Occurrence, type Range } from './calendarRead.js'
 
@@ -20,12 +20,12 @@ export function calendarClient(): Promise<Client> {
   if (!username || !password) {
     throw new Error(`The iCloud calendar is not configured: ${userKey} and ${passwordKey} must be set in apps/server/.env.`)
   }
-  clientPromise ??= createDAVClient({
+  clientPromise ??= import('tsdav').then(({ createDAVClient }) => createDAVClient({
     serverUrl: SERVER_URL,
     credentials: { username, password },
     authMethod: 'Basic',
     defaultAccountType: 'caldav',
-  }).catch((error: unknown) => {
+  })).catch((error: unknown) => {
     clientPromise = undefined
     throw safeCalDavError('sign in (check the Apple ID and app-specific password)', error)
   })

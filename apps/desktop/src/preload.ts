@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
 import type {
   BrowserSessionState,
   BrowserWebviewSnapshot,
@@ -211,7 +211,10 @@ const onFullscreen = (listener: (fullscreen: boolean) => void) => {
 }
 
 const onWindowShown = (listener: (shown: boolean) => void) => {
-  const handler = (_event: IpcRendererEvent, shown: boolean) => listener(shown)
+  const handler = (_event: IpcRendererEvent, shown: boolean) => {
+    if (!shown) webFrame.clearCache()
+    listener(shown)
+  }
   ipcRenderer.on(WINDOW_SHOWN_CHANNEL, handler)
   void ipcRenderer.invoke(WINDOW_SHOWN_CHANNEL).then(listener, () => undefined)
   return () => ipcRenderer.off(WINDOW_SHOWN_CHANNEL, handler)

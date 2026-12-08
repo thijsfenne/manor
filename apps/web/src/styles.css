@@ -1513,6 +1513,17 @@ input:focus-visible + .checkbox-box {
    * first line in the zone barely dims and the last one is already gone.
    */
   --clamp-fade: 0px;
+}
+
+/*
+ * Only what is actually cut fades (and only clipped bubbles pay for a GPU mask
+ * render pass). Ten lines is a cut on a narrow panel and often not one on the wide
+ * stage, and a message fading out at the bottom while its last word is right there
+ * reads as a rendering fault. Same measurement the link hangs on, so the two can
+ * never disagree.
+ */
+.clamp[data-clipped='true'] {
+  --clamp-fade: calc(var(--clamp-fade-lines) * 1lh);
   mask-image: linear-gradient(
     to bottom,
     black calc(100% - var(--clamp-fade)),
@@ -1521,16 +1532,6 @@ input:focus-visible + .checkbox-box {
     color-mix(in srgb, black 14%, transparent) calc(100% - var(--clamp-fade) * 0.18),
     transparent 100%
   );
-}
-
-/*
- * Only what is actually cut fades. Ten lines is a cut on a narrow panel and often
- * not one on the wide stage, and a message fading out at the bottom while its last
- * word is right there reads as a rendering fault. Same measurement the link hangs
- * on, so the two can never disagree.
- */
-.clamp[data-clipped='true'] {
-  --clamp-fade: calc(var(--clamp-fade-lines) * 1lh);
 }
 
 /* After the clipped rule on purpose: same specificity, and open wins. */

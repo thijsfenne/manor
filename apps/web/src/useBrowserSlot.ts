@@ -16,9 +16,12 @@ const slots = new WeakMap<DesktopBrowserBridge, { owner: symbol | null; pending:
 export interface BrowserFrame extends BrowserViewportBounds {
   clip: BrowserViewportBounds | null
   corners: Corners
+  /** Background color behind each rounded corner, so SVG caps match without CSS borderRadius clipping. */
+  cornerFills: CornerFills
 }
 
 type Corners = [number, number, number, number]
+type CornerFills = [string, string, string, string]
 
 // The sidebar frame as the renderer last measured it. The desktop host echoes the same
 // bounds a few frames later; a filling guest follows this instead, so a drag moves it
@@ -82,12 +85,24 @@ export function useBrowserSidebarHidden(webviews: DesktopBrowserWebviewsBridge |
  * static ancestors between it and its containing block, so an expanded panel is not
  * cut back to the row it came from.
  */
-function clipOf(node: HTMLElement, bounds: BrowserViewportBounds): Pick<BrowserFrame, 'clip' | 'corners'> {
+function clipOf(node: HTMLElement, bounds: BrowserViewportBounds): Pick<BrowserFrame, 'clip' | 'corners' | 'cornerFills'> {
   let left = -Infinity, top = -Infinity, right = Infinity, bottom = Infinity
-  const rounded: Array<{ left: number; top: number; right: number; bottom: number; radii: Corners }> = []
+  const rounded: Array<{ left: number; top: number; right: number; bottom: number; radii: Corners; fill: string }> = []
   const own = node.parentElement ? getComputedStyle(node) : null
   let position = own?.position ?? 'static'
-  if (own) rounded.push({ left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height, radii: radiiOf(own, 0) })
+  const parentBgOf = (element: HTMLElement | null, fallback: string): string => {
+    const parent = element?.parentElement
+    if (!parent) return fallback
+    const bg = getComputedStyle(parent).backgroundColor
+    return bg && bg !== 'transparent' && !/,\s*0\s*\)$/.test(bg) ? bg : fallback
+  }
+  if (own) {
+    rounded.push({
+      left: bounds.x, top: bounds.y, right: bounds.x + bounds.width, bottom: bounds.y + bounds.height,
+      radii: radiiOf(own, 0),
+      fill: parentBgOf(node, 'var(--color-sidebar)'),
+    })
+  }
   let escaping = false
   for (let parent = node.parentElement; parent; parent = parent.parentElement) {
     if (position === 'fixed') break
@@ -102,7 +117,18 @@ function clipOf(node: HTMLElement, bounds: BrowserViewportBounds): Pick<BrowserF
     if (style.overflowX !== 'visible') { left = Math.max(left, x); right = Math.min(right, x + parent.clientWidth) }
     if (style.overflowY !== 'visible') { top = Math.max(top, y); bottom = Math.min(bottom, y + parent.clientHeight) }
     // Overflow clips to the padding box, whose corner is the border's less the border.
-    rounded.push({ left: x, top: y, right: x + parent.clientWidth, bottom: y + parent.clientHeight, radii: radiiOf(style, Math.max(parent.clientLeft, parent.clientTop)) })
+    const inset = Math.max(parent.clientLeft, parent.clientTop)
+    let radii = radiiOf(style, inset)
+    let fill = parentBgOf(parent, 'var(--color-frame)')
+    if (typeof parent.hasAttribute === 'function' && parent.hasAttribute('data-frame-corners') && radii.every((r) => r === 0)) {
+      const cap = parent.querySelector<SVGElement>('[data-frame-corner]')
+      const frameRadius = Math.max(0, (cap?.getBoundingClientRect().width ?? 0) - inset)
+      if (frameRadius > 0) {
+        radii = [frameRadius, frameRadius, frameRadius, frameRadius]
+        fill = 'var(--color-frame)'
+      }
+    }
+    rounded.push({ left: x, top: y, right: x + parent.clientWidth, bottom: y + parent.clientHeight, radii, fill })
   }
   let clip: BrowserViewportBounds | null = null
   if (left !== -Infinity || top !== -Infinity || right !== Infinity || bottom !== Infinity) {
@@ -111,7 +137,7 @@ function clipOf(node: HTMLElement, bounds: BrowserViewportBounds): Pick<BrowserF
     right = Math.min(right, window.innerWidth); bottom = Math.min(bottom, window.innerHeight)
     clip = { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) }
   }
-  return { clip, corners: cornersOf(clip === null ? bounds : intersect(bounds, clip), rounded) }
+  return { clip, ...cornersOf(clip === null ? bounds : intersect(bounds, clip), rounded) }
 }
 
 const radiusOf = (value: string | undefined, inset: number) => Math.max(0, (Number.parseFloat(value ?? '') || 0) - inset)
@@ -138,21 +164,26 @@ export function intersect(bounds: BrowserViewportBounds, clip: BrowserViewportBo
  * inset's corner (the chat closing) curves in step instead of poking out square, and a
  * docked panel's page, well inside its card's curve, keeps its own corner.
  */
-function cornersOf(shown: BrowserViewportBounds, boxes: ReadonlyArray<{ left: number; top: number; right: number; bottom: number; radii: Corners }>): Corners {
+function cornersOf(shown: BrowserViewportBounds, boxes: ReadonlyArray<{ left: number; top: number; right: number; bottom: number; radii: Corners; fill: string }>): { corners: Corners; cornerFills: CornerFills } {
   const right = shown.x + shown.width, bottom = shown.y + shown.height
   const corners: Corners = [0, 0, 0, 0]
-  const reach = (index: number, radius: number, dx: number, dy: number) => {
+  const cornerFills: CornerFills = ['var(--color-frame)', 'var(--color-frame)', 'var(--color-frame)', 'var(--color-frame)']
+  const reach = (index: number, radius: number, dx: number, dy: number, fill: string) => {
     const x = Math.max(0, dx), y = Math.max(0, dy)
-    corners[index] = Math.max(corners[index]!, radius - (x + y + Math.sqrt(2 * x * y)))
+    const next = radius - (x + y + Math.sqrt(2 * x * y))
+    if (next > corners[index]!) {
+      corners[index] = next
+      cornerFills[index] = fill
+    }
   }
   for (const box of boxes) {
     const left = shown.x - box.left, top = shown.y - box.top, end = box.right - right, foot = box.bottom - bottom
-    reach(0, box.radii[0], left, top)
-    reach(1, box.radii[1], end, top)
-    reach(2, box.radii[2], end, foot)
-    reach(3, box.radii[3], left, foot)
+    reach(0, box.radii[0], left, top, box.fill)
+    reach(1, box.radii[1], end, top, box.fill)
+    reach(2, box.radii[2], end, foot, box.fill)
+    reach(3, box.radii[3], left, foot, box.fill)
   }
-  return corners
+  return { corners, cornerFills }
 }
 
 export function useBrowserSlot({ bridge, chatId, frame, active, presentation, resetKey, placeKey, vacant = false, onError }: {

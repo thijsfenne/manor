@@ -6,6 +6,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   net,
   powerMonitor,
   safeStorage,
@@ -67,6 +68,8 @@ let passwordAutofill: PasswordAutofill | null = null
 let browserBookmarks: BrowserBookmarksStore | null = null
 let browserAdblock: BrowserAdblock | null = null
 let browserProfileError: string | null = null
+/** Whether the lazy in-app browser subsystem has been started for the current window. */
+let browserProfileStarted = false
 /** The renderer sends settled Sessions only when they change, so a replacement manager starts from the last list. */
 let settledBrowserChats: string[] = []
 let browserProfileTransition = Promise.resolve()
@@ -77,6 +80,16 @@ let zoomKeysClaimed = false
 /** The release build's own Cua daemon, running only beside the bundled server. */
 let embeddedDriver: EmbeddedDriver | null = null
 const BROWSER_PROFILE_UNAVAILABLE = 'MANOR_BROWSER_PROFILE_UNAVAILABLE'
+
+// Memory tuning before Chromium initializes its GPU and V8 pools:
+// - SkiaGraphite (Dawn/Metal) holds ~90 MB of unmapped graphics buffers on macOS;
+//   Ganesh Metal renders identically at a fraction of the footprint.
+// - Capping the GPU cache pool to 32 MB prevents Chromium from hoarding hundreds of
+//   megabytes of stale IOSurface tiles across chats and parked tabs.
+// - `--optimize-for-size` keeps V8 heap slack tight across main and renderers.
+app.commandLine.appendSwitch('disable-features', 'SkiaGraphite')
+app.commandLine.appendSwitch('force-gpu-mem-available-mb', '32')
+app.commandLine.appendSwitch('js-flags', '--optimize-for-size')
 
 // `electron .` otherwise inherits the runtime's generic identity in the macOS menu
 // and Dock. The packaged bundle repeats this as productName, because Finder reads
@@ -94,8 +107,11 @@ app.on('before-quit', (event) => {
 app.whenReady().then(async () => {
   // Only `electron .` needs this: the packaged bundle carries an icon that follows
   // the system appearance, and a Dock icon set here would pin it to the light one.
+  // Resize to 128 px before passing to AppKit; handing the raw 1024 px PNG allocates
+  // a permanent 32 MB CG Image in the main process.
   if (process.platform === 'darwin' && !app.isPackaged) {
-    app.dock?.setIcon(path.resolve(__dirname, '../assets/icon.png'))
+    const icon = nativeImage.createFromPath(path.resolve(__dirname, '../assets/icon.png')).resize({ width: 128, height: 128 })
+    if (!icon.isEmpty()) app.dock?.setIcon(icon)
   }
   // First, because everything below reads where the server is.
   if (!(await ensureServer())) return
@@ -149,27 +165,13 @@ app.whenReady().then(async () => {
   })
   registerChromeIpc()
   registerDictation()
-  browserHistory = new BrowserHistoryStore(path.join(app.getPath('userData'), 'browser-history.sqlite'))
-  browserBookmarks = new BrowserBookmarksStore(path.join(app.getPath('userData'), 'browser-bookmarks.sqlite'))
-  browserPasswords = new BrowserPasswordStore(path.join(app.getPath('userData'), 'browser-passwords.sqlite'), {
-    encrypt: (plaintext) => {
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('Manor Safe Storage is unavailable, so passwords cannot be saved.')
-      return safeStorage.encryptString(plaintext)
-    },
-    decrypt: (encrypted) => safeStorage.decryptString(encrypted),
-  })
-  passwordAutofill = new PasswordAutofill(browserPasswords, ipcMain)
-  browserImport = new BrowserProfileSnapshot({ manorDataDirectory: app.getPath('userData') })
-  browserAdblock = new BrowserAdblock({
-    directory: path.join(app.getPath('userData'), 'browser-adblock'),
-    ipcMain,
-    contentsById: (id) => webContents.fromId(id),
-    buildEngine: buildAdblockEngine,
-    loadEngine: loadAdblockEngine,
-    preloadPath: ADBLOCK_PRELOAD_PATH,
-  })
-  // Loads the cached lists and refreshes them behind the page; pages never wait for it.
-  void browserAdblock.start()
+  // The browser stores, adblock engine, and browser Chromium partition stay uninitialized
+  // until the first browser IPC needs them, saving ~25 MB of idle main-process memory.
+  // Consent-off snapshot cleanup still runs on launch, serialized on the profile queue
+  // so it can never race with enabling import.
+  browserProfileTransition = browserProfileTransition
+    .catch(() => undefined)
+    .then(() => ownedBrowserImport().cleanupIfDisabled().catch(() => undefined))
   app.on('will-quit', () => browserAdblock?.stop())
   await createWindow()
 
@@ -312,24 +314,14 @@ async function createWindow(): Promise<void> {
   window.webContents.on('did-attach-webview', (_event, guest) => {
     guest.on('before-input-event', (event, input) => { if (window === mainWindow) browserKeys.fromKey(event, input, guest) })
   })
-  // Runs beside the page load instead of before it: the browser copy reads the Keychain,
-  // merges databases and replays cookies, and nothing needs the browser until its IPC,
-  // which waits for this transition (`readyManager`).
-  browserProfileTransition = browserProfileTransition.catch(() => undefined).then(async () => {
-    if (browserSession !== null) {
-      attachBrowserManager(window, browserSession)
-      return
-    }
-    try {
-      const snapshot = await browserImport?.prepareEnabledSnapshot()
-      await installBrowserManager(window, snapshot)
-    } catch (error: unknown) {
-      // Fail closed: an enabled browser copy that cannot be refreshed never falls back to
-      // Manor's ordinary profile. The status bridge carries the actionable error.
-      browserHistory?.clearImported()
-      browserProfileError = messageOf(error)
-    }
-  })
+  // If the browser subsystem was already initialized earlier in this process, reattach
+  // it to the recreated window; otherwise defer until the first active browser IPC.
+  if (browserSession !== null) {
+    browserProfileStarted = true
+    attachBrowserManager(window, browserSession)
+  } else {
+    browserProfileStarted = false
+  }
 
   window.webContents.setWindowOpenHandler(({ url }) => {
     // Websites and mailto leave through the system; any other protocol goes nowhere.
@@ -369,6 +361,7 @@ async function createWindow(): Promise<void> {
   window.on('close', () => {
     const manager = browserManager
     browserManager = null
+    browserProfileStarted = false
     void manager?.closeAll()
     void browserSession?.cookies.flushStore().catch(() => undefined)
   })
@@ -417,10 +410,16 @@ function registerBrowserIpc(): void {
     await (await readyManager(event)).show(bounds, checkedChatId(chatId), undefined, presentation)
   })
   ipcMain.handle('manor:browser:hide', async (event) => {
+    ownedWindow(event)
     browserChromeFocused = false
+    if (browserManager === null && !browserProfileStarted) return
     await (await readyManager(event)).hide()
   })
-  ipcMain.handle('manor:browser:webviews:list', async (event) => (await readyManager(event)).webviews.list())
+  ipcMain.handle('manor:browser:webviews:list', async (event) => {
+    ownedWindow(event)
+    if (browserManager === null && !browserProfileStarted) return { revision: 0, surfaces: [] }
+    return (await readyManager(event)).webviews.list()
+  })
   ipcMain.handle('manor:browser:webviews:attach', async (event, id: unknown, token: unknown, contentsId: unknown) => {
     if (typeof contentsId !== 'number' || !Number.isSafeInteger(contentsId) || contentsId <= 0) throw new Error('Invalid browser guest id.')
     await (await readyManager(event)).webviews.attach(checkedChatId(id), checkedChatId(token), contentsId)
@@ -430,12 +429,21 @@ function registerBrowserIpc(): void {
     ;(await readyManager(event)).webviews.presented(checkedChatId(id), checkedChatId(token), revision)
   })
   ipcMain.handle('manor:browser:close', async (event, chatId: unknown) => {
-    await (await readyManager(event)).close(checkedChatId(chatId))
+    ownedWindow(event)
+    const id = checkedChatId(chatId)
+    if (browserManager === null && !browserProfileStarted) {
+      const memory = ownedDmTabMemory()
+      const remembered = memory.load()
+      if (remembered.delete(id)) memory.save(remembered)
+      return
+    }
+    await (await readyManager(event)).close(id)
   })
   ipcMain.handle('manor:browser:set-settled-chats', async (event, chatIds: unknown) => {
     ownedWindow(event)
     if (!Array.isArray(chatIds)) throw new Error('Browser IPC received an invalid chat list.')
     settledBrowserChats = chatIds.map(checkedChatId)
+    if (browserManager === null && !browserProfileStarted) return
     ;(await readyManager(event)).setSettledChats(settledBrowserChats)
   })
   ipcMain.handle('manor:browser:begin-agent-use', async (event, chatId: unknown) => {
@@ -452,6 +460,8 @@ function registerBrowserIpc(): void {
     await (await readyManager(event)).startPreview(checkedChatId(chatId), checkedChatId(subscriptionId), mode)
   })
   ipcMain.handle('manor:browser:stop-preview', async (event, subscriptionId: unknown) => {
+    ownedWindow(event)
+    if (browserManager === null && !browserProfileStarted) return
     await (await readyManager(event)).stopPreview(checkedChatId(subscriptionId))
   })
   ipcMain.handle('manor:browser:navigate', async (event, url: unknown, chatId: unknown) => {
@@ -666,7 +676,7 @@ async function installBrowserManager(
   bindCookieFlush(profile)
   profile.setPermissionCheckHandler((_contents, permission) => allowsBrowserPagePermission(permission))
   profile.setPermissionRequestHandler((_contents, permission, callback) => callback(allowsBrowserPagePermission(permission)))
-  browserAdblock?.attach(profile)
+  ownedBrowserAdblock().attach(profile)
   if (prepared !== null && prepared !== undefined) {
     try {
       for (const cookie of prepared.cookies) {
@@ -725,8 +735,8 @@ function attachBrowserManager(window: BrowserWindow, profile: Session): void {
     },
     ownedBrowserHistory(),
     { processMemory: () => new Map(app.getAppMetrics().map((metric) => [metric.pid, metric.memory.workingSetSize])) },
-    passwordAutofill ?? undefined,
-    browserAdblock ?? undefined,
+    ownedPasswordAutofill(),
+    ownedBrowserAdblock(),
   )
   browserManager.setSettledChats(settledBrowserChats)
 }
@@ -802,8 +812,31 @@ function registerChromeIpc(): void {
   })
 }
 
+function ensureBrowserStarted(window: BrowserWindow): void {
+  if (browserProfileStarted) return
+  browserProfileStarted = true
+  // Loads the cached lists and refreshes them behind the page; pages never wait for it.
+  void ownedBrowserAdblock().start()
+  browserProfileTransition = browserProfileTransition.catch(() => undefined).then(async () => {
+    if (browserSession !== null) {
+      if (browserManager === null && !window.isDestroyed()) attachBrowserManager(window, browserSession)
+      return
+    }
+    try {
+      const snapshot = await ownedBrowserImport().prepareEnabledSnapshot()
+      if (!window.isDestroyed()) await installBrowserManager(window, snapshot)
+    } catch (error: unknown) {
+      // Fail closed: an enabled browser copy that cannot be refreshed never falls back to
+      // Manor's ordinary profile. The status bridge carries the actionable error.
+      browserHistory?.clearImported()
+      browserProfileError = messageOf(error)
+    }
+  })
+}
+
 async function readyManager(event: IpcMainInvokeEvent): Promise<BrowserManager> {
-  ownedWindow(event)
+  const window = ownedWindow(event)
+  ensureBrowserStarted(window)
   await browserProfileTransition.catch(() => undefined)
   if (browserManager === null) {
     const message = browserProfileError ?? 'The Manor browser is not ready.'
@@ -820,7 +853,7 @@ function ownedWindow(event: IpcMainInvokeEvent): BrowserWindow {
 }
 
 function ownedBrowserImport(): BrowserProfileSnapshot {
-  if (browserImport === null) throw new Error('Browser profile copies are not ready.')
+  browserImport ??= new BrowserProfileSnapshot({ manorDataDirectory: app.getPath('userData') })
   return browserImport
 }
 
@@ -832,7 +865,7 @@ function ownedDmTabMemory(): DmTabMemory {
 }
 
 function ownedBrowserHistory(): BrowserHistoryStore {
-  if (browserHistory === null) throw new Error('Browser history is not ready.')
+  browserHistory ??= new BrowserHistoryStore(path.join(app.getPath('userData'), 'browser-history.sqlite'))
   return browserHistory
 }
 
@@ -842,12 +875,35 @@ function savedPasswordList(): BrowserSavedPasswords {
 }
 
 function ownedBrowserPasswords(): BrowserPasswordStore {
-  if (browserPasswords === null) throw new Error('Saved passwords are not ready.')
+  browserPasswords ??= new BrowserPasswordStore(path.join(app.getPath('userData'), 'browser-passwords.sqlite'), {
+    encrypt: (plaintext) => {
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('Manor Safe Storage is unavailable, so passwords cannot be saved.')
+      return safeStorage.encryptString(plaintext)
+    },
+    decrypt: (encrypted) => safeStorage.decryptString(encrypted),
+  })
   return browserPasswords
 }
 
+function ownedPasswordAutofill(): PasswordAutofill {
+  passwordAutofill ??= new PasswordAutofill(ownedBrowserPasswords(), ipcMain)
+  return passwordAutofill
+}
+
+function ownedBrowserAdblock(): BrowserAdblock {
+  browserAdblock ??= new BrowserAdblock({
+    directory: path.join(app.getPath('userData'), 'browser-adblock'),
+    ipcMain,
+    contentsById: (id) => webContents.fromId(id),
+    buildEngine: buildAdblockEngine,
+    loadEngine: loadAdblockEngine,
+    preloadPath: ADBLOCK_PRELOAD_PATH,
+  })
+  return browserAdblock
+}
+
 function ownedBrowserBookmarks(): BrowserBookmarksStore {
-  if (browserBookmarks === null) throw new Error('Browser bookmarks are not ready.')
+  browserBookmarks ??= new BrowserBookmarksStore(path.join(app.getPath('userData'), 'browser-bookmarks.sqlite'))
   return browserBookmarks
 }
 

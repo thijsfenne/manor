@@ -10,7 +10,6 @@ import { agentTargets, newSessionTarget } from '../AddToChatDialog'
 import type { ChatDoor } from '../SourceAddToChatDialog'
 import { retryableLazy } from '../RecoveryBoundary'
 import { BrowserSessionEmpty, BrowserSessionMenu } from '../BrowserSessionMenu'
-import { BrowserPanel } from '../BrowserPanel'
 import type { WorkspaceView } from '../Sidebar'
 import { BARE_ROWS, HEADED_ROWS, TopBarSlotContext, useTopBarSlot } from '../TopBar'
 import { WorkspaceHeader } from '../WorkspaceHeader'
@@ -35,6 +34,7 @@ const ArtifactsView = retryableLazy(() => import('../artifacts/ArtifactsView').t
 const RemindersView = retryableLazy(() => import('../reminders/RemindersView').then((module) => module.RemindersView))
 const MailView = retryableLazy(() => import('../mail/MailView').then((module) => module.MailView))
 const DesignPage = retryableLazy(() => import('../../canvas/DesignPage').then((module) => module.DesignPage))
+const BrowserPanel = retryableLazy(() => import('../BrowserPanel').then((module) => module.BrowserPanel))
 
 /** Every rail destination that is not the chat stage. */
 export type DestinationViewId = Exclude<WorkspaceView, 'chat' | 'new-chat' | 'empty-chat'>

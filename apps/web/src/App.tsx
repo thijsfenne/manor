@@ -18,11 +18,8 @@ import { SettingsLayer, useSettingsDoors } from './components/workspace/Settings
 import { WorkspaceDialogs } from './components/workspace/WorkspaceDialogs'
 import { WorkspaceNavRail } from './components/workspace/WorkspaceNavRail'
 import { ExternalLinkProvider } from './components/ExternalLink'
-import { ConnectScreen } from './components/ConnectScreen'
-import { Onboarding } from './components/onboarding/Onboarding'
-import { NewAgentDialog } from './components/agents/NewAgentDialog'
 import { AutoRulesConfigProvider } from './components/settings/AutoRulesPage'
-import { ViewBoundary } from './components/RecoveryBoundary'
+import { DialogBoundary, retryableLazy, ViewBoundary } from './components/RecoveryBoundary'
 import { useOffModels } from './useOffModels'
 import { RepoFileLinkProvider } from './components/RepoFileLink'
 import { SplitDragContext, SplitDragLayer } from './components/SplitDrag'
@@ -79,6 +76,9 @@ import { LiveWorkspaceProvider } from './liveThread'
 /** Dev may point elsewhere. A built app talks back to whichever origin served it. */
 
 const WS_URL = resolveWebSocketUrl(import.meta.env.VITE_MANOR_WS, window.location)
+const ConnectScreen = retryableLazy(() => import('./components/ConnectScreen').then((module) => module.ConnectScreen))
+const Onboarding = retryableLazy(() => import('./components/onboarding/Onboarding').then((module) => module.Onboarding))
+const NewAgentDialog = retryableLazy(() => import('./components/agents/NewAgentDialog').then((module) => module.NewAgentDialog))
 
 export interface Account {
   onForget: () => void
@@ -107,7 +107,13 @@ export function App() {
   if (state.status === 'unknown' || state.status === 'pairing') {
     return <main className="grid h-full place-items-center p-6 text-[13px] text-dim">{state.status === 'pairing' ? 'Pairing this browser…' : 'Opening the workspace…'}</main>
   }
-  if (state.status === 'unpaired') return <ConnectScreen error={state.error} />
+  if (state.status === 'unpaired') {
+    return (
+      <ViewBoundary resetKey="connect" loading={<main className="grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
+        <ConnectScreen error={state.error} />
+      </ViewBoundary>
+    )
+  }
 
   const account: Account | undefined = state.status === 'paired' ? { onForget: auth.forget } : undefined
 
@@ -786,18 +792,20 @@ function Workspace({
   // flashing them at a house that simply has not answered yet.
   if (emptyHouse) {
     return (
-      <Onboarding
-        profile={workspace.profile}
-        connections={workspace.providerConnections}
-        agents={workspace.agents}
-        requestEvents={manor.requestEvents}
-        onSaveProfile={manor.saveProfile}
-        onCheckProviders={manor.checkProviders}
-        onSignIn={manor.signInProvider}
-        onCancelSignIn={manor.cancelProviderSignIn}
-        onInstall={manor.installProvider}
-        onSaveAgent={manor.saveAgent}
-      />
+      <ViewBoundary resetKey="onboarding" loading={<main className="grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
+        <Onboarding
+          profile={workspace.profile}
+          connections={workspace.providerConnections}
+          agents={workspace.agents}
+          requestEvents={manor.requestEvents}
+          onSaveProfile={manor.saveProfile}
+          onCheckProviders={manor.checkProviders}
+          onSignIn={manor.signInProvider}
+          onCancelSignIn={manor.cancelProviderSignIn}
+          onInstall={manor.installProvider}
+          onSaveAgent={manor.saveAgent}
+        />
+      </ViewBoundary>
     )
   }
 
@@ -865,7 +873,9 @@ function Workspace({
           // Focus mode runs the stage up under the empty bar, so text scrolls to the window's edge.
           : `stage-canvas relative col-start-2 flex min-h-0 min-w-0 overflow-hidden bg-bg ${focusMode ? 'row-span-2 row-start-1' : 'row-start-2'}`}
         style={phone || focusMode ? undefined : INSET_FRAME}
+        {...(phone || focusMode ? {} : { 'data-frame-corners': '' })}
       >
+      {phone || focusMode ? null : <FrameCorners />}
       <div
         className="relative grid h-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] overflow-hidden bg-bg"
       >
@@ -943,6 +953,7 @@ function Workspace({
       <SplitDragLayer drag={splitDrag} />
 
       {newAgentKind !== null ? (
+        <DialogBoundary onClose={closeNewAgent}>
         <NewAgentDialog
           session={newAgentKind === 'session'}
           agents={workspace.agents}
@@ -955,6 +966,7 @@ function Workspace({
           }}
           onClose={closeNewAgent}
         />
+        </DialogBoundary>
       ) : null}
 
       <WorkspaceDialogs
@@ -1092,12 +1104,46 @@ const FRAME_GRID = {
 const FOCUS_FRAME_GRID = { ...FRAME_GRID, gridTemplateColumns: '0px minmax(0, 1fr)' } as CSSProperties
 
 /**
- * The inset holding the sidebar and the stage: a frame gutter on the right and bottom,
- * and every corner concentric with a docked panel's (`--radius-frame`).
+ * The inset holding the sidebar and the stage: a frame gutter on the right and bottom.
+ * Its rounded corners are painted by `FrameCorners` rather than `border-radius` +
+ * `overflow: hidden` on this full-viewport container, because clipping composited
+ * children to a rounded ancestor forces Chromium Viz to allocate multiple full-window
+ * offscreen IOSurface render passes (~190 MB GPU footprint).
  */
 const INSET_FRAME: CSSProperties = {
   marginRight: FRAME_GUTTER,
   marginBottom: FRAME_GUTTER,
-  borderRadius: 'var(--radius-frame)',
+}
+
+const FRAME_CORNER_STYLE: CSSProperties = {
+  width: 'var(--radius-frame)',
+  height: 'var(--radius-frame)',
+}
+
+const FRAME_CORNER_POSITIONS = [
+  'top-0 left-0',
+  'top-0 right-0 -scale-x-100',
+  'bottom-0 left-0 -scale-y-100',
+  'bottom-0 right-0 -scale-100',
+] as const
+
+function FrameCorners() {
+  return (
+    <>
+      {FRAME_CORNER_POSITIONS.map((position) => (
+        <svg
+          key={position}
+          aria-hidden="true"
+          data-frame-corner=""
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className={`pointer-events-none absolute z-[11] select-none ${position}`}
+          style={FRAME_CORNER_STYLE}
+        >
+          <path d="M0,0H100A100,100,0,0,0,0,100Z" fill="var(--color-frame)" />
+        </svg>
+      ))}
+    </>
+  )
 }
 

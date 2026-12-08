@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
+import { useReducedMotion } from 'motion/react'
 import { createDitherGlow, type DitherGlow } from '../ditherGlow'
 import type { Theme } from '../useTheme'
 import { useWindowFocused, useWindowShown } from '../windowShown'
@@ -78,12 +78,10 @@ function StageGlow({ theme, tint }: { theme: Theme; tint: string }) {
   }, [glow, paused])
 
   return (
-    <motion.canvas
+    <canvas
       ref={canvas}
-      className="absolute inset-x-0 top-0 h-[65%] w-full"
-      initial={false}
-      animate={{ opacity: glow === null ? 0 : 1 }}
-      transition={reduce ? { duration: 0 } : { duration: 1.2, ease: 'easeInOut' }}
+      className={`absolute inset-x-0 top-0 h-[65%] w-full ${reduce ? '' : 'transition-opacity duration-[1200ms] ease-in-out'}`}
+      style={{ opacity: glow === null ? 0 : 1 }}
     />
   )
 }

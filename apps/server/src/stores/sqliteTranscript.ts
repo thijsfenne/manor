@@ -25,8 +25,8 @@ type Metadata = {
 
 /** How many rewrites of one chat stay nameable. A client further behind gets the whole thread. */
 const REWRITE_LOG = 256
-const MAX_CACHED_THREADS = 12
-const MAX_CACHED_BYTES = 10 * 1024 * 1024
+const MAX_CACHED_THREADS = 6
+const MAX_CACHED_BYTES = 4 * 1024 * 1024
 const MAX_META_FALLBACK_CACHE = 256
 const MAX_TURN_FIRST_SEQ = 512
 const LINK_BYTES = 256

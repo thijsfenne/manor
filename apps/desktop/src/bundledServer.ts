@@ -174,7 +174,7 @@ export async function startBundledServer(options: {
   const port = options.port ?? await choosePort()
   const logs = path.join(home, 'Library', 'Logs')
   mkdirSync(logs, { recursive: true })
-  const child = spawn(options.execPath, [options.entry], {
+  const child = spawn(options.execPath, ['--optimize-for-size', options.entry], {
     cwd: home,
     env: bundledServerEnv({
       env, home, path: await loginShellPath(env, home), port, resourcesPath: options.resourcesPath,

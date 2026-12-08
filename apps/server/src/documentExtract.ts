@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { unzipSync } from 'fflate'
-import { getDocumentProxy } from 'unpdf'
+import type { getDocumentProxy } from 'unpdf'
 import {
   MAX_DOCUMENT_BYTES, MAX_PDF_PAGES, MAX_TEXT_FILE_BYTES, PDF_MIME,
   type DocumentExtraction, type DocumentMime, type DocumentUpload, type EventDocument,
@@ -73,11 +72,12 @@ export function pageRanges(pages: readonly number[], limit = 12): string {
 }
 
 async function extractPdf(bytes: Uint8Array, maxTextBytes: number): Promise<ExtractedDocument> {
+  const { getDocumentProxy: openPdf } = await import('unpdf')
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>
   try {
     // A fresh copy: pdf.js takes ownership of what it is handed, and a Node Buffer's
     // `slice` is a view into a shared pool it would read from the wrong offset.
-    pdf = await getDocumentProxy(new Uint8Array(bytes))
+    pdf = await openPdf(new Uint8Array(bytes))
   } catch (error) {
     return failed((error as Error | undefined)?.name === 'PasswordException'
       ? 'The PDF is password protected, so no text could be read.'
@@ -157,7 +157,8 @@ const SKIPPED_PARTS = [
   ['comments', /^word\/comments\.xml$/],
 ] as const
 
-function extractDocx(bytes: Uint8Array, maxTextBytes: number): ExtractedDocument {
+async function extractDocx(bytes: Uint8Array, maxTextBytes: number): Promise<ExtractedDocument> {
+  const { unzipSync } = await import('fflate')
   let embedded = 0
   let oversized = false
   let entries: Record<string, Uint8Array>

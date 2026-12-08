@@ -1,4 +1,4 @@
-import { ImapFlow, type FetchMessageObject, type MessageAddressObject, type MessageStructureObject } from 'imapflow'
+import type { ImapFlow, FetchMessageObject, MessageAddressObject, MessageStructureObject } from 'imapflow'
 import {
   MAIL_ATTACHMENTS_MAX,
   MAIL_MESSAGE_HTML_MAX,
@@ -58,7 +58,7 @@ interface MailImapSourceOptions {
   /** The login, which is the mailbox's own address. */
   account: string
   /** One fresh client per operation; the source connects and logs out around each. */
-  createClient: () => MailImapClient
+  createClient: () => MailImapClient | Promise<MailImapClient>
 }
 
 /** What `archive` hands `restore`: where the mail went and how to find it again. */
@@ -156,7 +156,7 @@ export class MailImapSource implements MailSource {
   }
 
   private async withClient<T>(run: (client: MailImapClient) => Promise<T>): Promise<T> {
-    const client = this.options.createClient()
+    const client = await this.options.createClient()
     await client.connect()
     try {
       return await run(client)
@@ -426,7 +426,8 @@ export function mailImapSourceFromEnv(env: NodeJS.ProcessEnv = process.env, pref
   if (user === '' || pass === '') return undefined
   return new MailImapSource({
     account: user,
-    createClient: () => {
+    createClient: async () => {
+      const { ImapFlow } = await import('imapflow')
       const client = new ImapFlow({
         host: env[hostKey]?.trim() || 'imap.gmail.com',
         port: Number(env[portKey]?.trim() || '993'),

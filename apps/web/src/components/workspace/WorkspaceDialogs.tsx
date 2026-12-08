@@ -1,9 +1,6 @@
 import type { Chat } from '@manor/contracts'
 import { DialogBoundary, retryableLazy } from '../RecoveryBoundary'
 import type { ProjectDialogState } from '../projects/ProjectDialogHost'
-import { SessionAgentsDialog } from '../SessionAgentsDialog'
-import { SearchDialog } from '../SearchDialog'
-import { ChatSwitcher } from '../ChatSwitcher'
 import type { RightPanelId } from '../../useRightPanel'
 import type { GroupDialogState } from '../../useChatDialogs'
 import type { useChatSwitcher } from '../../useChatSwitcher'
@@ -14,6 +11,9 @@ import type { Manor } from '../../useWorkspace'
 // Dialogs that exist only while open, kept out of the first chunk.
 const ProjectDialogHost = retryableLazy(() => import('../projects/ProjectDialogHost').then((module) => module.ProjectDialogHost))
 const GroupDialog = retryableLazy(() => import('../chats/GroupDialog').then((module) => module.GroupDialog))
+const SessionAgentsDialog = retryableLazy(() => import('../SessionAgentsDialog').then((module) => module.SessionAgentsDialog))
+const SearchDialog = retryableLazy(() => import('../SearchDialog').then((module) => module.SearchDialog))
+const ChatSwitcher = retryableLazy(() => import('../ChatSwitcher').then((module) => module.ChatSwitcher))
 
 /**
  * The workspace's modal layer: the project and group dialogs, the Session agents list,
@@ -106,12 +106,14 @@ export function WorkspaceDialogs({
       )}
 
       {!managingAgents ? null : (
+        <DialogBoundary onClose={onCloseManagingAgents}>
         <SessionAgentsDialog
           agents={workspace.agents}
           onEdit={(agentId) => { onCloseManagingAgents(); onEditAgent(agentId) }}
           onNewSessionAgent={onNewSessionAgent}
           onClose={onCloseManagingAgents}
         />
+        </DialogBoundary>
       )}
 
       {groupDialog === null ? null : (
@@ -152,6 +154,7 @@ export function WorkspaceDialogs({
       )}
 
       {!searchOpen ? null : (
+        <DialogBoundary onClose={onCloseSearch}>
         <SearchDialog
           chats={chatRows}
           inbox={chatInbox}
@@ -196,9 +199,11 @@ export function WorkspaceDialogs({
           }}
           onClose={onCloseSearch}
         />
+        </DialogBoundary>
       )}
 
       {!switcher.open ? null : (
+        <DialogBoundary onClose={switcher.cancel}>
         <ChatSwitcher
           items={switcher.items}
           highlightId={switcher.highlightId}
@@ -207,6 +212,7 @@ export function WorkspaceDialogs({
           onPick={switcher.pick}
           onCancel={switcher.cancel}
         />
+        </DialogBoundary>
       )}
     </>
   )

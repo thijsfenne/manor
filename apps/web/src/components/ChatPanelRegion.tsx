@@ -19,10 +19,6 @@ import { chatSubagents } from '../turnTrace'
 import type { DiffScope } from './session/diffScope'
 import { chatHasRepo, sessionHandoffKey, waitingGoal } from '../sessionRepo'
 import type { WorkResultActions } from './WorkResultBody'
-import { BrowserPanel } from './BrowserPanel'
-import { SideChatPanel } from './SideChatPanel'
-import { SimulatorPanel } from './SimulatorPanel'
-import { AgentSettingsPanel } from './agents/AgentSettingsPanel'
 import { DEFAULT_PROFILE_PHOTO } from './AccountPopover'
 import { ProjectMemoryPanel } from './ProjectMemoryPanel'
 import { ChatAgentsPanel } from './agents/ChatAgentsPanel'
@@ -40,6 +36,10 @@ const KnowledgePanel = retryableLazy(() => import('./knowledge/KnowledgePanel').
 const RoutineRunsPanel = retryableLazy(() => import('./routines/RoutineRunsPanel').then((module) => module.RoutineRunsPanel))
 const DiffPanel = retryableLazy(() => import('./session/DiffPanel').then((module) => module.DiffPanel))
 const CanvasPanel = retryableLazy(() => import('../canvas/CanvasPanel').then((module) => module.CanvasPanel))
+const BrowserPanel = retryableLazy(() => import('./BrowserPanel').then((module) => module.BrowserPanel))
+const SideChatPanel = retryableLazy(() => import('./SideChatPanel').then((module) => module.SideChatPanel))
+const SimulatorPanel = retryableLazy(() => import('./SimulatorPanel').then((module) => module.SimulatorPanel))
+const AgentSettingsPanel = retryableLazy(() => import('./agents/AgentSettingsPanel').then((module) => module.AgentSettingsPanel))
 
 interface ChatPanelRegionProps {
   chat: Chat

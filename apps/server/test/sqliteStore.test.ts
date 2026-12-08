@@ -307,9 +307,9 @@ describe('persistent SQLite store', () => {
     expect(await completionNotice(migrated, [sage], dm.id, 0)).toMatchObject({ chatId: dm.id, title: 'Sage', body: 'Booked.' })
   })
 
-  it('keeps a 32 MiB page cache for transcript reads', () => {
+  it('keeps a 4 MiB page cache for transcript reads', () => {
     const { store } = fixture()
-    expect(store.db.prepare('PRAGMA cache_size').get()?.cache_size).toBe(-32768)
+    expect(store.db.prepare('PRAGMA cache_size').get()?.cache_size).toBe(-4096)
   })
 
   it('uses the chat and event id index for event replacement after a schema upgrade', () => {

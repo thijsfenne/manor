@@ -15,7 +15,7 @@ import { remindersMcpDraft } from './remindersRegistration.js'
 import { PROTOCOL_VERSIONS, TURN_ENDED, isRecord, type JsonRecord } from './stdio.js'
 
 /** A shared upstream nobody used for this long exits; the next call starts it again. */
-const IDLE_MS = 3 * 60_000
+const IDLE_MS = 45_000
 /** An upstream that has not answered initialize by then is stopped, so it cannot hold up every later turn. */
 const START_MS = 30_000
 /**

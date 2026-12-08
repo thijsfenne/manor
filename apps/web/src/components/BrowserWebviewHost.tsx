@@ -118,25 +118,57 @@ const BrowserWebview = memo(function BrowserWebview({ surface, bridge, frame, cl
   const shown = hidden || clip === null ? bounds : intersect(bounds, clip)
   const interactive = surface.presentation === 'sidebar' && shown.width > 0 && shown.height > 0
   const corners = frame?.corners
-  const radius = corners === undefined ? 'var(--radius-lg)' : corners.map((corner) => `${corner}px`).join(' ')
-  const plateRadius = corners === undefined ? 'calc(var(--radius-lg) * 1.5)' : corners.map((corner) => `${corner * 1.5}px`).join(' ')
+  // Clipping a full-size `<webview>` with CSS `border-radius` + `overflow: hidden`
+  // prevents Chromium Viz overlay promotion and allocates ~55 MB of offscreen GPU
+  // render passes across tabs. Hidden tabs need no rounding, and filling sidebar tabs
+  // round their corners with four tiny SVG corner caps instead. Small floating previews
+  // and centered device previews over mixed backgrounds keep CSS rounding.
+  const cssRadius = !hidden && (surface.presentation === 'floating' || corners === undefined)
+  const radius = cssRadius ? 'var(--radius-lg)' : undefined
+  const plateRadius = cssRadius ? 'calc(var(--radius-lg) * 1.5)' : undefined
+  const svgCorners = !hidden && surface.presentation === 'sidebar' && corners !== undefined ? corners : null
+  const svgFills = frame?.cornerFills
   return <div data-browser-webview={surface.id} data-presentation={surface.presentation}
     aria-hidden={!interactive} {...(!interactive ? { inert: '' } : {})}
     className="fixed overflow-hidden"
     style={{ left: hidden ? 0 : shown.x, top: hidden ? 0 : shown.y,
-      width: shown.width, height: shown.height, borderRadius: radius,
+      width: shown.width, height: shown.height, ...(radius === undefined ? {} : { borderRadius: radius }),
       visibility: hidden && !surface.painting ? 'hidden' : undefined,
       zIndex: hidden ? -1 : `var(--z-browser-${surface.presentation})`, pointerEvents: interactive ? 'auto' : 'none' }}>
     {/* A guest page is transparent where it paints nothing, so this plate keeps a page
         without its own background white instead of showing Manor through it. Rounder
         than the clip, so its edge stays inside the anti-aliased corner rather than
         bleeding past a dark page as a white hairline. */}
-    <div data-browser-plate aria-hidden className="absolute inset-0 bg-page" style={{ borderRadius: plateRadius }} />
+    <div data-browser-plate aria-hidden className="absolute inset-0 bg-page" style={plateRadius === undefined ? undefined : { borderRadius: plateRadius }} />
     <div data-browser-page className="absolute overflow-hidden"
       style={{ left: bounds.x - shown.x, top: bounds.y - shown.y, width: bounds.width, height: bounds.height }}>
       <div ref={container} className="h-full w-full" style={surface.magnify ? { transformOrigin: '0 0',
         transform: `scale(${surface.magnify.scale}) translate(${-surface.magnify.x * 100}%, ${-surface.magnify.y * 100}%)` } : undefined} />
       {error && !hidden ? <p role="alert" className="absolute inset-x-0 bottom-0 m-0 bg-raised p-3 text-label text-danger">Browser page unavailable. Close this tab and reopen it.</p> : null}
     </div>
+    {svgCorners && svgFills ? WEBVIEW_CORNER_POSITIONS.map((position, index) => {
+      const size = svgCorners[index] ?? 0
+      if (size <= 0.5) return null
+      return (
+        <svg
+          key={position}
+          aria-hidden="true"
+          data-webview-corner={index}
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          className={`pointer-events-none absolute z-10 select-none ${position}`}
+          style={{ width: size, height: size }}
+        >
+          <path d="M0,0H100A100,100,0,0,0,0,100Z" fill={svgFills[index]} />
+        </svg>
+      )
+    }) : null}
   </div>
 })
+
+const WEBVIEW_CORNER_POSITIONS = [
+  'top-0 left-0',
+  'top-0 right-0 -scale-x-100',
+  'bottom-0 right-0 -scale-100',
+  'bottom-0 left-0 -scale-y-100',
+] as const

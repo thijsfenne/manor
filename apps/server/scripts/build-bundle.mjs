@@ -30,6 +30,7 @@ const banner = {
 }
 const shared = {
   bundle: true,
+  minify: true,
   platform: 'node',
   format: 'esm',
   target: 'node22',
@@ -43,7 +44,15 @@ const shared = {
 await rm(out, { recursive: true, force: true })
 await mkdir(resolve(out, 'assets'), { recursive: true })
 
-await build({ ...shared, entryPoints: [resolve(server, 'src/main.ts')], outfile: resolve(out, 'dist/main.mjs') })
+await build({
+  ...shared,
+  splitting: true,
+  entryPoints: [resolve(server, 'src/main.ts')],
+  outdir: resolve(out, 'dist'),
+  entryNames: '[name]',
+  chunkNames: 'chunks/[name]-[hash]',
+  outExtension: { '.js': '.mjs' },
+})
 await build({
   ...shared,
   entryPoints: connectors.map((name) => resolve(server, `src/mcp/${name}Mcp.ts`)),
