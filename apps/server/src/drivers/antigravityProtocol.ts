@@ -1,4 +1,4 @@
-import { EFFORTS, ANTIGRAVITY_MODEL_PREFIX, type AttachedMcpServer, type Effort, type FileEdit, type AntigravityModel, type ProviderUsage, type RuntimeEvent, type Usage } from '@manor/contracts'
+import { EFFORTS, ANTIGRAVITY_MODEL_PREFIX, apiPricedInputEquivalent, type AttachedMcpServer, type Effort, type FileEdit, type AntigravityModel, type ProviderUsage, type RuntimeEvent, type Usage } from '@manor/contracts'
 import { isRecord, type JsonRecord } from '../mcp/stdio.js'
 import { AcpError } from './acpConnection.js'
 import { describeCommand } from './commands.js'
@@ -105,7 +105,11 @@ export type AntigravityFailure = 'sign_in' | 'limit' | 'restricted' | 'other'
 
 const AUTHENTICATION_REQUIRED = -32000
 
+/** Google's own line for a spent limit, as the whole reply. */
+const QUOTA_REPLY = /^(?:⚠\uFE0F?\s*)?Individual quota reached\.(?=.)(?: Please upgrade your subscription[^.\n]*\.)?(?: Resets in (?:\d+(?:\.\d+)?[dhms])+\.?)?$/
+
 export function failureOf(message: string): AntigravityFailure {
+  if (QUOTA_REPLY.test(message.trim())) return 'limit'
   if (/RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|\b(?:error|code) 429\b/i.test(message)) return 'limit'
   if (/VALIDATION_REQUIRED|SUBSCRIPTION_REQUIRED|PERMISSION_DENIED|\b(?:error|code) 403\b/i.test(message)) return 'restricted'
   if (/UNAUTHENTICATED|authentication required|please sign in|\b(?:error|code) 401\b/i.test(message)) return 'sign_in'
@@ -117,7 +121,22 @@ const FAILURE_TEXT: Record<Exclude<AntigravityFailure, 'other'>, string> = {
   limit: 'Antigravity reached the usage limit of this Google account.',
   restricted: 'Google does not let this account use Antigravity right now. Run "agy" in Terminal to see what Google asks for.',
 }
-export const failureText = (failure: Exclude<AntigravityFailure, 'other'>): string => FAILURE_TEXT[failure]
+const resetText = (resetsAt: number): string => {
+  const at = new Date(resetsAt)
+  const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return at.toDateString() === new Date().toDateString() ? `at ${time}` : `on ${at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })} at ${time}`
+}
+export const failureText = (failure: Exclude<AntigravityFailure, 'other'>, resetsAt?: number): string =>
+  failure === 'limit' && resetsAt !== undefined ? `${FAILURE_TEXT.limit} It resets ${resetText(resetsAt)}.` : FAILURE_TEXT[failure]
+
+/** When a spent limit ends, from words like `Resets in 2h6m15s.` */
+export function limitResetsAt(message: string, now = Date.now()): number | undefined {
+  const found = /\bResets in (?=\d)(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)(?:\.\d+)?s)?(?!\w)/.exec(message)
+  if (found === null) return undefined
+  const [days, hours, minutes, seconds] = found.slice(1).map((part) => Number(part ?? 0)) as [number, number, number, number]
+  const ms = ((days * 24 + hours) * 60 + minutes) * 60_000 + seconds * 1_000
+  return ms > 0 ? now + ms : undefined
+}
 
 /** The reason a request failed. Google's details may sit in the error's data. */
 export function requestFailure(error: unknown): { failure: AntigravityFailure; message: string } {
@@ -139,13 +158,19 @@ export function requestFailure(error: unknown): { failure: AntigravityFailure; m
  */
 export function failedReply(reply: string): string | undefined {
   const trimmed = reply.trim()
-  return trimmed.length < 4_000 && /^(?:Error \d{3}, Message:|[A-Z][A-Z_]+ \(code \d{3}\):)/.test(trimmed) ? trimmed : undefined
+  return trimmed.length < 4_000 && (QUOTA_REPLY.test(trimmed) || /^(?:Error \d{3}, Message:|[A-Z][A-Z_]+ \(code \d{3}\):)/.test(trimmed)) ? trimmed : undefined
+}
+
+const QUOTA_OPENING = 'Individual quota reached. '
+const mayBeQuotaReply = (start: string): boolean => {
+  const words = start.replace(/^⚠\uFE0F?\s*/, '')
+  return words.startsWith(QUOTA_OPENING) ? words.length < 400 && !words.includes('\n') : start.length > 0 && QUOTA_OPENING.startsWith(words)
 }
 
 /** The message so far is such an error, or still too short to tell. */
 export function mayBeFailedReply(reply: string): boolean {
   const start = reply.trimStart()
-  return failedReply(reply) !== undefined ||
+  return failedReply(reply) !== undefined || mayBeQuotaReply(start) ||
     (start.length < 40 && /^(?:Er{0,2}o?r? ?(?:\d.*)?|[A-Z][A-Z_]*(?: (?:\(.*)?)?)$/s.test(start))
 }
 
@@ -262,12 +287,26 @@ export function callResult(call: AntigravityToolCall): Extract<RuntimeEvent, { t
 // Usage
 // ---------------------------------------------------------------------------
 
-/** Token totals of one prompt, when the runtime reports them. */
-export function promptUsage(raw: unknown): Usage | undefined {
-  if (!isRecord(raw)) return undefined
-  const input = count(raw['inputTokens'])
-  const output = count(raw['outputTokens'])
-  return input === undefined && output === undefined ? undefined : { inputTokens: input ?? 0, outputTokens: output ?? 0 }
+/**
+ * A turn's tokens, from what the runtime reported for each of its prompts. Its
+ * `outputTokens` already hold the thinking; its `inputTokens` leave out what came from
+ * the cache, which Manor counts as input too.
+ */
+export function turnUsage(prompts: readonly unknown[]): Usage | undefined {
+  const sum = (key: string): number | undefined => {
+    const counts = records(prompts).flatMap((prompt) => count(prompt[key]) ?? [])
+    return counts.length === 0 ? undefined : counts.reduce((total, next) => total + next, 0)
+  }
+  const fresh = sum('inputTokens')
+  const output = sum('outputTokens')
+  if (fresh === undefined && output === undefined) return undefined
+  const read = sum('cachedReadTokens')
+  const parts = { freshInputTokens: fresh ?? 0, cacheWrite5mTokens: sum('cachedWriteTokens') ?? 0, cacheWrite1hTokens: 0, cacheReadTokens: read ?? 0 }
+  return {
+    inputTokens: parts.freshInputTokens + parts.cacheWrite5mTokens + parts.cacheReadTokens,
+    outputTokens: output ?? 0,
+    ...(read === undefined ? {} : { breakdown: { ...parts, apiPricedInputEquivalent: apiPricedInputEquivalent(parts) } }),
+  }
 }
 
 const WINDOWS: Record<string, { label: string; minutes: number }> = {

@@ -661,9 +661,10 @@ const MarkdownBlock = memo(function MarkdownBlock({ text, reveal, open = false, 
  * markup, and `~~double~~` still strikes.
  */
 const GFM: RemarkPlugins[number] = [remarkGfm, { singleTilde: false }]
-/** react-markdown's own URL policy, plus a raster data URL as a picture's source. */
+/** react-markdown's own URL policy, plus a raster data URL as a picture's source and a file URL as the path it holds. */
 const urlTransform: UrlTransform = (url, key, node) =>
-  key === 'src' && node.tagName === 'img' && url.startsWith('data:') && markdownImageSource(url) === url ? url : defaultUrlTransform(url)
+  key === 'src' && node.tagName === 'img' && url.startsWith('data:') && markdownImageSource(url) === url ? url
+    : defaultUrlTransform(key === 'href' ? url.replace(/^file:\/\/(?=\/(?!\/))/i, '') : url)
 const BASE_PLUGINS: RemarkPlugins = [GFM]
 /** The reveal animation's own duration, stated in `styles.css`. */
 const REVEAL_MS = 220

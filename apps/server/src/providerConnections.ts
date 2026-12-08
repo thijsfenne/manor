@@ -13,7 +13,7 @@ type Provider = ProviderConnection['provider']
 /** Reading order of the rows, everywhere they show. */
 const ORDER: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor', 'antigravity']
 const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', cursor: 'Cursor', antigravity: 'Antigravity' }
-/** Asking these takes a whole program start, so they never hold up the others. */
+/** Asking these takes a whole program start, so only the user asks, and they never hold up the others. */
 const SLOW: readonly Provider[] = ['antigravity']
 /** A browser sign-in somebody walked away from is given up on after this long. */
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000
@@ -88,13 +88,18 @@ export class ProviderConnectionService {
   setClientCount(count: number): void {
     const had = this.clients
     this.clients = count
-    if (count > 0 && had === 0) void this.check()
+    if (count > 0 && had === 0) void this.checkQuick()
   }
 
-  /** Asks every provider again and tells every client. Calls that overlap share one round; a slow provider reports on its own. */
+  /** For a user who looks: asks every provider again and tells every client. A slow provider reports on its own. */
   check(): Promise<void> {
-    if (this.checking !== undefined) return this.checking
     for (const provider of this.providers) if (SLOW.includes(provider)) void this.refresh(provider)
+    return this.checkQuick()
+  }
+
+  /** The same without the slow providers, for when nobody asked. Calls that overlap share one round. */
+  checkQuick(): Promise<void> {
+    if (this.checking !== undefined) return this.checking
     this.checking = Promise.all(this.providers.filter((provider) => !SLOW.includes(provider)).map((provider) => this.probe(provider)))
       .then(() => this.options.broadcast(this.message()))
       .finally(() => { this.checking = undefined })

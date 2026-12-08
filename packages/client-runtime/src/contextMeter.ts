@@ -149,7 +149,8 @@ export function compactContextTokens(value: number): string {
 /**
  * The figure the dial divides by: where this session actually ends, not the model's
  * catalog size. On Claude that is the `--autocompact` threshold Manor itself puts on
- * the argv (measured, 300k against a 1m window), so the ring fills toward the event
+ * the argv (measured, 300k against a 1m window), on Antigravity the same size at which
+ * Manor compacts, so the ring fills toward the event
  * the reader will really see instead of topping out near a third and resetting.
  * A driver with no measured threshold keeps its window, and a threshold at or above
  * the window is no limit at all.

@@ -92,6 +92,36 @@ describe('ProviderUsageService', () => {
     expect(state.calls).toBe(1)
   })
 
+  it('starts Antigravity only after a turn on it or when the user asks', async () => {
+    const antigravity = stubDriver([async () => ok('antigravity', 10, 100)])
+    const codex = stubDriver([async () => ok('codex', 10, 100)])
+    let now = 100
+    const service = new ProviderUsageService({
+      drivers: { antigravity: antigravity.driver, codex: codex.driver },
+      broadcast: () => undefined,
+      now: () => now,
+      refreshMs: 5,
+    })
+    service.start()
+    service.setClientCount(1)
+    await settle()
+    for (let tick = 0; tick < 3; tick += 1) {
+      now += 10 * 60_000
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(codex.state.calls).toBeGreaterThan(1)
+    expect(antigravity.state.calls).toBe(0)
+    service.stop()
+
+    service.noteTurnEnded('antigravity')
+    await settle()
+    expect(antigravity.state.calls).toBe(1)
+    now += 60_000
+    service.refreshNow()
+    await settle()
+    expect(antigravity.state.calls).toBe(2)
+  })
+
   it('debounces every terminal turn down to one probe per window', async () => {
     const { driver, state } = stubDriver([async () => ok('claude', 12, 0)])
     let clock = 0

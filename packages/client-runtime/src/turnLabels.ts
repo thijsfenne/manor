@@ -235,6 +235,8 @@ const NAMED_TOOLS: Readonly<Record<string, readonly [string, string]>> = {
   mcp__composio__COMPOSIO_SEARCH_TOOLS: ['Finding Composio tools', 'Found Composio tools'],
   ToolSearch: ['Loading tools', 'Loaded tools'],
   GetMcpTools: ['Loading tools', 'Loaded tools'],
+  manage_task: ['Checking on a command', 'Checked on a command'],
+  schedule: ['Setting a timer', 'Set a timer'],
 }
 
 /** A named tool's label, with its one useful object where the call carries one. */

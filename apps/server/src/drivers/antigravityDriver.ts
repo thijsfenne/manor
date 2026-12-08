@@ -1,7 +1,9 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
+  ANTIGRAVITY_COMPACT_TOKENS,
   ANTIGRAVITY_MODEL_PREFIX,
+  REASONING_LIMIT,
   mcpHttpUrl,
   type AgentConfig,
   type AttachedMcpServer,
@@ -10,12 +12,13 @@ import {
   type TodoItem,
   type TurnHandle,
   type TurnInput,
-  type Usage,
 } from '@manor/contracts'
 import { AsyncQueue } from '../asyncQueue.js'
 import { agentTurnEnv, appendChildErrorTail, attachedMcpEnvironment, redactGrantedEnvValues } from '../childEnv.js'
+import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
 import { type JsonRecord } from '../mcp/stdio.js'
+import { materialiseImages } from '../turnContext.js'
 import { AcpConnection, AcpError, METHOD_NOT_FOUND } from './acpConnection.js'
 import { cliShutdownStarted, cliTreeGone, terminateCliTree, trackCliChild } from './childTermination.js'
 import { redactEvent, spawnDetached, turnCatchUp, type ChildLike } from './cliTurn.js'
@@ -26,16 +29,17 @@ import {
   failedReply,
   failureOf,
   failureText,
+  limitResetsAt,
   mayBeFailedReply,
   mcpCall,
   mergeToolCall,
   modelOption,
   modelsFromSession,
   planOf,
-  promptUsage,
   requestFailure,
   startsSchedule,
   thinkingChoice,
+  turnUsage,
   type AntigravityFailure,
   type AntigravityToolCall,
 } from './antigravityProtocol.js'
@@ -43,6 +47,7 @@ import { acpArgs, createAntigravityRuntime, initializeParams, offers, record, ty
 import { collectGeneratedImages } from './generatedImages.js'
 import { createResumedContext, type PreparedContext } from './resumedContext.js'
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
+import { ANTIGRAVITY_COMPACT_COMMAND, compactTurnInput } from './sessionCompact.js'
 import { todosFromToolInput } from './todos.js'
 import { bindIdleClock, resolveTurnTimeouts, startTurnTimers, watchInFlightTools, type TurnIdleGate } from './turnTimers.js'
 
@@ -52,10 +57,13 @@ export interface AntigravityDriverOptions extends AntigravityRuntimeOptions {
   idleTimeoutMs?: number
   /** Time a stopped turn gets to end itself before its process is ended. */
   stopGraceMs?: number
+  /** Time the agent gets to take an addition to a running turn. */
+  steeringTimeoutMs?: number
   idleGate?: TurnIdleGate
 }
 
 const STOP_GRACE_MS = 1_000
+const STEERING_TIMEOUT_MS = 10_000
 const TITLE_MAX = 200
 
 /** Antigravity answers people. Google's terms leave other uses unclear or rule them out, so Manor starts none. */
@@ -144,6 +152,12 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     installCommand: () => runtime.installCommand(),
     readProviderUsage: () => runtime.readUsage(),
 
+    compactSession(input) {
+      withSystemPrompt.forget(input.sessionId)
+      inHistory.forget(input.sessionId)
+      return runTurn(compactTurnInput(input), ANTIGRAVITY_COMPACT_COMMAND)
+    },
+
     startTurn(input: TurnInput): TurnHandle {
       if ((input.infrastructure === true && input.delegated !== true) || input.unattended === true) return refusedTurn(ANTIGRAVITY_ATTENDED_ONLY)
       if (input.review === true) return refusedTurn(ANTIGRAVITY_NO_REVIEW)
@@ -151,21 +165,24 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     },
   }
 
-  function runTurn(input: TurnInput): TurnHandle {
+  /** `command` replaces the turn's own message with one of the runtime's commands. */
+  function runTurn(input: TurnInput, command?: string): TurnHandle {
     const queue = new AsyncQueue<RuntimeEvent>()
     const startedAt = Date.now()
-    const command = runtime.command()
+    const program = runtime.command()
     const attached = input.mcpServers ?? []
     const { sourceEnv, grantedKeys } = attachedMcpEnvironment(attached)
     const redact = (message: string) => redactGrantedEnvValues(message, sourceEnv, grantedKeys)
     const workDir = path.join(input.cwd, `antigravity-${input.agent.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
     const acts = mayAct(input)
     const writeModels = runtime.modelWriter()
+    const noteSuccess = runtime.successNoter()
 
     let child: ChildLike | undefined
     let connection: AcpConnection | undefined
     let context: PreparedContext | undefined
     let sessionId: string | undefined
+    let initialized: JsonRecord = {}
     /** Set once the prompt is out: what a resumed session replays before it is not this turn. */
     let prompting = false
     let stopped = false
@@ -210,17 +227,33 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     /** Manor refused a call and the agent has said nothing since. */
     let refusedLast = false
     let failedText: string | undefined
+    let thought = ''
 
     const messageId = () => `antigravity_message_${messageIndex}`
+    const endThought = () => {
+      const text = thought.trim().slice(0, REASONING_LIMIT)
+      thought = ''
+      if (text.length > 0) push({ type: 'reasoning', text })
+    }
+    const think = (chunk: string) => {
+      if (thought.length === 0) endMessage()
+      thought += chunk
+      // The runtime thinks in paragraphs; each shows as soon as it is whole.
+      if (thought.endsWith('\n\n')) endThought()
+    }
     const say = (chunk: string) => {
+      const added = messageText.length === 0 ? chunk.trimStart() : chunk
+      if (added.length === 0) return
+      endThought()
       refusedLast = false
       if (messageText.length === 0) messageIndex += 1
-      messageText += chunk
+      messageText += added
       if (mayBeFailedReply(messageText)) return
       push({ type: 'delta', messageId: messageId(), text: messageText.slice(sent) })
       sent = messageText.length
     }
     const endMessage = () => {
+      endThought()
       const text = messageText
       messageText = ''
       const unsent = text.slice(sent)
@@ -275,9 +308,12 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
 
     const update = (change: JsonRecord) => {
       switch (change['sessionUpdate']) {
-        case 'agent_message_chunk': {
+        case 'agent_message_chunk':
+        case 'agent_thought_chunk': {
           const content = record(change['content'])
-          if (content['type'] === 'text' && typeof content['text'] === 'string') say(content['text'])
+          if (content['type'] !== 'text' || typeof content['text'] !== 'string') return
+          if (change['sessionUpdate'] === 'agent_message_chunk') say(content['text'])
+          else think(content['text'])
           return
         }
         case 'tool_call':
@@ -288,17 +324,24 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
           publishPlan(todosFromToolInput({ todos: change['entries'] }))
           return
         case 'usage_update': {
+          // One follows each reply of the model, so whatever it says next is a new message.
+          endMessage()
           const { used, size } = change
           if (typeof used !== 'number' || used <= 0) return
           contextTokens = used
           if (typeof size === 'number' && size > 0) contextWindow = size
-          push({ type: 'context', contextTokens, ...(contextWindow === undefined ? {} : { contextWindow }) })
+          push({ type: 'context', contextTokens, ...contextScale() })
         }
       }
     }
-    let usage: Usage | undefined
+    /** What the runtime reported spent, per prompt. */
+    const spent: unknown[] = []
     let contextTokens: number | undefined
     let contextWindow: number | undefined
+    const contextScale = () => contextWindow === undefined ? {} : {
+      contextWindow,
+      ...(contextWindow > ANTIGRAVITY_COMPACT_TOKENS ? { autoCompactTokens: ANTIGRAVITY_COMPACT_TOKENS } : {}),
+    }
 
     const isQuestion = (call: AntigravityToolCall): boolean => call.id.startsWith('interaction_')
 
@@ -327,8 +370,8 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     /** Ends the turn on what a request or Google's own message said went wrong. */
     const failWith = (failure: AntigravityFailure, detail: string, resuming: boolean) => {
       if (settled || stopped) return
-      runtime.noteFailure(failure)
-      if (failure !== 'other') fail(failureText(failure))
+      runtime.noteFailure(failure, detail)
+      if (failure !== 'other') fail(failureText(failure, limitResetsAt(detail)))
       else fail(resuming ? `${RESUME_FAILURE_PREFIX}${detail}` : detail)
     }
 
@@ -391,7 +434,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         return
       }
       if (reply['stopReason'] === 'cancelled') return fail('Antigravity ended the turn early')
-      runtime.noteSuccess()
+      noteSuccess(initialized)
       const open = [...announced].filter((id) => !ended.has(id)).map((id) => calls.get(id)!)
       if (open.length > 0) {
         for (const call of open) push({ type: 'tool_result', toolCallId: call.id, outcome: 'stopped' })
@@ -404,17 +447,79 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       }
       for (const image of await collectGeneratedImages([workDir], startedAt)) push({ type: 'attachment', image })
       if (settled || stopped) return
-      context?.confirm(sessionId)
+      if (command === undefined) context?.confirm(sessionId)
+      const usage = turnUsage(spent)
       push({
         type: 'result',
         text: lastText,
         ...(usage === undefined ? {} : { usage }),
         ...(contextTokens !== undefined ? { contextTokens } : usage === undefined || usedTools ? {} : { contextTokens: usage.inputTokens }),
-        ...(contextWindow === undefined ? {} : { contextWindow }),
+        ...contextScale(),
         ...(model === undefined ? {} : { reportedModel: `${ANTIGRAVITY_MODEL_PREFIX}${model}` }),
         ...(sessionId === undefined ? {} : { sessionId }),
       })
       finish()
+    }
+
+    const takesImages = () => record(record(initialized['agentCapabilities'])['promptCapabilities'])['image'] === true
+
+    /** The newest prompt's reply; a refused one leaves the reply of the prompt before it. */
+    let answering: Promise<JsonRecord> | undefined
+    /** Prompts added to the running turn; undefined for one the agent refused. */
+    const additions: Promise<JsonRecord | undefined>[] = []
+    /** The last prompt is answered: the turn takes no more. */
+    let closed = false
+
+    const prompt = (acp: AcpConnection, blocks: JsonRecord[]): Promise<JsonRecord> => {
+      const before = answering
+      const asked = acp.request('session/prompt', { sessionId, prompt: blocks }).then((reply) => {
+        endMessage()
+        spent.push(reply['usage'])
+        return reply
+      })
+      answering = asked.catch((error: unknown) => {
+        if (error instanceof AcpError && before !== undefined) return before
+        throw error
+      })
+      answering.catch(() => undefined)
+      return asked
+    }
+
+    /**
+     * A prompt sent while another runs joins its work: the agent answers the running
+     * prompt at once, keeps its commands going and ends the turn on the newest one.
+     */
+    const steer: NonNullable<TurnHandle['steer']> = async (event) => {
+      const running = () => command === undefined && prompting && !closed && !stopped && !settled
+      if (!running()) return 'refused'
+      const files = await materialiseImages(input.cwd, [event])
+      const images = takesImages() ? await imageBlocks(files) : []
+      if (!running() || connection === undefined || answering === undefined) return 'refused'
+      const text = composeCatchUp({
+        events: [event], agents: options.agents(), isFullCatchUp: false,
+        ...catchUpStyle(input),
+        imagePaths: images.length === files.length ? [] : files,
+      })
+      const before = answering
+      const added = prompt(connection, [{ type: 'text', text }, ...images])
+      let outcome: 'accepted' | 'refused' | 'uncertain' | undefined
+      // Refused before it was taken, it leaves the turn as it was; after that its error is the turn's.
+      const addition = added.catch((error: unknown) => {
+        if (outcome !== 'accepted' && error instanceof AcpError) return undefined
+        throw error
+      })
+      addition.catch(() => undefined)
+      additions.push(addition)
+      return new Promise((resolve) => {
+        const decide = (next: 'accepted' | 'refused' | 'uncertain') => {
+          clearTimeout(timer)
+          outcome ??= next
+          resolve(outcome)
+        }
+        const timer = setTimeout(() => decide('uncertain'), options.steeringTimeoutMs ?? STEERING_TIMEOUT_MS)
+        before.then(() => decide('accepted'), () => undefined)
+        added.then(() => decide('accepted'), (error: unknown) => decide(error instanceof AcpError ? 'refused' : 'uncertain'))
+      })
     }
 
     const run = async () => {
@@ -422,11 +527,11 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       await mkdir(workDir, { recursive: true })
       if (settled || stopped) return
       if (cliShutdownStarted()) return fail('server is shutting down')
-      if (!path.isAbsolute(command)) return fail('Antigravity is not installed. Install it under Settings, Providers.')
+      if (!path.isAbsolute(program)) return fail('Antigravity is not installed. Install it under Settings, Providers.')
       const outdated = await runtime.outdated()
       if (settled || stopped) return
       if (outdated !== undefined) return fail(outdated)
-      const spawned = spawnDetached(command, buildAntigravityArgs(input), { cwd: workDir, env: agentTurnEnv(sourceEnv) })
+      const spawned = spawnDetached(program, buildAntigravityArgs(input), { cwd: workDir, env: agentTurnEnv(sourceEnv) })
       child = spawned
       trackCliChild(spawned)
       input.onStage?.('processStarted')
@@ -446,12 +551,10 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       connection = acp
       let resuming = false
       try {
-        const initialized = await acp.request('initialize', initializeParams())
+        initialized = await acp.request('initialize', initializeParams())
         input.onStage?.('processInitialized')
         const capabilities = record(initialized['agentCapabilities'])
-        const imagesPromise = record(capabilities['promptCapabilities'])['image'] === true
-          ? imageBlocks(input.imagePaths ?? [])
-          : Promise.resolve<JsonRecord[]>([])
+        const imagesPromise = takesImages() ? imageBlocks(input.imagePaths ?? []) : Promise.resolve<JsonRecord[]>([])
         void imagesPromise.catch(() => undefined)
         resuming = input.sessionId !== undefined
         const opened = await open(acp, capabilities, mcpServers)
@@ -459,19 +562,20 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         input.onStage?.('threadReady')
         const [model, images] = await Promise.all([choose(acp, opened), imagesPromise])
         if (settled || stopped) return
-        const prompt = turnCatchUp(images.length === (input.imagePaths?.length ?? 0) ? { ...input, imagePaths: [] } : input, options.agents, context?.contextBlock)
+        const text = command ?? `${firstWords}${turnCatchUp(images.length === (input.imagePaths?.length ?? 0) ? { ...input, imagePaths: [] } : input, options.agents, context?.contextBlock)}`
         prompting = true
-        const send = async (blocks: JsonRecord[]) => {
-          const reply = await acp.request('session/prompt', { sessionId, prompt: blocks })
-          const used = promptUsage(reply['usage'])
-          if (used !== undefined) usage = { inputTokens: (usage?.inputTokens ?? 0) + used.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + used.outputTokens }
-          return reply
+        let reply = await prompt(acp, [{ type: 'text', text }, ...images])
+        let refusals = 0
+        while (!settled && !stopped) {
+          const addition = additions.shift()
+          if (addition !== undefined) reply = await addition ?? reply
+          else if (refusedLast && reply['stopReason'] === 'end_turn' && refusals < MAX_AFTER_REFUSAL) {
+            refusals += 1
+            refusedLast = false
+            reply = await prompt(acp, [{ type: 'text', text: AFTER_REFUSAL }])
+          } else break
         }
-        let reply = await send([{ type: 'text', text: `${firstWords}${prompt}` }, ...images])
-        for (let again = 0; again < MAX_AFTER_REFUSAL && refusedLast && reply['stopReason'] === 'end_turn' && !settled && !stopped; again += 1) {
-          refusedLast = false
-          reply = await send([{ type: 'text', text: AFTER_REFUSAL }])
-        }
+        closed = true
         await settle(reply, model)
       } catch (error) {
         endMessage()
@@ -485,6 +589,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
 
     return {
       events: queue,
+      steer,
       stop() {
         if (stopped || settled) return
         stopped = true

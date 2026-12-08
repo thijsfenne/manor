@@ -549,7 +549,7 @@ async function main(): Promise<void> {
         root: memoryFolder,
         // Asked fresh: at startup no client has connected yet, so nothing was probed.
         attempts: async () => {
-          await providerConnections.check()
+          await providerConnections.checkQuick()
           return memoryAttempts
         },
         ensureScratchDir: (threadId) => scratch.ensure(threadId),

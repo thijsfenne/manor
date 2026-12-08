@@ -18,6 +18,8 @@ const DEBOUNCE_MS = 60_000
 const REFRESH_MS = 15 * 60_000
 /** Failures in a row before the last good reading stops being shown. */
 const FAILURE_LIMIT = 3
+/** Reading these starts their whole program, so only a turn on them or the user asks. */
+const ON_REQUEST: readonly UsageProvider[] = ['antigravity']
 /** An explicit refresh skips the debounce, but not a reading this recent. */
 const REFRESH_FLOOR_MS = 10_000
 
@@ -163,7 +165,7 @@ export class ProviderUsageService {
   }
 
   private refreshAll(): void {
-    for (const provider of this.capable) this.probe(provider)
+    for (const provider of this.capable) if (!ON_REQUEST.includes(provider)) this.probe(provider)
   }
 
   private probe(provider: UsageProvider, force = false): void {

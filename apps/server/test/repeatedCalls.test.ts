@@ -56,6 +56,10 @@ describe('repeated tool calls', () => {
     const poll: ToolUse = { type: 'tool_use', ...describeTool('mcp__manor__task_result', { taskId: 't1' }) }
     expect([1, 2, 3].map(() => waiting.observe(poll))).toEqual([false, false, false])
     expect([1, 2, 3].map(() => waiting.observe(use({ uid: 7 }, { parentToolCallId: 'helper' })))).toEqual([false, false, false])
+    const nativeWait = createRepeatWatch()
+    expect([1, 2, 3].map(() => nativeWait.observe({ type: 'tool_use', ...describeTool('manage_task', { Action: 'status' }) }))).toEqual([false, false, false])
+    const namesake = createRepeatWatch()
+    expect([1, 2, 3].map(() => namesake.observe({ type: 'tool_use', ...describeTool('mcp__jobs__manage_task', { run: 1 }) }))).toEqual([false, false, true])
     // A call announced before its arguments has no identity yet.
     const unknown = createRepeatWatch()
     expect([1, 2, 3].map(() => unknown.observe(use(undefined)))).toEqual([false, false, false])

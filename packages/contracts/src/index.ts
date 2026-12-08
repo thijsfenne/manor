@@ -543,6 +543,13 @@ export const contextWindowFor = (driver: AgentConfig['driver'], model: string | 
  */
 export const LIVE_COMPACT_CONTEXT_FRACTION = 0.9
 
+/**
+ * The context size at which Single Work on Antigravity compacts, when that comes before
+ * the fraction: the same 300k as Claude, because nine tenths of its 1M window would spend
+ * the account's limits on history. Checked between turns, so one long turn may pass it.
+ */
+export const ANTIGRAVITY_COMPACT_TOKENS = 300_000
+
 /** Fast variants verified in the installed subscription-authenticated CLIs. */
 const CURSOR_FAST_MODELS = new Set([
   'cursor-grok-4.6',
@@ -2412,7 +2419,8 @@ export const ContextEstimateSchema = z.object({
   window: ContextFigureSchema.optional(),
   /**
    * Where the session gets compacted. Measured on Claude, where Manor passes the
-   * exact `--autocompact` value, so the threshold is known rather than guessed.
+   * exact `--autocompact` value, and on Antigravity, where Manor compacts at
+   * `ANTIGRAVITY_COMPACT_TOKENS`, so the threshold is known rather than guessed.
    * Unknown elsewhere: those drivers compact on rules they do not publish, and
    * Manor's own `LIVE_COMPACT_CONTEXT_FRACTION` is a fraction of the window above.
    */
@@ -6071,7 +6079,8 @@ export type RuntimeEvent =
       contextWindow?: number
       /**
        * Token count at which this session gets compacted, when the driver knows it
-       * exactly. Only Claude does, because Manor passes the threshold in on the argv.
+       * exactly: Claude, where Manor passes the threshold in on the argv, and
+       * Antigravity, where Manor asks for the compaction itself.
        */
       autoCompactTokens?: number
       // What the CLI says served the turn; see TurnResultEventSchema. Absent when a

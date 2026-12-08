@@ -2,6 +2,7 @@ import type { CompactSessionInput, CompactSessionResult, TurnHandle, TurnInput }
 
 export const CLAUDE_COMPACT_COMMAND = '/compact'
 export const GROK_COMPACT_COMMAND = '/compact'
+export const ANTIGRAVITY_COMPACT_COMMAND = '/compact'
 
 export const LIVE_COMPACT_NOTE = 'Compacting the live session…'
 export const LIVE_COMPACT_DONE = 'Compacted the live session.'

@@ -4,6 +4,7 @@ import {
   type Chat,
   type Project,
   type ThreadEvent,
+  ANTIGRAVITY_COMPACT_TOKENS,
   LIVE_COMPACT_CONTEXT_FRACTION,
   contextEvents,
   contextWindowFor,
@@ -246,7 +247,7 @@ export function createTurnContext(options: {
         ? reported.contextWindow
         : contextWindowFor(owner.driver, owner.model)
       const threshold = liveCompact
-        ? window * LIVE_COMPACT_CONTEXT_FRACTION
+        ? Math.min(window * LIVE_COMPACT_CONTEXT_FRACTION, owner.driver === 'antigravity' ? ANTIGRAVITY_COMPACT_TOKENS : Infinity)
         : Math.min(window * SESSION_CONTEXT_FRACTION, SESSION_CONTEXT_TOKEN_CAP)
       if (reported.contextTokens >= threshold) return true
     }

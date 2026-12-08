@@ -211,6 +211,10 @@ describe('Markdown repo links', () => {
     expect(resolveMarkdownRepoLink('docs/BRIEFING%20NOTES.md:12:4', files)).toBe(files[1])
   })
 
+  it('reads a file URL as the path it holds', () => {
+    expect(resolveMarkdownRepoLink('file:///Users/sam/Ontwikkeling/Manor/docs/BRIEFING%20NOTES.md#L12', files)).toBe(files[1])
+  })
+
   it('leaves a lone percent alone rather than failing on it', () => {
     expect(resolveMarkdownRepoLink('docs/100% done.md', ['Manor/docs/100% done.md'])).toBe('Manor/docs/100% done.md')
   })

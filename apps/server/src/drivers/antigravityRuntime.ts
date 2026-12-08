@@ -10,7 +10,7 @@ import { dataPaths } from '../paths.js'
 import { AcpConnection, AcpError, METHOD_NOT_FOUND } from './acpConnection.js'
 import { terminateCliTree, trackCliChild } from './childTermination.js'
 import { spawnDetached, type ChildLike } from './cliTurn.js'
-import { failureText, modelsFromSession, requestFailure, usageFromOutput, type AntigravityFailure } from './antigravityProtocol.js'
+import { failureText, limitResetsAt, modelsFromSession, requestFailure, usageFromOutput, type AntigravityFailure } from './antigravityProtocol.js'
 import { compareVersions } from './providerUpdate.js'
 import { runtimeVersion } from './runtimeVersion.js'
 
@@ -27,7 +27,7 @@ const INSTALL_BYTES = 1.25 * 1024 ** 3
 /** Every start of the program is heavy, so an answer about the account is kept this long. */
 const ACCOUNT_FRESH_MS = 10 * 60_000
 const USAGE_FRESH_MS = 5 * 60_000
-/** Google names no moment a limit ends in a failed turn, so the notice clears by itself. */
+/** Without a moment the limit ends, its notice clears by itself after this long. */
 const LIMIT_NOTICE_MS = 15 * 60_000
 const VERSION_TIMEOUT_MS = 20_000
 const PROBE_TIMEOUT_MS = 45_000
@@ -87,7 +87,7 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
   let usage: { at: number; value: ProviderUsage } | undefined
   /** Counts up whenever the account may have changed, so a slow answer about the old one is dropped. */
   let generation = 0
-  let problem: { kind: 'limit' | 'restricted'; at: number } | undefined
+  let problem: { kind: 'limit' | 'restricted'; message: string; until: number } | undefined
 
   const command = (): string => options.command ?? resolveCliCommand('agy')
 
@@ -167,13 +167,13 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
         return { signedIn: true, ...(signOut ? { canSignOut: true } : {}) }
       })
     } catch (error) {
-      const { failure } = requestFailure(error)
+      const { failure, message } = requestFailure(error)
       if (failure === 'sign_in') {
         writeModels([])
         return { signedIn: false }
       }
       if (failure === 'limit' || failure === 'restricted') {
-        problem = { kind: failure, at: Date.now() }
+        problem = problemOf(failure, message)
         return { signedIn: true, ...(signOut ? { canSignOut: true } : {}) }
       }
       return { signedIn: null }
@@ -197,9 +197,14 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
     return account.value
   }
 
+  const problemOf = (kind: 'limit' | 'restricted', detail: string): typeof problem => {
+    const resetsAt = limitResetsAt(detail)
+    return { kind, message: failureText(kind, resetsAt), until: kind === 'restricted' ? Infinity : resetsAt ?? Date.now() + LIMIT_NOTICE_MS }
+  }
+
   const currentProblem = (): ProviderAccount['problem'] => {
-    if (problem?.kind === 'limit' && Date.now() - problem.at >= LIMIT_NOTICE_MS) problem = undefined
-    return problem === undefined ? undefined : { kind: problem.kind, message: failureText(problem.kind) }
+    if (problem !== undefined && Date.now() >= problem.until) problem = undefined
+    return problem === undefined ? undefined : { kind: problem.kind, message: problem.message }
   }
 
   return {
@@ -223,20 +228,25 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
       return standing === undefined ? found : { ...found, problem: standing }
     },
 
-    /** A turn proved the account works. */
-    noteSuccess(): void {
-      const changed = currentProblem() !== undefined
-      problem = undefined
-      if (changed) options.onAccountChange?.()
+    /** For a turn to say its account worked, so nothing has to ask again right after it. */
+    successNoter(): (initialized: JsonRecord) => void {
+      const made = generation
+      return (initialized) => {
+        if (made !== generation) return
+        account = { at: Date.now(), value: Promise.resolve({ signedIn: true, ...(canSignOut(initialized) ? { canSignOut: true } : {}) }) }
+        const changed = currentProblem() !== undefined
+        problem = undefined
+        if (changed) options.onAccountChange?.()
+      }
     },
 
     /** A turn ran into the account's standing. */
-    noteFailure(failure: AntigravityFailure): void {
+    noteFailure(failure: AntigravityFailure, detail: string): void {
       if (failure === 'other') return
       if (failure === 'sign_in') {
         forget()
         problem = undefined
-      } else problem = { kind: failure, at: Date.now() }
+      } else problem = problemOf(failure, detail)
       options.onAccountChange?.()
     },
 

@@ -3,6 +3,7 @@ import {
   SUBAGENT_VOICE,
   checkSubagentChoice,
   subagentChoices,
+  type AgentConfig,
   type RuntimeEvent,
   type ServerMessage,
   type SubagentPolicy,
@@ -13,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
 import { SUBAGENT_REVIEW_RULE } from '../src/composer.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
-import { Subagents, SubagentRefusal, childTools, subagentDirectory, type ParentWorkspace } from '../src/subagents.js'
+import { Subagents, SubagentRefusal, childTools, startsDelegates, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
 import { smith } from './helpers.js'
 
 const policy: SubagentPolicy = {
@@ -80,6 +81,7 @@ function controllableDriver() {
 async function setup(options: {
   policy?: SubagentPolicy
   waitMs?: number
+  parent?: AgentConfig
   parentEnded?: () => boolean
   nestedMcp?: ConstructorParameters<typeof Subagents>[0]['nestedMcp']
 } = {}) {
@@ -88,7 +90,7 @@ async function setup(options: {
   const driver = controllableDriver()
   const emitted: ServerMessage[] = []
   const changed = vi.fn()
-  const workspace: ParentWorkspace = { agent: smith, cwd: '/scratch', repoPaths: ['/repo'] }
+  const workspace: ParentWorkspace = { agent: options.parent ?? smith, cwd: '/scratch', repoPaths: ['/repo'] }
   const subagents = new Subagents({
     store,
     policy: () => options.policy ?? policy,
@@ -173,6 +175,26 @@ describe('a delegated child', () => {
     const { subagents, context } = await setup({ waitMs: 10 })
     await expect(subagents.delegate(context, { task: 'Slow work.', model: 'gpt-6.1-sol', effort: 'low' }))
       .resolves.toMatchObject({ status: 'running', waitTimedOut: true })
+  })
+
+  it('answers a parent on Antigravity before its call times out', async () => {
+    expect(startsDelegates('antigravity')).toBe(true)
+    expect(waitsOnToolCalls('antigravity')).toBe(false)
+    const { subagents, context, driver } = await setup({ parent: { ...smith, driver: 'antigravity', model: 'antigravity:pro' } })
+    vi.useFakeTimers()
+    try {
+      const brief = { task: 'Review it.', model: 'gpt-6.1-sol', effort: 'high', review: true } as const
+      const pending = subagents.delegate(context, brief)
+      await vi.advanceTimersByTimeAsync(179_000)
+      const report = await pending
+      expect(report).toMatchObject({ status: 'running', waitTimedOut: true })
+      const collected = subagents.result(context, report.taskId)
+      await vi.advanceTimersByTimeAsync(100_000)
+      driver.answer(0, 'No findings.')
+      expect(await collected).toMatchObject({ status: 'done', result: 'No findings.' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('refuses a request outside the policy before anything starts', async () => {

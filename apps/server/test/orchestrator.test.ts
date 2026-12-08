@@ -1,4 +1,4 @@
-import { BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
+import { ANTIGRAVITY_COMPACT_TOKENS, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { chmod, mkdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
@@ -1996,6 +1996,30 @@ describe('Orchestrator', () => {
     await orchestrator.submitUserMessage(session.id, 'and now?')
 
     expect(compacted).toBe(1)
+    expect(seen[0]?.sessionId).toBe('live-session')
+  })
+
+  it.each([
+    { name: 'Antigravity at its size', driver: 'antigravity' as const, window: 1_048_576, tokens: ANTIGRAVITY_COMPACT_TOKENS, compacts: 1 },
+    { name: 'Antigravity just under it', driver: 'antigravity' as const, window: 1_048_576, tokens: ANTIGRAVITY_COMPACT_TOKENS - 1, compacts: 0 },
+    { name: 'a small Antigravity window at the fraction', driver: 'antigravity' as const, window: 200_000, tokens: 180_000, compacts: 1 },
+    { name: 'another provider at that size', driver: 'codex' as const, window: 1_048_576, tokens: ANTIGRAVITY_COMPACT_TOKENS, compacts: 0 },
+  ])('live-compacts Single Work on $name: $compacts', async ({ driver, window, tokens, compacts }) => {
+    const seen: TurnInput[] = []
+    let compacted = 0
+    const { orchestrator, store, projectId } = await harness(liveCompactDriver(seen, () => {
+      compacted += 1
+      return true
+    }))
+    const chat = await store.createChat({ projectId, mode: 'single' })
+    await store.setChatOverride(chat.id, SINGLE_CHAT_VOICE.id, { driver, model: driver === 'antigravity' ? 'antigravity:gemini-4-neon' : defaultModel(driver), effort: 'high', auto: false })
+    const seeded = await store.appendEvent(chat.id, { type: 'user_message', text: 'read the repo', mentions: [] })
+    await store.setSession(chat.id, SINGLE_CHAT_VOICE.id, 'live-session', { driver, seededThroughEventId: seeded.id })
+    await store.appendEvent(chat.id, { type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_old', driver, contextTokens: tokens, contextWindow: window })
+
+    await orchestrator.submitUserMessage(chat.id, 'and now?')
+
+    expect(compacted).toBe(compacts)
     expect(seen[0]?.sessionId).toBe('live-session')
   })
 

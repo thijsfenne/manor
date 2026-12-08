@@ -69,11 +69,64 @@ const needAccount = () => {
 }
 
 let cancel
+/** Ends the prompt that waits on a slow command, when one does. */
+let endSlow
 const prompt = async ({ sessionId, prompt: blocks }) => {
   const text = blocks.filter((block) => block.type === 'text').map((block) => block.text).join('')
   const has = (word) => text.slice(text.lastIndexOf('FAKE')).includes(word)
   const tool = (change) => update(sessionId, { sessionUpdate: 'tool_call', status: 'pending', ...change })
   const after = (change) => update(sessionId, { sessionUpdate: 'tool_call_update', ...change })
+  if (endSlow !== undefined) {
+    const answer = endSlow
+    if (state.steering === 'silent') return new Promise(() => {})
+    if (state.steering === 'refused first') {
+      state.steering = undefined
+      throw error(-32600, 'a prompt is running')
+    }
+    endSlow = undefined
+    if (state.steering === 'refused') {
+      setTimeout(() => {
+        say(sessionId, 'Alone.')
+        answer({ stopReason: 'end_turn', usage: { inputTokens: 5, outputTokens: 1 } })
+      }, 50)
+      throw error(-32600, 'a prompt is running')
+    }
+    answer({ stopReason: 'end_turn', usage: { inputTokens: 5, outputTokens: 1 } })
+    await new Promise((resolve) => { setTimeout(resolve, state.steeredMs ?? 50) })
+    if (state.steering === 'fails') throw error(-32603, 'lost it')
+    after({ toolCallId: 'slow', status: 'completed' })
+    say(sessionId, 'Both done.')
+    return { stopReason: 'end_turn', usage: { inputTokens: 7, outputTokens: 2 } }
+  }
+  if (has('FAKE slow')) {
+    tool({ toolCallId: 'slow', title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make' }, status: 'in_progress' })
+    return new Promise((resolve) => { endSlow = resolve })
+  }
+  if (text === '/compact') {
+    update(sessionId, { sessionUpdate: 'usage_update', used: 53842, size: 200000 })
+    return { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 10 } }
+  }
+  if (has('FAKE thoughts')) {
+    const think = (text) => update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } })
+    update(sessionId, { sessionUpdate: 'usage_update', used: 0, size: 200000 })
+    think('First.\n\n')
+    think('Second.\n\n')
+    tool({ toolCallId: 'read', title: 'Read notes.md', kind: 'read', rawInput: { AbsolutePath: '/tmp/notes.md' } })
+    after({ toolCallId: 'read', status: 'completed' })
+    think('In ')
+    think('pieces.')
+    say(sessionId, 'One')
+    say(sessionId, '.')
+    update(sessionId, { sessionUpdate: 'usage_update', used: 20, size: 1048576 })
+    say(sessionId, '\n\n')
+    say(sessionId, '\n\nTwo.')
+    return { stopReason: 'end_turn', usage: { inputTokens: 40, outputTokens: 10, cachedReadTokens: 60, cachedWriteTokens: 0, thoughtTokens: 8, totalTokens: 110 } }
+  }
+  if (has('FAKE quota')) {
+    say(sessionId, '⚠ Individual quota ')
+    say(sessionId, 'reached. Please upgrade your subscription to increase your limits. Resets in 2h6m15s.')
+    return { stopReason: 'end_turn' }
+  }
   if (has('FAKE refused')) {
     await permission(sessionId, { toolCallId: 'refused', kind: 'edit', rawInput: { TargetFile: '/tmp/x' } })
     after({ toolCallId: 'refused', status: 'failed' })

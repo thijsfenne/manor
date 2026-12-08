@@ -77,8 +77,8 @@ describe('Single subagent guidance', () => {
       'If no code changed, skip the review',
       'say it was a fallback', 'Report a blocker',
       'In round 1, give the reviewer the actual current diff, the task brief and its constraints; later rounds follow the delta rule above',
-      'Collect its result with task_result', 'Process every finding',
-      'fix it, or dismiss it with a reason', 'names the review child',
+      'Collect its result with task_result',
+      'Judge every finding: fix a must, decline the rest with a reason', 'names the review child',
     ]) expect(character).toContain(instruction)
     expect(character).not.toContain('do a handful of tool calls yourself')
     expect(character).not.toContain('Review always in Single Sessions')
@@ -119,6 +119,8 @@ describe('Single subagent guidance', () => {
     expect(rule).toContain('Report a blocker instead of claiming a review or reporting Done only when no model at all can review')
     expect(rule).not.toContain('If no Sol or Grok reviewer is allowed and available at high, report the blocker')
     expect(rule).toContain('a review that calls for a full rewrite sends the rewrite to the newest allowed Opus, not the review')
+    expect(rule).toContain('Judge each finding yourself and fix only a must')
+    expect(rule).toContain('Leave the rest unfixed')
     expect(rule).not.toMatch(/gpt-\d|grok-\d|claude-opus-\d/)
   })
 
@@ -130,6 +132,7 @@ describe('Single subagent guidance', () => {
       'round 1 reviews the full diff',
       'keep a ledger of id, severity and outcome (fixed, disagree with evidence, or declined with a reason)',
       'check only the open ids and that changed code, and to mark each old id resolved or still open',
+      'A finding you judge no must is closed as declined',
       'A finding about another path, a rare case or a small cost is a P3, whatever label it got',
       'prefer deleting or narrowing over a new helper, lock or option',
       'Do not agree just to end the loop. If review grew the diff, cut it back first.',
@@ -138,12 +141,12 @@ describe('Single subagent guidance', () => {
       'A timeout, an error or an empty reply from the reviewer is never approval',
     ]) expect(SINGLE_SUBAGENT_RULE).toContain(instruction)
     // The loop sits on top of the existing stop rule, not in place of it.
-    expect(SINGLE_SUBAGENT_RULE).toContain('keep going while an open finding is a P0, a P1, or a P2 the reviewer called alarming')
+    expect(SINGLE_SUBAGENT_RULE).toContain('keep going while a must is open that you rank P0, P1 or alarming P2 yourself, whatever the reviewer called it')
     // Multiple reviews through Argus, whose goal Sessions stay uncapped.
     expect(SUBAGENT_RULE).not.toContain('Round cap')
   })
 
-  it.each(['claude', 'codex', 'grok', 'cursor'] as const)('gives a %s lead the same review block', (driver) => {
+  it.each(['claude', 'codex', 'grok', 'cursor', 'antigravity'] as const)('gives a %s lead the same review block', (driver) => {
     const agent = { ...agents[0]!, driver }
     const character = withSubagentRule(agent, true).character
     expect(character).toBe(`${agent.character}\n\n${SINGLE_SUBAGENT_RULE}`)

@@ -42,6 +42,8 @@ export const SUBAGENT_ROLE_MAX = 2_000
  * tool timeout for this server, so a long child never turns into a transport error.
  */
 export const SUBAGENT_WAIT_MS = 240_000
+/** The same for a parent on Antigravity, which gives up on an MCP call after 180 s. */
+export const ANTIGRAVITY_SUBAGENT_WAIT_MS = 150_000
 /** Earlier finished children the directory keeps per parent; older ones open from the parent's own rows. */
 export const RECENT_FINISHED_PER_PARENT = 3
 /** A provider's own helper launch, by the tool names the turn cards read as one. */
@@ -214,7 +216,7 @@ export class Subagents {
       if (left === 0) this.reserved.delete(rootChatId)
       else this.reserved.set(rootChatId, left)
     }
-    return request.wait === false ? this.report(live) : this.waitFor(live)
+    return request.wait === false ? this.report(live) : this.waitFor(live, workspace.agent.driver)
   }
 
   /** The current state of one child, waiting for it unless `wait` is false. */
@@ -222,7 +224,7 @@ export class Subagents {
     const live = this.live.get(taskId)
     if (live !== undefined) {
       this.authorize(context, live.parentChatId, live.child.agentId)
-      return wait ? this.waitFor(live) : this.report(live)
+      return wait ? this.waitFor(live, (this.options.parent(context) ?? live.workspace).agent.driver) : this.report(live)
     }
     const chat = await this.ownedChild(context, taskId)
     this.unread.delete(taskId)
@@ -669,10 +671,10 @@ export class Subagents {
     this.options.changed()
   }
 
-  private async waitFor(live: Live): Promise<TaskReport> {
+  private async waitFor(live: Live, parent: DriverName): Promise<TaskReport> {
     let timer: NodeJS.Timeout | undefined
     const timedOut = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), this.options.waitMs ?? SUBAGENT_WAIT_MS)
+      timer = setTimeout(() => resolve('timeout'), this.options.waitMs ?? subagentWaitMs(parent))
       timer.unref?.()
     })
     const outcome = await Promise.race([live.done, timedOut])
@@ -741,8 +743,11 @@ export const waitsOnToolCalls = (driver: DriverName): boolean =>
  * Personas that may start delegate_task children. Grok joins as a parent: its own
  * background work stops with its turn, its MCP calls wait up to 6000 s by default
  * (well past the 240 s delegate wait), and a finished child wakes it like any parent.
+ * Antigravity joins as a parent too, on waits short enough for its MCP calls.
  */
-export const startsDelegates = (driver: DriverName): boolean => waitsOnToolCalls(driver) || driver === 'grok'
+export const startsDelegates = (driver: DriverName): boolean => waitsOnToolCalls(driver) || driver === 'grok' || driver === 'antigravity'
+
+const subagentWaitMs = (parent: DriverName): number => parent === 'antigravity' ? ANTIGRAVITY_SUBAGENT_WAIT_MS : SUBAGENT_WAIT_MS
 
 /**
  * A child keeps the parent's built-ins only where its provider can hold it to them.

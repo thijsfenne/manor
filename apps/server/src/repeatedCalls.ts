@@ -7,8 +7,9 @@ import type { RuntimeEvent, ThreadEvent } from '@manor/contracts'
  * The first loop in a turn gets a nudge to change approach; a second loop after that
  * nudge ends the turn. Both happen in the background, without a line in the transcript.
  * How the nudge arrives depends on the runtime:
- * - Claude Code and Codex take it mid-turn through `TurnHandle.steer`, the same native
- *   path a user's addition uses (stream-json input on Claude, `turn/steer` on Codex).
+ * - Claude Code, Codex and Antigravity take it mid-turn through `TurnHandle.steer`, the
+ *   same native path a user's addition uses (stream-json input on Claude, `turn/steer` on
+ *   Codex, a second prompt on Antigravity).
  * - Grok, Cursor and the mock have no mid-turn input. Manor stops the attempt at the
  *   repeated call's result and resumes the same session with the nudge, inside the same
  *   Manor turn, like their fallback for a user's addition. A refused steer does the same.
@@ -29,7 +30,7 @@ export interface RepeatedCall {
  * arguments is the intended use, so a run of them is no loop. A shell command that
  * sleeps before it checks is the same thing written by hand.
  */
-const WAITING_TOOL = /(?:^|__|\.)(?:task_result|BashOutput|TaskOutput|get_command_or_subagent_output)$/
+const WAITING_TOOL = /(?:^|__|\.)(?:task_result|BashOutput|TaskOutput|get_command_or_subagent_output)$|^manage_task$/
 const SLEEPS = /(?:^|[\s;&|(])sleep\s+\d/
 
 const isWaiting = (call: ToolUse): boolean =>

@@ -194,6 +194,25 @@ describe('a provider that signs in and out through its own program', () => {
     expect(stuck.row()).toMatchObject({ state: 'ready', message: 'It did not sign out.' })
   })
 
+  it('is left alone when a client connects or a job checks, and asked when the user looks', async () => {
+    let asked = 0
+    const base = { startTurn: turn, describeRuntime: () => Promise.resolve({ command: 'x', version: '2.0.0' }) }
+    const service = new ProviderConnectionService({
+      drivers: {
+        claude: { ...base, describeAccount: () => Promise.resolve({ signedIn: true }) },
+        antigravity: { ...base, describeAccount: () => { asked += 1; return Promise.resolve({ signedIn: true }) } },
+      },
+      broadcast: () => undefined,
+    })
+    service.setClientCount(1)
+    await service.checkQuick()
+    expect(service.message().providers.map((row) => row.provider)).toEqual(['claude'])
+    expect(asked).toBe(0)
+    await service.check()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(asked).toBe(1)
+  })
+
   it('does not hold up the other providers while its program starts', async () => {
     let answer: (account: ProviderAccount) => void = () => undefined
     const base = { startTurn: turn, describeRuntime: () => Promise.resolve({ command: 'x', version: '2.0.0' }) }
