@@ -10,7 +10,7 @@ import {
   BubbleChatAddIcon,
   Cancel01Icon,
   QuoteDownIcon,
-  SidebarLeftIcon,
+  LayoutAlignLeftIcon,
 } from '@hugeicons/core-free-icons'
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -988,7 +988,7 @@ export function KnowledgePanel({
         {!showSidebarToggle || onToggleSidebar === undefined ? null : (
           <IconButton
             className="absolute top-[var(--titlebar-row-pad)] left-[calc(1rem+var(--titlebar-inset))] z-[9]"
-            icon={SidebarLeftIcon}
+            icon={LayoutAlignLeftIcon}
             iconSize={17}
             label="Show sidebar"
             title="Show sidebar (⌘S)"
@@ -1047,7 +1047,7 @@ export function KnowledgePanel({
             <div className="flex min-w-0 flex-1 items-center gap-1">
               {path === null ? null : (
                 <IconButton
-                  icon={SidebarLeftIcon}
+                  icon={LayoutAlignLeftIcon}
                   label={showTree ? 'Hide note tree' : 'Show note tree'}
                   aria-pressed={showTree}
                   selected={showTree}

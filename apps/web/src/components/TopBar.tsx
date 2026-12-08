@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type CSSProperties } from 'react'
-import { ArrowLeft01Icon, ArrowRight01Icon, Search01Icon, SidebarLeftIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, ArrowRight01Icon, Search01Icon, LayoutAlignLeftIcon } from '@hugeicons/core-free-icons'
 import { desktopTitleBarIsInset } from '../desktopBrowser'
 import type { ConnectionStatus } from '../useWorkspace'
 import { IconButton } from './ui/IconButton'
@@ -171,7 +171,7 @@ export function TopBar({ leadWidth, railWidth, animate, split, status, covered, 
       >
         {lights ? <span data-traffic-lights="" aria-hidden="true" className="flex-none" style={{ width: LIGHTS_SLOT }} /> : null}
         <IconButton
-          icon={SidebarLeftIcon}
+          icon={LayoutAlignLeftIcon}
           iconSize={17}
           label={sidebar.collapsed ? 'Show sidebar' : 'Hide sidebar'}
           title={sidebar.onToggle === undefined

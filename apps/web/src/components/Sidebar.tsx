@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useState, type ComponentPropsWithoutRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   AddTeam02Icon,
-  Cancel01Icon,
+  LayoutAlignLeftIcon,
   PlusSignIcon,
   UserMultiple02Icon,
   Search01Icon,
@@ -381,7 +381,7 @@ function SidebarNav({
             {actions}
             {panel === 'knowledge' ? null : <IconButton icon={Search01Icon} iconSize={17} size={44} label="Search" onClick={onOpenSearch} />}
             <IconButton
-              icon={Cancel01Icon}
+              icon={LayoutAlignLeftIcon}
               iconSize={17}
               size={44}
               label="Close sidebar"

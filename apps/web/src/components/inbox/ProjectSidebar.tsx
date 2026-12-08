@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
-import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, CellsIcon, RefreshIcon, Search01Icon, SearchRemoveIcon, SidebarRightIcon } from '@hugeicons/core-free-icons'
+import { ArrowExpand01Icon, ArrowShrink01Icon, Cancel01Icon, CellsIcon, RefreshIcon, Search01Icon, SearchRemoveIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
 import { useSidebarTab, type ProjectSidebarTab } from '../../chatCollapsed'
 import type { SessionOverview, SessionOverviewRow, WorkHandoffRow } from '../../state'
 import { DISCLOSURE } from '../../motion'
@@ -34,7 +34,7 @@ export function ProjectSidebarToggle({ open, waiting, onToggle }: { open: boolea
   return (
     <span className="relative flex flex-none">
       <IconButton
-        icon={SidebarRightIcon}
+        icon={LayoutAlignRightIcon}
         iconSize={17}
         selected={open}
         label={open ? 'Hide project sidebar' : count === null ? 'Show project sidebar' : `Show project sidebar, ${waiting} waiting on you`}

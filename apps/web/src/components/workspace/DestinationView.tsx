@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { SidebarLeftIcon, SidebarRightIcon } from '@hugeicons/core-free-icons'
+import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
 import { BROWSER_HOME_SESSION_ID, DEFAULT_HOUSE_SETTINGS, NOTE_AI_DEFAULTS, type AgentConfig, type WorkflowSuggestion, type Chat, type PageContextAttachment, type Project, type Routine } from '@manor/contracts'
 import { composioBinding } from '../connectors/composioCatalogue'
 import { PluginsTabs, PluginsView } from '../plugins/PluginsView'
@@ -420,7 +420,7 @@ function BrowserPlace({
   // ends the tab strip.
   const barSlot = useTopBarSlot()
   const chatToggle = (
-    <IconButton icon={SidebarRightIcon} iconSize={17}
+    <IconButton icon={LayoutAlignRightIcon} iconSize={17}
       label={hidden ? 'Show chat' : 'Hide chat'}
       aria-expanded={!hidden} onClick={toggleHidden} />
   )
@@ -447,7 +447,7 @@ function BrowserPlace({
           openInChatTargets={crossing}
           onOpenInChat={openInChat}
           stageLeadingControl={sidebarCollapsed && onToggleSidebar !== undefined ? (
-            <IconButton icon={SidebarLeftIcon} iconSize={17}
+            <IconButton icon={LayoutAlignLeftIcon} iconSize={17}
               label="Show sidebar" title="Show sidebar (⌘S)"
               aria-expanded={false} onClick={onToggleSidebar} />
           ) : undefined}

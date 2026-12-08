@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Cancel01Icon, SidebarRightIcon, StopIcon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, LayoutAlignRightIcon, StopIcon } from '@hugeicons/core-free-icons'
 import { IconButton } from './ui/IconButton'
 import type { BrowserPreviewUpdate, DesktopBrowserBridge } from '@manor/contracts'
 import { useBrowserSlot } from '../useBrowserSlot'
@@ -84,7 +84,7 @@ export function BrowserPreview({ chatId, bridge, activity, sidebarOpen, manual =
           : <span className="block aspect-video" />}
       </button>
       <div role="group" aria-label="Browser preview controls" className="pointer-events-none absolute top-2 right-2 flex items-center gap-1 rounded-panel border border-line bg-surface/90 p-1 opacity-0 shadow-pill backdrop-blur-md motion-safe:transition-opacity duration-150 group-hover/browser-preview:pointer-events-auto group-hover/browser-preview:opacity-100 group-focus-within/browser-preview:pointer-events-auto group-focus-within/browser-preview:opacity-100">
-        <IconButton icon={SidebarRightIcon} label="Open browser sidebar" disabled={!bridge} onClick={onOpen} />
+        <IconButton icon={LayoutAlignRightIcon} label="Open browser sidebar" disabled={!bridge} onClick={onOpen} />
         {live && ownedTurns.length > 0 ? (
           <IconButton icon={StopIcon} label={stopping ? 'Stopping browser' : 'Stop browser agent'} disabled={stopping} onClick={() => {
             setStopping(true)

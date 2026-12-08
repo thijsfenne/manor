@@ -9,7 +9,7 @@ import {
   Note01Icon,
   PaintBoardIcon,
   PuzzleIcon,
-  SidebarLeftIcon,
+  LayoutAlignLeftIcon,
 } from '@hugeicons/core-free-icons'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -203,7 +203,7 @@ function PaneHeader(props: WorkspaceHeaderProps) {
       {!sidebarCollapsed || onToggleSidebar === undefined ? null : (
         <IconButton
           className="pointer-events-auto"
-          icon={phoneBack ? ArrowLeft01Icon : SidebarLeftIcon}
+          icon={phoneBack ? ArrowLeft01Icon : LayoutAlignLeftIcon}
           iconSize={17}
           size={phoneBack ? 44 : undefined}
           label={phoneBack ? 'Back to Sessions' : 'Show sidebar'}

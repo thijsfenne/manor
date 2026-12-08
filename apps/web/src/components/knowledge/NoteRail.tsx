@@ -4,7 +4,7 @@ import type { VaultState } from '../../state'
 import { ContextMenu } from '../ui/ContextMenu'
 import { Dialog } from '../ui/Dialog'
 import { Button } from '../ui/Button'
-import { Cancel01Icon, Delete02Icon, FolderAddIcon, FolderExportIcon, Note01Icon, NoteAddIcon, PencilEdit02Icon, Search01Icon, SidebarLeftIcon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, Delete02Icon, FolderAddIcon, FolderExportIcon, Note01Icon, NoteAddIcon, PencilEdit02Icon, Search01Icon, LayoutAlignLeftIcon } from '@hugeicons/core-free-icons'
 import { Icon } from '../Icon'
 import { buildTree, FileTree, folderPaths, type TreeDrag, type TreeNode } from '../ui/FileTree'
 import { IconButton } from '../ui/IconButton'
@@ -289,7 +289,7 @@ export function NoteRail({
         <div className="mb-2.5 flex items-center gap-2 px-0.5">
           {sidebarCollapsed && onToggleSidebar !== undefined ? (
             <IconButton
-              icon={SidebarLeftIcon}
+              icon={LayoutAlignLeftIcon}
               iconSize={17}
               label="Show sidebar"
               title="Show sidebar (⌘S)"

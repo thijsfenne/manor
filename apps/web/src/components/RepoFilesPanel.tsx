@@ -9,7 +9,7 @@ import {
   FloppyDiskIcon,
   RefreshIcon,
   Search01Icon,
-  SidebarLeftIcon,
+  LayoutAlignLeftIcon,
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
 import type { RepoFileApp, RepoFileResult } from '@manor/contracts'
@@ -391,7 +391,7 @@ export function RepoFilesPanel({
       <div className="flex min-w-0 flex-1 items-center gap-1">
         {selectedPath === null && !finding ? null : (
           <IconButton
-            icon={SidebarLeftIcon}
+            icon={LayoutAlignLeftIcon}
             label={showTree ? 'Hide file tree' : 'Show file tree'}
             aria-pressed={showTree}
             selected={showTree}
