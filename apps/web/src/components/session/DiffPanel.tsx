@@ -21,11 +21,11 @@ import { DiffFileCard, type DiffLayout } from './DiffFileCard'
 import { SESSION_CONNECTION_LOST } from './SessionSections'
 import { DiffFileJump } from './DiffFileJump'
 
-export type SessionDiffReply = Extract<ServerMessage, { type: 'session_diff' }>
+import { SESSION_SCOPE, type DiffScope } from './diffScope'
 
-/** Whole Session is what Confirm or Commit would land; a turn is what one turn changed. */
-export type DiffScope = { kind: 'session' } | { kind: 'turn'; turnId: string }
-export const SESSION_SCOPE: DiffScope = { kind: 'session' }
+export { SESSION_SCOPE, type DiffScope }
+
+export type SessionDiffReply = Extract<ServerMessage, { type: 'session_diff' }>
 
 /** A turn that changed files: who answered, where there is a persona, and when. */
 export interface DiffTurn {

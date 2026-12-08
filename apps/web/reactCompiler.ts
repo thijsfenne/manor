@@ -81,11 +81,11 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
     file: 'src/state.ts',
     functions: [
       'answerTextOf', 'canUnsettle', 'changeableAnswers', 'chatListPins', 'chatOf',
-      'dmMemoryMarks', 'feedIndexOf', 'finishedSilent',
+      'dmLiveCard', 'dmMemoryMarks', 'endedQuietly', 'feedIndexOf', 'finishedSilent',
       'goalReportEventId', 'isHomeRoom', 'isProjectThread', 'liveWritten', 'roomOf',
       'messageBrief', 'onlyConsulted', 'openAsk', 'openThreadBundleAt', 'openThreadQuestion',
       'openWorkDecisions', 'participantIds', 'personaOf', 'projectThreadFeed',
-      'projectWorkHandoffs', 'railPins', 'relayExchanges', 'relayMarkerAction', 'repoListingKey', 'rowHasQuoteSource', 'rowsOf',
+      'projectWorkHandoffs', 'railPins', 'reactionTargetOf', 'relayExchanges', 'relayMarkerAction', 'repoListingKey', 'rowHasQuoteSource', 'rowsOf',
       'runtimeStartedAgentIds', 'sessionLiveOf', 'sessionReadyRow', 'sessionThreadOf',
       'setThreadBundleOpen', 'sitsSettled', 'stackedConsultationMarkers', 'streamedMessages',
       'threadBundleOpen', 'threadBundleOpenItems', 'threadOf', 'threadQuestionAdvice',
@@ -108,7 +108,7 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
     file: 'src/turnTrace.ts',
     functions: [
       'activeCall', 'activityBlocks', 'backgroundStillRunning', 'backgroundWaitLabel',
-      'chatWaitsOnBackground', 'dmWorking',
+      'chatSubagents', 'chatWaitsOnBackground', 'dmWorking',
       'dmStatus', 'dmStatusLabel', 'groupLabel', 'hasFold', 'hasStatus', 'isCompactNote',
       'isCompacting', 'isPaused', 'isSettledCompactNote', 'isSubagentStep', 'isWaiting',
       'shownSegments', 'stepDetail', 'stepImages', 'stepLabel', 'thumbnailStrip', 'traceRows', 'turnSummary',
@@ -178,10 +178,16 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
       'readContextMeter', 'readPromptCache', 'singleWorkContext',
     ],
   },
+  '@manor/client-runtime/date-dividers': {
+    file: '../../packages/client-runtime/src/dateDividers.ts',
+    functions: [
+      'clockLabel', 'dateDividers', 'isUserBubble', 'joinsBubbleAbove', 'revealTimeOf',
+    ],
+  },
   '@manor/client-runtime/history-window': {
     file: '../../packages/client-runtime/src/historyWindow.ts',
     functions: [
-      'historyStart', 'olderHistoryKey',
+      'historyAround', 'historyEnd', 'historyStart', 'newerHistoryKey', 'olderHistoryKey',
     ],
   },
   '@manor/client-runtime/message-quotes': {

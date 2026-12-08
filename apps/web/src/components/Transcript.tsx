@@ -44,7 +44,7 @@ import {
   threadSpacing,
   streamedMessages,
 } from '../state'
-import { chatSubagents, dmWorking, hasFold, hasStatus, isCompactNote } from '../turnTrace'
+import { chatSubagents, dmWorking, hasFold, hasStatus, isCompactNote, type ChatSubagent } from '../turnTrace'
 import { endFace, turnFace } from '@manor/client-runtime/face-activity'
 import { useFaceState } from '../useFaceState'
 import { SubagentLaunchesContext, type SubagentLaunches } from '../subagentContext'
@@ -89,6 +89,7 @@ import { scrollWithin } from './scrollWithin'
 const NO_CONSULTATION_MARKERS: ReadonlyMap<string, readonly TurnConsultation[]> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
 const NO_CHANGED_FILES: ReturnType<typeof turnChangedFiles> = []
+const NO_SUBAGENT_MAP: ReadonlyMap<string, ChatSubagent> = new Map()
 
 /** Which consultation each turn still waits on: the peer of its last relay sent and not yet answered. A handoff expects no answer. */
 function waitingOnByTurnOf(rows: readonly Row[]): Map<string, string> {
@@ -358,7 +359,16 @@ export function Transcript({
   useLayoutEffect(() => {
     heldRef.current = held
   }, [held])
-  const [firstKey, setFirstKey] = useState<string>()
+  // In a DM, memory writes are reached through the notepad on a reply bubble only.
+  const memoryMarks = bubbleReplies ? dmMemoryMarks(rows) : undefined
+  const exchanges = bubbleReplies && onOpenAgentRelay !== undefined ? relayExchanges(rows) : NO_EXCHANGES
+  const consultationMarkers = bubbleReplies && onOpenAgentRelay !== undefined ? stackedConsultationMarkers(rows, exchanges) : NO_CONSULTATION_MARKERS
+  // A DM's answer after background work speaks for itself, so the wake that prompted it gets
+  // no row. Nor do words to the model alone, so the bubbles around them still join.
+  const visibleRows = rows.filter((row) => row.kind === 'event'
+    ? consultationMarkers.get(row.event.id)?.length !== 0 && exchanges.get(row.event.id) !== null && !isUnseenUserRow(row) && !(bubbleReplies && row.event.type === 'user_message' && row.event.source === 'background_wake')
+    : !(bubbleReplies && row.kind === 'turn' && (onlyConsulted(row) || endedQuietly(row))))
+  const [firstKey, setFirstKey] = useState<string | undefined>(() => visibleRows[historyStart(visibleRows, undefined)]?.key)
   /** The last rendered row while a jump holds the page away from the newest rows; undefined follows the thread. */
   const [lastKey, setLastKey] = useState<string>()
   const arrivals = useRef<RowArrivals>({ ready: false, known: new Set() })
@@ -377,20 +387,14 @@ export function Transcript({
   const stableReply = useStableCallback((reply: MessageReply) => onReply?.(reply))
   const stableReact = useStableCallback((eventId: string, emoji: string | null) => onReact?.(eventId, emoji))
   // A wake's notice rows find the helper they report on here.
+  const launchedSubagents = chatSubagents(rows)
   const subagentLaunches: SubagentLaunches = {
-    byCallId: new Map(chatSubagents(rows).flatMap((subagent) => subagent.step.toolCallId === undefined ? [] : [[subagent.step.toolCallId, subagent] as const])),
+    byCallId: launchedSubagents.length === 0
+      ? NO_SUBAGENT_MAP
+      : new Map(launchedSubagents.flatMap((subagent) => subagent.step.toolCallId === undefined ? [] : [[subagent.step.toolCallId, subagent] as const])),
     open: onOpenSubagents === undefined ? undefined : stableOpenSubagents,
   }
   const waitingOnByTurn = waitingOnByTurnOf(rows)
-  // In a DM, memory writes are reached through the notepad on a reply bubble only.
-  const memoryMarks = bubbleReplies ? dmMemoryMarks(rows) : undefined
-  const exchanges = bubbleReplies && onOpenAgentRelay !== undefined ? relayExchanges(rows) : NO_EXCHANGES
-  const consultationMarkers = bubbleReplies && onOpenAgentRelay !== undefined ? stackedConsultationMarkers(rows, exchanges) : NO_CONSULTATION_MARKERS
-  // A DM's answer after background work speaks for itself, so the wake that prompted it gets
-  // no row. Nor do words to the model alone, so the bubbles around them still join.
-  const visibleRows = rows.filter((row) => row.kind === 'event'
-    ? consultationMarkers.get(row.event.id)?.length !== 0 && exchanges.get(row.event.id) !== null && !isUnseenUserRow(row) && !(bubbleReplies && row.event.type === 'user_message' && row.event.source === 'background_wake')
-    : !(bubbleReplies && row.kind === 'turn' && (onlyConsulted(row) || endedQuietly(row))))
   // The project thread's open bundles; the user's next message folds them all again.
   const [openBundles, setOpenBundles] = useState(NO_OPEN_THREAD_BUNDLES)
   const stretch = threadStretch(visibleRows)

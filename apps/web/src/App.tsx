@@ -36,7 +36,7 @@ import { providerUpdateNotice, useProviderUpdates } from './components/ProviderU
 import { sessionGitNotice, useSessionGitToast } from './components/session/SessionGitToast'
 import { useMailArchivedNotice } from './components/mail/mailArchivedNotice'
 import { useMailLabelledNotice } from './components/mail/mailLabelledNotice'
-import { SESSION_SCOPE } from './components/session/DiffPanel'
+import { SESSION_SCOPE } from './components/session/diffScope'
 import { FileMarkSprite } from './components/fileMark'
 import { chatKindOffersSideChat, holdsCanvas, offersDesignPanel } from './components/RightRail'
 import { BrowserWebviewHost } from './components/BrowserWebviewHost'
@@ -408,7 +408,7 @@ function Workspace({
 
   // A room's remembered session keeps its subagent view while the user is on another screen.
   const subagentViewChatIds = new Set([...occupiedChatIdsOf(visibleSplit, null, open?.id ?? null), ...Object.values(stage.roomSessions)])
-  const { sidebarSubagents, activeSubagents, subagentPath, pushSubagentView, popSubagentView, closeSubagentView, openSubagent } =
+  const { sidebarSubagents, activeSubagents, openSubagentChatIds, subagentPath, pushSubagentView, popSubagentView, closeSubagentView, openSubagent } =
     useSubagentViews(workspace, openChat, closeSidebarOverlay, subagentViewChatIds)
   useEffect(() => {
     panelsCoveredRef.current = (chatId) => subagentChrome(subagentPath(chatId)).panelHidden
@@ -671,8 +671,8 @@ function Workspace({
     const stageShown = !stageUp ? []
       : coveredThreadId !== null ? [...occupiedChatIds].filter((id) => id !== coveredThreadId)
       : focusMode ? (focusedId === null ? [] : [focusedId]) : [...occupiedChatIds]
-    setViewedChats([...occupiedChatIds, ...browserColumn], [...stageShown, ...browserColumn])
-  }, [setViewedChats, occupiedChatIds, browserViewedId, stageUp, focusMode, focusedId, coveredThreadId])
+    setViewedChats([...occupiedChatIds, ...browserColumn, ...openSubagentChatIds], [...stageShown, ...browserColumn])
+  }, [setViewedChats, occupiedChatIds, openSubagentChatIds, browserViewedId, stageUp, focusMode, focusedId, coveredThreadId])
 
   /**
    * The designs of each chat on the stage that can hold them. Asked again when the connection

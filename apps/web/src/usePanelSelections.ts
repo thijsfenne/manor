@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Chat } from '@manor/contracts'
 import { insideVaultEntry, movedVaultPath } from '@manor/client-runtime/state'
 import { deleteKnowledgeDrafts, moveKnowledgeDrafts, renameKnowledgeDrafts } from './components/knowledge/knowledgeDrafts'
-import type { DiffScope } from './components/session/DiffPanel'
+import type { DiffScope } from './components/session/diffScope'
 import type { useRightPanel } from './useRightPanel'
 import type { Manor } from './useWorkspace'
 

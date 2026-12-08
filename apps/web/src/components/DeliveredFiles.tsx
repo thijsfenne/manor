@@ -17,7 +17,6 @@ import { requestPageSelection } from '../browserPageSelection'
 import { desktopFiles } from '../desktopBrowser'
 import { DISCLOSURE } from '../motion'
 import { BROWSER_EXPANDED_KEY, expandPanel } from '../useFilesPanel'
-import { FileViewer } from './agents/FileViewer'
 import { AgentBubble } from './Bubbles'
 import { useLinkChatId, useOpenWebsite, usePicksPageContext } from './ExternalLink'
 import { FileMark } from './fileMark'
@@ -25,6 +24,9 @@ import { Icon } from './Icon'
 import { Dialog } from './ui/Dialog'
 import { IconButton } from './ui/IconButton'
 import { MiddleCut } from './MiddleCut'
+import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
+
+const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((module) => module.FileViewer))
 
 /** An HTML file the chat draws live, from the server's sandboxed `?view=1` page. */
 const previewsInChat = (file: DeliveredFile) => file.mime === 'text/html' && file.src !== undefined
@@ -68,7 +70,9 @@ export function DeliveredFiles({ files, bubble = false }: { files: readonly Deli
         return <DeliveredFileRow key={file.id} file={file} bubble={bubble} onView={at === -1 ? undefined : () => setViewing(at)} />
       })}
       {viewing === null ? null : (
-        <FileViewer files={viewable.map(deliveredViewerFile)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+        <DialogBoundary onClose={() => setViewing(null)}>
+          <FileViewer files={viewable.map(deliveredViewerFile)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+        </DialogBoundary>
       )}
     </div>
   )

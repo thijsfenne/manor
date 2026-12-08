@@ -492,11 +492,32 @@ export interface Store {
   /** Removes a skill and detaches its id from every persona holding it. */
   deleteSkill(skillId: string): Promise<void>
   loadEvents(chatId: string): Promise<readonly ThreadEvent[]>
+  /** One event by id, or undefined when absent. Uses the `(chat_id, event_id)` index. */
+  loadEvent(chatId: string, eventId: string): Promise<ThreadEvent | undefined>
   /**
    * Up to `limit` newest events of a chat, oldest first, with whether older events exist
    * and the chat's current rewrite position.
    */
   loadNewestThread(chatId: string, limit: number): Promise<{ events: readonly ThreadEvent[]; more: boolean; sync: EventSync }>
+  /**
+   * Streams backwards from the newest event until `budget` wire bytes (up to `maxBytes`),
+   * any active turn's events, and a `user_message` boundary are included, in one SQLite pass.
+   */
+  loadNewestStretch(chatId: string, budget: number, maxBytes: number, activeTurnId?: string): Promise<{ events: readonly ThreadEvent[]; more: boolean; sync: EventSync }>
+  /**
+   * Streams backwards strictly before `before` until `budget` wire bytes (up to `maxBytes`)
+   * and a `user_message` boundary are included; undefined when `before` is absent.
+   */
+  loadBeforeStretch(chatId: string, before: string, budget: number, maxBytes: number): Promise<{ events: readonly ThreadEvent[]; more: boolean } | undefined>
+  /**
+   * Reads only events after `after` (plus any rewritten events in `[from..after]`) when
+   * the stored count matches `count` and the missed tail fits `maxBytes`; undefined when
+   * the caller must send a fresh snapshot instead.
+   */
+  loadThreadContinuation(
+    chatId: string,
+    request: { after: string; count: number; from?: string; since?: EventSync; maxBytes?: number },
+  ): Promise<{ events: readonly ThreadEvent[]; replaced: readonly ThreadEvent[]; older: boolean; sync: EventSync } | undefined>
   /** Cumulative per-agent usage for one chat without loading full event payloads. */
   loadChatUsage(chatId: string): Promise<Record<string, Usage>>
   /** Event ids and image counts for user messages carrying images, without loading text. */

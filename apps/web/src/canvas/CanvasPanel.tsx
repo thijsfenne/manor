@@ -147,17 +147,23 @@ export function CanvasPanel({ chatId, designs, overview, projects, bodies, conne
     return () => setShownDesign(chatId, null)
   }, [chatId, shownId])
 
-  // Only the cards that have been on screen from the overview; this chat's designs always.
-  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set())
-  const markSeen = useCallback((designId: string) => {
-    setSeen((current) => (current.has(designId) ? current : new Set(current).add(designId)))
+  // Only the cards currently near or on screen from the overview; this chat's designs always.
+  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set())
+  const markVisible = useCallback((designId: string, onScreen: boolean) => {
+    setVisible((current) => {
+      if (onScreen === current.has(designId)) return current
+      const next = new Set(current)
+      if (onScreen) next.add(designId)
+      else next.delete(designId)
+      return next
+    })
   }, [])
   const wanted = useMemo(() => {
     const own = new Set(designs.map((design) => design.id))
-    const extra = (overview?.designs ?? []).filter((design) => !own.has(design.id) && (seen.has(design.id) || design.id === shownId))
+    const extra = (overview?.designs ?? []).filter((design) => !own.has(design.id) && (visible.has(design.id) || design.id === shownId))
     return [...designs, ...extra]
-  }, [designs, overview, seen, shownId])
-  useDesignBodies(wanted, bodies, connected, canvas.getDesign)
+  }, [designs, overview, visible, shownId])
+  useDesignBodies(wanted, bodies, connected, canvas.getDesign, shownId)
 
   const [picked, setPicked] = useState<Picked | null>(null)
   const [removing, setRemoving] = useState<Picked & { title: string } | null>(null)
@@ -315,7 +321,7 @@ export function CanvasPanel({ chatId, designs, overview, projects, bodies, conne
                         selected={picked?.chatId === chatId && picked.designId === design.id}
                         onSelect={() => setPicked({ chatId, designId: design.id })}
                         onOpen={() => setShown({ chatId, designId: design.id })}
-                        {...(section === 'chat' || seen.has(design.id) ? {} : { onSeen: markSeen })}
+                        {...(section === 'chat' ? {} : { onVisible: markVisible })}
                       />
                     </li>
                   ))}

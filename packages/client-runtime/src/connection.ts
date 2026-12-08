@@ -304,22 +304,29 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   // recovers a fill whose ask got no answer. A new ask replaces one still waiting.
   const continuedFrom = new Map<string, string>()
   const askedOlder = new Map<string, string>()
-  const waitingOlder = new Map<string, ReturnType<typeof setTimeout>>()
+  const waitingOlder = new Map<string, { timer: ReturnType<typeof setTimeout>; before: string; first: boolean }>()
+  const pausedOlder = new Map<string, { before: string; first: boolean }>()
   let activeFills: ReadonlySet<string> | null = null
   const askOlder = (socket: SocketAdapter, chatId: string, before: string, first: boolean) => {
-    if (activeFills !== null && !activeFills.has(chatId)) return
+    if (activeFills !== null && !activeFills.has(chatId)) {
+      pausedOlder.set(chatId, { before, first })
+      return
+    }
+    pausedOlder.delete(chatId)
     if (askedOlder.get(chatId) === before) return
     askedOlder.set(chatId, before)
-    clearTimeout(waitingOlder.get(chatId))
+    clearTimeout(waitingOlder.get(chatId)?.timer)
     const message: ClientMessage = { type: 'load_older', chatId, before }
-    waitingOlder.set(chatId, setTimeout(() => {
+    const timer = setTimeout(() => {
       waitingOlder.delete(chatId)
       if (activeFills !== null && !activeFills.has(chatId)) {
         askedOlder.delete(chatId)
+        pausedOlder.set(chatId, { before, first })
         return
       }
       if (!disposed && activeSocket === socket && socket.readyState === options.sockets.openState) socket.send(JSON.stringify(message))
-    }, first ? FILL_FIRST_PAUSE_MS : FILL_PAUSE_MS))
+    }, first ? FILL_FIRST_PAUSE_MS : FILL_PAUSE_MS)
+    waitingOlder.set(chatId, { timer, before, first })
   }
   // The open each chat has in flight on this socket. The same open again (a list asks as
   // it navigates, the screen again as it takes focus) shares the first one's answer
@@ -484,7 +491,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       held.clear()
       continuedFrom.clear()
       askedOlder.clear()
-      for (const timer of waitingOlder.values()) clearTimeout(timer)
+      pausedOlder.clear()
+      for (const entry of waitingOlder.values()) clearTimeout(entry.timer)
       waitingOlder.clear()
       opening.clear()
       heard()
@@ -538,7 +546,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         const restarts = message.type === 'snapshot' && (message.after === undefined || !waitingOlder.has(chatId))
         if (restarts) {
           askedOlder.delete(chatId)
-          clearTimeout(waitingOlder.get(chatId))
+          pausedOlder.delete(chatId)
+          clearTimeout(waitingOlder.get(chatId)?.timer)
           waitingOlder.delete(chatId)
         }
         const before = message.type === 'older_events'
@@ -577,18 +586,29 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       synced.delete(chatId)
       continuedFrom.delete(chatId)
       askedOlder.delete(chatId)
+      pausedOlder.delete(chatId)
       opening.delete(chatId)
-      clearTimeout(waitingOlder.get(chatId))
+      clearTimeout(waitingOlder.get(chatId)?.timer)
       waitingOlder.delete(chatId)
     },
     setActiveFills(chatIds) {
       activeFills = chatIds === null ? null : new Set(chatIds)
-      if (activeFills === null) return
-      for (const [chatId, timer] of waitingOlder) {
-        if (!activeFills.has(chatId)) {
-          clearTimeout(timer)
-          waitingOlder.delete(chatId)
-          askedOlder.delete(chatId)
+      if (activeFills !== null) {
+        for (const [chatId, entry] of waitingOlder) {
+          if (!activeFills.has(chatId)) {
+            clearTimeout(entry.timer)
+            waitingOlder.delete(chatId)
+            askedOlder.delete(chatId)
+            pausedOlder.set(chatId, { before: entry.before, first: entry.first })
+          }
+        }
+      }
+      const socket = activeSocket
+      if (disposed || socket === null || socket.readyState !== options.sockets.openState) return
+      for (const [chatId, paused] of [...pausedOlder.entries()]) {
+        if (activeFills === null || activeFills.has(chatId)) {
+          pausedOlder.delete(chatId)
+          askOlder(socket, chatId, paused.before, paused.first)
         }
       }
     },
@@ -633,7 +653,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
       clearTimeout(offlineTimer)
-      for (const timer of waitingOlder.values()) clearTimeout(timer)
+      pausedOlder.clear()
+      for (const entry of waitingOlder.values()) clearTimeout(entry.timer)
       waitingOlder.clear()
       const socket = activeSocket
       activeSocket = null

@@ -20,6 +20,8 @@
     "stable:start": "launchctl bootstrap gui/$(id -u) $HOME/Library/LaunchAgents/com.thijsfenne.manor.plist",
     "stable:stop": "launchctl bootout gui/$(id -u) $HOME/Library/LaunchAgents/com.thijsfenne.manor.plist",
     "stable:restart": "bash apps/server/scripts/stable-restart.sh",
+    "bench:perf": "tsx scripts/bench-perf.mts",
+    "bench:perf:check": "tsx scripts/bench-perf.mts --check",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"

@@ -4,8 +4,8 @@
  */
 import { chatSubagents, subagentStateOf, subagentTask } from '@manor/client-runtime/turn-trace'
 import { chatOf, personaOf, rowsOf, subagentSummaryOf, threadOf, withSessionTitle } from '@manor/client-runtime/state'
-import { router, useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useMemo } from 'react'
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ConnectGate } from '@/components/ConnectGate'
@@ -27,8 +27,9 @@ export default function SubagentScreen() {
  * thread while this screen shows it.
  */
 function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: string; rootId: string }) {
-  const { workspace, status, openSubagentThread } = useWorkspace()
+  const { workspace, status, openSubagentThread, openThreadInBackground, retainChats, prepareSubagentRetain } = useWorkspace()
   const launchThread = threadOf(workspace, chatId)
+  const launchLoaded = launchThread.hasSnapshot
   const launched = useMemo(() => chatSubagents(rowsOf(launchThread)), [launchThread])
   const subagent = launched.find((candidate) => candidate.step.toolCallId === callId)
   const childId = subagent?.step.subagent?.childChatId
@@ -37,9 +38,39 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
   const listedSubagents = workspace.subagents
   const directory = useMemo(() => (id: string) => listedSubagents.find((child) => child.id === id), [listedSubagents])
   const connected = status === 'live'
-  useEffect(() => {
+  const handoffCancelRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    handoffCancelRef.current?.()
+    handoffCancelRef.current = null
+  }, [])
+
+  // Retain the launch chain without marking parent chats viewed/read, and use a separate
+  // effect for `childId` so resolving it never drops the parent's ref-count to zero.
+  useFocusEffect(useCallback(() => retainChats([chatId, rootId]), [chatId, retainChats, rootId]))
+  useFocusEffect(useCallback(() => {
+    if (childId !== undefined) return retainChats([childId])
+  }, [childId, retainChats]))
+
+  // Reload the launch thread in the background if it was evicted (e.g. after switching tabs
+  // on a finished >4 MB chat) so this screen never hangs on "Loading subagent…".
+  const requestedLaunchRef = useRef<string | null>(null)
+  useFocusEffect(useCallback(() => {
+    if (!connected || launchLoaded || chatId === '') {
+      requestedLaunchRef.current = null
+      return
+    }
+    const key = `${chatId}:${rootId}`
+    if (requestedLaunchRef.current !== key) {
+      requestedLaunchRef.current = key
+      if (chatId === rootId) openThreadInBackground(chatId)
+      else openSubagentThread(chatId, rootId)
+    }
+    return () => { requestedLaunchRef.current = null }
+  }, [chatId, connected, launchLoaded, openSubagentThread, openThreadInBackground, rootId]))
+
+  useFocusEffect(useCallback(() => {
     if (connected && childId !== undefined) openSubagentThread(childId, rootId)
-  }, [childId, connected, openSubagentThread, rootId])
+  }, [childId, connected, openSubagentThread, rootId]))
 
   const parentLabel = useMemo(() => {
     if (chatId !== rootId) return summaryOf(chatId)?.title ?? 'Subagent'
@@ -50,13 +81,21 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
 
   // The way in was a push, so the parent stands underneath with its place kept.
   const openParent = useCallback(() => {
-    if (router.canGoBack()) router.back()
-    else if (chatId === rootId) router.replace({ pathname: '/chat/[id]', params: { id: chatId } })
-    else router.replace('/')
-  }, [chatId, rootId])
+    if (router.canGoBack()) {
+      prepareSubagentRetain([chatId, rootId])
+      router.back()
+    } else if (chatId === rootId) {
+      prepareSubagentRetain([rootId])
+      router.replace({ pathname: '/chat/[id]', params: { id: chatId } })
+    } else {
+      router.replace('/')
+    }
+  }, [chatId, prepareSubagentRetain, rootId])
   const openChild = useCallback((nextCallId: string) => {
-    if (childId !== undefined) router.push({ pathname: '/subagent/[callId]', params: { callId: nextCallId, chatId: childId, rootId } })
-  }, [childId, rootId])
+    if (childId === undefined) return
+    handoffCancelRef.current = prepareSubagentRetain([childId, chatId, rootId])
+    router.push({ pathname: '/subagent/[callId]', params: { callId: nextCallId, chatId: childId, rootId } })
+  }, [chatId, childId, prepareSubagentRetain, rootId])
 
   const title = subagent === undefined ? 'Subagent' : subagentTask(subagent.step)
   const header = (

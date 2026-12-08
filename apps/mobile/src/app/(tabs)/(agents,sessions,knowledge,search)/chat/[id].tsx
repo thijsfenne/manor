@@ -207,7 +207,7 @@ function useTranscriptRows(thread: ThreadShape, workspace: QuietWorkspace, chatI
 
 function ChatContent({ chatId }: { chatId: string | undefined }) {
   const hostAuto = useHostAuto()
-  const { workspace, status, askProjectCheckout, askCheckoutStatus, openChat, leaveChat, sendMessage, setReaction, stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft, readOutboundThread, setChatOverride, setChatSettled, rejectWorkHandoff, listRepoFiles, readRepoFile } = useWorkspace()
+  const { workspace, status, askProjectCheckout, askCheckoutStatus, openChat, leaveChat, prepareSubagentRetain, sendMessage, setReaction, stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft, readOutboundThread, setChatOverride, setChatSettled, rejectWorkHandoff, listRepoFiles, readRepoFile } = useWorkspace()
   const [replyTo, setReplyTo] = useState<MessageReply | undefined>(() => readDraft(chatId).replyTo)
   const [quote, setQuote] = useState<MessageQuote | undefined>(() => readDraft(chatId).quote)
   const [quoteSelection, setQuoteSelection] = useState<QuoteSelectionSource | null>(null)
@@ -457,9 +457,18 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [workspace.subagents, workspace.threads],
   )
   const subagentsRunning = useMemo(() => runningSubagents(subagents, subagentSummary).length, [subagents, subagentSummary])
+  const subagentHandoffCancelRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => {
+    subagentHandoffCancelRef.current?.()
+    subagentHandoffCancelRef.current = null
+  }, [])
   const openSubagent = useCallback((callId: string) => {
-    if (chatId !== undefined) router.push({ pathname: '/subagent/[callId]', params: { callId, chatId, rootId: chatId } })
-  }, [chatId])
+    if (chatId === undefined) return
+    // Keep the parent transcript pinned across the blur -> focus transition so a finished
+    // chat over the 4 MB mobile cap is not evicted before the subagent screen retains it.
+    subagentHandoffCancelRef.current = prepareSubagentRetain([chatId])
+    router.push({ pathname: '/subagent/[callId]', params: { callId, chatId, rootId: chatId } })
+  }, [chatId, prepareSubagentRetain])
   // The rows deep in the list read these from context, so a settled turn learns its
   // helper ended and a wake's notice finds its helper without every row re-rendering.
   const listedSubagents = workspace.subagents

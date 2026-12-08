@@ -36,4 +36,20 @@ describe('StreamingMarkdown', () => {
     expect(sm.update('A\n\nB')).toEqual(['A\n\n', 'B'])
     expect(sm.update('X\n\nY')).toEqual(['X\n\n', 'Y'])
   })
+
+  it('fast-paths unclosed fenced code blocks and commits them cleanly once the closing fence lands', () => {
+    const sm = new StreamingMarkdown()
+    expect(sm.update('Intro\n\n```ts\nconst a = 1\n')).toEqual(['Intro\n\n', '```ts\nconst a = 1\n'])
+    expect(sm.nestedTail).toEqual({ kind: 'code', language: 'ts', value: 'const a = 1' })
+
+    expect(sm.update('Intro\n\n```ts\nconst a = 1\nconst b = 2\n')).toEqual(['Intro\n\n', '```ts\nconst a = 1\nconst b = 2\n'])
+    expect(sm.nestedTail).toEqual({ kind: 'code', language: 'ts', value: 'const a = 1\nconst b = 2' })
+
+    expect(sm.update('Intro\n\n```ts\nconst a = 1\nconst b = 2\n```\n\nAfter')).toEqual([
+      'Intro\n\n',
+      '```ts\nconst a = 1\nconst b = 2\n```\n\n',
+      'After',
+    ])
+    expect(sm.nestedTail).toBeUndefined()
+  })
 })

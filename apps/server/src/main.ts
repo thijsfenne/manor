@@ -779,6 +779,8 @@ async function main(): Promise<void> {
   const vaultMedia = vault === undefined ? undefined : createVaultMedia({ vault })
   const chatMedia = createChatMedia({
     loadEvents: (chatId) => store.loadEvents(chatId),
+    loadEvent: (chatId, eventId) => store.loadEvent(chatId, eventId),
+    loadUserImageRefs: (chatId) => store.loadUserImageRefs(chatId),
     loadDocument: (chatId, documentId) => store.loadDocument(chatId, documentId),
   })
   // The mock driver's spike serves its test pictures from loopback; no real agent runs there.

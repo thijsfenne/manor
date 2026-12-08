@@ -131,6 +131,8 @@ export interface ChatMedia {
  */
 export function createChatMedia(options: {
   loadEvents(chatId: string): Promise<readonly ThreadEvent[]>
+  loadEvent?(chatId: string, eventId: string): Promise<ThreadEvent | undefined>
+  loadUserImageRefs?(chatId: string): Promise<readonly { eventId: string; count: number }[]>
   loadDocument(chatId: string, documentId: string): Promise<Uint8Array | undefined>
   key?: Buffer
 }): ChatMedia {
@@ -301,12 +303,27 @@ export function createChatMedia(options: {
       response.end(bytes)
       return
     }
-    const events = await options.loadEvents(chatId)
-    const event = events.find((candidate) => candidate.id === eventId)
+    let event: ThreadEvent | undefined
+    let allEvents: readonly ThreadEvent[] | undefined
+    if (options.loadEvent !== undefined) {
+      event = await options.loadEvent(chatId, eventId)
+    } else {
+      allEvents = await options.loadEvents(chatId)
+      event = allEvents.find((candidate) => candidate.id === eventId)
+    }
     if (indexPart.startsWith('i')) {
       // Only a picture this tool call named, still on disk and still a picture, and never the user's own.
       const target = event?.type === 'tool_use' ? event.targets?.[Number(indexPart.slice(1))] : undefined
-      if (target === undefined || !isToolImage(target) || isUserAttachment(target, userImageStems(events))) return missing()
+      let stems: Set<string>
+      if (options.loadUserImageRefs !== undefined) {
+        stems = new Set<string>()
+        for (const { eventId: refEventId, count } of await options.loadUserImageRefs(chatId)) {
+          for (let index = 0; index < count; index += 1) stems.add(materialisedImageStem(refEventId, index))
+        }
+      } else {
+        stems = userImageStems(allEvents ?? await options.loadEvents(chatId))
+      }
+      if (target === undefined || !isToolImage(target) || isUserAttachment(target, stems)) return missing()
       const info = await stat(target).catch(() => undefined)
       if (info?.isFile() !== true || info.size > MAX_TOOL_IMAGE_BYTES) return missing()
       const bytes = await readFile(target).catch(() => undefined)

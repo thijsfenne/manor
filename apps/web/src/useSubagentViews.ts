@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { sidebarSubagentRows, subagentGroups, subagentLineage, type WorkspaceShape } from './state'
+import { rowsOf, sidebarSubagentRows, subagentGroups, subagentLineage, threadOf, type WorkspaceShape } from './state'
+import { chatSubagents } from './turnTrace'
+import { subagentLevels } from './subagentLevels'
 
 /** The open view per chat: launch call ids from that chat's own child down to the one on stage. */
 type SubagentViews = Readonly<Record<string, readonly string[]>>
 
 const EMPTY_PATH: readonly string[] = []
+const EMPTY_CHAT_IDS: readonly string[] = []
 
 const without = (views: SubagentViews, chatId: string): SubagentViews => {
   if (views[chatId] === undefined) return views
@@ -96,5 +99,26 @@ export function useSubagentViews(
     return active
   }, [views, sidebarSubagents, workspace.subagents, workspace.nativeSubagents])
 
-  return { sidebarSubagents, activeSubagents, subagentPath, pushSubagentView, popSubagentView, closeSubagentView, openSubagent }
+  /** Child thread ids currently open in any subagent view, so only open views fill and stay pinned. */
+  const openSubagentChatIds = useMemo(() => {
+    const entries = Object.entries(views)
+    if (entries.length === 0) return EMPTY_CHAT_IDS
+    const ids = new Set<string>()
+    for (const [chatId, path] of entries) {
+      if (path.length === 0) continue
+      const levels = subagentLevels(
+        chatId,
+        chatSubagents(rowsOf(threadOf(workspace, chatId))),
+        path,
+        (childId) => chatSubagents(rowsOf(threadOf(workspace, childId))),
+      )
+      for (const level of levels) {
+        const childId = level.subagent.step.subagent?.childChatId
+        if (childId !== undefined) ids.add(childId)
+      }
+    }
+    return ids.size === 0 ? EMPTY_CHAT_IDS : [...ids]
+  }, [views, workspace.threads])
+
+  return { sidebarSubagents, activeSubagents, openSubagentChatIds, subagentPath, pushSubagentView, popSubagentView, closeSubagentView, openSubagent }
 }

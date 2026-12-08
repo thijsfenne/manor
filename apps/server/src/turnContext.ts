@@ -265,16 +265,34 @@ export function createTurnContext(options: {
   ): Promise<{ block: string; cursor: string | undefined }> => {
     const parentId = room?.kind === 'side' ? room.parentChatId : null
     if (room === undefined || parentId === null) return { block: '', cursor: undefined }
+    // Without a session the voice holds none of the thread, whatever a stored cursor says.
+    const seen = sessionId === undefined
+      ? undefined
+      : (await options.store.getSideSession(room.id))?.contextEventId
+    if (seen !== undefined) {
+      const [parent, delta] = await Promise.all([
+        options.store.getChat(parentId),
+        options.store.loadEventsAfter(parentId, seen),
+      ])
+      if (delta !== undefined && !hasContextBoundary(delta)) {
+        return {
+          block: composeSideContext({
+            events: contextEvents(delta),
+            agents: options.agents(),
+            title: parent?.title ?? '',
+            isFull: false,
+          }),
+          // The newest event, not the newest rendered event. Tool-only tails must not repeat.
+          cursor: delta.at(-1)?.id ?? seen,
+        }
+      }
+    }
     const [parent, loaded, parentSummary] = await Promise.all([
       options.store.getChat(parentId),
       options.store.loadEvents(parentId),
       options.store.getChatSummary(parentId),
     ])
     const events = contextEvents(loaded)
-    // Without a session the voice holds none of the thread, whatever a stored cursor says.
-    const seen = sessionId === undefined
-      ? undefined
-      : (await options.store.getSideSession(room.id))?.contextEventId
     const hasSeenCursor = seen !== undefined && events.some((event) => event.id === seen)
     const full = !hasSeenCursor
     const context = full ? tieredCatchUp(events, summaryInContext(parentSummary, loaded)) : { events: eventsAfter(events, seen) }

@@ -38,7 +38,9 @@ type RemarkPlugins = React.ComponentProps<typeof Markdown>['plugins']
  * a call made after seeing it: the column sits in a lot of empty space and a narrow
  * one read cramped.
  */
-export const COLUMN = 'max-w-[46rem]'
+import { COLUMN } from './noteColumn'
+
+export { COLUMN }
 
 /** What the editor is holding, and what it is holding it against. */
 export interface EditorState {

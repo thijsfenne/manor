@@ -86,13 +86,16 @@ it('asks the panel to open the design, and reads Opened with a border while the 
   stop()
 })
 
-it('opens the design full screen over a chat without a Design panel, and closes back to the chat', () => {
+it('opens the design full screen over a chat without a Design panel, and closes back to the chat', async () => {
   const opened: string[] = []
   const stop = onDesignOpenRequest((chatId) => opened.push(chatId))
   render(provider({ opens: { kind: 'full', onSave: () => true, onRename: () => true, requestEvents: { subscribe: () => () => {} } as never } }), ['a'])
   const editor = () => shown().root.findAll((node) => node.type === 'div' && node.props['data-editing'] !== undefined)
   expect(editor()).toHaveLength(0)
-  act(() => shown().root.find((node) => node.type === 'button' && node.children.includes('Open')).props.onClick())
+  await act(async () => {
+    shown().root.find((node) => node.type === 'button' && node.children.includes('Open')).props.onClick()
+    await Promise.resolve()
+  })
   expect(editor().map((node) => node.props['data-editing'])).toEqual(['a'])
   expect(opened).toEqual([])
   act(() => editor()[0]?.props.onClick())

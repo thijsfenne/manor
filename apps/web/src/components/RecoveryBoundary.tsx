@@ -1,4 +1,4 @@
-import { Component, Suspense, lazy, type FunctionComponent, type ReactNode } from 'react'
+import { Component, Suspense, createContext, lazy, useContext, type FunctionComponent, type ReactNode } from 'react'
 import { Modal } from './Modal'
 import { Button } from './ui/Button'
 
@@ -12,7 +12,16 @@ interface BoundaryProps {
 interface BoundaryState {
   failed: boolean
   resetKey: unknown
+  attempt: number
 }
+
+/**
+ * Unique per-boundary attempt token incremented on retry, `resetKey` change, or fresh
+ * mount. Lets `retryableLazy` keep throwing its rejection during Suspense wakeup renders
+ * (same token) and swap in a fresh `import()` only on an actual retry or new view.
+ */
+let nextRecoveryAttempt = 1
+const RecoveryAttempt = createContext(0)
 
 /**
  * Catches a render exception or a rejected lazy chunk below it. Event handlers and
@@ -20,42 +29,64 @@ interface BoundaryState {
  * taking the tree above it down.
  */
 export class RecoveryBoundary extends Component<BoundaryProps, BoundaryState> {
-  override state: BoundaryState = { failed: false, resetKey: this.props.resetKey }
+  override state: BoundaryState = { failed: false, resetKey: this.props.resetKey, attempt: nextRecoveryAttempt++ }
 
   static getDerivedStateFromError(): Partial<BoundaryState> {
     return { failed: true }
   }
 
   static getDerivedStateFromProps(props: BoundaryProps, state: BoundaryState): Partial<BoundaryState> | null {
-    return Object.is(props.resetKey, state.resetKey) ? null : { failed: false, resetKey: props.resetKey }
+    return Object.is(props.resetKey, state.resetKey)
+      ? null
+      : { failed: false, resetKey: props.resetKey, attempt: nextRecoveryAttempt++ }
   }
 
-  private retry = () => this.setState({ failed: false })
+  private retry = () => this.setState({ failed: false, attempt: nextRecoveryAttempt++ })
 
   override render() {
-    return this.state.failed ? this.props.fallback(this.retry) : this.props.children
+    if (this.state.failed) return this.props.fallback(this.retry)
+    return <RecoveryAttempt.Provider value={this.state.attempt}>{this.props.children}</RecoveryAttempt.Provider>
   }
 }
 
 /**
  * `React.lazy` remembers a rejected import forever, so a retry would rethrow the same
- * failure. This swaps in a fresh loader after a rejection: the next render imports again.
+ * failure. Swapping inside the rejection handler would loop forever under Suspense
+ * wakeup renders, so the loader only resets once rendered under a new `RecoveryBoundary`
+ * attempt (after Try again, a `resetKey` change, or reopening a dialog).
  */
 export function retryableLazy<P extends object>(load: () => Promise<FunctionComponent<P>>): FunctionComponent<P> {
   // The loaded component takes its props under one concrete key, which keeps the
   // lazy wrapper's ref-aware prop type from swallowing the generic `P`.
-  const fresh = () =>
-    lazy(() =>
+  let resolved = false
+  let failedAttempts: Set<number> | null = null
+  let activeAttempts = new Set<number>()
+  const fresh = () => {
+    const attempts = new Set<number>()
+    activeAttempts = attempts
+    return lazy(() =>
       load().then(
-        (Loaded) => ({ default: ({ inner }: { inner: P }) => <Loaded {...inner} /> }),
+        (Loaded) => {
+          resolved = true
+          failedAttempts = null
+          attempts.clear()
+          return { default: ({ inner }: { inner: P }) => <Loaded {...inner} /> }
+        },
         (error: unknown) => {
-          current = fresh()
+          failedAttempts = attempts
           throw error
         },
       ),
     )
+  }
   let current = fresh()
   return function RetryableLazy(props: P) {
+    const attempt = useContext(RecoveryAttempt)
+    if (failedAttempts !== null && !failedAttempts.has(attempt)) {
+      failedAttempts = null
+      current = fresh()
+    }
+    if (!resolved) activeAttempts.add(attempt)
     const Current = current
     return <Current inner={props} />
   }

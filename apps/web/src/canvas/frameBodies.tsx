@@ -13,7 +13,13 @@ export type DesignBodies = Readonly<Record<string, CanvasDesign | null>>
  * whose unsent answers pile up. Pass a `wanted` list that keeps its identity while nothing
  * in it changed.
  */
-export function useDesignBodies(wanted: readonly CanvasDesignSummary[], bodies: DesignBodies, connected: boolean, onAsk: (designId: string) => boolean) {
+export function useDesignBodies(
+  wanted: readonly CanvasDesignSummary[],
+  bodies: DesignBodies,
+  connected: boolean,
+  onAsk: (designId: string) => boolean,
+  priorityId?: string | null,
+) {
   /**
    * The listed summary each design's last request was for. Every list that changes brings new
    * summaries, so a design that went back to a revision it was asked for before, after an
@@ -31,10 +37,27 @@ export function useDesignBodies(wanted: readonly CanvasDesignSummary[], bodies: 
       waiting.current = null
       return
     }
+    // Forget cards that scrolled out of view so they re-fetch cleanly if evicted and scrolled back.
+    const wantedIds = new Set(wanted.map((design) => design.id))
+    for (const id of asked.current.keys()) {
+      if (!wantedIds.has(id)) asked.current.delete(id)
+    }
     const sent = waiting.current
     const answered = sent !== null && (bodies[sent.designId] !== sent.before[sent.designId] || (bodies[sent.designId] === null && bodies !== sent.before))
     if (sent !== null && !answered && wanted.some((design) => design.id === sent.designId)) return
     waiting.current = null
+    // A design opened for editing always takes precedence and re-fetches if its body was evicted.
+    if (priorityId != null) {
+      const priority = wanted.find((design) => design.id === priorityId)
+      const held = bodies[priorityId]
+      const missing = held === undefined || (held !== null && priority !== undefined && held.revision !== priority.revision)
+      if (priority !== undefined && missing) {
+        if (!onAsk(priority.id)) return
+        asked.current.set(priority.id, priority)
+        waiting.current = { designId: priority.id, before: bodies }
+        return
+      }
+    }
     for (const design of wanted) {
       if (bodies[design.id]?.revision === design.revision || asked.current.get(design.id) === design) continue
       if (!onAsk(design.id)) return
@@ -42,7 +65,7 @@ export function useDesignBodies(wanted: readonly CanvasDesignSummary[], bodies: 
       waiting.current = { designId: design.id, before: bodies }
       return
     }
-  }, [wanted, bodies, connected, onAsk])
+  }, [wanted, bodies, connected, onAsk, priorityId])
 }
 
 /** A held body, checked once per body received: undefined before the first answer, null for one that does not read. */

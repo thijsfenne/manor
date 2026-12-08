@@ -28,6 +28,7 @@ import { eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/c
 import { forgetClosedWorkChanges } from '@manor/client-runtime/work-changes'
 import {
   askMyMindObjects,
+  askThreadInBackground,
   activityOf,
   bindWorkspaceConnection,
   chatIsViewed,
@@ -35,18 +36,23 @@ import {
   clearArtifactRequest,
   clearNotice,
   clearRunningTurns,
+  configureDormantLimits,
+  createChatRetainer,
   createListedState,
   createWorkspaceStore,
   emptyWorkspace,
   forgetDirs,
   leaveChat as leaveChatSelection,
   liveThreadOf,
+  MAX_MOBILE_DORMANT_BYTES,
   reduce,
   selectChat,
   sendingUserMessage,
+  setRetainedChats as applyRetainedChats,
   shouldSettleOpenRun,
   settleChatOverride,
   WORK_RESULT_CONNECTION_LOST,
+  type ChatRetainer,
   type ListedState,
   type QuietWorkspace,
   type ThreadState,
@@ -119,6 +125,15 @@ export interface WorkspaceActions {
   openChat: (chatId: string) => boolean
   /** The chat's screen lost focus; drops the selection while it is still this chat. */
   leaveChat: (chatId: string) => void
+  /**
+   * Ref-counted retention for threads that must stay in memory and keep filling earlier
+   * history while a dependent screen has focus, without marking them read.
+   */
+  retainChats: (chatIds: readonly string[]) => () => void
+  /** Holds `chatIds` across a navigation push/pop until the destination screen calls `retainChats` or `openChat`. */
+  prepareSubagentRetain: (chatIds: readonly string[]) => () => void
+  /** Loads a chat's transcript in the background without opening it or clearing its unread state. */
+  openThreadInBackground: (chatId: string) => boolean
   /**
    * Asks for a subagent's own thread to read in its screen. It is held for the chat that
    * started it and never becomes the open chat, so the screen below keeps its place.
@@ -219,6 +234,9 @@ export interface WorkspaceCreated {
 }
 
 type WorkspaceStore = ReturnType<typeof createWorkspaceStore>
+
+// Keep dormant thread RAM tightly bounded on iOS/Hermes while desktop keeps a larger warm cache.
+configureDormantLimits({ maxBytes: MAX_MOBILE_DORMANT_BYTES, maxSingleBytes: MAX_MOBILE_DORMANT_BYTES })
 
 const WorkspaceDataContext = createContext<WorkspaceData | null>(null)
 const WorkspaceCreatedContext = createContext<WorkspaceCreated | null>(null)
@@ -644,14 +662,44 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [connected, connectionKey, deviceReady])
 
+  const retainerRef = useRef<ChatRetainer | null>(null)
+  const retainer = useCallback(() => {
+    if (retainerRef.current === null) {
+      retainerRef.current = createChatRetainer((ids) => {
+        setWorkspace((current) => applyRetainedChats(current, ids))
+      })
+    }
+    return retainerRef.current
+  }, [setWorkspace])
+
   const openChat = useCallback((chatId: string) => {
-    setWorkspace((current) => selectChat(current, chatId))
+    const activeRetainer = retainerRef.current
+    const clearedHandoff = activeRetainer?.clearHandoff() === true
+    setWorkspace((current) => {
+      const selected = selectChat(current, chatId)
+      return clearedHandoff ? applyRetainedChats(selected, activeRetainer!.ids()) : selected
+    })
+    return send(openChatRequest(chatId, store.get().threads[chatId], connectionRef.current?.holds(chatId) === true, connectionRef.current?.syncOf(chatId)))
+  }, [send, setWorkspace, store])
+
+  const openThreadInBackground = useCallback((chatId: string) => {
+    setWorkspace((current) => askThreadInBackground(current, chatId))
     return send(openChatRequest(chatId, store.get().threads[chatId], connectionRef.current?.holds(chatId) === true, connectionRef.current?.syncOf(chatId)))
   }, [send, setWorkspace, store])
 
   const leaveChat = useCallback((chatId: string) => {
     setWorkspace((current) => leaveChatSelection(current, chatId))
   }, [setWorkspace])
+
+  const retainChats = useCallback(
+    (chatIds: readonly string[]) => retainer().retain(chatIds),
+    [retainer],
+  )
+
+  const prepareSubagentRetain = useCallback(
+    (chatIds: readonly string[]) => retainer().prepareHandoff(chatIds),
+    [retainer],
+  )
 
   const setChatSettled = useCallback(
     (chatId: string, settled: boolean) => commands().setChatSettled(chatId, settled),
@@ -904,6 +952,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearCreatedProject,
       openChat,
       leaveChat,
+      retainChats,
+      prepareSubagentRetain,
+      openThreadInBackground,
       setChatSettled,
       acceptWorkHandoff,
       rejectWorkHandoff,
@@ -952,7 +1003,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       listArtifacts,
       loadMoreArtifacts,
     }),
-    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, leaveChat, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
+    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
   )
 
   const created = useMemo<WorkspaceCreated>(

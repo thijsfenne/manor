@@ -1124,10 +1124,10 @@ export class Orchestrator {
   ): Promise<UserMessageEvent> {
     let queuedAfter = event.queuedAfter
     if (event.dispatchState === 'pending') {
-      const events = await this.options.store.loadEvents(chatId)
-      const at = events.findIndex((row) => row.id === event.id)
-      for (let index = events.length - 1; at !== -1 && index > at; index -= 1) {
-        const row = events[index]
+      const after = await this.options.store.loadEventsAfter(chatId, event.id)
+      const tail = after ?? []
+      for (let index = tail.length - 1; index >= 0; index -= 1) {
+        const row = tail[index]
         if (row === undefined || (row.type === 'user_message' && row.dispatchState === 'pending')) continue
         queuedAfter = row.id
         break
@@ -1155,7 +1155,7 @@ export class Orchestrator {
     chat.waiting += 1
     return this.enqueue(chat, async () => {
       chat.waiting -= 1
-      const stored = (await this.options.store.loadEvents(chatId)).find((row) => row.id === event.id)
+      const stored = await this.options.store.loadEvent(chatId, event.id)
       if (stored?.type !== 'user_message' || stored.dispatchState !== 'pending') return
       if (ready !== undefined && !await settlesWithin(ready, this.options.browserRecoveryWaitMs ?? BROWSER_RECOVERY_WAIT_MS)) {
         if (chat.discarded) return
@@ -2106,12 +2106,18 @@ export class Orchestrator {
     const solo = room !== undefined && isSoloRoom(room)
     const mentions = origin !== undefined || solo ? [] : message.mentions ?? parseMentions(text, this.options.agents())
     // Read before the append below, so "since the user last spoke" does not count
-    // the message being routed right now.
-    const priorEvents =
-      origin === undefined && !solo && mentions.length === 0
-        ? contextEvents(await this.options.store.loadEvents(chatId)).filter((event) => event.type !== 'user_message' ||
-          (event.dispatchState !== 'pending' && event.dispatchState !== 'started'))
-        : []
+    // the message being routed right now. Only events back to the latest completed user
+    // message matter, so read a bounded tail before falling back to the whole transcript.
+    let priorEvents: ThreadEvent[] = []
+    if (origin === undefined && !solo && mentions.length === 0) {
+      const newest = await this.options.store.loadNewestThread(chatId, 200)
+      const tailHasStop = !newest.more || newest.events.some(
+        (event) => event.type === 'user_message' && event.dispatchState !== 'pending' && event.dispatchState !== 'started',
+      )
+      const rawPrior = tailHasStop ? newest.events : await this.options.store.loadEvents(chatId)
+      priorEvents = contextEvents(rawPrior).filter((event) => event.type !== 'user_message' ||
+        (event.dispatchState !== 'pending' && event.dispatchState !== 'started'))
+    }
     const followUp = this.lastSoloSpeaker(priorEvents)
     // A routine never invokes a skill: `$name` in a prompt that runs unattended is
     // a token nobody chose for this run, and the routine's whole instruction is the

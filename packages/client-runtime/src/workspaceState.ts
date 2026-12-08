@@ -390,6 +390,11 @@ export interface WorkspaceState {
    */
   viewedChatIds: ReadonlySet<string>
   /**
+   * Threads held in memory and allowed to fill earlier history without being marked read
+   * (for example a parent chat underneath a pushed subagent screen on the phone).
+   */
+  retainedChatIds: ReadonlySet<string>
+  /**
    * The side chat of each chat that has had its panel opened, keyed by the chat it
    * hangs off. The server owns the pairing (one panel per chat, made on first ask), so
    * this is only what the last `side_chat` reply said, kept so re-opening a panel does
@@ -713,6 +718,7 @@ export const emptyWorkspace: WorkspaceState = {
   pendingChatId: null,
   selectionCleared: false,
   viewedChatIds: new Set(),
+  retainedChatIds: new Set(),
   sideChats: {},
   sideRuntimes: {},
   panelThreads: new Set(),

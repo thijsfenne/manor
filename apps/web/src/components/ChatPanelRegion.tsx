@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { DEFAULT_HOUSE_SETTINGS, DEFAULT_USER_PROFILE, isFolder, isOpenRoom, NOTE_AI_DEFAULTS, type Chat, type NoteQuote, type PageContextAttachment, type RepoFileApp } from '@manor/contracts'
 import type { useWorkspace } from '../useWorkspace'
 import { chatRoster } from '../chatRoster'
@@ -16,13 +16,12 @@ import { SessionSections } from './session/SessionSections'
 import { SessionAgents } from './session/SessionAgents'
 import { shownSubagents } from '../subagentLevels'
 import { chatSubagents } from '../turnTrace'
-import { DiffPanel, type DiffScope } from './session/DiffPanel'
+import type { DiffScope } from './session/diffScope'
 import { chatHasRepo, sessionHandoffKey, waitingGoal } from '../sessionRepo'
 import type { WorkResultActions } from './WorkResultBody'
 import { BrowserPanel } from './BrowserPanel'
 import { SideChatPanel } from './SideChatPanel'
 import { SimulatorPanel } from './SimulatorPanel'
-import { CanvasPanel } from '../canvas/CanvasPanel'
 import { AgentSettingsPanel } from './agents/AgentSettingsPanel'
 import { DEFAULT_PROFILE_PHOTO } from './AccountPopover'
 import { ProjectMemoryPanel } from './ProjectMemoryPanel'
@@ -30,14 +29,17 @@ import { ChatAgentsPanel } from './agents/ChatAgentsPanel'
 import { DOCK_FLOAT, DOCK_FLOAT_TOP } from './ui/dockPanel'
 import { TileHandle } from './TileHandle'
 import { TileDropPreview, useTileDrag } from './TileDrag'
+import { retryableLazy, ViewBoundary } from './RecoveryBoundary'
 
 /** A held Canvas panel for a chat whose frames are not listed yet; one array, so its effects do not run again. */
 const NO_DESIGNS: readonly never[] = []
 
 const FILES_COMPACT_ACTIONS_WIDTH = 360
-const RepoFilesPanel = lazy(() => import('./RepoFilesPanel').then((module) => ({ default: module.RepoFilesPanel })))
-const KnowledgePanel = lazy(() => import('./knowledge/KnowledgePanel').then((module) => ({ default: module.KnowledgePanel })))
-const RoutineRunsPanel = lazy(() => import('./routines/RoutineRunsPanel').then((module) => ({ default: module.RoutineRunsPanel })))
+const RepoFilesPanel = retryableLazy(() => import('./RepoFilesPanel').then((module) => module.RepoFilesPanel))
+const KnowledgePanel = retryableLazy(() => import('./knowledge/KnowledgePanel').then((module) => module.KnowledgePanel))
+const RoutineRunsPanel = retryableLazy(() => import('./routines/RoutineRunsPanel').then((module) => module.RoutineRunsPanel))
+const DiffPanel = retryableLazy(() => import('./session/DiffPanel').then((module) => module.DiffPanel))
+const CanvasPanel = retryableLazy(() => import('../canvas/CanvasPanel').then((module) => module.CanvasPanel))
 
 interface ChatPanelRegionProps {
   chat: Chat
@@ -861,9 +863,12 @@ export function ChatPanelRegion({
             }}
             onFocusCapture={() => markWorking(cell.id)}
           >
-            <Suspense fallback={<div className="min-h-0 min-w-0 p-5 text-dim">Loading panel…</div>}>
+            <ViewBoundary
+              resetKey={`${open.id}:${cell.id}`}
+              loading={<div className="min-h-0 min-w-0 p-5 text-dim">Loading panel…</div>}
+            >
               {renderPanel(cell.id, cell.width)}
-            </Suspense>
+            </ViewBoundary>
           </div>
         ))}
         {/* The handles ride over each column in a layer of their own, never inside a

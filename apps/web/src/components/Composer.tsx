@@ -35,7 +35,6 @@ import { scrollCaretIntoView } from '../caretScroll'
 import { COMPOSER_GROW, INSTANT, SPRING_COMPOSER } from '../motion'
 import { EMPTY_DRAFT, appendedText, readDraft, subscribeDraftInsert, writeDraft } from '../composerDrafts'
 import { NO_MARKS, burnMarks, hasMarks, marksOf, wireImages, type DraftImage, type ImageMarks } from '../imageMarks'
-import { ImageAnnotator } from './ImageAnnotator'
 import { continueComposerList, normalizeComposerLists, startComposerList } from '@manor/client-runtime/composer-formatting'
 import { effectiveDriver, isAutoPending, runtimeParts } from '../runtimeChoices'
 import { Avatar } from './Avatar'
@@ -43,6 +42,9 @@ import { FileMark } from './fileMark'
 import { ContextRing, PromptCacheLabel } from './ContextRing'
 import type { ContextMeter, PromptCacheReading } from '@manor/client-runtime/context-meter'
 import { chatCommandRows, commandDraft, draftCommandRefusal, type ChatCommandRow } from '@manor/client-runtime/chat-commands'
+import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
+
+const ImageAnnotator = retryableLazy(() => import('./ImageAnnotator').then((module) => module.ImageAnnotator))
 import { ComposerDictation } from './ComposerDictation'
 import { ComposerEditor, IMAGE_REF_DRAG_TYPE, type ComposerEditorHandle } from './ComposerEditor'
 import { ImageNumberBadge, MarkCountBadge } from './MentionText'
@@ -1280,18 +1282,20 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
     >
       <AnimatePresence>
         {annotating === null ? null : (
-          <ImageAnnotator
-            key={`${annotating.index ?? 'new'}-${annotating.image.name}`}
-            src={annotating.image.dataUrl}
-            name={annotating.image.name}
-            initial={annotating.marks}
-            note={annotateNote}
-            onCancel={() => {
-              setAnnotating(null)
-              focusDraft()
-            }}
-            onDone={(marks) => void finishAnnotating(marks)}
-          />
+          <DialogBoundary onClose={() => { setAnnotating(null); focusDraft() }}>
+            <ImageAnnotator
+              key={`${annotating.index ?? 'new'}-${annotating.image.name}`}
+              src={annotating.image.dataUrl}
+              name={annotating.image.name}
+              initial={annotating.marks}
+              note={annotateNote}
+              onCancel={() => {
+                setAnnotating(null)
+                focusDraft()
+              }}
+              onDone={(marks) => void finishAnnotating(marks)}
+            />
+          </DialogBoundary>
         )}
       </AnimatePresence>
       <Popover

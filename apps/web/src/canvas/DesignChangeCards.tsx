@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { CanvasDesignSummary, CanvasFolder, CanvasOverviewDesign, Project } from '@manor/contracts'
 import { Button } from '../components/ui/Button'
+import { DialogBoundary, retryableLazy } from '../components/RecoveryBoundary'
 import type { RequestEvents } from '../useRequest'
 import type { CanvasHandEditRequest } from '../useWorkspace'
 import { requestOpenDesign, useShownDesign } from './designPanelStore'
-import { DesignEditorHost } from './FrameEditorHost'
 import { DesignPreview, useDesignBodies, type DesignBodies } from './frameBodies'
+
+const DesignEditorHost = retryableLazy(() => import('./FrameEditorHost').then((module) => module.DesignEditorHost))
 
 interface DesignCardSource {
   chatId: string
@@ -60,19 +62,19 @@ export function DesignCardProvider({ chatId, designs: listedDesigns, overview, p
   const seen = useCallback((designId: string) => {
     setShown((current) => (current.has(designId) ? current : new Set(current).add(designId)))
   }, [])
+  const [editing, setEditing] = useState<string | null>(null)
   // A card finds its design in this chat's list or, filed from another chat, in the overview.
   const wanted = useMemo(() => {
     const own = new Set(designs.map((design) => design.id))
     const filed = (overview?.designs ?? []).filter((design) => !own.has(design.id))
-    return [...designs, ...filed].filter((design) => shown.has(design.id))
-  }, [designs, overview, shown])
-  useDesignBodies(wanted, bodies, connected, getDesign)
+    return [...designs, ...filed].filter((design) => shown.has(design.id) || design.id === editing)
+  }, [designs, overview, shown, editing])
+  useDesignBodies(wanted, bodies, connected, getDesign, editing)
   // The folder a card names comes from the overview, asked for once a card shows.
   const anyShown = shown.size > 0
   useEffect(() => {
     if (connected && anyShown && overview === null) getOverview()
   }, [connected, anyShown, overview, getOverview])
-  const [editing, setEditing] = useState<string | null>(null)
   const kind = opens?.kind ?? null
   const open = useMemo(() => (
     kind === 'panel' ? (designId: string) => requestOpenDesign(chatId, designId)
@@ -85,16 +87,18 @@ export function DesignCardProvider({ chatId, designs: listedDesigns, overview, p
     <DesignCardContext.Provider value={value}>
       {children}
       {editing === null || opens?.kind !== 'full' ? null : (
-        <DesignEditorHost
-          key={editing}
-          designId={editing}
-          design={designs.find((design) => design.id === editing) ?? overview?.designs.find((design) => design.id === editing)}
-          held={bodies[editing]}
-          onSave={opens.onSave}
-          onRename={opens.onRename}
-          requestEvents={opens.requestEvents}
-          onClose={closeEditor}
-        />
+        <DialogBoundary onClose={closeEditor}>
+          <DesignEditorHost
+            key={editing}
+            designId={editing}
+            design={designs.find((design) => design.id === editing) ?? overview?.designs.find((design) => design.id === editing)}
+            held={bodies[editing]}
+            onSave={opens.onSave}
+            onRename={opens.onRename}
+            requestEvents={opens.requestEvents}
+            onClose={closeEditor}
+          />
+        </DialogBoundary>
       )}
     </DesignCardContext.Provider>
   )

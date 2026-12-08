@@ -1,7 +1,9 @@
-import type { FunctionComponent } from 'react'
+// @vitest-environment jsdom
+import { StrictMode, type FunctionComponent } from 'react'
+import { createRoot } from 'react-dom/client'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ShellBoundary, ViewBoundary, retryableLazy } from '../src/components/RecoveryBoundary'
+import { DialogBoundary, ShellBoundary, ViewBoundary, retryableLazy } from '../src/components/RecoveryBoundary'
 
 let tree: ReactTestRenderer
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}) })
@@ -51,6 +53,75 @@ describe('view boundary', () => {
     broken = false
     act(() => tree.update(<ViewBoundary resetKey="chat:b" loading={null}><Flaky key="again" /></ViewBoundary>))
     expect(text()).toContain('Rendered')
+  })
+
+  it('does not loop under react-dom createRoot when a delayed lazy chunk rejects, and retries cleanly on click or reopen', async () => {
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    const load = vi.fn<() => Promise<FunctionComponent<{ label: string }>>>()
+      .mockImplementationOnce(async () => { await sleep(10); throw new Error('chunk failed') })
+      .mockImplementationOnce(async () => { await sleep(5); return Loaded })
+    const View = retryableLazy(load)
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => {
+        root.render(
+          <StrictMode>
+            <ViewBoundary resetKey="diff:a" loading="Loading"><View label="Diff panel" /></ViewBoundary>
+          </StrictMode>,
+        )
+      })
+      await act(async () => { await sleep(40) })
+      expect(load).toHaveBeenCalledTimes(1)
+      expect(host.textContent).toContain('This view did not load.')
+      const retryButton = host.querySelector('button')
+      expect(retryButton?.textContent).toBe('Try again')
+
+      await act(async () => { retryButton?.click() })
+      await act(async () => { await sleep(30) })
+      expect(load).toHaveBeenCalledTimes(2)
+      expect(host.textContent).toContain('Diff panel')
+    } finally {
+      await act(async () => { root.unmount() })
+      host.remove()
+    }
+  })
+
+  it('shows retry on two concurrent boundaries sharing a failing chunk and retries on dialog reopen', async () => {
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    const sharedLoad = vi.fn<() => Promise<FunctionComponent<{ label: string }>>>()
+      .mockImplementationOnce(async () => { await sleep(10); throw new Error('offline') })
+      .mockResolvedValueOnce(Loaded)
+    const Shared = retryableLazy(sharedLoad)
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    try {
+      await act(async () => {
+        root.render(
+          <>
+            <ViewBoundary resetKey="left" loading="Loading"><Shared label="Left" /></ViewBoundary>
+            <ViewBoundary resetKey="right" loading="Loading"><Shared label="Right" /></ViewBoundary>
+          </>,
+        )
+      })
+      await act(async () => { await sleep(40) })
+      expect(sharedLoad).toHaveBeenCalledTimes(1)
+      expect(host.querySelectorAll('button')).toHaveLength(2)
+
+      // Closing and remounting a DialogBoundary starts a fresh attempt without clicking Try again.
+      await act(async () => { root.render(null) })
+      await act(async () => {
+        root.render(<DialogBoundary onClose={() => {}}><Shared label="Reopened" /></DialogBoundary>)
+      })
+      await act(async () => { await sleep(20) })
+      expect(sharedLoad).toHaveBeenCalledTimes(2)
+      expect(host.textContent).toContain('Reopened')
+    } finally {
+      await act(async () => { root.unmount() })
+      host.remove()
+    }
   })
 })
 

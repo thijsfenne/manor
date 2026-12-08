@@ -764,7 +764,7 @@ export class WorkModule {
           { ...confirmRequestOf(worktrees, mergeInto, unreviewed), ...(manor ? { manor: true as const } : {}) })
       if (confirmed && completion.operation !== 'none') {
         const saved = await this.handoffFor(handoff.id)
-        const event = (await store.loadEvents(chatId)).find((row) => row.id === saved.goalCompletion?.requestEventId)
+        const event = saved.goalCompletion?.requestEventId === undefined ? undefined : await store.loadEvent(chatId, saved.goalCompletion.requestEventId)
         if (event?.type === 'user_message' && saved.goalCompletion !== undefined) {
           this.options.broadcast({ type: 'event', chatId, event })
           // The message belongs to this result: a reopened one dropped it with the report.
@@ -805,7 +805,8 @@ export class WorkModule {
       if (handoff.state !== 'active' || room === undefined || room.settledAt !== null || room.archivedAt !== null) {
         throw new Error('This Session is settled. Reopen it to retry.')
       }
-      const attempt = (await store.loadEvents(chatId)).find((event) => event.id === attemptOf(held))
+      const attemptId = attemptOf(held)
+      const attempt = attemptId === undefined ? undefined : await store.loadEvent(chatId, attemptId)
       if (attempt?.type === 'user_message' && (attempt.dispatchState === 'pending' || attempt.dispatchState === 'started')) {
         throw new Error('The last attempt is still running.')
       }
@@ -922,7 +923,7 @@ export class WorkModule {
   /** Marks Manor's own request over, so reconcile reads Git's answer as final. */
   private async finishRequest(chatId: string, requestEventId: string): Promise<void> {
     const { store } = this.options
-    const stored = (await store.loadEvents(chatId)).find((row) => row.id === requestEventId)
+    const stored = await store.loadEvent(chatId, requestEventId)
     if (stored?.type !== 'user_message' || stored.dispatchState !== 'started') return
     const finished = { ...stored, dispatchState: 'completed' as const }
     await store.replaceEvent(chatId, finished)

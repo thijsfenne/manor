@@ -3,7 +3,7 @@ import type { Store } from './store.js'
 
 type TurnResultEvent = Extract<ThreadEvent, { type: 'turn_result' }>
 
-type PatchStore = Pick<Store, 'loadEvents' | 'replaceEvent'>
+type PatchStore = Pick<Store, 'loadEvents' | 'replaceEvent'> & Partial<Pick<Store, 'loadNewestThread'>>
 
 const queues = new WeakMap<PatchStore, Map<string, Promise<void>>>()
 
@@ -25,9 +25,18 @@ export function patchTurnResult(
   const chats = queues.get(store) ?? new Map<string, Promise<void>>()
   queues.set(store, chats)
   const patch = async () => {
-    const target = [...await store.loadEvents(chatId)].reverse().find(
-      (event) => event.type === 'turn_result' && event.turnId === turnId,
-    )
+    const match = (event: ThreadEvent) => event.type === 'turn_result' && event.turnId === turnId
+    let target: ThreadEvent | undefined
+    if (store.loadNewestThread !== undefined) {
+      const newest = await store.loadNewestThread(chatId, 100)
+      for (let i = newest.events.length - 1; i >= 0; i -= 1) {
+        if (match(newest.events[i]!)) { target = newest.events[i]; break }
+      }
+      if (target === undefined && !newest.more) return
+    }
+    if (target === undefined) {
+      target = [...await store.loadEvents(chatId)].reverse().find(match)
+    }
     if (target?.type !== 'turn_result') return
     const updated = change(target)
     if (updated === undefined) return

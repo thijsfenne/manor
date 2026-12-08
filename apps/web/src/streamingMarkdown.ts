@@ -16,6 +16,13 @@ const withoutCode = (text: string) => text
   .replace(/(`+)[^`\n]*?\1/g, '')
 
 const DEFINITION = /^ {0,3}\[[^\]\n]+\]:|\[\^[^\n]+\]:|^[ \t]{0,3}::/m
+const OPEN_FENCE = /^((`{3,})[^`\n]*|(~{3,})[^\n]*)\n/
+
+interface OpenFence {
+  closePattern: RegExp
+  lang: string | null | undefined
+  bodyStart: number
+}
 
 /** Retain complete top-level blocks, leaving the last Markdown node mutable. */
 export class StreamingMarkdown {
@@ -23,15 +30,19 @@ export class StreamingMarkdown {
   private committed = 0
   private blocks: string[] = []
   private hasDefinition = false
+  private hasOpenBracketCaret = false
+  private openFence: OpenFence | undefined
   nestedTail: StreamingTail | undefined
 
   update(text: string): readonly string[] {
     const appended = text.startsWith(this.source)
     // A definition never goes away while text is appended, and a new one can only start
     // on the last line held so far. A loose `[^` can: closing a code span takes it back.
-    const unseen = appended ? text.slice(this.source.lastIndexOf('\n') + 1) : text
+    const unseenFrom = appended ? this.source.lastIndexOf('\n') + 1 : 0
+    const unseen = appended ? text.slice(unseenFrom) : text
     this.hasDefinition = (appended && this.hasDefinition) || DEFINITION.test(unseen)
-    const documentWide = this.hasDefinition || (text.includes('[^') && withoutCode(text).includes('[^'))
+    this.hasOpenBracketCaret = (appended && this.hasOpenBracketCaret) || unseen.includes('[^')
+    const documentWide = this.hasDefinition || (this.hasOpenBracketCaret && withoutCode(text).includes('[^'))
     // Definitions/footnotes may change earlier blocks. Unknown document-wide
     // directives also stay on the ordinary renderer, as do non-append edits.
     // Only the loose `[^` check skips code, so a regex like `[^a-z]` keeps the
@@ -40,6 +51,17 @@ export class StreamingMarkdown {
     if (!appended || documentWide) {
       this.committed = 0
       this.blocks = []
+      this.openFence = undefined
+    }
+    if (appended && !documentWide && this.openFence !== undefined) {
+      if (!this.openFence.closePattern.test(unseen)) {
+        this.source = text
+        const raw = text.slice(this.openFence.bodyStart)
+        const value = raw.endsWith('\n') ? raw.slice(0, -1) : raw
+        this.nestedTail = { kind: 'code', language: this.openFence.lang, value }
+        return [...this.blocks, text.slice(this.committed)]
+      }
+      this.openFence = undefined
     }
     this.source = text
     this.nestedTail = undefined
@@ -74,6 +96,17 @@ export class StreamingMarkdown {
       }
     } else if (last?.type === 'code') {
       this.nestedTail = { kind: 'code', language: last.lang, value: last.value }
+      // Fast-path subsequent deltas inside an unclosed fenced code block until its closing fence arrives.
+      const codeTail = text.slice(this.committed)
+      const match = OPEN_FENCE.exec(codeTail)
+      if (match !== null) {
+        const fence = match[2] ?? match[3]!
+        const closePattern = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`, 'm')
+        const body = codeTail.slice(match[0].length)
+        if (!closePattern.test(body)) {
+          this.openFence = { closePattern, lang: last.lang, bodyStart: this.committed + match[0].length }
+        }
+      }
     }
     return [...this.blocks, text.slice(this.committed)]
   }

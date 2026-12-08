@@ -12,7 +12,6 @@ import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
 import { eventImageFiles } from '@manor/client-runtime/dm-files'
 import { accentStyle } from '../accent'
-import { FileViewer } from './agents/FileViewer'
 import { Avatar } from './Avatar'
 import { FileMark } from './fileMark'
 import { Icon } from './Icon'
@@ -29,6 +28,9 @@ import { MiddleCut } from './MiddleCut'
 import { NotesActionsContext } from './NotesLine'
 import { useRequest, type RequestEvents } from '../useRequest'
 import { usePacedText } from '../pacedText'
+import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
+
+const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((module) => module.FileViewer))
 
 /**
  * One turn, signed once, and what that turn is doing.
@@ -613,7 +615,9 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
     <div className={bubble ? `relative flex w-fit max-w-bubble flex-col gap-1.5${badge === undefined ? ' min-w-0' : `${badgeRoom ? ' mb-3' : ''} min-w-14`}` : 'flex min-w-0'}>
       {bubble ? pictures : null}
       {viewing === null ? null : (
-        <FileViewer files={eventImageFiles(images)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+        <DialogBoundary onClose={() => setViewing(null)}>
+          <FileViewer files={eventImageFiles(images)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+        </DialogBoundary>
       )}
       {/* The reading size is stated on the two message bodies rather than inherited
           from the page: everything else in the transcript (work lines, the routine

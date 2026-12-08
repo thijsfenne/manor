@@ -20,7 +20,7 @@ type ChatMessage = Extract<
 
 type OpeningMessage = NonNullable<Extract<ClientMessage, { type: 'create_chat' }>['openingMessage']>
 
-type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'> & Partial<Pick<Store, 'loadNewestThread' | 'loadChatUsage' | 'loadUserImageRefs'>>
+type ChatStore = Pick<Store, 'getChat' | 'getProject' | 'documentIds' | 'loadEvents' | 'loadEventsBefore' | 'loadThread' | 'replaceEvent' | 'setChatTitle' | 'getChatSummary'> & Partial<Pick<Store, 'loadNewestThread' | 'loadNewestStretch' | 'loadBeforeStretch' | 'loadThreadContinuation' | 'loadChatUsage' | 'loadUserImageRefs'>>
 
 type ChatRuntime = Pick<
   Orchestrator,
@@ -381,22 +381,98 @@ export class ChatModule {
    */
   private async snapshot(chatId: string, request: { after?: string; count?: number; from?: string; sync?: EventSync; newestFirst?: true } = {}): Promise<ServerMessage> {
     const { after, count, from, sync: since, newestFirst } = request
-    // Fast path: a fresh newest-first open reads only the newest tail window from SQLite
-    // instead of loading and parsing an entire multi-megabyte transcript into server RAM.
+    const canFastNote = this.options.noteThread === undefined || (this.options.noteUserImageRefs !== undefined && this.options.store.loadUserImageRefs !== undefined)
+    // Fast path 1: held reopen or reconnect continuation. Validates `after`/`count`/`from`/`since`
+    // via indexed SQLite lookups and reads only the missed tail plus rewritten events.
+    if (
+      after !== undefined &&
+      count !== undefined &&
+      this.options.store.loadThreadContinuation !== undefined &&
+      this.options.store.loadChatUsage !== undefined &&
+      canFastNote
+    ) {
+      const [continued, overrides, chat] = await Promise.all([
+        this.options.store.loadThreadContinuation(chatId, {
+          after,
+          count,
+          ...(from === undefined ? {} : { from }),
+          ...(since === undefined ? {} : { since }),
+          ...(newestFirst === true ? { maxBytes: MAX_STRETCH_BYTES } : {}),
+        }),
+        this.options.orchestrator.overrides(chatId),
+        this.options.store.getChat(chatId),
+      ])
+      if (continued !== undefined) {
+        const usage = await this.options.store.loadChatUsage(chatId)
+        if (this.options.noteUserImageRefs !== undefined && this.options.store.loadUserImageRefs !== undefined) {
+          this.options.noteUserImageRefs(chatId, await this.options.store.loadUserImageRefs(chatId))
+        }
+        const activeTurn = this.options.orchestrator.activeTurn(chatId)
+        const subagent = chat === undefined ? undefined : subagentSummary(chat)
+        return {
+          type: 'snapshot',
+          chatId,
+          events: [...continued.events],
+          after,
+          ...(continued.older ? { older: true as const } : {}),
+          ...(continued.replaced.length === 0 ? {} : { replaced: [...continued.replaced] }),
+          sync: continued.sync,
+          usage,
+          ...(activeTurn === undefined ? {} : { activeTurn }),
+          ...(Object.keys(overrides).length === 0 ? {} : { overrides }),
+          ...(subagent === undefined ? {} : { subagent }),
+        }
+      }
+    }
+    // Fast path 2: a fresh newest-first open (or an invalidated continuation on a newest-first client)
+    // streams only the newest stretch from SQLite in one pass instead of loading the entire transcript.
     if (
       newestFirst === true &&
-      after === undefined &&
-      this.options.store.loadNewestThread !== undefined &&
+      (after === undefined || this.options.store.loadThreadContinuation !== undefined) &&
+      (this.options.store.loadNewestStretch !== undefined || this.options.store.loadNewestThread !== undefined) &&
       this.options.store.loadChatUsage !== undefined &&
-      (this.options.noteThread === undefined || this.options.noteUserImageRefs !== undefined)
+      canFastNote
     ) {
       const [overrides, chat] = await Promise.all([
         this.options.orchestrator.overrides(chatId),
         this.options.store.getChat(chatId),
       ])
       const subagent = chat === undefined ? undefined : subagentSummary(chat)
+      if (this.options.store.loadNewestStretch !== undefined) {
+        let currentTurn = this.options.orchestrator.activeTurn(chatId)
+        let stretch = await this.options.store.loadNewestStretch(chatId, NEWEST_BYTES, MAX_STRETCH_BYTES, currentTurn?.turnId)
+        // Read active state after loading so a settled turn cannot resurrect, and reload once
+        // if a different turn started in flight so its opening events are included.
+        let activeTurn = this.options.orchestrator.activeTurn(chatId)
+        if (activeTurn !== undefined && activeTurn.turnId !== currentTurn?.turnId) {
+          currentTurn = activeTurn
+          stretch = await this.options.store.loadNewestStretch(chatId, NEWEST_BYTES, MAX_STRETCH_BYTES, currentTurn.turnId)
+          activeTurn = this.options.orchestrator.activeTurn(chatId)
+        }
+        const { events, more: hasOlder, sync } = stretch
+        const usage = hasOlder ? await this.options.store.loadChatUsage(chatId) : usageFrom(events)
+        if (hasOlder) {
+          if (this.options.noteUserImageRefs !== undefined && this.options.store.loadUserImageRefs !== undefined) {
+            this.options.noteUserImageRefs(chatId, await this.options.store.loadUserImageRefs(chatId))
+          } else {
+            this.options.noteThread?.(chatId, events)
+          }
+        }
+        activeTurn = this.options.orchestrator.activeTurn(chatId)
+        return {
+          type: 'snapshot',
+          chatId,
+          events: [...events],
+          ...(hasOlder ? { older: true as const } : {}),
+          sync,
+          usage,
+          ...(activeTurn === undefined ? {} : { activeTurn }),
+          ...(Object.keys(overrides).length === 0 ? {} : { overrides }),
+          ...(subagent === undefined ? {} : { subagent }),
+        }
+      }
       for (let limit = 200; ; limit *= 4) {
-        const window = await this.options.store.loadNewestThread(chatId, limit)
+        const window = await this.options.store.loadNewestThread!(chatId, limit)
         const { events, more, sync } = window
         const activeTurn = this.options.orchestrator.activeTurn(chatId)
         const running = activeTurn === undefined ? -1 : events.findIndex((event) => 'turnId' in event && event.turnId === activeTurn.turnId)
@@ -468,6 +544,11 @@ export class ChatModule {
    * date, so it gets the newest stretch again in a snapshot, which it takes in its place.
    */
   private async olderEvents(chatId: string, before: string): Promise<ServerMessage> {
+    if (this.options.store.loadBeforeStretch !== undefined) {
+      const stretch = await this.options.store.loadBeforeStretch(chatId, before, OLDER_BYTES, MAX_STRETCH_BYTES)
+      if (stretch === undefined) return this.snapshot(chatId, { newestFirst: true })
+      return { type: 'older_events', chatId, before, events: [...stretch.events], ...(stretch.more ? { older: true as const } : {}) }
+    }
     // Read back only as far as the stretch reaches: a window that holds its start holds
     // all it depends on, and a long thread is not read whole for every stretch.
     for (let limit = OLDER_WINDOW; ; limit *= 4) {

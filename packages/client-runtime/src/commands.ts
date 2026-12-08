@@ -316,7 +316,7 @@ export function createWorkspaceCommands(send: Send, update: Update) {
      * Asks for a subagent's child thread. `thread`, `held` and `sync` are the client's
      * own copy and what its connection knows of it (`openChatRequest`).
      */
-    openSubagentThread: (childId: string, parentId: string, thread: { events: readonly ThreadEvent[] } | undefined, held: boolean, sync?: EventSync) => {
+    openSubagentThread: (childId: string, parentId: string, thread: { events: readonly ThreadEvent[]; older?: true } | undefined, held: boolean, sync?: EventSync) => {
       update((state) => askChildThread(state, childId, parentId))
       return send(openChatRequest(childId, thread, held, sync))
     },

@@ -1181,7 +1181,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     loadEvents: (chatId) => events.get(chatId) ?? [],
+    loadEvent: (chatId, eventId) => events.getEvent(chatId, eventId),
     loadNewestThread: (chatId, limit) => events.newest(chatId, limit),
+    loadNewestStretch: (chatId, budget, maxBytes, activeTurnId) => events.newestStretch(chatId, budget, maxBytes, activeTurnId),
+    loadBeforeStretch: (chatId, before, budget, maxBytes) => events.beforeStretch(chatId, before, budget, maxBytes),
+    loadThreadContinuation: (chatId, request) => events.continuation(chatId, request),
     loadChatUsage: (chatId) => events.usage(chatId),
     loadUserImageRefs: (chatId) => events.userImageRefs(chatId),
     lastEventId: (chatId) => events.lastEventId(chatId),
@@ -1273,7 +1277,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     patchEvent(chatId, eventId, change) {
       if (!chats.has(chatId))
         throw new Error(`unknown chat ${chatId}`)
-      const stored = (events.get(chatId) ?? []).find((event) => event.id === eventId)
+      const stored = events.getEvent(chatId, eventId)
       const next = stored === undefined ? undefined : change(stored)
       if (next === undefined) return undefined
       if (next.id !== eventId) throw new Error('a patch keeps the event id')
@@ -1704,7 +1708,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
-  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadNewestThread', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
+  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',

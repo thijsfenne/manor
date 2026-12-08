@@ -317,6 +317,19 @@ export function setViewedChats(state: WorkspaceState, chatIds: readonly string[]
   return evictDormantThreads({ ...state, viewedChatIds, activity }, chatIds)
 }
 
+/**
+ * Threads pinned in client memory (and allowed to pull older stretches) without treating
+ * them as currently read. Used when a phone subagent screen relies on its parent transcript
+ * underneath: new replies in the parent still mark it unread.
+ */
+export function setRetainedChats(state: WorkspaceState, chatIds: readonly string[]): WorkspaceState {
+  const retainedChatIds = new Set(chatIds)
+  if (sameChatIds(state.retainedChatIds, retainedChatIds)) {
+    return evictDormantThreads(state, chatIds)
+  }
+  return evictDormantThreads({ ...state, retainedChatIds }, chatIds)
+}
+
 function sameChatIds(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
   if (left.size !== right.size) return false
   for (const id of right) {

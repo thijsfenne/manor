@@ -149,9 +149,15 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
     return openFolder === undefined ? all : all.filter((design) => design.folderId === openFolder.id)
   }, [overview, openFolder])
 
-  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set())
-  const markSeen = useCallback((designId: string) => {
-    setSeen((current) => (current.has(designId) ? current : new Set(current).add(designId)))
+  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set())
+  const markVisible = useCallback((designId: string, shown: boolean) => {
+    setVisible((current) => {
+      if (shown === current.has(designId)) return current
+      const next = new Set(current)
+      if (shown) next.add(designId)
+      else next.delete(designId)
+      return next
+    })
   }, [])
   const [editing, setEditing] = useState<string | null>(null)
   const closeEditor = useCallback(() => setEditing(null), [])
@@ -159,9 +165,9 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
   const [selected, setSelected] = useState<string | null>(null)
   const [asking, setAsking] = useState<Asking | null>(null)
 
-  // Only the cards that have been on screen, and the design in the editor.
-  const wanted = useMemo(() => (overview?.designs ?? []).filter((design) => seen.has(design.id) || design.id === editing), [overview, seen, editing])
-  useDesignBodies(wanted, workspace.canvasBodies, connected, canvas.getDesign)
+  // Only the cards currently near or on screen, and the design in the editor.
+  const wanted = useMemo(() => (overview?.designs ?? []).filter((design) => visible.has(design.id) || design.id === editing), [overview, visible, editing])
+  useDesignBodies(wanted, workspace.canvasBodies, connected, canvas.getDesign, editing)
 
   // The editor opens on the new design at once and waits until the overview lists it.
   const [creating, setCreating] = useState(false)
@@ -286,7 +292,7 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
                   onSelect={() => setSelected(design.id)}
                   onOpen={() => setEditing(design.id)}
                   onMenu={(event) => setMenu({ kind: 'design', ...at(event), design })}
-                  {...(seen.has(design.id) ? {} : { onSeen: markSeen })}
+                  onVisible={markVisible}
                 />
               ))}
             </div>

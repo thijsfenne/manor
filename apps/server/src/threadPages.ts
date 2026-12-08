@@ -43,12 +43,12 @@ export function stretchSize(events: readonly ThreadEvent[], start: number, end: 
  * on to the user message that opened its first turn, so no turn arrives cut in two. None
  * of that goes past MAX_STRETCH_BYTES; a stretch holds at least one event.
  */
-export function stretchStart(events: readonly ThreadEvent[], end: number, budget: number, from = end): number {
+export function stretchStart(events: readonly ThreadEvent[], end: number, budget: number, from = end, maxBytes = MAX_STRETCH_BYTES): number {
   let start = end
   let size = 0
   const take = () => {
     const next = size + wireSize(events[start - 1]!)
-    if (next > MAX_STRETCH_BYTES && start < end) return false
+    if (next > maxBytes && start < end) return false
     size = next
     start -= 1
     return true

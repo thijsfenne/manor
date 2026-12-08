@@ -10,13 +10,41 @@ import type { WorkspaceState } from './workspaceState'
  * running, waiting, pending, or side-paired threads are never evicted.
  */
 export const MAX_DORMANT_THREADS = 3
-export const MAX_DORMANT_BYTES = 4 * 1024 * 1024
+export const MAX_DORMANT_BYTES = 12 * 1024 * 1024
+/**
+ * Ceiling for the single most-recently-left dormant thread so toggling between one
+ * large project thread and another chat stays instant without re-fetching it on every switch.
+ */
+export const MAX_SINGLE_DORMANT_BYTES = 48 * 1024 * 1024
+/** Tighter dormant ceiling used on the phone so Hermes stays well clear of iOS memory limits. */
+export const MAX_MOBILE_DORMANT_BYTES = 4 * 1024 * 1024
+
+export interface DormantThreadLimits {
+  maxCount?: number
+  maxBytes?: number
+  maxSingleBytes?: number
+}
+
+let defaultDormantLimits: Required<DormantThreadLimits> = {
+  maxCount: MAX_DORMANT_THREADS,
+  maxBytes: MAX_DORMANT_BYTES,
+  maxSingleBytes: MAX_SINGLE_DORMANT_BYTES,
+}
+
+/** Sets platform-specific dormant eviction limits (e.g. tighter 4 MB ceiling on mobile). */
+export function configureDormantLimits(limits: DormantThreadLimits): void {
+  defaultDormantLimits = {
+    maxCount: limits.maxCount ?? MAX_DORMANT_THREADS,
+    maxBytes: limits.maxBytes ?? MAX_DORMANT_BYTES,
+    maxSingleBytes: limits.maxSingleBytes ?? Math.max(limits.maxBytes ?? MAX_DORMANT_BYTES, MAX_SINGLE_DORMANT_BYTES),
+  }
+}
 
 /** Per-slice LRU caps for auxiliary workspace caches that can be re-fetched on demand. */
 export const MAX_SESSION_DIFFS = 3
 export const MAX_REPO_FILES = 6
 export const MAX_REPO_FILE_PREVIEWS = 4
-export const MAX_CANVAS_BODIES = 6
+export const MAX_CANVAS_BODIES = 32
 export const MAX_OUTBOUND_THREADS = 8
 export const MAX_DM_FILES = 6
 
@@ -69,7 +97,7 @@ export function estimateThreadBytes(thread: Pick<ThreadState, 'events'>): number
  * visible, pending, or explicitly background-loaded chats (and their open side chats)
  * fill in the background; leaving a chat pauses its fill without dropping what arrived.
  */
-export function activeFillChatIds(state: Pick<WorkspaceState, 'openChatId' | 'pendingChatId' | 'viewedChatIds' | 'backgroundThreads' | 'sideChats'>): Set<string> {
+export function activeFillChatIds(state: Pick<WorkspaceState, 'openChatId' | 'pendingChatId' | 'viewedChatIds' | 'retainedChatIds' | 'backgroundThreads' | 'sideChats'>): Set<string> {
   const active = new Set<string>()
   const addWithSide = (chatId: string | null) => {
     if (chatId === null) return
@@ -80,6 +108,7 @@ export function activeFillChatIds(state: Pick<WorkspaceState, 'openChatId' | 'pe
   addWithSide(state.openChatId)
   addWithSide(state.pendingChatId)
   for (const id of state.viewedChatIds) addWithSide(id)
+  for (const id of state.retainedChatIds) active.add(id)
   for (const id of state.backgroundThreads) addWithSide(id)
   return active
 }
@@ -149,10 +178,11 @@ export function recordThreadAccess(
 export function evictDormantThreads(
   state: WorkspaceState,
   touched: readonly (string | null | undefined)[] = [],
-  limits: { maxCount?: number; maxBytes?: number } = {},
+  limits: DormantThreadLimits = {},
 ): WorkspaceState {
-  const maxCount = limits.maxCount ?? MAX_DORMANT_THREADS
-  const maxBytes = limits.maxBytes ?? MAX_DORMANT_BYTES
+  const maxCount = limits.maxCount ?? defaultDormantLimits.maxCount
+  const maxBytes = limits.maxBytes ?? defaultDormantLimits.maxBytes
+  const maxSingleBytes = limits.maxSingleBytes ?? (limits.maxBytes !== undefined ? Math.max(limits.maxBytes, defaultDormantLimits.maxSingleBytes) : defaultDormantLimits.maxSingleBytes)
   recordThreadAccess(state.threads, state.threads, touched)
   const order = orderOfThreads(state.threads)
   if (order.length <= 1) return state
@@ -163,13 +193,19 @@ export function evictDormantThreads(
   const drop = new Set<string>()
 
   // Walk newest-first so the most recently visited dormant threads stay warm.
+  // The single most-recently-left dormant thread gets the higher single-thread ceiling so
+  // switching away from a large active project thread does not immediately discard it.
   for (let index = order.length - 1; index >= 0; index -= 1) {
     const chatId = order[index]!
     if (pinned.has(chatId)) continue
     const thread = state.threads[chatId]
     if (thread === undefined) continue
     const bytes = estimateThreadBytes(thread)
-    if (keptDormant < maxCount && keptBytes + bytes <= maxBytes) {
+    const fits = keptDormant < maxCount && (
+      keptBytes + bytes <= maxBytes ||
+      (keptDormant === 0 && bytes <= maxSingleBytes)
+    )
+    if (fits) {
       keptDormant += 1
       keptBytes += bytes
     } else {
@@ -242,22 +278,48 @@ export function bindWorkspaceConnection(
   store: WorkspaceStore,
   connection: Pick<WorkspaceConnection, 'forget' | 'setActiveFills'>,
 ): () => void {
-  let heldIds = new Set(Object.keys(store.get().threads))
-  let activeFills = activeFillChatIds(store.get())
+  const initial = store.get()
+  let prevThreads = initial.threads
+  let prevOpen = initial.openChatId
+  let prevPending = initial.pendingChatId
+  let prevViewed = initial.viewedChatIds
+  let prevRetained = initial.retainedChatIds
+  let prevBackground = initial.backgroundThreads
+  let prevSide = initial.sideChats
+  let heldIds = new Set(Object.keys(initial.threads))
+  let activeFills = activeFillChatIds(initial)
   connection.setActiveFills(activeFills)
 
   const sync = () => {
     const state = store.get()
-    const nextIds = new Set(Object.keys(state.threads))
-    for (const id of heldIds) {
-      if (!nextIds.has(id)) connection.forget(id)
+    if (state.threads !== prevThreads) {
+      prevThreads = state.threads
+      const nextIds = new Set(Object.keys(state.threads))
+      for (const id of heldIds) {
+        if (!nextIds.has(id)) connection.forget(id)
+      }
+      heldIds = nextIds
     }
-    heldIds = nextIds
 
-    const nextFills = activeFillChatIds(state)
-    if (!sameStringSet(activeFills, nextFills)) {
-      activeFills = nextFills
-      connection.setActiveFills(nextFills)
+    if (
+      state.openChatId !== prevOpen ||
+      state.pendingChatId !== prevPending ||
+      state.viewedChatIds !== prevViewed ||
+      state.retainedChatIds !== prevRetained ||
+      state.backgroundThreads !== prevBackground ||
+      state.sideChats !== prevSide
+    ) {
+      prevOpen = state.openChatId
+      prevPending = state.pendingChatId
+      prevViewed = state.viewedChatIds
+      prevRetained = state.retainedChatIds
+      prevBackground = state.backgroundThreads
+      prevSide = state.sideChats
+      const nextFills = activeFillChatIds(state)
+      if (!sameStringSet(activeFills, nextFills)) {
+        activeFills = nextFills
+        connection.setActiveFills(nextFills)
+      }
     }
   }
 
@@ -265,5 +327,71 @@ export function bindWorkspaceConnection(
   return () => {
     unsubscribe()
     connection.setActiveFills(null)
+  }
+}
+
+export interface ChatRetainer {
+  /** Ref-counts `chatIds` as retained and drops any pending push handoff; returns an idempotent release function. */
+  retain: (chatIds: readonly string[]) => () => void
+  /** Holds `chatIds` across a stack push or pop until the next `retain`, cancel call, or `clearHandoff`. */
+  prepareHandoff: (chatIds: readonly string[]) => () => void
+  /** Drops any pending handoff without emitting; returns true when a handoff was cleared. */
+  clearHandoff: () => boolean
+  /** Deduplicated union of currently retained and handoff chat ids. */
+  ids: () => string[]
+}
+
+/**
+ * Ref-counted tracker for `retainedChatIds` across stacked screens whose focus and blur
+ * cleanups can arrive in either order (for example nested subagent routes on the phone).
+ */
+export function createChatRetainer(onChange: (ids: readonly string[]) => void): ChatRetainer {
+  const counts = new Map<string, number>()
+  let handoff: readonly string[] = []
+  let handoffToken = 0
+
+  const normalize = (chatIds: readonly string[]) => [...new Set(chatIds.filter((id) => id !== ''))]
+  const ids = () => {
+    const merged = new Set<string>(counts.keys())
+    for (const id of handoff) merged.add(id)
+    return [...merged]
+  }
+
+  return {
+    retain(chatIds) {
+      const unique = normalize(chatIds)
+      for (const id of unique) counts.set(id, (counts.get(id) ?? 0) + 1)
+      handoff = []
+      handoffToken += 1
+      onChange(ids())
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        for (const id of unique) {
+          const next = (counts.get(id) ?? 0) - 1
+          if (next <= 0) counts.delete(id)
+          else counts.set(id, next)
+        }
+        onChange(ids())
+      }
+    },
+    prepareHandoff(chatIds) {
+      const token = ++handoffToken
+      handoff = normalize(chatIds)
+      onChange(ids())
+      return () => {
+        if (handoffToken !== token || handoff.length === 0) return
+        handoff = []
+        onChange(ids())
+      }
+    },
+    clearHandoff() {
+      if (handoff.length === 0) return false
+      handoff = []
+      handoffToken += 1
+      return true
+    },
+    ids,
   }
 }

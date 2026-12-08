@@ -19,7 +19,7 @@ import { BARE_ROWS, HEADED_ROWS, TopBarSlotContext, type TopBarSlot } from '../T
 import { IconButton } from '../ui/IconButton'
 import { EmptyState } from '../ui/EmptyState'
 import { DiffReviewContext } from '../session/diffReview'
-import { SESSION_SCOPE } from '../session/DiffPanel'
+import { SESSION_SCOPE } from '../session/diffScope'
 import { DraftStage } from './DraftStage'
 import { chatRoster } from '../../chatRoster'
 import { chatHasRepo } from '../../sessionRepo'
