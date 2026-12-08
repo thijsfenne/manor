@@ -171,7 +171,7 @@ async function withClientForPrefix<T>(selectedPrefix: string, run: (client: Imap
   const portEnv = `${selectedPrefix}_IMAP_PORT`
   const userEnv = `${selectedPrefix}_IMAP_USER`
   const passwordEnv = `${selectedPrefix}_IMAP_PASSWORD`
-  const { ImapFlow } = await import('imapflow')
+  const { ImapFlow } = await import('./imapFlow.js')
   const client = new ImapFlow({
     host: process.env[hostEnv] ?? 'imap.gmail.com',
     port: Number(process.env[portEnv] ?? '993'),

@@ -427,7 +427,7 @@ export function mailImapSourceFromEnv(env: NodeJS.ProcessEnv = process.env, pref
   return new MailImapSource({
     account: user,
     createClient: async () => {
-      const { ImapFlow } = await import('imapflow')
+      const { ImapFlow } = await import('./mcp/imapFlow.js')
       const client = new ImapFlow({
         host: env[hostKey]?.trim() || 'imap.gmail.com',
         port: Number(env[portKey]?.trim() || '993'),

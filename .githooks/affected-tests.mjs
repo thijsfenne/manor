@@ -28,6 +28,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/agentConfig.test.ts', watches: ['.claude/agents/reviewer.md', '.codex/agents/reviewer.toml', '.claude/settings.json', '.codex/hooks.json'] },
   { test: 'apps/server/test/antigravityDriver.test.ts', watches: ['apps/server/test/fixtures/fakeAgy.mjs'] },
   { test: 'apps/server/test/backupSqlite.test.ts', watches: ['apps/server/sqlite/migrations/', 'apps/server/src/backupSqlite.ts'] },
+  { test: 'apps/server/test/bundleLazyImports.test.ts', watches: ['apps/server/src/', 'apps/server/scripts/build-bundle.mjs'] },
   { test: 'apps/server/test/childEnvRatchet.test.ts', watches: ['apps/server/src/'] },
   { test: 'apps/server/test/claudeDriver.test.ts', watches: ['apps/server/fixtures/'] },
   { test: 'apps/server/test/connectCardProxy.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts'] },
