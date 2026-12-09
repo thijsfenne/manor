@@ -18,8 +18,10 @@ const DEBOUNCE_MS = 60_000
 const REFRESH_MS = 15 * 60_000
 /** Failures in a row before the last good reading stops being shown. */
 const FAILURE_LIMIT = 3
-/** Reading these starts their whole program, so only a turn on them or the user asks. */
+/** Reading these starts their whole program, so only once at the first connect, during and after a turn on them, or when the user asks. */
 const ON_REQUEST: readonly UsageProvider[] = ['antigravity']
+/** While a turn spends, its provider is read again this often. */
+const LIVE_MS = 2 * 60_000
 /** An explicit refresh skips the debounce, but not a reading this recent. */
 const REFRESH_FLOOR_MS = 10_000
 
@@ -58,6 +60,8 @@ export class ProviderUsageService {
   private readonly capable: UsageProvider[]
   private timer?: NodeJS.Timeout
   private clients = 0
+  /** The first client since the start has had every provider read once. */
+  private seeded = false
 
   constructor(options: ProviderUsageOptions) {
     this.options = {
@@ -111,7 +115,12 @@ export class ProviderUsageService {
   setClientCount(count: number): void {
     const had = this.clients
     this.clients = count
-    if (count > 0 && had === 0) this.refreshAll()
+    if (count > 0 && had === 0) {
+      // Once after a start the on-request providers are read too, or their rings would
+      // stay away until their next turn ends.
+      this.refreshAll(!this.seeded)
+      this.seeded = true
+    }
   }
 
   /** The account behind this provider changed: ask now, whatever was asked a moment ago. */
@@ -125,6 +134,17 @@ export class ProviderUsageService {
    * rather than only for success.
    */
   noteTurnEnded(provider: UsageProvider): void {
+    this.probe(provider)
+  }
+
+  /**
+   * A running turn spent part of a limit. Read at most every `LIVE_MS`, so a long
+   * turn shows where the account stands before it ends.
+   */
+  noteSpending(provider: UsageProvider): void {
+    const state = this.states.get(provider)
+    if (state === undefined || state.probing) return
+    if (state.lastProbeAt !== undefined && this.options.now() - state.lastProbeAt < LIVE_MS) return
     this.probe(provider)
   }
 
@@ -164,8 +184,8 @@ export class ProviderUsageService {
     if (!asked) this.options.broadcast(this.message())
   }
 
-  private refreshAll(): void {
-    for (const provider of this.capable) if (!ON_REQUEST.includes(provider)) this.probe(provider)
+  private refreshAll(everyone = false): void {
+    for (const provider of this.capable) if (everyone || !ON_REQUEST.includes(provider)) this.probe(provider)
   }
 
   private probe(provider: UsageProvider, force = false): void {

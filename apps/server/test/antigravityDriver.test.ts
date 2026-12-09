@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AgentConfig, AttachedMcpServer, AntigravityModel, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { ANTIGRAVITY_ATTENDED_ONLY, ANTIGRAVITY_NO_REVIEW, buildAntigravityArgs, createAntigravityDriver, antigravityMcpServers, type AntigravityDriverOptions } from '../src/drivers/antigravityDriver.js'
+import { ANTIGRAVITY_ATTENDED_ONLY, ANTIGRAVITY_NO_REVIEW, ANTIGRAVITY_PROGRESS_RULE, buildAntigravityArgs, createAntigravityDriver, antigravityMcpServers, type AntigravityDriverOptions } from '../src/drivers/antigravityDriver.js'
 import { failedReply, failureOf, limitResetsAt, mayBeFailedReply, modelsFromSession, thinkingChoice, turnUsage, usageFromOutput } from '../src/drivers/antigravityProtocol.js'
 import { isResumeFailure } from '../src/drivers/resumeFailure.js'
 import { awaitSessionCompact } from '../src/drivers/sessionCompact.js'
@@ -75,7 +75,7 @@ describe('an Antigravity turn', () => {
   it('presents itself honestly and passes the persona through the supported system prompt', async () => {
     await play(turn('hi'))
     expect(sentTo('initialize')[0]).toMatchObject({ clientInfo: { name: 'manor' }, clientCapabilities: { terminal: false } })
-    expect(sentTo('session/new')[0]._meta).toEqual({ antigravity: { systemPrompt: { append: 'You are Sage.' } } })
+    expect(sentTo('session/new')[0]._meta).toEqual({ antigravity: { systemPrompt: { append: `You are Sage.\n\n${ANTIGRAVITY_PROGRESS_RULE}` } } })
     expect(sentTo('session/prompt')[0].prompt[0].text).not.toContain('You are Sage.')
     expect(sentTo('authenticate')).toEqual([])
     expect(said()[0]!['env']).not.toContain('SSH_CONNECTION')
@@ -88,6 +88,7 @@ describe('an Antigravity turn', () => {
     const first = await drain(antigravity.startTurn(input).events)
     expect(sentTo('session/new')[0]._meta).toBeUndefined()
     expect(sentTo('session/prompt')[0].prompt[0].text).toMatch(/^You are Sage\./)
+    expect(sentTo('session/prompt')[0].prompt[0].text).toContain(ANTIGRAVITY_PROGRESS_RULE)
     const sessionId = (result(first) as { sessionId: string }).sessionId
     const next = { ...input, sessionId, isFullCatchUp: false }
     await drain(antigravity.startTurn(next).events)
@@ -272,6 +273,61 @@ describe('a message during an Antigravity turn', () => {
 })
 
 describe('compacting an Antigravity conversation', () => {
+  it('compacts a history that fills up during a turn, and the turn carries on', async () => {
+    let spends = 0
+    const antigravity = driver({ onSpend: () => { spends += 1 } })
+    const input = turn('FAKE full', { volatileBlocks: [{ key: 'notes', text: 'Free today.' }] })
+    const events = await drain(antigravity.startTurn(input).events)
+    const shown = events.flatMap((event) => event.type === 'context' ? [`context ${event.contextTokens}`]
+      : event.type === 'compaction' ? [`compaction ${event.phase} ${event.contextTokens ?? ''}`.trim()]
+        : event.type === 'message' ? [`message ${event.text}`] : [])
+    expect(shown).toEqual(['context 310000', 'compaction start', 'context 120000', 'compaction end 120000', 'message Carried on.', 'context 121000'])
+    expect(sentTo('session/prompt')[1]).toMatchObject({ prompt: [{ type: 'text', text: '/compact' }] })
+    expect(result(events)).toMatchObject({ text: 'Carried on.', compacted: true, contextTokens: 121000 })
+    expect(spends).toBe(3)
+
+    // The compacted history may have lost Manor's context, so the next turn sends it again.
+    const sessionId = (result(events) as { sessionId: string }).sessionId
+    await drain(antigravity.startTurn({ ...input, catchUp: turn('hi').catchUp, sessionId, isFullCatchUp: false }).events)
+    expect(sentTo('session/prompt')[2].prompt[0].text).toContain('Free today.')
+  })
+
+  const phases = (events: RuntimeEvent[]) => events.flatMap((event) => event.type === 'compaction' ? [`${event.phase} ${event.contextTokens ?? ''}`.trim()] : [])
+
+  it('asks at most twice in one turn when the history keeps filling up', async () => {
+    account({ fullCompact: 'refills' })
+    const events = await play(turn('FAKE full'))
+    expect(phases(events)).toEqual(['start', 'end 250000', 'start', 'end 250000'])
+    expect(sentTo('session/prompt').filter(({ prompt }) => prompt[0].text === '/compact')).toHaveLength(2)
+    expect(result(events)).toMatchObject({ compacted: true })
+  })
+
+  it('does not call it compacted when the reply ends without a smaller history', async () => {
+    account({ fullCompact: 'unshrunk' })
+    const events = await play(turn('FAKE full'))
+    expect(phases(events)).toEqual(['start', 'failed'])
+    expect(result(events)).not.toHaveProperty('compacted')
+  })
+
+  it('sends Manor\'s context again after a compacted turn that was stopped', async () => {
+    account({ fullCompact: 'hangs' })
+    const antigravity = driver()
+    const input = turn('FAKE full', { volatileBlocks: [{ key: 'notes', text: 'Free today.' }] })
+    const sessionId = (result(await play(turn('hi'), {})) as { sessionId: string }).sessionId
+    const resumed = { ...input, sessionId, isFullCatchUp: false }
+    // A first turn on the session delivers the context, so a plain next one would leave it out.
+    await drain(antigravity.startTurn({ ...resumed, catchUp: turn('hi').catchUp }).events)
+    const handle = antigravity.startTurn(resumed)
+    const seen: RuntimeEvent[] = []
+    for await (const event of handle.events) {
+      seen.push(event)
+      if (event.type === 'compaction' && event.phase === 'end') handle.stop()
+    }
+    expect(phases(seen)).toEqual(['start', 'end 120000'])
+    await drain(antigravity.startTurn({ ...resumed, catchUp: turn('hi').catchUp }).events)
+    expect(sentTo('session/prompt').at(-1).prompt[0].text).toContain('Free today.')
+  })
+
   it('asks the program, in the same conversation, and sends Manor\'s context again after it', async () => {
     const antigravity = driver()
     const input = turn('hi', { volatileBlocks: [{ key: 'notes', text: 'Free today.' }] })
@@ -473,6 +529,13 @@ describe('the Google account', () => {
     account({ signedIn: false })
     expect(await driver().readProviderUsage!()).toBeNull()
     expect(usageFromOutput('not json', 1)).toMatchObject({ status: 'unavailable' })
+  })
+
+  it('keeps showing limits when the account check does not answer', async () => {
+    account({ broken: true, usage: [{ buckets: [{ id: 'a', window: '5h', remaining_fraction: 0.5 }] }] })
+    const antigravity = driver()
+    expect(await antigravity.describeAccount!()).toEqual({ signedIn: null })
+    expect(await antigravity.readProviderUsage!()).toMatchObject({ status: 'ok', windows: [{ usedPercent: 50 }] })
   })
 
   it('asks nothing more of it right after a turn proved it', async () => {

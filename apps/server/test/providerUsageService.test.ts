@@ -92,7 +92,7 @@ describe('ProviderUsageService', () => {
     expect(state.calls).toBe(1)
   })
 
-  it('starts Antigravity only after a turn on it or when the user asks', async () => {
+  it('starts Antigravity once when the app first opens, then only after a turn on it or when the user asks', async () => {
     const antigravity = stubDriver([async () => ok('antigravity', 10, 100)])
     const codex = stubDriver([async () => ok('codex', 10, 100)])
     let now = 100
@@ -110,16 +110,40 @@ describe('ProviderUsageService', () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     }
     expect(codex.state.calls).toBeGreaterThan(1)
-    expect(antigravity.state.calls).toBe(0)
+    expect(antigravity.state.calls).toBe(1)
+    // A window that closes and opens again is no new start of the app.
+    service.setClientCount(0)
+    service.setClientCount(1)
+    await settle()
+    expect(antigravity.state.calls).toBe(1)
     service.stop()
 
     service.noteTurnEnded('antigravity')
     await settle()
-    expect(antigravity.state.calls).toBe(1)
+    expect(antigravity.state.calls).toBe(2)
     now += 60_000
     service.refreshNow()
     await settle()
+    expect(antigravity.state.calls).toBe(3)
+  })
+
+  it('reads a provider again while its turn spends, at most every two minutes', async () => {
+    const antigravity = stubDriver([async () => ok('antigravity', 10, 100), async () => ok('antigravity', 20, 100)])
+    let now = 100
+    const service = new ProviderUsageService({ drivers: { antigravity: antigravity.driver }, broadcast: () => undefined, now: () => now })
+    service.noteSpending('antigravity')
+    service.noteSpending('antigravity')
+    await settle()
+    expect(antigravity.state.calls).toBe(1)
+    now += 60_000
+    service.noteSpending('antigravity')
+    await settle()
+    expect(antigravity.state.calls).toBe(1)
+    now += 61_000
+    service.noteSpending('antigravity')
+    await settle()
     expect(antigravity.state.calls).toBe(2)
+    expect(service.message().perProvider).toEqual([ok('antigravity', 20, 100)])
   })
 
   it('debounces every terminal turn down to one probe per window', async () => {

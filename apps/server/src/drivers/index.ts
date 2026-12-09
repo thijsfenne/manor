@@ -27,6 +27,8 @@ export interface DriverResolverOptions {
   antigravityModels?: AntigravityDriverOptions['models']
   /** An Antigravity turn ran into the account's standing, or past it. */
   onAntigravityAccount?: () => void
+  /** An Antigravity reply was spent on the account, mid-turn too. */
+  onAntigravitySpend?: () => void
 }
 
 export interface DriverSet {
@@ -82,6 +84,7 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
     agents: options.agents, idleGate: options.idleGate,
     models: options.antigravityModels ?? { read: () => [], write: () => undefined },
     ...(options.onAntigravityAccount === undefined ? {} : { onAccountChange: options.onAntigravityAccount }),
+    ...(options.onAntigravitySpend === undefined ? {} : { onSpend: options.onAntigravitySpend }),
   })
 
   return {

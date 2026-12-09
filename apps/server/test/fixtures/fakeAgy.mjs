@@ -71,6 +71,8 @@ const needAccount = () => {
 let cancel
 /** Ends the prompt that waits on a slow command, when one does. */
 let endSlow
+/** Ends the prompt whose history filled up, once Manor asks to compact it. */
+let endFull
 const prompt = async ({ sessionId, prompt: blocks }) => {
   const text = blocks.filter((block) => block.type === 'text').map((block) => block.text).join('')
   const has = (word) => text.slice(text.lastIndexOf('FAKE')).includes(word)
@@ -101,6 +103,33 @@ const prompt = async ({ sessionId, prompt: blocks }) => {
   if (has('FAKE slow')) {
     tool({ toolCallId: 'slow', title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make' }, status: 'in_progress' })
     return new Promise((resolve) => { endSlow = resolve })
+  }
+  if (has('FAKE full')) {
+    tool({ toolCallId: 'long', title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make' }, status: 'in_progress' })
+    update(sessionId, { sessionUpdate: 'usage_update', used: 310000, size: 1048576 })
+    return new Promise((resolve) => { endFull = resolve })
+  }
+  if (text === '/compact' && endFull !== undefined) {
+    endFull({ stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } })
+    // Ended by a steer before it compacted.
+    if (state.fullCompact === 'unshrunk') return { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } }
+    if (state.fullCompact === 'refills') {
+      // Each compaction is undone by the next read.
+      update(sessionId, { sessionUpdate: 'usage_update', used: 250000, size: 1048576 })
+      update(sessionId, { sessionUpdate: 'usage_update', used: 320000, size: 1048576 })
+      return { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } }
+    }
+    if (state.fullCompact === 'hangs') {
+      update(sessionId, { sessionUpdate: 'usage_update', used: 120000, size: 1048576 })
+      await new Promise((resolve) => { cancel = resolve })
+      return { stopReason: 'cancelled' }
+    }
+    endFull = undefined
+    update(sessionId, { sessionUpdate: 'usage_update', used: 120000, size: 1048576 })
+    after({ toolCallId: 'long', status: 'completed' })
+    say(sessionId, 'Carried on.')
+    update(sessionId, { sessionUpdate: 'usage_update', used: 121000, size: 1048576 })
+    return { stopReason: 'end_turn', usage: { inputTokens: 120, outputTokens: 3 } }
   }
   if (text === '/compact') {
     update(sessionId, { sessionUpdate: 'usage_update', used: 53842, size: 200000 })
@@ -222,6 +251,7 @@ const methods = {
   },
   'session/new': async () => {
     needAccount()
+    if (state.broken === true) throw error(-32603, 'Internal error')
     if (state.delayMs !== undefined) await new Promise((resolve) => { setTimeout(resolve, state.delayMs) })
     const sessionId = `session-${Math.random().toString(36).slice(2)}`
     save({ sessions: [...(read().sessions ?? []), sessionId] })

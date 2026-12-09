@@ -917,6 +917,7 @@ async function main(): Promise<void> {
     agents,
     ...(antigravityModels === undefined ? {} : { antigravityModels }),
     onAntigravityAccount: () => { void providerConnections.refresh('antigravity') },
+    onAntigravitySpend: () => usage.noteSpending('antigravity'),
     forceMock,
     idleGate,
     // Assigned below before any turn can start a live session.

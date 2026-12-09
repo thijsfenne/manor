@@ -60,11 +60,20 @@ export interface AntigravityDriverOptions extends AntigravityRuntimeOptions {
   /** Time the agent gets to take an addition to a running turn. */
   steeringTimeoutMs?: number
   idleGate?: TurnIdleGate
+  /** A reply was spent on the account: its limits moved. */
+  onSpend?: () => void
 }
 
 const STOP_GRACE_MS = 1_000
 const STEERING_TIMEOUT_MS = 10_000
 const TITLE_MAX = 200
+/**
+ * Gemini says what it is doing in its thinking, so between steps the user saw only tool
+ * rows. Asked for it, it writes one sentence of reply text before each step instead.
+ */
+export const ANTIGRAVITY_PROGRESS_RULE = 'While you work, before each new step or group of tool calls, write one short sentence to the user in your reply text, not in your thinking: what you found and what you do next. Keep it to one sentence, then call the tools.'
+/** Compactions one turn may ask for, so a history that does not shrink cannot loop. */
+const TURN_COMPACTIONS_MAX = 2
 
 /** Antigravity answers people. Google's terms leave other uses unclear or rule them out, so Manor starts none. */
 export const ANTIGRAVITY_ATTENDED_ONLY = 'Antigravity in Manor only answers while you are in the conversation. Pick another provider for this.'
@@ -175,6 +184,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const redact = (message: string) => redactGrantedEnvValues(message, sourceEnv, grantedKeys)
     const workDir = path.join(input.cwd, `antigravity-${input.agent.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`)
     const acts = mayAct(input)
+    const character = `${input.agent.character}\n\n${ANTIGRAVITY_PROGRESS_RULE}`
     const writeModels = runtime.modelWriter()
     const noteSuccess = runtime.successNoter()
 
@@ -331,8 +341,58 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
           contextTokens = used
           if (typeof size === 'number' && size > 0) contextWindow = size
           push({ type: 'context', contextTokens, ...contextScale() })
+          options.onSpend?.()
+          compactIfFull(used)
         }
       }
+    }
+
+    /**
+     * The runtime compacts only when asked, so Manor sends its `/compact` into the running
+     * turn once a reply passes the threshold, as Claude's own CLI does. Taken like any
+     * added prompt, it compacts and the agent carries on with the turn's work.
+     */
+    let compactions = 0
+    /** A `/compact` was sent and no reading has shown the history shrink yet. */
+    let compacting = false
+    let compacted = false
+    const compactIfFull = (used: number) => {
+      if (compacting) {
+        // Only a history that shrank below the threshold proves the compaction.
+        if (used < ANTIGRAVITY_COMPACT_TOKENS) {
+          compacting = false
+          compacted = true
+          // Here, not at the end of the turn: a Stop or failure later must not keep it.
+          context?.invalidate()
+          push({ type: 'compaction', phase: 'end', contextTokens: used })
+        }
+        return
+      }
+      if (command !== undefined || !prompting || closed || stopped || settled || connection === undefined) return
+      if (compactions >= TURN_COMPACTIONS_MAX || used < ANTIGRAVITY_COMPACT_TOKENS) return
+      if (contextWindow === undefined || contextWindow <= ANTIGRAVITY_COMPACT_TOKENS) return
+      compactions += 1
+      const round = compactions
+      compacting = true
+      push({ type: 'compaction', phase: 'start' })
+      // A reply that ends without a smaller reading did not compact, for instance when a
+      // steer ended it. A later compaction may have started meanwhile; only its own ends here.
+      const unproven = () => {
+        if (!compacting || compactions !== round) return
+        compacting = false
+        push({ type: 'compaction', phase: 'failed' })
+      }
+      const addition = prompt(connection, [{ type: 'text', text: ANTIGRAVITY_COMPACT_COMMAND }]).then((reply) => {
+        unproven()
+        return reply
+      }, (error: unknown) => {
+        unproven()
+        // Refused, it leaves the turn as it was.
+        if (error instanceof AcpError) return undefined
+        throw error
+      })
+      addition.catch(() => undefined)
+      additions.push(addition)
     }
     /** What the runtime reported spent, per prompt. */
     const spent: unknown[] = []
@@ -381,13 +441,13 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       const params: JsonRecord = {
         cwd: workDir,
         mcpServers,
-        ...(appends ? { _meta: { antigravity: { systemPrompt: { append: input.agent.character } } } } : {}),
+        ...(appends ? { _meta: { antigravity: { systemPrompt: { append: character } } } } : {}),
       }
       if (input.sessionId === undefined) {
         const session = await acp.request('session/new', params)
         if (typeof session['sessionId'] !== 'string') throw new Error('Antigravity did not start a conversation')
         sessionId = session['sessionId']
-        if (!appends) firstWords = `${input.agent.character}\n\n`
+        if (!appends) firstWords = `${character}\n\n`
         return session
       }
       const method = offers(record(capabilities['sessionCapabilities'])['resume']) ? 'session/resume'
@@ -457,6 +517,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         ...contextScale(),
         ...(model === undefined ? {} : { reportedModel: `${ANTIGRAVITY_MODEL_PREFIX}${model}` }),
         ...(sessionId === undefined ? {} : { sessionId }),
+        ...(compacted ? { compacted: true as const } : {}),
       })
       finish()
     }

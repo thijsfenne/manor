@@ -26,7 +26,8 @@ const USAGE_MIN_VERSION = '1.5.22'
 const INSTALL_BYTES = 1.25 * 1024 ** 3
 /** Every start of the program is heavy, so an answer about the account is kept this long. */
 const ACCOUNT_FRESH_MS = 10 * 60_000
-const USAGE_FRESH_MS = 5 * 60_000
+/** Callers that ask at once share one reading; the usage service paces the rest. */
+const USAGE_FRESH_MS = 30_000
 /** Without a moment the limit ends, its notice clears by itself after this long. */
 const LIMIT_NOTICE_MS = 15 * 60_000
 const VERSION_TIMEOUT_MS = 20_000
@@ -307,11 +308,13 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
       }
     },
 
-    /** Null without a signed-in account, so a Mac that does not use Antigravity shows no limits for it. */
+    /** Null when signed out or not installed, so a Mac that does not use Antigravity shows no limits for it. */
     async readUsage(): Promise<ProviderUsage | null> {
       const made = generation
       const found = await installedVersion()
-      if (found === null || (await readAccount()).signedIn !== true) return null
+      // Only a known sign-out hides the limits. An account check that did not answer
+      // leaves the last good reading on screen instead of taking the rings away.
+      if (found === null || (await readAccount()).signedIn === false) return null
       if (usage !== undefined && Date.now() - usage.at < USAGE_FRESH_MS) return usage.value
       const output = compareVersions(found, USAGE_MIN_VERSION) < 0 ? null : await runUsage(command(), await idleDir())
       // Someone signed out or in meanwhile: these are the other account's limits.
