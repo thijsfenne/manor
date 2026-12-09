@@ -75,6 +75,7 @@ import { useDismiss } from './ui/useDismiss'
 import { usePopupPlacement, type PopupPlacement } from './ui/usePopupPlacement'
 import { BrowserMenu, nextZoom } from './BrowserMenu'
 import { BrowserFindBar } from './BrowserFindBar'
+import { useFindSurface } from './findShortcut'
 import { BrowserBookmarksMenu } from './BrowserBookmarksMenu'
 import { BrowserPasswordOffer, BrowserPasswordsMenu, BrowserSavedPasswords } from './BrowserPasswords'
 import { answerImportHint, BrowserImportCard, BrowserImportHint, importHintAnswered, importProfileLabel } from './BrowserImport'
@@ -195,8 +196,9 @@ export function BrowserPanel({
   stageControl,
   stageLeadingControl,
 }: BrowserPanelProps) {
-  const panelRef = useRef<HTMLElement>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
   const frameRef = useRef<HTMLDivElement>(null)
+  const findLayerRef = useRef<HTMLElement | null>(null)
   const addressRef = useRef<HTMLInputElement>(null)
   // Set by New tab with the tabs that already existed; the first address field that mounts
   // for a tab outside that list is the new tab's and takes focus. Switching to an older
@@ -297,10 +299,11 @@ export function BrowserPanel({
   const claimsKeys = shown && pageVisible
   useEffect(() => {
     if (!claimsKeys || !bridge?.setShortcutFocus) return
-    const focus = (event: Event) => bridge.setShortcutFocus?.(panelRef.current?.contains(event.target as Node) === true)
+    const inside = (node: Node | null) => [panelRef.current, findLayerRef.current].some((area) => area?.contains(node) === true)
+    const focus = (event: Event) => bridge.setShortcutFocus?.(inside(event.target as Node))
     let pointerStartedInside = false
     const pointerDown = (event: Event) => {
-      pointerStartedInside = panelRef.current?.contains(event.target as Node) === true
+      pointerStartedInside = inside(event.target as Node)
       focus(event)
     }
     const pointerUp = (event: Event) => {
@@ -308,7 +311,7 @@ export function BrowserPanel({
       pointerStartedInside = false
     }
     const pointerCancel = () => { pointerStartedInside = false }
-    const restore = () => bridge.setShortcutFocus?.(panelRef.current?.contains(document.activeElement) === true)
+    const restore = () => bridge.setShortcutFocus?.(inside(document.activeElement))
     document.addEventListener('pointerdown', pointerDown, true)
     document.addEventListener('pointerup', pointerUp, true)
     document.addEventListener('pointercancel', pointerCancel, true)
@@ -395,6 +398,18 @@ export function BrowserPanel({
   const openFind = findBridge === undefined || active === undefined ? undefined
     : () => setFindBar((current) => ({ tabId: active.id, summon: (current?.summon ?? 0) + 1 }))
   useEffect(() => { setFindBar(null) }, [chatId, active?.id])
+  // ⌘F with focus in the panel's own controls; the shell routes it here from the page.
+  const findSurface = useFindSurface(claimsKeys ? (openFind ?? null) : null)
+  const panelSurface = useCallback((element: HTMLElement | null) => {
+    panelRef.current = element
+    findSurface(element)
+  }, [findSurface])
+  // The bar floats outside the panel's box, and counts as the panel for keys and ⌘F.
+  const layerSurface = useFindSurface(claimsKeys ? (openFind ?? null) : null)
+  const findLayer = useCallback((element: HTMLElement | null) => {
+    findLayerRef.current = element
+    layerSurface(element)
+  }, [layerSurface])
 
   const zoom = active?.settings?.zoomFactor ?? 1
   const setZoom = (zoomFactor: number) => {
@@ -585,7 +600,7 @@ export function BrowserPanel({
 
   return (
     <aside
-      ref={panelRef}
+      ref={panelSurface}
       data-browser-panel=""
       style={stage ? undefined : { '--browser-width': `${width}px` } as CSSProperties}
       data-open={overlay ? revealed : undefined}
@@ -808,12 +823,6 @@ export function BrowserPanel({
             onAnswer={(choice) => answerPasswordOffer(active.id, choice)} />
         )}
 
-        {findBridge === undefined || findBar === null || findBar.tabId !== active?.id ? null : (
-          <BrowserFindBar key={`find:${chatId}:${active.id}`} bridge={findBridge} chatId={chatId}
-            page={active.signIn === undefined ? `page ${active.url}` : `sign-in ${active.signIn.url}`}
-            loading={active.signIn === undefined ? active.loading : active.signIn.loading === true}
-            summon={findBar.summon} onClose={() => setFindBar(null)} />
-        )}
 
         {deviceMode && active?.settings?.viewport ? (
           <BrowserDeviceToolbar key={`${chatId}:${active.id}`} viewport={active.settings.viewport}
@@ -862,7 +871,54 @@ export function BrowserPanel({
           </p>}
         </div>
       )}
+      {findBridge === undefined || findBar === null || findBar.tabId !== active?.id || !shown || !revealed || !pageVisible ? null : (
+        <OverPage frame={frameRef} layer={findLayer}>
+          <BrowserFindBar key={`find:${chatId}:${active.id}`} bridge={findBridge} chatId={chatId}
+            page={active.signIn === undefined ? `page ${active.url}` : `sign-in ${active.signIn.url}`}
+            loading={active.signIn === undefined ? active.loading : active.signIn.loading === true}
+            summon={findBar.summon} onClose={() => setFindBar(null)} />
+        </OverPage>
+      )}
     </aside>
+  )
+}
+
+/**
+ * Floats `children` over the page's top right, as the find bar floats over a chat. The
+ * page is a guest the window draws in its own layer above the panel, so this portals
+ * to the body on a layer above that and follows the page's box.
+ */
+function OverPage({ frame, layer, children }: { frame: RefObject<HTMLDivElement>; layer: (element: HTMLElement | null) => void; children: ReactNode }) {
+  const [box, setBox] = useState<{ top: number; left: number; width: number } | null>(null)
+  useLayoutEffect(() => {
+    const element = frame.current
+    if (element === null) return
+    const measure = () => {
+      const rect = element.getBoundingClientRect()
+      setBox((current) => current?.top === rect.top && current.left === rect.left && current.width === rect.width
+        ? current : { top: rect.top, left: rect.left, width: rect.width })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    // A panel sliding or expanding moves the page without resizing it.
+    window.addEventListener('resize', measure)
+    document.addEventListener('transitionend', measure, true)
+    document.addEventListener('animationend', measure, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+      document.removeEventListener('transitionend', measure, true)
+      document.removeEventListener('animationend', measure, true)
+    }
+  }, [frame])
+  if (box === null) return null
+  return createPortal(
+    <div ref={layer} className="pointer-events-none fixed z-[var(--z-browser-find)] flex justify-end"
+      style={{ top: box.top + 12, left: box.left + 16, width: Math.max(box.width - 32, 0) }}>
+      {children}
+    </div>,
+    document.body,
   )
 }
 

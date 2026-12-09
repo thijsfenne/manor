@@ -68,6 +68,8 @@ import type { WorkResultActions } from './WorkResultBody'
 import { SingleRuntimeControl, defaultSingleRuntime } from './SingleRuntimeControl'
 import { LiveTranscript, type TranscriptFind, type TranscriptReveal } from './Transcript'
 import { ThreadFindBar } from './ThreadFindBar'
+import { FIND_BAR_SLOT } from './FindBar'
+import { useFindSurface } from './findShortcut'
 import { NotesActionsContext, type NotesActions } from './NotesLine'
 import { WorkDecisionDock, type SessionReadiness } from './WorkDecisionDock'
 import { RightRail, type RailItem } from './RightRail'
@@ -81,19 +83,6 @@ const NO_IDS: string[] = []
 /** What covers a chat's own transcript and composer while a subagent lies over them. */
 const COVERED = { inert: '' } as const
 
-/** The chat pane the pointer or focus was in last; it takes ⌘F while focus sits on no pane. */
-let lastUsedPane: Element | null = null
-/**
- * The one pane ⌘F finds in: the pane holding focus, else of the focused panes that show,
- * the last used one, else the first. Both halves of a project room count as focused, so
- * the props alone cannot pick one; a pane hidden by full screen has no layout box.
- */
-function findPane(): Element | null {
-  const holding = document.activeElement?.closest('[data-chat-pane]')
-  if (holding != null) return holding
-  const shown = [...document.querySelectorAll('[data-chat-pane][data-focused="true"]')].filter((pane) => pane.getClientRects().length > 0)
-  return lastUsedPane !== null && shown.includes(lastUsedPane) ? lastUsedPane : shown[0] ?? null
-}
 const NO_OVERRIDE: ChatOverride = {}
 
 /**
@@ -299,31 +288,6 @@ export function ChatPane({
   const findRef = useRef<TranscriptFind | null>(null)
   /** The open find bar; `summon` counts ⌘F presses so a repeat refocuses its field. */
   const [find, setFind] = useState<{ summon: number } | null>(null)
-  const paneRef = useRef<HTMLDivElement>(null)
-  // ⌘F finds in the pane on screen, or the focused one of a split. Focus in the Browser
-  // leaves it to the Browser's own find (the desktop shell routes it there first), and an
-  // open dialog or a subagent view over the chat keeps it too.
-  useEffect(() => {
-    const pane = paneRef.current
-    if (phone || (split && !focused) || pane === null) return
-    const used = () => { lastUsedPane = pane }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.shiftKey || event.metaKey === event.ctrlKey || event.key.toLowerCase() !== 'f') return
-      if (findPane() !== pane || pane.querySelector('main[inert]') !== null) return
-      if (document.activeElement?.closest('[data-browser-panel], [role="dialog"]') != null) return
-      event.preventDefault()
-      setFind((current) => ({ summon: (current?.summon ?? 0) + 1 }))
-    }
-    pane.addEventListener('pointerdown', used)
-    pane.addEventListener('focusin', used)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      pane.removeEventListener('pointerdown', used)
-      pane.removeEventListener('focusin', used)
-      window.removeEventListener('keydown', onKey)
-      if (lastUsedPane === pane) lastUsedPane = null
-    }
-  }, [phone, split, focused])
   // The open Session cards the thread shows right now, which the bar leaves out. Null
   // until this chat's transcript has measured, so the bar never flashes rows it will drop.
   const [cardsInView, setCardsInView] = useState<{ chatId: string; keys: ReadonlySet<string> } | null>(null)
@@ -520,6 +484,13 @@ export function ChatPane({
   const level = levels.at(-1)
   const covered = level !== undefined
   const coveredAttrs = covered ? COVERED : undefined
+  // ⌘F finds in this pane while it holds focus, or as the focused pane when focus sits in
+  // no find surface. A split's other pane, a subagent view over the chat and the phone keep
+  // it closed; the Browser and the panels beside the chat take it as their own surfaces.
+  const findSurface = useFindSurface(
+    phone || (split && !focused) || covered ? null : () => setFind((current) => ({ summon: (current?.summon ?? 0) + 1 })),
+    !phone && focused,
+  )
   const sessionTitle = chat.kind === 'pair' ? pairTitle : withSessionTitle(chat).title
   const parentTitle = levels.length > 1 ? subagentTask(levels.at(-2)!.subagent.step) : (dmAgent?.name ?? sessionTitle)
   const footerPadding = phone ? 'px-3 pb-[max(12px,env(safe-area-inset-bottom))]' : split ? 'px-3 pb-3' : 'px-5 pb-3'
@@ -622,7 +593,7 @@ export function ChatPane({
         open={onOpenFile ?? (() => {})}
       >
       <div
-        ref={paneRef}
+        ref={findSurface}
         data-chat-pane=""
         className="grid h-full min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto]"
         onPointerDown={onFocus}
@@ -703,7 +674,7 @@ export function ChatPane({
         ) : null}
 
         {find === null || covered ? null : (
-          <div className="pointer-events-none absolute top-3 right-4 z-[6] flex justify-end [@media(max-width:600px)]:top-[54px]">
+          <div className={`${FIND_BAR_SLOT} [@media(max-width:600px)]:top-[54px]`}>
             <ThreadFindBar
               chatId={chat.id}
               connected={status === 'live'}

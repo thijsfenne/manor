@@ -35,6 +35,9 @@ import { RepoFileOpenMenu } from './RepoFileOpenMenu'
 import { repoTreeEntries, RepoFileTree } from './RepoFileTree'
 import { useCollapsed } from '../chatCollapsed'
 import { ContentTabStrip } from './ContentTabStrip'
+import { DocumentFindBar } from './DocumentFindBar'
+import { FIND_BAR_SLOT } from './FindBar'
+import { useFindSurface } from './findShortcut'
 import { REPO_FILE_DRAG } from './RepoFileTree'
 import { Button } from './ui/Button'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from './ui/dockPanel'
@@ -280,6 +283,15 @@ export function RepoFilesPanel({
     setMarkdownView('read')
   }, [selectedPath])
 
+  /** The open find bar over the file; `summon` counts ⌘F presses so a repeat refocuses it. */
+  const [fileFind, setFileFind] = useState<{ summon: number } | null>(null)
+  const viewerRef = useRef<HTMLDivElement>(null)
+  // ⌘F in Files searches the open file's text; with no file shown it does nothing here,
+  // nor while a narrow panel's tree stands in the viewer's place.
+  const fileShown = selectedPath !== null && (editor !== null || result?.status === 'ready') && !(compact && showTree)
+  const findSurface = useFindSurface(fileShown ? () => setFileFind((current) => ({ summon: (current?.summon ?? 0) + 1 })) : null)
+  useEffect(() => { setFileFind(null) }, [selectedPath])
+
   // A readable, safely revisioned file opens as an editor immediately. Clean buffers
   // follow external disk changes; typed text remains sovereign until its save answers.
   useEffect(() => {
@@ -469,6 +481,7 @@ export function RepoFilesPanel({
   return (
     <DockPanelAside
       revealed={revealed}
+      cardRef={findSurface}
       style={{ '--files-width': `${width}px`, '--files-tree-width': `${FILES_TREE_WIDTH}px` } as CSSProperties}
       data-open={overlay ? revealed : undefined}
       data-files-panel={memoryKey ?? ''}
@@ -612,7 +625,14 @@ export function RepoFilesPanel({
           className={`${compact && showTree ? 'hidden' : 'grid'} relative min-h-0 min-w-0 ${selectedPath === null ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[auto_minmax(0,1fr)]'}`}
         >
           {fileHeader}
-          <div className="relative grid min-h-0 min-w-0">
+          <div ref={viewerRef} className="relative grid min-h-0 min-w-0">
+            {fileFind === null || !fileShown ? null : (
+              <div className={FIND_BAR_SLOT}>
+                <DocumentFindBar root={viewerRef} label="Find in file"
+                  content={`${selectedPath}:${editor === null ? 'preview' : isMarkdown(editor.path) ? markdownView : 'source'}`}
+                  summon={fileFind.summon} onClose={() => setFileFind(null)} />
+              </div>
+            )}
             {selectedPath === null && finding ? (
               <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]">
                 <div className="grid h-11 min-w-0 grid-cols-[minmax(0,1fr)] items-center border-b border-line px-3">

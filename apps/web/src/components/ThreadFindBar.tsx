@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Search01Icon } from '@hugeicons/core-free-icons'
 import { FIND_IN_CHAT_LIMIT, SEARCH_QUERY_MAX, searchWords } from '@manor/contracts'
 import type { RequestEvents } from '../useRequest'
 import type { TranscriptFind } from './Transcript'
-import { Icon } from './Icon'
-import { IconButton } from './ui/IconButton'
+import { FindBar } from './FindBar'
 
 const FIND_DEBOUNCE_MS = 120
 
@@ -27,17 +25,11 @@ export function ThreadFindBar({ chatId, connected, findInChat, requestEvents, tr
   summon: number
   onClose(): void
 }) {
-  const field = useRef<HTMLInputElement>(null)
   const asked = useRef<{ requestId: string; query: string } | null>(null)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Found | null>(null)
   const [current, setCurrent] = useState(0)
   const needle = query.trim().slice(0, SEARCH_QUERY_MAX)
-
-  useEffect(() => {
-    field.current?.focus()
-    field.current?.select()
-  }, [summon])
 
   /** Lands on match `at`, or the nearest one the thread draws going `step`; the index landed on. */
   const land = (matches: readonly string[], at: number, step: 1 | -1, words: readonly string[]): number => {
@@ -97,28 +89,14 @@ export function ThreadFindBar({ chatId, connected, findInChat, requestEvents, tr
         : `${current + 1} of ${matches.length}${matches.length === FIND_IN_CHAT_LIMIT ? '+' : ''}`
 
   return (
-    <div role="search" aria-label="Find in thread"
-      // Escape closes from anywhere in the bar, the step buttons too.
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); close() } }}
-      className="pointer-events-auto flex w-[min(360px,calc(100%-2rem))] items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pr-1 pl-3 shadow-popover">
-      <Icon icon={Search01Icon} size={14} className="flex-none text-muted" />
-      <input ref={field} aria-label="Find in thread" placeholder="Find in thread" value={query}
-        className="min-w-0 flex-1 border-0 bg-transparent p-0 text-label text-text outline-none placeholder:text-dim"
-        onChange={(event) => {
-          // Cleared here and not only in the effect, so the frame before it never shows a last count.
-          asked.current = null
-          setFound(null)
-          setQuery(event.target.value)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); step(event.shiftKey ? -1 : 1) }
-        }} />
-      <span aria-live="polite" className={`flex-none text-meta tabular-nums ${answered?.failed === true ? 'text-danger' : 'text-muted'}`}>{status}</span>
-      <IconButton icon={ArrowUp01Icon} iconSize={14} size={24} label="Older match"
-        disabled={matches.length === 0} onClick={() => step(1)} />
-      <IconButton icon={ArrowDown01Icon} iconSize={14} size={24} label="Newer match"
-        disabled={matches.length === 0} onClick={() => step(-1)} />
-      <IconButton icon={Cancel01Icon} iconSize={14} size={24} label="Close find" onClick={close} />
-    </div>
+    <FindBar label="Find in thread" query={query} status={status} failed={answered?.failed === true}
+      canStep={matches.length > 0} newestFirst summon={summon} onClose={close}
+      onStep={(forward) => step(forward ? 1 : -1)}
+      onQuery={(next) => {
+        // Cleared here and not only in the effect, so the frame before it never shows a last count.
+        asked.current = null
+        setFound(null)
+        setQuery(next)
+      }} />
   )
 }

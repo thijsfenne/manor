@@ -36,6 +36,9 @@ import { useCollapsed } from '../../chatCollapsed'
 import { useStableCallback } from '../../useStableCallback'
 import { activeTab, closeTab, moveTab, openInActive, openInNew, pruneTabs, renamePaths, selectTab, useCloseTabKey, useStoredTabs } from '../../contentTabs'
 import { ContentTabStrip } from '../ContentTabStrip'
+import { DocumentFindBar } from '../DocumentFindBar'
+import { FIND_BAR_SLOT } from '../FindBar'
+import { useFindSurface } from '../findShortcut'
 import { useTopBarSlot } from '../TopBar'
 import { NoteName } from './NoteName'
 import { NoteDocument, type Conflict, type EditorState } from './NoteDocument'
@@ -244,7 +247,10 @@ export function KnowledgePanel({
   const consumedMove = useRef(vault.moved?.requestId ?? null)
   /** The move this panel sent, whose landing expands the destination and selects the note. */
   const ownMove = useRef<string | null>(null)
-  const stageRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  /** The open find bar over the note; `summon` counts ⌘F presses so a repeat refocuses it. */
+  const [noteFind, setNoteFind] = useState<{ summon: number } | null>(null)
+  const noteRef = useRef<HTMLDivElement>(null)
 
   const topBar = useTopBarSlot()
   // The desktop vault home keeps its open notes as tabs in the top bar, a dock keeps its
@@ -959,14 +965,30 @@ export function KnowledgePanel({
     />
   )
 
+  // ⌘F in Knowledge searches the open note; with none open it does nothing here, nor
+  // while a narrow dock's tree stands in the note's place.
+  const findSurface = useFindSurface(path === null || (compact && showTree) ? null : () => setNoteFind((current) => ({ summon: (current?.summon ?? 0) + 1 })))
+  const stageSurface = useCallback((element: HTMLDivElement | null) => {
+    stageRef.current = element
+    findSurface(element)
+  }, [findSurface])
+  useEffect(() => { setNoteFind(null) }, [path])
+
   const showSidebarToggle = dock === undefined && sidebarSlot !== undefined && sidebarCollapsed && onToggleSidebar !== undefined
 
   const document = path === null ? (
     <EmptyStage listed={files !== null} docked={dock !== undefined} yieldsNarrow={dock === undefined && sidebarSlot === undefined} canCreate={live} onCreate={() => createNote(inboxNote(files ?? []))} />
   ) : (
     <div
+      ref={noteRef}
       className={`relative grid min-h-0 min-w-0 ${dock === undefined ? 'max-[760px]:absolute max-[760px]:inset-0 max-[760px]:z-[8]' : ''}`}
     >
+      {noteFind === null || (compact && showTree) ? null : (
+        <div className={FIND_BAR_SLOT}>
+          <DocumentFindBar root={noteRef} label="Find in note" content={`${path}:${editor === null ? 'read' : 'edit'}`}
+            summon={noteFind.summon} onClose={() => setNoteFind(null)} />
+        </div>
+      )}
       <NoteDocument
         {...documentProps}
         onFollowNote={followNote}
@@ -982,7 +1004,7 @@ export function KnowledgePanel({
     // Until the sidebar has mounted its slot the tree simply waits; the document does not.
     // With the sidebar away the tree goes with it, so its way back sits where Work's does.
     return (
-      <div ref={stageRef} className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]">
+      <div ref={stageSurface} className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)]">
         {sidebarSlot === null ? null : createPortal(rail, sidebarSlot)}
         {noteTabStrip}
         {!showSidebarToggle || onToggleSidebar === undefined ? null : (
@@ -1003,7 +1025,7 @@ export function KnowledgePanel({
 
   if (dock === undefined) {
     return (
-      <div className="relative grid min-h-0 min-w-0 grid-cols-[260px_minmax(0,1fr)] max-[760px]:grid-cols-[minmax(0,1fr)]">
+      <div ref={findSurface} className="relative grid min-h-0 min-w-0 grid-cols-[260px_minmax(0,1fr)] max-[760px]:grid-cols-[minmax(0,1fr)]">
         {rail}
         {document}
       </div>
@@ -1017,6 +1039,7 @@ export function KnowledgePanel({
     <>
       <DockPanelAside
         revealed={revealed}
+        cardRef={findSurface}
         data-knowledge-panel={memoryKey}
         style={{ '--knowledge-width': `${dock.width}px`, '--knowledge-tree-width': `${FILES_TREE_WIDTH}px` } as CSSProperties}
         data-open={dock.overlay ? dock.revealed : undefined}

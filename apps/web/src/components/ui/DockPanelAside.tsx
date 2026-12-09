@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ComponentProps } from 'react'
+import { useCallback, useLayoutEffect, useRef, type ComponentProps } from 'react'
 
 /**
  * A docked panel's card. The region keeps a closing panel mounted while it slides
@@ -9,8 +9,16 @@ import { useLayoutEffect, useRef, type ComponentProps } from 'react'
  * slide itself still runs. Reopening shows live content again at once, and a close
  * reversed mid-slide gives focus back to where it was in the card.
  */
-export function DockPanelAside({ revealed, children, ...props }: ComponentProps<'aside'> & { revealed: boolean }) {
-  const card = useRef<HTMLElement>(null)
+export function DockPanelAside({ revealed, cardRef, children, ...props }: Omit<ComponentProps<'aside'>, 'ref'> & {
+  revealed: boolean
+  /** Hears the card element, for a caller that registers it (as a find surface). */
+  cardRef?: (element: HTMLElement | null) => void
+}) {
+  const card = useRef<HTMLElement | null>(null)
+  const attach = useCallback((element: HTMLElement | null) => {
+    card.current = element
+    cardRef?.(element)
+  }, [cardRef])
   const held = useRef(children)
   if (revealed) held.current = children
   const focusedAtClose = useRef<HTMLElement | null>(null)
@@ -30,7 +38,7 @@ export function DockPanelAside({ revealed, children, ...props }: ComponentProps<
   }, [revealed])
 
   return (
-    <aside {...props} ref={card} {...(revealed ? {} : { inert: '' })}>
+    <aside {...props} ref={attach} {...(revealed ? {} : { inert: '' })}>
       {revealed ? children : held.current}
     </aside>
   )

@@ -5,6 +5,7 @@ import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { useEffect, useRef } from 'react'
 import { languageSupport, sourceHighlighter } from './sourceSyntax'
+import { editorFind } from '../textFind'
 
 interface TextEditorProps {
   /** The file's own path. A different file is a different document, not new text. */
@@ -93,6 +94,8 @@ export function TextEditor({ path, documentKey, text, extensions, cursor = 0, cl
               ]
             : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
           ...opening.extensions,
+          // ⌘F's marks; a find bar around the editor drives them.
+          editorFind,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) emit.current?.(update.state.doc.sliceString(0, update.state.doc.length, lineBreak.current))
             if (update.selectionSet || update.docChanged) {

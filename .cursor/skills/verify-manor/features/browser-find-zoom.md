@@ -1,10 +1,10 @@
 # Browser find and page zoom
 
-The find bar sits under the Browser's address row; the zoom magnifier sits in the address field while a page is not at 100%.
+The find bar floats over the page's top right, the same bar ⌘F opens in a chat, Knowledge and Files; the zoom magnifier sits in the address field while a page is not at 100%.
 
 ## How to get to it (user POV)
 
-- Rail `Browser`, then `Browser menu` → `Find on page ⌘F`. The stub pretends every page reads "apples and pears, more apples, apples again", so `apples` finds 3.
+- Rail `Browser`, then `Browser menu` → `Find on page ⌘F`, or focus the `Address` field and press `Meta+f`. The stub pretends every page reads "apples and pears, more apples, apples again", so `apples` finds 3.
 - Zoom: `Browser menu` → `Zoom in`. The field shows `Page zoom 110%. Reset to 100%`.
 
 ## Driving it with control-manor

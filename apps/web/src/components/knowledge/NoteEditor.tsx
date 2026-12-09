@@ -4,6 +4,7 @@ import { useLinkMenu, useOpenWebsite } from '../ExternalLink'
 import { IconButton } from '../ui/IconButton'
 import { Menu, MenuItem, useMenu } from '../ui/Menu'
 import { TextEditor } from '../ui/TextEditor'
+import { findSkip } from '../textFind'
 import { canInsertBlock, insertBlock, type InsertKind } from './blockCommands'
 import { linkDestination } from './formatCommands'
 import { livePreviewExtensions } from './livePreview'
@@ -241,6 +242,8 @@ export function NoteEditor({ toolsSlot, path, document, text, onChange, onFollow
           imageCompartment.current.of(noteImageConfig.of(initialImages.current)),
           ...bridge.current,
           ...noteAiExtensions(),
+          // The property list draws the frontmatter, so find leaves its YAML out.
+          findSkip.of(frontmatterRange),
           placeholder("Start writing, or press '/' for blocks. Changes save automatically."),
           label.current.of(editLabel(path)),
         ]}

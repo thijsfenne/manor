@@ -13,6 +13,8 @@
   --z-browser-sidebar: 9;
   --z-browser-floating: 5;
   --z-browser-controls: 6;
+  /* The Browser's find bar, floating over its page (BrowserPanel's OverPage). */
+  --z-browser-find: 10;
   /* A dragged tile's landing preview, over the browser page it may be aimed at. */
   --z-panel-drag: 10;
   /* The Settings modal over the whole window, browser pages included. It shares the
@@ -236,6 +238,8 @@
   /* A found match: the message the ⌘K palette scrolled to. The caution fill at a wash,
      the colour a find highlight has everywhere; it follows the light theme's deeper fill. */
   --color-find: color-mix(in srgb, var(--color-warn-fill) 24%, transparent);
+  /* The match a document find landed on, among the washed ones. */
+  --color-find-current: color-mix(in srgb, var(--color-warn-fill) 55%, transparent);
 
   /* Usage series, one per provider, shared by the chart, the share bars and the
      limit bars so the Usage views read as one. Claude wears its brand coral and Codex
@@ -1245,6 +1249,13 @@ pre,
   background-color: var(--color-find);
   color: var(--color-text);
 }
+/* Find in a note, a file or rendered markdown (textFind.ts): every match washed, the one
+   Enter landed on at a deeper fill. CodeMirror marks them with classes, the rest with
+   highlights; separate rules, so an engine without highlights still keeps the classes. */
+.cm-find-match { background-color: var(--color-find); }
+.cm-find-match.cm-find-current { background-color: var(--color-find-current); }
+::highlight(document-find) { background-color: var(--color-find); color: var(--color-text); }
+::highlight(document-find-current) { background-color: var(--color-find-current); color: var(--color-text); }
 
 /*
  * In `base`, not unlayered, which is the whole point: an unlayered rule outranks every
