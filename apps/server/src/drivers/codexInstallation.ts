@@ -105,7 +105,7 @@ export interface CodexInstallationOptions {
   fetchFn?: typeof fetch
   latest?: () => Promise<CodexRelease | null>
   /** Manor's protocol check, run against a release before it becomes active. */
-  check?: (command: string) => Promise<CheckResult>
+  check?: (command: string, signal?: AbortSignal) => Promise<CheckResult>
   /** Bounds a whole install, download through check. */
   timeoutMs?: number
   now?: () => number
@@ -118,7 +118,7 @@ export class CodexInstallation {
   private readonly pinned: CodexRelease
   private readonly fetchFn: typeof fetch
   private readonly latest: () => Promise<CodexRelease | null>
-  private readonly check: (command: string) => Promise<CheckResult>
+  private readonly check: (command: string, signal?: AbortSignal) => Promise<CheckResult>
   private readonly timeoutMs: number
   private readonly now: () => number
   /** One install at a time in this process; renames keep a second process safe. */
@@ -130,7 +130,7 @@ export class CodexInstallation {
     this.pinned = options.pinned ?? CODEX_PINNED
     this.fetchFn = options.fetchFn ?? fetch
     this.latest = options.latest ?? (() => latestCodexRelease(this.fetchFn))
-    this.check = options.check ?? checkCodexProtocol
+    this.check = options.check ?? ((command, signal) => checkCodexProtocol(command, undefined, signal))
     this.timeoutMs = options.timeoutMs ?? INSTALL_TIMEOUT_MS
     this.now = options.now ?? Date.now
   }
@@ -225,7 +225,7 @@ export class CodexInstallation {
         throw new InstallError(`the installed ${release.version} differs from the official package`)
       }
       if (existing === null) await this.download(release, deadline)
-      const checked = await this.check(this.binary(release.version))
+      const checked = await withSignal(this.check(this.binary(release.version), deadline), deadline)
       if (!checked.ok) throw new InstallError(`fails Manor's protocol check: ${checked.reason}`)
       if (deadline.aborted) throw new InstallError('timed out')
       const previous = before !== null && before.version !== release.version ? before.version : before?.previous
@@ -266,10 +266,10 @@ export class CodexInstallation {
       await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), counted, createWriteStream(archive, { flags: 'wx', mode: 0o600 }), { signal })
         .catch((error: unknown) => { throw error instanceof InstallError ? error : new InstallError('download was interrupted') })
       if (bytes !== release.bytes || hash.digest('hex') !== release.sha256) throw new InstallError('failed its SHA-256 check')
-      await assertSafeArchive(archive)
+      await assertSafeArchive(archive, signal)
       await mkdir(runtime)
-      await run('tar', ['-xzf', archive, '-C', runtime]).catch(() => { throw new InstallError('could not be unpacked') })
-      await assertPackage(runtime, release.version)
+      await run('tar', ['-xzf', archive, '-C', runtime], signal).catch(() => { throw new InstallError('could not be unpacked') })
+      await assertPackage(runtime, release.version, signal)
       await writeFile(path.join(runtime, '.install-complete.json'), JSON.stringify({ version: release.version, target: TARGET, sha256: release.sha256 }), { flag: 'wx', mode: 0o600 })
       await rename(runtime, path.join(this.root, release.version)).catch(async (error: unknown) => {
         // Another Manor process placed the same release first; theirs is as good as ours.
@@ -349,8 +349,8 @@ async function isExecutable(file: string): Promise<boolean> {
 }
 
 /** Plain files and folders under relative paths only: no links, no `..`, no absolute names. */
-async function assertSafeArchive(archive: string): Promise<void> {
-  const [names, long] = await Promise.all([run('tar', ['-tzf', archive]), run('tar', ['-tvzf', archive])])
+async function assertSafeArchive(archive: string, signal?: AbortSignal): Promise<void> {
+  const [names, long] = await Promise.all([run('tar', ['-tzf', archive], signal), run('tar', ['-tvzf', archive], signal)])
     .catch(() => { throw new InstallError('could not be read as an archive') })
   const entries = names.trim().split('\n')
   const kinds = long.trim().split('\n')
@@ -362,7 +362,7 @@ async function assertSafeArchive(archive: string): Promise<void> {
 }
 
 /** The unpacked package is this release for this Mac, with the helpers the CLI runs beside it. */
-async function assertPackage(directory: string, version: string): Promise<void> {
+async function assertPackage(directory: string, version: string, signal?: AbortSignal): Promise<void> {
   const manifest = await readJson(path.join(directory, 'codex-package.json'), PackageSchema)
   if (manifest?.version !== version || manifest.target !== TARGET || manifest.entrypoint !== 'bin/codex') {
     throw new InstallError('does not match the expected package')
@@ -370,14 +370,26 @@ async function assertPackage(directory: string, version: string): Promise<void> 
   for (const name of ['bin/codex', 'bin/codex-code-mode-host', 'codex-path/rg']) {
     if (!(await isExecutable(path.join(directory, name)))) throw new InstallError('is missing part of its package')
   }
-  const output = await run(path.join(directory, 'bin', 'codex'), ['--version']).catch(() => null)
+  const output = await run(path.join(directory, 'bin', 'codex'), ['--version'], signal).catch(() => null)
   if (output?.trim() !== `codex-cli ${version}`) throw new InstallError('does not start')
 }
 
-function run(command: string, args: string[]): Promise<string> {
+function withSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new InstallError('timed out'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new InstallError('timed out'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    work.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value) },
+      (error) => { signal.removeEventListener('abort', onAbort); reject(error) },
+    )
+  })
+}
+
+function run(command: string, args: string[], signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     // SIGKILL: a child that ignores SIGTERM would otherwise outlive its timeout.
-    execFile(command, args, { timeout: RUN_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, env: childProcessEnv() }, (error, stdout) => {
+    execFile(command, args, { timeout: RUN_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024, env: childProcessEnv(), ...(signal === undefined ? {} : { signal }) }, (error, stdout) => {
       if (error === null) resolve(String(stdout))
       else reject(error)
     })

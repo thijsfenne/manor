@@ -4,7 +4,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { MERGE_FIX_DIFF_MAX, type WorkCompletion, type WorkMerge } from '@manor/contracts'
 import { failingChecks, gitEnv } from './sessionGit.js'
-import { currentSessionCommits, dirtyOverlapMessage } from './workCompletion.js'
+import { currentSessionCommits, dirtyOverlapMessage, type DirtyOwnersLookup } from './workCompletion.js'
 import { gitBinary } from './gitBinary.js'
 
 /**
@@ -41,9 +41,15 @@ const TROUBLE_TEXT_MAX = 4_000
 const exec = promisify(execFile)
 
 /** Git with the user's own config, so a rebase commits as them; both streams whatever the exit. */
-async function git(cwd: string, args: readonly string[], timeout = GIT_TIMEOUT_MS): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+async function git(
+  cwd: string,
+  args: readonly string[],
+  timeout = GIT_TIMEOUT_MS,
+  extraEnv?: Record<string, string>,
+): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   try {
-    const { stdout, stderr } = await exec(gitBinary(), [...args], { cwd, env: gitEnv(), encoding: 'utf8', timeout, maxBuffer: 64_000_000 })
+    const env = extraEnv === undefined ? gitEnv() : { ...gitEnv(), ...extraEnv }
+    const { stdout, stderr } = await exec(gitBinary(), [...args], { cwd, env, encoding: 'utf8', timeout, maxBuffer: 64_000_000 })
     return { ok: true, stdout, stderr }
   } catch (error) {
     const failed = error as { stdout?: string; stderr?: string; message?: string; killed?: boolean }
@@ -144,7 +150,7 @@ async function reattach(worktree: string, branch: string): Promise<void> {
 async function runHook(worktree: string, branch: string, base: string): Promise<{ ok: boolean; output: string }> {
   await gitText(worktree, ['update-ref', '--no-deref', '-m', 'manor: pre-commit check after rebase', 'HEAD', base])
   try {
-    const result = await git(worktree, ['hook', 'run', '--ignore-missing', 'pre-commit'], HOOK_TIMEOUT_MS)
+    const result = await git(worktree, ['hook', 'run', '--ignore-missing', 'pre-commit'], HOOK_TIMEOUT_MS, { MANOR_HOOK_BRANCH: branch })
     return { ok: result.ok, output: said(result) }
   } finally {
     await gitText(worktree, ['symbolic-ref', '-m', 'manor: pre-commit check done', 'HEAD', `refs/heads/${branch}`])
@@ -213,7 +219,12 @@ type RepoOutcome = Exclude<MergeOutcome, { kind: 'merged' }> | { kind: 'landed';
  * A failure is sent to the lead once per branch tip: the same failure on a tip the lead
  * left as it was is the user's move.
  */
-async function mergeRepo(repo: Repo, merge: WorkMerge, verified: Record<string, string>): Promise<RepoOutcome> {
+async function mergeRepo(
+  repo: Repo,
+  merge: WorkMerge,
+  verified: Record<string, string>,
+  dirtyOwners?: DirtyOwnersLookup,
+): Promise<RepoOutcome> {
   const into = repo.mergeInto
   const source = repo.sourcePath
   if (into === undefined || source === undefined) return { kind: 'blocked', message: 'Manor has no merge target for this Session.' }
@@ -279,21 +290,52 @@ async function mergeRepo(repo: Repo, merge: WorkMerge, verified: Record<string, 
     // The user's own edits are never moved: they commit or stash them and Retries, and the
     // hook result kept here spares that Retry another run.
     const dirty = await dirtyOverlap(source, into, tip)
-    if (dirty.length > 0) return { kind: 'blocked', message: dirtyOverlapMessage(dirty), verified }
+    if (dirty.length > 0) {
+      const owners = await dirtyOwners?.(source, dirty).catch(() => undefined)
+      return { kind: 'blocked', message: dirtyOverlapMessage(dirty, owners), verified }
+    }
     const landed = await git(source, ['merge', '--ff-only', '--no-edit', tip])
     if (landed.ok) return { kind: 'landed', verified, tip }
+    const overwritten = parseMergeOverwriteFiles(landed.stderr)
+    if (overwritten.length > 0) {
+      const owners = await dirtyOwners?.(source, overwritten).catch(() => undefined)
+      return { kind: 'blocked', message: dirtyOverlapMessage(overwritten, owners), verified }
+    }
     // Another commit reached the target between the rebase and the fast-forward: go again.
     if (await tipOf(source, into) !== target && attempt + 1 < FAST_FORWARD_ATTEMPTS) continue
     return { kind: 'blocked', message: `The fast-forward into ${into} was refused: ${reasonOf(landed.stderr) ?? reasonOf(landed.stdout) ?? 'Git gave no reason'}` }
   }
 }
 
+/** Extracts file paths from Git's "would be overwritten by merge" stderr so raw Git output never reaches the card. */
+export function parseMergeOverwriteFiles(stderr: string): string[] {
+  const found: string[] = []
+  let collecting = false
+  for (const raw of stderr.split(/\r?\n/)) {
+    if (/would be overwritten by merge:/i.test(raw)) {
+      collecting = true
+      continue
+    }
+    if (!collecting) continue
+    if (/^[\t ]+\S/.test(raw)) {
+      found.push(raw.trim())
+    } else {
+      collecting = false
+    }
+  }
+  return [...new Set(found)]
+}
+
 /** Merges every repo of a confirmed Session in turn, and stops at the first that cannot land. */
-export async function mergeSession(completion: WorkCompletion, merge: WorkMerge): Promise<MergeOutcome> {
+export async function mergeSession(
+  completion: WorkCompletion,
+  merge: WorkMerge,
+  dirtyOwners?: DirtyOwnersLookup,
+): Promise<MergeOutcome> {
   let verified = { ...merge.verified }
   const landed: { path: string; hash: string }[] = []
   for (const repo of completion.repos) {
-    const outcome = await mergeRepo(repo, merge, verified)
+    const outcome = await mergeRepo(repo, merge, verified, dirtyOwners)
     if (outcome.kind !== 'landed') return outcome
     verified = outcome.verified
     landed.push({ path: repo.path, hash: outcome.tip })
@@ -301,12 +343,23 @@ export async function mergeSession(completion: WorkCompletion, merge: WorkMerge)
   return { kind: 'merged', verified, landed }
 }
 
-/** The branch tips the lead's commit turn left, each one the hook already passed. */
+/**
+ * True when the branch tip was created by a Git operation that skips `pre-commit`
+ * (such as `rebase`, `cherry-pick`, or `reset`), or its reflog cannot be read.
+ */
+async function tipSkippedHook(cwd: string, branch: string): Promise<boolean> {
+  const reflog = await git(cwd, ['log', '-g', '-1', '--format=%gs', `refs/heads/${branch}`])
+  if (!reflog.ok) return true
+  return !/^commit(?:\s*\((?:amend|initial)\))?:/i.test(reflog.stdout.trim())
+}
+
+/** The branch tips the lead's commit turn left that actually passed `pre-commit` (never a rebased tip). */
 export async function committedTips(completion: WorkCompletion): Promise<Record<string, string>> {
   const tips: Record<string, string> = {}
   for (const repo of completion.repos) {
-    const tip = await tipOf(repo.sourcePath ?? repo.path, repo.branch).catch(() => undefined)
-    if (tip !== undefined) tips[repo.path] = tip
+    const cwd = repo.sourcePath ?? repo.path
+    const tip = await tipOf(cwd, repo.branch).catch(() => undefined)
+    if (tip !== undefined && !(await tipSkippedHook(cwd, repo.branch))) tips[repo.path] = tip
   }
   return tips
 }

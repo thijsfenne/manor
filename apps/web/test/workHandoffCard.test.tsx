@@ -407,6 +407,10 @@ describe('a Session card in its project thread', () => {
     expect(quiet).toContain('Done')
     expect(quiet).not.toContain('Needs you')
     expect(render({ ...accepted, session: 'working' })).toContain('Open Session Keep DM browser tabs, Working')
+    // A Session running directly in the shared checkout stays visibly flagged even in a project thread.
+    const shared = render({ ...card('Working'), workChatId: 'work_2', acceptedAt: 2, worktreeBranch: null, sharedCheckoutBranch: 'main', session: 'working' })
+    expect(shared).toContain('Shared checkout')
+    expect(shared).toContain('text-warn')
   })
 })
 

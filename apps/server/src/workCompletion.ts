@@ -34,7 +34,7 @@ async function gitBytes(cwd: string, args: string[]): Promise<{ code: number; ou
 }
 
 /** Git reports resolved roots (macOS `/var` is `/private/var`); a deleted folder resolves through its parent. */
-async function resolved(folder: string): Promise<string> {
+export async function resolved(folder: string): Promise<string> {
   const rest: string[] = []
   for (let at = folder; ; at = path.dirname(at)) {
     const real = await realpath(at).catch(() => undefined)
@@ -567,7 +567,14 @@ async function ownChangeBase(
  * cannot answer for a repo at all (a folder or branch gone), the held status stays and
  * only the steps the other reads prove are added.
  */
-export async function observeWorkCompletion(held: WorkCompletion, events: readonly ThreadEvent[] = []): Promise<WorkCompletion> {
+/** Maps repo-relative dirty file paths in `sourcePath` to the shared-checkout Session titles that edited them. */
+export type DirtyOwnersLookup = (sourcePath: string, files: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]>>
+
+export async function observeWorkCompletion(
+  held: WorkCompletion,
+  events: readonly ThreadEvent[] = [],
+  dirtyOwners?: DirtyOwnersLookup,
+): Promise<WorkCompletion> {
   if (held.operation === 'none') return held
   // The commit turn and anything after it must not redefine what was approved.
   const request = events.findIndex((event) => event.id === held.requestEventId)
@@ -645,7 +652,7 @@ export async function observeWorkCompletion(held: WorkCompletion, events: readon
     merged: held.operation === 'merge' ? nonEmpty([...landed, ...kept(held.merged)]) : undefined,
   }
   if (missing.length > 0) {
-    return { ...held, ...steps, status: 'blocked', completedAt: undefined, commits: undefined, message: await blockedReason(held, missing, events) }
+    return { ...held, ...steps, status: 'blocked', completedAt: undefined, commits: undefined, message: await blockedReason(held, missing, events, dirtyOwners) }
   }
   // A merge target Git cannot read leaves that merge undecided, never its commit.
   if (unreadable.size > 0) return { ...held, ...steps }
@@ -705,9 +712,25 @@ export async function committedRepos(held: WorkCompletion, events: readonly Thre
  * stash them, then Retry. The action leads because both cards clamp the reason to two
  * lines. Paths stay whole since two package.json files are not one file.
  */
-export function dirtyOverlapMessage(files: readonly string[]): string {
+export function dirtyOverlapMessage(files: readonly string[], owners?: ReadonlyMap<string, readonly string[]>): string {
   const shown = files.slice(0, 4)
-  const named = files.length > 4 ? `${shown.join(', ')} and ${files.length - 4} more` : shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`
+  const owned = shown.map((file) => owners?.get(file) ?? [])
+  const uniqueOwners = [...new Set(owned.flat())]
+  const allSameOwner = uniqueOwners.length === 1 && owned.every((list) => list.length === 1 && list[0] === uniqueOwners[0])
+  const formatted = shown.map((file, index) => {
+    if (allSameOwner) return file
+    const list = owned[index]!
+    return list.length === 0 ? file : `${file} (from ${list.map((name) => `“${name}”`).join(', ')})`
+  })
+  const named = files.length > 4
+    ? `${formatted.join(', ')} and ${files.length - 4} more`
+    : formatted.length < 2 ? formatted.join('') : `${formatted.slice(0, -1).join(', ')} and ${formatted.at(-1)}`
+  if (allSameOwner) {
+    return `Commit or stash ${named} (from “${uniqueOwners[0]}”) in the linked folder, then press Retry. The merge changes those files too.`
+  }
+  if (uniqueOwners.length > 0) {
+    return `Commit or stash ${named} in the linked folder, then press Retry. The merge changes those files too.`
+  }
   return `Commit or stash your changes to ${named} in the linked folder, then press Retry. The merge changes those files too.`
 }
 
@@ -762,7 +785,12 @@ const cut = (line: string): string => line.length <= STOP_LINE_CHARS ? line : `$
  * rebase. Otherwise it names the missing files, or says the whole change is missing
  * when none of it landed.
  */
-async function blockedReason(held: WorkCompletion, missing: WorkCompletion['repos'], events: readonly ThreadEvent[]): Promise<string> {
+async function blockedReason(
+  held: WorkCompletion,
+  missing: WorkCompletion['repos'],
+  events: readonly ThreadEvent[],
+  dirtyOwners?: DirtyOwnersLookup,
+): Promise<string> {
   const merge = held.operation === 'merge'
   const reported = stopLine(held, events)
   if (reported !== undefined) return reported
@@ -778,9 +806,11 @@ async function blockedReason(held: WorkCompletion, missing: WorkCompletion['repo
       const { stdout } = await run(gitBinary(), ['status', '--porcelain', '-z', '--', ...literals(repo.files)], { cwd: folder, env: gitEnv(), encoding: 'utf8' })
       const dirty = stdout.split('\0').filter((line) => line.length > 3).map((line) => line.slice(3))
       if (dirty.length > 0) {
-        return merge
-          ? dirtyOverlapMessage(dirty)
-          : `${fileList(dirty)} ${dirty.length === 1 ? 'is' : 'are'} not committed on ${target}.`
+        if (merge) {
+          const owners = await dirtyOwners?.(folder, dirty).catch(() => undefined)
+          return dirtyOverlapMessage(dirty, owners)
+        }
+        return `${fileList(dirty)} ${dirty.length === 1 ? 'is' : 'are'} not committed on ${target}.`
       }
       // The Session committed on its branch, but the target is no longer under that commit.
       if (merge && repo.sourcePath !== undefined && (await git(folder, ['rev-list', '--count', `refs/heads/${target}..refs/heads/${repo.branch}`]).catch(() => '0')) !== '0' &&

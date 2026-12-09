@@ -189,6 +189,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
         {/* Every Session line in the thread leads with the Sessions mark in its state's colour. */}
         <View style={styles.tileMark}><HugeiconsIcon color={WORK_STATUS_TONE[status.tone]} icon={CellsIcon} size={tile ? 15 : 14} strokeWidth={1.8} /></View>
         <Text numberOfLines={1} style={[styles.doneText, tile ? styles.tileTitle : styles.doneTitle]}>{row.title}</Text>
+        {row.sharedCheckoutBranch ? <Text style={styles.sharedCheckoutLabel}>Shared checkout</Text> : null}
         <View style={styles.doneStatus}>
           <WorkStatusMark status={status} />
           <Text style={[styles.closedLabel, { color: WORK_STATUS_TONE[status.tone] }]}>{status.text}</Text>
@@ -232,11 +233,15 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
           )}
           <WorkCardStatusLabel row={row} />
         </View>
-        {metaByline === undefined && (inThread || pending || !row.worktreeBranch) ? null : (
+        {metaByline === undefined && (pending || (inThread ? !row.sharedCheckoutBranch : (!row.worktreeBranch && !row.sharedCheckoutBranch))) ? null : (
           <View style={styles.workMeta}>
-            {/* The thread is the project's own room: the branch is noise there. */}
+            {/* The thread is the project's own room: a normal worktree branch is noise there,
+                while running directly in the shared checkout stays visibly flagged everywhere. */}
             {metaByline === undefined ? null : <Text numberOfLines={1} style={[styles.workMetaText, styles.shrink]}>{metaByline}</Text>}
             {!inThread && !pending && row.worktreeBranch ? <Text numberOfLines={1} style={[styles.workMetaText, styles.shrink]}>{row.worktreeBranch}</Text> : null}
+            {!pending && !row.worktreeBranch && row.sharedCheckoutBranch ? (
+              <Text numberOfLines={1} style={[styles.workMetaText, styles.sharedCheckout, styles.shrink]}>Shared checkout ({row.sharedCheckoutBranch})</Text>
+            ) : null}
           </View>
         )}
         {canAccept && goal !== undefined ? <ExpandableText style={styles.workTask} text={goal} /> : null}
@@ -485,6 +490,8 @@ const styles = StyleSheet.create({
   // An inline view sits on the text's baseline; this lowers the pill to the line's middle.
   inlineBadge: { marginLeft: 6, transform: [{ translateY: 3 }] },
   workMetaText: { color: colors.muted, fontFamily: fonts.sans, fontSize: 12 },
+  sharedCheckout: { color: colors.warning },
+  sharedCheckoutLabel: { color: colors.warning, fontFamily: fonts.sans, fontSize: 11 },
   shrink: { flexShrink: 1 },
   workTask: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   reopened: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },

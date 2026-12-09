@@ -6,8 +6,8 @@ import { SUPERSEDED_PROPOSAL, type ChatWorktree, type LandedAttempt, type Store 
 import { singleRuntime } from './singleChat.js'
 import { PROJECT_THREAD_WRITER } from './projectFiles.js'
 import { BRIEF_KEY, liveProjectThread } from './projectThreads.js'
-import { commitsNotIn, currentBranch, effectiveRepoPaths } from './worktree.js'
-import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, ownCommitsSince, prepareWorkCompletion, repoHead, repoSteps, retryRefusal, stepTips, unconfirmedCompletion, undoCommit } from './workCompletion.js'
+import { commitsNotIn, currentBranch, effectiveRepoPaths, gitRoots } from './worktree.js'
+import { approvalHolds, assertSameWorkResult, attemptOf, beyondApproval, beyondLine, checkoutBranches, leftStartBranch, observeWorkCompletion, ownCommitsSince, prepareWorkCompletion, repoHead, repoSteps, resolved, resolvedEntry, retryRefusal, stepTips, unconfirmedCompletion, undoCommit } from './workCompletion.js'
 import { MergeLanes, committedTips, mergeSession, troubleText, type MergeOutcome } from './workMerge.js'
 import type { GenerateWorkOutcome } from './workOutcome.js'
 import { proposedRuntime, type WorkToolContext, type WorkToolInput } from './workTool.js'
@@ -172,7 +172,7 @@ export function mergeTroubleRequest(lead: string | undefined, trouble: Pick<NonN
   const said = `\n\`\`\`\n${trouble.text}\n\`\`\`\n`
   switch (trouble.kind) {
     case 'conflict':
-      return `[Manor] Manor could not merge this Session's confirmed change into ${mergeInto}.${said}${to(`in the worktree ${trouble.repo}, rebase ${branch} onto ${mergeInto} yourself and resolve the conflict so this Session's change and the conflicting commits on ${mergeInto} both keep their behaviour. Run the focused tests for this change and the tests covering the files those commits changed, fix what fails and amend it into your commit.`)} ${HOOK_RULE} ${hands} When your turn ends Manor shows the user how you resolved the conflict, unless you only kept both sides' lines, and merges after that. If the only fix drops one side's behaviour, leave ${branch} as it is and stop as the user's choice. ${STOP_RULE}`
+      return `[Manor] Manor could not merge this Session's confirmed change into ${mergeInto}.${said}${to(`in the worktree ${trouble.repo}, rebase ${branch} onto ${mergeInto} yourself and resolve the conflict so this Session's change and the conflicting commits on ${mergeInto} both keep their behaviour. Run the focused tests for this change and the tests covering the files those commits changed, and if you fix anything, amend it into your commit. Do not run an empty git commit --amend just to rerun the hook after rebasing: Manor runs pre-commit on the rebased tip automatically when your turn ends.`)} ${HOOK_RULE} ${hands} When your turn ends Manor shows the user how you resolved the conflict, unless you only kept both sides' lines, runs the pre-commit hook on the rebased tip, and merges after that. If the only fix drops one side's behaviour, leave ${branch} as it is and stop as the user's choice. ${STOP_RULE}`
     case 'hook':
       return `[Manor] Manor rebased ${branch} onto ${mergeInto}, and the pre-commit hook failed on the result.${said}${to(`fix the cause in the worktree ${trouble.repo} and amend it into your commit.`)} ${HOOK_RULE} ${hands} Manor runs the hook again and merges when your turn ends. ${STOP_RULE}`
     case 'rebase':
@@ -605,14 +605,32 @@ export class WorkModule {
           validate()
           await store.acceptWorkHandoff(chatId, startBranches)
         }
-        if (checkout?.mode === 'worktree') {
+        const project = alreadyStarted ? undefined : await store.getProject(handoff.projectId)
+        // Default Git projects to an isolated worktree when `checkout` is omitted (for example when
+        // a client accepted before checkout status arrived or forwarded a DM brief). Only an explicit
+        // `{ mode: 'current' }` runs directly in the shared checkout.
+        const effectiveCheckout = checkout ?? (
+          !alreadyStarted && this.options.prepareCheckout !== undefined && project !== undefined && (await gitRoots(project.repoPaths)).length > 0
+            ? { mode: 'worktree' as const }
+            : undefined
+        )
+        if (effectiveCheckout?.mode === 'worktree') {
           if (alreadyStarted) throw new Error('A session that has already started cannot switch worktrees.')
           if (this.options.prepareCheckout === undefined) throw new Error('Worktree isolation is unavailable.')
-          await this.options.prepareCheckout(chatId, checkout, persistAcceptance)
+          await this.options.prepareCheckout(chatId, effectiveCheckout, persistAcceptance)
         } else {
           // A shared checkout can be switched under the Session; Confirm holds it to this branch.
-          const project = alreadyStarted ? undefined : await store.getProject(handoff.projectId)
-          await persistAcceptance(project === undefined ? undefined : await checkoutBranches(project.repoPaths))
+          const startBranches = project === undefined ? undefined : await checkoutBranches(project.repoPaths)
+          await persistAcceptance(startBranches)
+          if (!alreadyStarted && startBranches !== undefined && startBranches.length > 0) {
+            const branches = startBranches.map((row) => `${path.basename(row.path)} (${row.branch})`).join(', ')
+            const note = await store.appendEvent(chatId, {
+              type: 'system_note',
+              kind: 'info',
+              text: `Running in the shared checkout: ${branches}. Uncommitted changes here can block other Sessions from merging.`,
+            })
+            this.options.broadcast({ type: 'event', chatId, event: note })
+          }
         }
         if (!alreadyStarted && kickoff?.type === 'user_message') {
           this.options.orchestrator.resumeChat(chatId)
@@ -1181,7 +1199,7 @@ export class WorkModule {
             if (event?.type === 'user_message' && event.dispatchState === 'pending') continue
             // Manor's own commit is still running: its end reconciles once it checked the commit.
             if (event?.type === 'user_message' && event.confirmRequest?.manor === true && event.dispatchState === 'started') continue
-            const seen = await observeWorkCompletion(held, events)
+            const seen = await observeWorkCompletion(held, events, (source, files) => this.dirtyOwners(source, files, current.workChatId ?? undefined))
             // The commit turn is over and Git neither shows the change nor rules it out.
             const finished = !(event?.type === 'user_message' && event.dispatchState === 'started')
             const manor = event?.type === 'user_message' && event.confirmRequest?.manor === true
@@ -1286,9 +1304,10 @@ export class WorkModule {
       await this.options.broadcastDirectory().catch(() => undefined)
     }
     if (start?.merge === undefined) return
+    const workChatId = (await this.handoffFor(handoffId).catch(() => undefined))?.workChatId ?? undefined
     let outcome: MergeOutcome
     try {
-      outcome = await mergeSession(start, start.merge)
+      outcome = await mergeSession(start, start.merge, (source, files) => this.dirtyOwners(source, files, workChatId))
     } catch (error) {
       outcome = { kind: 'blocked', message: `Manor could not merge: ${error instanceof Error ? error.message : String(error)}` }
     }
@@ -1340,7 +1359,7 @@ export class WorkModule {
     const { approved, conflicts } = merge
     const kept = { ...(approved === undefined ? {} : { approved }), ...(conflicts === undefined ? {} : { conflicts }), ...(merge.repairs === undefined ? {} : { repairs: merge.repairs }) }
     if (outcome.kind === 'merged' || outcome.kind === 'blocked') {
-      const seen = await observeWorkCompletion(rest, await store.loadEvents(chatId))
+      const seen = await observeWorkCompletion(rest, await store.loadEvents(chatId), (source, files) => this.dirtyOwners(source, files, chatId))
       // Manor fast-forwarded exactly the tips it checked were the approved commits, so those
       // tips prove the landing, even where a conflict fix the user approved rewrote lines.
       const landed = outcome.kind === 'merged' && seen.status !== 'complete' ? outcome.landed : undefined
@@ -1717,6 +1736,85 @@ export class WorkModule {
       ...(handoff.followUp === undefined ? {} : { followUpFor: handoff.followUp.title }),
       reused,
     }
+  }
+
+  /**
+   * Maps dirty repo-relative files in a linked folder to the shared-checkout Session(s)
+   * whose turns touched them, so a blocked merge names both the files and who left them.
+   */
+  private async dirtyOwners(
+    sourcePath: string,
+    files: readonly string[],
+    excludeChatId?: string,
+  ): Promise<ReadonlyMap<string, readonly string[]>> {
+    const owners = new Map<string, string[]>()
+    if (files.length === 0) return owners
+    const { store } = this.options
+    const targetRoot = await resolved(sourcePath)
+    const wanted = new Set(files)
+    const [projects, chats, handoffs] = await Promise.all([
+      store.listProjects(),
+      store.listChats(),
+      store.listWorkHandoffs(),
+    ])
+    const threadIds = new Set(projects.flatMap((project) => project.threadChatId === undefined ? [] : [project.threadChatId]))
+    const handoffByChat = new Map(handoffs.flatMap((row) => row.workChatId === null ? [] : [[row.workChatId, row]]))
+    const linkedProjectIds = new Set<string>()
+    for (const project of projects) {
+      for (const repoPath of project.repoPaths) {
+        if (await resolved(repoPath) === targetRoot) {
+          linkedProjectIds.add(project.id)
+          break
+        }
+      }
+    }
+    const recentCutoff = Date.now() - 24 * 60 * 60 * 1000
+    const candidates: { chatId: string; title: string; open: boolean; lastMessageAt: number; handoff: WorkHandoff | undefined }[] = []
+    for (const chat of chats) {
+      if (chat.kind !== 'project' || chat.archivedAt !== null || chat.id === excludeChatId || threadIds.has(chat.id)) continue
+      const handoff = handoffByChat.get(chat.id)
+      const matchesProject = chat.projectId !== null && linkedProjectIds.has(chat.projectId)
+      const matchesStart = handoff?.startBranches !== undefined &&
+        (await Promise.all(handoff.startBranches.map((row) => resolved(row.path)))).includes(targetRoot)
+      if (!matchesProject && !matchesStart) continue
+      const open = chat.settledAt === null || handoff?.goalCompletion?.status !== 'complete'
+      if (!open && chat.lastMessageAt < recentCutoff) continue
+      candidates.push({ chatId: chat.id, title: handoff?.title ?? chat.title, open, lastMessageAt: chat.lastMessageAt, handoff })
+    }
+    candidates.sort((left, right) => Number(right.open) - Number(left.open) || right.lastMessageAt - left.lastMessageAt)
+    const openOwners = new Map<string, string[]>()
+    const recentOwners = new Map<string, string[]>()
+    const record = (map: Map<string, string[]>, file: string, title: string) => {
+      const list = map.get(file)
+      if (list === undefined) map.set(file, [title])
+      else if (!list.includes(title)) list.push(title)
+    }
+    let inspected = 0
+    for (const candidate of candidates) {
+      const worktrees = await store.loadChatWorktrees(candidate.chatId)
+      const isolatedHere = (await Promise.all(worktrees.map((row) => resolved(row.sourcePath)))).includes(targetRoot)
+      if (isolatedHere) continue
+      if (inspected >= 25) break
+      inspected += 1
+      const events = await store.loadEvents(candidate.chatId)
+      const touched = new Set([
+        ...(candidate.handoff?.goalChangedFiles ?? []),
+        ...sessionChangedFiles(events),
+      ])
+      if (touched.size === 0) continue
+      const bucket = candidate.open ? openOwners : recentOwners
+      for (const file of touched) {
+        const rel = path.isAbsolute(file)
+          ? path.relative(targetRoot, await resolvedEntry(file)).split(path.sep).join('/')
+          : file.replace(/\\/g, '/')
+        if (wanted.has(rel)) record(bucket, rel, candidate.title)
+      }
+    }
+    for (const file of wanted) {
+      const list = openOwners.get(file) ?? recentOwners.get(file)
+      if (list !== undefined && list.length > 0) owners.set(file, list)
+    }
+    return owners
   }
 
   private async broadcastReceipt(handoff: WorkHandoff): Promise<void> {

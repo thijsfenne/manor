@@ -37,16 +37,7 @@ export function useOpenChatRows(
     [rawRows, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus],
   )
   // Recheck pending Work when its folders change or this client reconnects.
-  const pendingWorkCheckouts = JSON.stringify(rows.flatMap((row) => {
-    if (row.kind !== 'work_handoff' || row.acceptedAt !== null || row.status !== 'Working') return []
-    const project = workspace.projects.find((project) => project.id === row.projectId)
-    return [{ projectId: row.projectId, repoPaths: project?.repoPaths ?? [] }]
-  }))
-  useEffect(() => {
-    if (status !== 'live') return
-    const targets: { projectId: string }[] = JSON.parse(pendingWorkCheckouts)
-    for (const projectId of new Set(targets.map((target) => target.projectId))) manor.askProjectCheckout(projectId)
-  }, [pendingWorkCheckouts, status, manor.askProjectCheckout])
+  usePendingWorkCheckouts(rows, workspace.projects, status, manor.askProjectCheckout)
   // Request changes feedback is only kept for a result that can still change.
   useEffect(() => {
     if (status === 'live') forgetClosedWorkChanges(workspace.workHandoffs, workspace.chats)
@@ -57,4 +48,23 @@ export function useOpenChatRows(
     [rows],
   )
   return { rows, running }
+}
+
+/** Rechecks checkout availability for pending Work proposals when folders change or reconnects happen. */
+export function usePendingWorkCheckouts(
+  rows: readonly { kind: string; acceptedAt?: number | null; status?: string; projectId?: string }[],
+  projects: readonly { id: string; repoPaths: readonly string[] }[],
+  status: string,
+  askProjectCheckout: ((projectId: string) => void) | undefined,
+): void {
+  const pendingWorkCheckouts = JSON.stringify(rows.flatMap((row) => {
+    if (row.kind !== 'work_handoff' || row.acceptedAt !== null || row.status !== 'Working' || row.projectId === undefined) return []
+    const project = projects.find((item) => item.id === row.projectId)
+    return [{ projectId: row.projectId, repoPaths: project?.repoPaths ?? [] }]
+  }))
+  useEffect(() => {
+    if (status !== 'live' || askProjectCheckout === undefined) return
+    const targets: { projectId: string }[] = JSON.parse(pendingWorkCheckouts)
+    for (const projectId of new Set(targets.map((target) => target.projectId))) askProjectCheckout(projectId)
+  }, [pendingWorkCheckouts, status, askProjectCheckout])
 }

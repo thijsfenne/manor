@@ -22,13 +22,19 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
  * Manor's gate before a Codex binary becomes the active one. Never rejects; a
  * binary that does not answer within the timeout fails like an incompatible one.
  */
-export async function checkCodexProtocol(command: string, timeoutMs = 30_000): Promise<{ ok: true; checked: number } | { ok: false; reason: string }> {
+export async function checkCodexProtocol(command: string, timeoutMs = 30_000, signal?: AbortSignal): Promise<{ ok: true; checked: number } | { ok: false; reason: string }> {
+  if (signal?.aborted) return { ok: false, reason: 'Codex timed out' }
   const directory = await mkdtemp(path.join(os.tmpdir(), 'manor-codex-protocol-'))
   try {
     const generated = await new Promise<string | null>((resolve) => {
-      execFile(command, ['app-server', 'generate-json-schema', '--out', directory], { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, env: childProcessEnv() }, (error) => {
-        resolve(error === null ? null : error.killed ? 'timed out' : 'could not generate its schema')
-      })
+      execFile(
+        command,
+        ['app-server', 'generate-json-schema', '--out', directory],
+        { timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 256 * 1024, env: childProcessEnv(), ...(signal === undefined ? {} : { signal }) },
+        (error) => {
+          resolve(error === null ? null : error.killed || error.name === 'AbortError' ? 'timed out' : 'could not generate its schema')
+        },
+      )
     })
     if (generated !== null) return { ok: false, reason: `Codex ${generated}` }
     for (const [name, fields] of Object.entries(REQUIRED_FIELDS)) {

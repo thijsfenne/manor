@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CodexInstallation, type CodexRelease } from '../src/drivers/codexInstallation.js'
+import { checkCodexProtocol } from '../src/drivers/codexProtocol.js'
 
 const temps: string[] = []
 const temp = (prefix: string) => {
@@ -167,10 +168,11 @@ describe('CodexInstallation', () => {
       root, pinned: release('1.0.0').release, timeoutMs: 150,
       fetchFn: (async () => new Response(new Uint8Array(release('1.1.0').archive))) as typeof fetch,
       latest: async () => release('1.1.0').release,
-      check: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 350))
-        return { ok: true }
-      },
+      // Wait on the install deadline instead of a fixed sleep so the timeout never races wall time.
+      check: (_command, signal) => new Promise((_resolve, reject) => {
+        if (signal?.aborted) return reject(signal.reason)
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+      }),
     })
     expect(await updating.update()).toEqual({ ok: false, reason: 'Codex 1.1.0 timed out, kept 1.0.0.' })
     expect(await pointer()).toEqual({ version: '1.0.0' })
@@ -213,5 +215,16 @@ describe('CodexInstallation', () => {
     await utimes(path.join(root, '.active-stale.json'), dayAgo, dayAgo)
     await installation.cleanStaging()
     expect((await readdir(root)).sort()).toEqual(['.install-running'])
+  })
+
+  it('aborts and kills the checkCodexProtocol subprocess when its signal fires', async () => {
+    const dir = temp('manor-codex-abort-')
+    const slowBin = path.join(dir, 'slow-codex')
+    writeFileSync(slowBin, '#!/bin/sh\nsleep 30\n')
+    chmodSync(slowBin, 0o755)
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(), 50)
+    const result = await checkCodexProtocol(slowBin, 30_000, controller.signal)
+    expect(result).toEqual({ ok: false, reason: 'Codex timed out' })
   })
 })

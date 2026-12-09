@@ -6,28 +6,39 @@
 set -e
 hooks=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
+. "$hooks/lib.sh"
+hook_init pre-commit
 
 # Read what the commit carries before the env is cleared: `git commit --only` (Manor's
 # Commit and Confirm) hands the hook a temporary index through GIT_INDEX_FILE.
 staged=$(git diff --cached --name-only --no-renames)
-[ -z "$staged" ] && exit 0
+if [ -z "$staged" ]; then
+  hook_write_log skip empty-index
+  exit 0
+fi
 
 # Docs-only commits (markdown other than the mirrored reviewer prompt) exit immediately
 # without waiting on the lock or creating a snapshot.
 needs_check=$(printf '%s\n' "$staged" | grep -E '^(apps/|packages/|\.claude/|\.codex/|\.githooks/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' | grep -vE '^(apps/|packages/).*\.md$' || true)
-[ -z "$needs_check" ] && exit 0
+if [ -z "$needs_check" ]; then
+  hook_write_log skip docs-only
+  exit 0
+fi
 
 if ! command -v pnpm >/dev/null 2>&1; then
   echo "pre-commit: pnpm is required. Install it and retry; do not bypass the hook." >&2
+  hook_write_log fail pnpm-missing
   exit 1
 fi
 
 # One hook run at a time, in a run folder that goes away however the run ends. See lib.sh.
-. "$hooks/lib.sh"
 hook_begin pre-commit
 
 # Record exact staged paths (NUL-delimited) before clearing GIT_INDEX_FILE.
 git diff --cached --name-only --no-renames -z > "$hook_dir/staged"
+if printf '%s\n' "$staged" | grep -qx 'package.json'; then
+  git show HEAD:package.json > "$hook_dir/head-package.json" 2>/dev/null || rm -f "$hook_dir/head-package.json"
+fi
 
 # The installed node_modules of the last run, kept in the shared git folder so every
 # worktree of this clone reuses them. Only a rename moves them: a move across file
@@ -65,10 +76,14 @@ cd "$snapshot"
 # Kept node_modules that no longer fit, after a pnpm upgrade for one, are replaced
 # without the question pnpm would ask in a terminal.
 echo "pre-commit: testing the commit index in an isolated snapshot." >&2
+install_start_ms=$(hook_now_ms)
 if ! hook_run pnpm install --offline --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false 1>&2; then
+  hook_install_ms=$(($(hook_now_ms) - install_start_ms))
+  hook_reason=snapshot-install-failed
   echo "pre-commit: snapshot install failed. Populate the pnpm store with pnpm install, or fix the staged lockfile, then retry." >&2
   exit 1
 fi
+hook_install_ms=$(($(hook_now_ms) - install_start_ms))
 
 # --stream prefixes every line with its package, also when only one runs, so Manor
 # can name the failing files. Output goes to stderr, where git sends hook output.
@@ -76,8 +91,15 @@ fi
 # side by side on a busy machine failed on timing in every measured run.
 status=0
 planner=$hooks/affected-tests.mjs
-[ -f "$snapshot/.githooks/affected-tests.mjs" ] && planner=$snapshot/.githooks/affected-tests.mjs
-hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" || status=$?
+if [ -f "$snapshot/.githooks/affected-tests.mjs" ] && [ -f "$snapshot/.githooks/hook-log.mjs" ]; then
+  planner=$snapshot/.githooks/affected-tests.mjs
+fi
+hook_summary=$hook_dir/summary.json
+if [ -f "$hook_dir/head-package.json" ]; then
+  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --head-package-json "$hook_dir/head-package.json" --summary-out "$hook_summary" || status=$?
+else
+  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --summary-out "$hook_summary" || status=$?
+fi
 
 # Hand the node_modules to the next run, whether the tests passed or not: a failed
 # commit is the one that comes back. They are gathered inside the run folder first,

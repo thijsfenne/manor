@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { WorkCompletionSchema } from '@manor/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { mergeFixture } from './workModuleHarness.js'
+import { captureTurnTree, diffTurnTrees } from '../src/turnFileSnapshots.js'
+import { context, input, mergeFixture } from './workModuleHarness.js'
 
 describe('WorkModule merges confirmed worktree Sessions itself', () => {
   const { git, completionOf, linkedFolder } = mergeFixture()
@@ -157,6 +158,25 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
       .toBe('Commit or stash your changes to docs.md/mine.md in the linked folder, then press Retry. The merge changes those files too.')
   }, 40_000)
 
+  it('attributes blocking linked-folder edits to the shared-checkout Session that touched them', async () => {
+    const repo = await linkedFolder({ 'app.md': 'base\n' })
+    const s = await repo.session('Squircle', { 'app.md': 'squircle\n' })
+    // Another Session accepted directly in the shared checkout leaves app.md dirty.
+    const sharedProposal = await repo.h.module.useTool({ ...context, chatId: repo.h.source.id },
+      { ...input(repo.h.projectId), assignmentKey: 'shared-links', title: 'Browser links' }) as { workHandoffId: string }
+    const sharedChatId = await repo.h.module.accept(sharedProposal.workHandoffId, { checkout: { mode: 'current' } })
+    const before = await captureTurnTree(repo.source)
+    writeFileSync(path.join(repo.source, 'app.md'), 'links\n')
+    await repo.h.store.appendEvent(sharedChatId, {
+      type: 'turn_result', agentId: 'sage', turnId: 'shared-edit',
+      fileChanges: await diffTurnTrees(repo.source, before, await captureTurnTree(repo.source)),
+    })
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.merge?.stage).toBe('blocked'), { timeout: 15_000 })
+    expect((await completionOf(repo.h, s.handoffId))?.message)
+      .toBe('Commit or stash app.md (from “Browser links”) in the linked folder, then press Retry. The merge changes those files too.')
+  }, 40_000)
+
   it('does not wake the lead of a Session settled while its hook ran', async () => {
     const mark = path.join(os.tmpdir(), `manor-hook-${process.pid}-${Date.now()}`)
     onTestFinished(() => rmSync(mark, { force: true }))
@@ -184,5 +204,33 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
     await vi.waitFor(async () => expect((await round())?.status).toBe('complete'), { timeout: 10_000 })
     expect((await round())?.merge).toBeUndefined()
     expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Reopened change\nMain adds a file\nInitial')
+  }, 20_000)
+
+  it('runs pre-commit in the landing flow when the branch tip came from a rebase that skipped hooks', async () => {
+    const mark = path.join(os.tmpdir(), `manor-rebase-hook-${process.pid}-${Date.now()}`)
+    const failOnce = path.join(os.tmpdir(), `manor-rebase-failonce-${process.pid}-${Date.now()}`)
+    onTestFinished(() => { rmSync(mark, { force: true }); rmSync(failOnce, { force: true }) })
+    const repo = await linkedFolder({ 'a.md': 'a\n' }, {
+      'pre-commit': `if [ -e '${failOnce}' ]; then rm -f '${failOnce}'; echo "FAIL hand over to lead" >&2; exit 1; fi; echo "$MANOR_HOOK_BRANCH" >> '${mark}'`,
+    })
+    const s = await repo.session('Rebased', { 'feature.md': 'feature\n' })
+    writeFileSync(failOnce, '')
+    // Manor hands commit over to the lead; the lead commits, main moves, and the lead rebases
+    // onto main before ending (Git skips pre-commit during rebase).
+    s.scripted.commit = () => {
+      git(s.worktree, 'add', '-A')
+      git(s.worktree, 'commit', '-qm', 'Rebased change')
+      writeFileSync(path.join(repo.source, 'main-only.md'), 'main\n')
+      git(repo.source, 'add', 'main-only.md')
+      git(repo.source, 'commit', '-qm', 'Main moves ahead')
+      git(s.worktree, 'rebase', 'main')
+      rmSync(mark, { force: true })
+    }
+    await s.confirm()
+    await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('complete'), { timeout: 15_000 })
+    // Manor did not treat the rebased tip as verified and ran pre-commit with MANOR_HOOK_BRANCH set.
+    expect(existsSync(mark)).toBe(true)
+    expect(readFileSync(mark, 'utf8').trim()).toBe('manor/rebased')
+    expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Rebased change\nMain moves ahead\nInitial')
   }, 20_000)
 })

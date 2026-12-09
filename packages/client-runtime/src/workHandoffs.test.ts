@@ -368,17 +368,40 @@ describe('the shared Work handoff projection', () => {
     expect(firstSentence('Asked J. Smith first. Then shipped.')).toBe('Asked J. Smith first.')
   })
 
-  it('ticks Worktree by default and unticking sends the Session to the shared checkout', () => {
+  it('ticks Worktree by default and unticking sends an explicit shared-checkout choice', () => {
     const base = projectWorkHandoffs(rows, [{ ...handoff, workChatId: null }], [], [project], [lead, support])
       .find((row): row is WorkHandoffRow => row.kind === 'work_handoff')!
     const card = { ...base, handoffId: 'worktree-default', worktreeAvailable: true }
     expect(workProposalDraft(card, [lead]).isolate).toBe(true)
     expect(workProposalOptions(card, workProposalDraft(card, [lead]))).toMatchObject({ checkout: { mode: 'worktree' } })
     updateWorkProposal('worktree-default', { isolate: false })
-    expect(workProposalOptions(card, workProposalDraft(card, [lead]))).not.toHaveProperty('checkout')
-    // No linked git folder, no checkbox, and the default never reaches the wire.
+    expect(workProposalOptions(card, workProposalDraft(card, [lead]))).toMatchObject({ checkout: { mode: 'current' } })
+    // No linked git folder (or checkout status not loaded yet): omit checkout so the server decides.
     const noGit = { ...card, handoffId: 'no-git', worktreeAvailable: false }
     expect(workProposalOptions(noGit, workProposalDraft(noGit, [lead]))).not.toHaveProperty('checkout')
+  })
+
+  it('flags accepted Git Sessions running in the shared checkout with their start branch', () => {
+    const sharedChat: Chat = { ...target, id: 'work_shared', title: 'Shared work', checkout: { mode: 'current', branch: null } }
+    const worktreeChat: Chat = { ...target, id: 'work_wt', title: 'Isolated work', checkout: { mode: 'worktree', branch: 'manor/work-1' } }
+    const shared = projectWorkHandoffs(
+      rows,
+      [{ ...handoff, workChatId: 'work_shared', acceptedAt: 12, startBranches: [{ path: '/repo', branch: 'main' }] }],
+      [sharedChat],
+      [project],
+      [lead, support],
+    ).find((row): row is WorkHandoffRow => row.kind === 'work_handoff')!
+    expect(shared.sharedCheckoutBranch).toBe('main')
+    expect(shared.worktreeBranch).toBeNull()
+    const isolated = projectWorkHandoffs(
+      rows,
+      [{ ...handoff, workChatId: 'work_wt', acceptedAt: 12, startBranches: [{ path: '/repo', branch: 'main' }] }],
+      [worktreeChat],
+      [project],
+      [lead, support],
+    ).find((row): row is WorkHandoffRow => row.kind === 'work_handoff')!
+    expect(isolated.sharedCheckoutBranch).toBeNull()
+    expect(isolated.worktreeBranch).toBe('manor/work-1')
   })
 
   it('counts a card as shown when half of it, or half of the visible thread, is on screen', () => {

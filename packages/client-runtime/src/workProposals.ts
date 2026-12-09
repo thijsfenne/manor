@@ -133,7 +133,9 @@ export function workProposalOptions(row: WorkHandoffRow, draft: WorkProposalDraf
   return {
     mode: draft.mode,
     ...(draft.mode === 'single' ? { runtime: draft.runtime } : {}),
-    ...(draft.isolate && row.worktreeAvailable === true ? { checkout: { mode: 'worktree' } } : {}),
+    // Send explicit `current` when the user unticks Worktree so the server can distinguish
+    // an explicit opt-out from a client that accepted before checkout status arrived.
+    ...(row.worktreeAvailable === true ? { checkout: { mode: draft.isolate ? 'worktree' : 'current' } } : {}),
     ...(draft.task === undefined ? {} : { task: draft.task }),
   }
 }

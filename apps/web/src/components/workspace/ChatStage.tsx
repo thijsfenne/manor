@@ -623,6 +623,7 @@ export function StageChatPane({
     saveAgent={manor.saveAgent}
     setChatCheckout={manor.setChatCheckout}
     askCheckoutStatus={manor.askCheckoutStatus}
+    askProjectCheckout={manor.askProjectCheckout}
     listRepoFiles={manor.listRepoFiles}
     setChatSettled={setChatSettled}
     pageContexts={pageContextsByChat[chat.id] ?? NO_PAGE_CONTEXTS}

@@ -14,9 +14,8 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
       git(repo.source, 'commit', '-qam', 'Main edits the same line')
     }
     let fixing: unknown
-    s.scripted.trouble = () => {
-      fixing = undefined
-      void completionOf(repo.h, s.handoffId).then((completion) => { fixing = completion?.merge?.stage })
+    s.scripted.trouble = async () => {
+      fixing = (await completionOf(repo.h, s.handoffId))?.merge?.stage
       try { git(s.worktree, 'rebase', 'main') } catch { /* the conflict the lead resolves */ }
       writeFileSync(path.join(s.worktree, 'shared.md'), ['theirs', 'mine', ...lines({}).split('\n').slice(1)].join('\n'))
       git(s.worktree, 'add', 'shared.md')

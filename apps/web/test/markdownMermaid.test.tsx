@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { Markdown } from '../src/components/Markdown'
 import { planDiagram } from '../src/components/MermaidDiagram'
 
@@ -24,6 +24,12 @@ const enlargers = (tree: ReactTestRenderer) =>
   tree.root.findAll((node) => node.type === 'button' && node.props['aria-label'] === 'Enlarge diagram')
 
 describe('mermaid blocks', () => {
+  // Warm Vite's SSR module transform for pele/lazy outside the 5s per-test timeout;
+  // MermaidDiagram's own loaded state and diagram registrations remain cold for test 1.
+  beforeAll(async () => {
+    await import('pele/lazy')
+  }, 30_000)
+
   it('draws a finished mermaid fence', async () => {
     const tree = await rendered(fence(VALID))
     expect(enlargers(tree)).toHaveLength(1)

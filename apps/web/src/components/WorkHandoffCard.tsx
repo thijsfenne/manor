@@ -260,11 +260,15 @@ export function WorkHandoffCard({
               </span>
               <WorkCardStatusLabel row={row} />
             </span>
-            {metaByline === undefined && (inThread || pending || !row.worktreeBranch) ? null : (
+            {metaByline === undefined && (pending || (inThread ? !row.sharedCheckoutBranch : (!row.worktreeBranch && !row.sharedCheckoutBranch))) ? null : (
               <span className="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-muted">
                 {metaByline === undefined ? null : <span className="min-w-0 truncate">{metaByline}</span>}
-                {/* The thread is the project's own room: the branch is noise there. */}
+                {/* The thread is the project's own room: a normal worktree branch is noise there,
+                    while running directly in the shared checkout stays visibly flagged everywhere. */}
                 {!inThread && !pending && row.worktreeBranch ? <span className="min-w-0 truncate">{row.worktreeBranch}</span> : null}
+                {!pending && !row.worktreeBranch && row.sharedCheckoutBranch ? (
+                  <span className="min-w-0 truncate text-warn">Shared checkout ({row.sharedCheckoutBranch})</span>
+                ) : null}
               </span>
             )}
             {canAccept && followUp !== undefined ? (
@@ -434,6 +438,7 @@ function SessionLine({ id, row, status, onOpen }: { id: string; row: WorkHandoff
     <>
       <span className="flex w-4 flex-none"><Icon icon={CellsIcon} size={tile ? 15 : 14} className={WORK_STATUS_TONE[status.tone]} /></span>
       <span className={`min-w-0 flex-1 truncate text-text${tile ? '' : ' font-medium'}`}>{row.title}</span>
+      {row.sharedCheckoutBranch ? <span className="shrink-0 text-[12px] text-warn">Shared checkout</span> : null}
       <WorkStatusLabel status={status} />
     </>
   )

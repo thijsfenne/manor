@@ -20,7 +20,66 @@
 # (commitFiles in apps/server/src/sessionGit.ts). A run that got the lock later than
 # that would be stopped in the middle of its tests, with nothing to show for the wait.
 
+hook_now_ms() {
+  perl -MTime::HiRes=time -e 'printf "%.0f", time()*1000' 2>/dev/null || printf '%s000' "$(date +%s)"
+}
+
+# Captures hook metadata (start time, branch, cwd) before GIT_* env is cleared.
+hook_init() {
+  hook_name=$1
+  hook_cwd=$(pwd)
+  hook_start_ms=$(hook_now_ms)
+  hook_lock_wait_ms=0
+  hook_install_ms=
+  hook_reason=
+  hook_summary=
+  hook_output_file=
+  hook_suites=
+  hook_logged=0
+  hook_branch=${MANOR_HOOK_BRANCH:-}
+  if [ -z "$hook_branch" ]; then
+    hook_branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+  fi
+  if [ -z "$hook_branch" ]; then
+    hook_sha=$(git rev-parse --short HEAD 2>/dev/null || true)
+    if [ -n "$hook_sha" ]; then hook_branch="detached@$hook_sha"; else hook_branch=unborn; fi
+  fi
+}
+
+# Appends one structured JSONL record to ~/.manor/logs/git-hooks.jsonl (or $MANOR_HOOK_LOG).
+# Best-effort and idempotent: never fails a commit or push.
+hook_write_log() {
+  [ "${hook_logged:-0}" -eq 1 ] && return 0
+  hook_logged=1
+  command -v node >/dev/null 2>&1 || return 0
+  hook_logger=${hooks:-.githooks}/hook-log.mjs
+  [ -f "$hook_logger" ] || return 0
+  hook_log_status=$1
+  hook_log_reason=${2:-${hook_reason:-}}
+  hook_now=$(hook_now_ms)
+  hook_dur=$((hook_now - ${hook_start_ms:-$hook_now}))
+  [ "$hook_dur" -lt 0 ] && hook_dur=0
+  set -- "$hook_logger" --append \
+    --hook "${hook_name:-unknown}" \
+    --branch "${hook_branch:-unknown}" \
+    --cwd "${hook_cwd:-}" \
+    --status "$hook_log_status" \
+    --duration-ms "$hook_dur"
+  if [ -n "${hook_lock_wait_ms:-}" ] && [ "$hook_lock_wait_ms" -gt 0 ] 2>/dev/null; then
+    set -- "$@" --lock-wait-ms "$hook_lock_wait_ms"
+  fi
+  [ -n "${hook_install_ms:-}" ] && set -- "$@" --install-ms "$hook_install_ms"
+  [ -n "$hook_log_reason" ] && set -- "$@" --reason "$hook_log_reason"
+  [ -n "${hook_summary:-}" ] && [ -f "$hook_summary" ] && set -- "$@" --summary "$hook_summary"
+  [ -n "${hook_output_file:-}" ] && [ -f "$hook_output_file" ] && set -- "$@" --output-file "$hook_output_file"
+  for hook_suite_spec in ${hook_suites:-}; do
+    set -- "$@" --suite "$hook_suite_spec"
+  done
+  node "$@" >/dev/null 2>&1 || true
+}
+
 hook_begin() {
+  [ -n "${hook_start_ms:-}" ] || hook_init "$1"
   hook_name=$1
   hook_caller=$PPID
   hook_dir=
@@ -34,7 +93,7 @@ hook_begin() {
   hook_fast_git
   hook_sweep
   trap hook_end 0
-  trap 'exit 1' 1 2 3 13 15
+  trap 'hook_reason=interrupted; exit 1' 1 2 3 13 15
   hook_dir=$(mktemp -d "$hook_root/$hook_name.XXXXXX")
   echo $$ > "$hook_dir/pid"
   mkdir "$hook_dir/tmp"
@@ -78,19 +137,29 @@ hook_lock() {
   hook_lock_file=$(cd "$(git rev-parse --git-common-dir)" && pwd)/manor-hook.lock
   hook_lock_wait=${MANOR_HOOK_LOCK_WAIT:-420}
   hook_waited=0
+  hook_lock_start_ms=$(hook_now_ms)
   exec 9>>"$hook_lock_file"
   until perl -e 'use Fcntl qw(:flock); open(my $lock, ">&=", 9) or exit 2; exit(flock($lock, LOCK_EX | LOCK_NB) ? 0 : 1)'; do
     if [ "$hook_waited" -eq 0 ]; then
       echo "$hook_name: waiting for another hook run ($(cat "$hook_lock_file" 2>/dev/null))." >&2
     fi
-    if hook_caller_gone; then exit 1; fi
+    if hook_caller_gone; then
+      hook_lock_wait_ms=$(($(hook_now_ms) - hook_lock_start_ms))
+      hook_write_log fail caller-gone
+      exit 1
+    fi
     if [ "$hook_waited" -ge "$hook_lock_wait" ]; then
       echo "$hook_name: another hook run ($(cat "$hook_lock_file" 2>/dev/null)) still holds the lock after $hook_lock_wait seconds. Nothing was tested. Retry when it is done; do not bypass the hook." >&2
+      hook_lock_wait_ms=$(($(hook_now_ms) - hook_lock_start_ms))
+      hook_write_log fail lock-timeout
       exit 1
     fi
     sleep 2 9>&-
     hook_waited=$((hook_waited + 2))
   done
+  if [ "$hook_waited" -gt 0 ]; then
+    hook_lock_wait_ms=$(($(hook_now_ms) - hook_lock_start_ms))
+  fi
   echo "$hook_name, pid $$, in $(pwd), since $(date '+%H:%M:%S')" > "$hook_lock_file"
 }
 
@@ -137,6 +206,7 @@ hook_run() {
 }
 
 hook_end() {
+  hook_exit=$?
   trap '' 1 2 3 13 15
   if [ -n "$hook_watch" ]; then kill "$hook_watch" 2>/dev/null || true; fi
   if [ -n "$hook_child" ]; then
@@ -149,5 +219,12 @@ hook_end() {
   fi
   # Whatever a step left running in its group must not outlive the run.
   if [ -n "$hook_group" ]; then kill -KILL -- "-$hook_group" 2>/dev/null || true; fi
+  if [ "${hook_logged:-0}" -eq 0 ] && [ -n "${hook_name:-}" ]; then
+    if [ "$hook_exit" -eq 0 ]; then
+      hook_write_log pass "${hook_reason:-}"
+    else
+      hook_write_log fail "${hook_reason:-}"
+    fi
+  fi
   if [ -n "$hook_dir" ]; then rm -rf "$hook_dir"; fi
 }

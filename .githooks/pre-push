@@ -5,11 +5,31 @@ cd "$(git rev-parse --show-toplevel)"
 # A push from a linked worktree hands the hook GIT_DIR, and agent shells may export
 # GIT_EDITOR=false. Clear them before running checks and tests. See lib.sh.
 . "$hooks/lib.sh"
+hook_init pre-push
 hook_clean_git_env
+
+run_step() {
+  step_name=$1
+  shift
+  step_start=$(hook_now_ms)
+  step_rc=0
+  "$@" || step_rc=$?
+  step_dur=$(($(hook_now_ms) - step_start))
+  if [ "$step_rc" -eq 0 ]; then
+    hook_suites="${hook_suites:+$hook_suites }$step_name:full:pass:$step_dur"
+  else
+    hook_suites="${hook_suites:+$hook_suites }$step_name:full:fail:$step_dur"
+    hook_reason="${step_name}-failed"
+    hook_write_log fail "$hook_reason"
+    exit "$step_rc"
+  fi
+}
+
 # Reads git's list of pushed refs from stdin, so it runs first.
-scripts/check-outgoing.sh "$1"
-scripts/check-public.sh
+run_step check-outgoing scripts/check-outgoing.sh "$1"
+run_step check-public scripts/check-public.sh
 # One hook run at a time, and the temp folders the tests leave go with the run. See lib.sh.
 hook_begin pre-push
-hook_run pnpm -r typecheck
-hook_run pnpm -r test
+hook_output_file=$hook_dir/step.out
+run_step typecheck hook_run node "$hooks/hook-log.mjs" --capture "$hook_output_file" -- pnpm -r typecheck
+run_step test hook_run node "$hooks/hook-log.mjs" --capture "$hook_output_file" -- pnpm -r test

@@ -6,7 +6,7 @@ import { type ThreadEvent } from '@manor/contracts'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
 import { captureTurnTree, diffTurnTrees } from '../src/turnFileSnapshots.js'
-import { acceptedWork, harness } from './workModuleHarness.js'
+import { acceptedWork, harness, propose } from './workModuleHarness.js'
 
 describe('WorkModule completion in the shared checkout', () => {
   const roots: string[] = []
@@ -297,5 +297,40 @@ describe('WorkModule completion in the shared checkout', () => {
     git(s.root, 'commit', '-qam', 'This Session, after it settled')
     await s.h.module.recheckBlocked()
     expect((await s.h.store.workHandoffForTarget(s.workChatId))?.goalCompletion?.status).toBe('complete')
+  })
+
+  it('defaults Git proposals to a worktree when checkout is omitted, and warns on explicit shared-checkout opt-out', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'manor-default-wt-'))
+    roots.push(root)
+    git(root, 'init', '-q', '-b', 'main')
+    git(root, 'config', 'user.name', 'Test')
+    git(root, 'config', 'user.email', 'test@example.test')
+    writeFileSync(path.join(root, 'a.md'), 'a\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-qm', 'Initial')
+
+    const prepared: { chatId: string; mode: string }[] = []
+    const h = await harness('dm', {
+      prepareCheckout: async (chatId, checkout, accept) => {
+        prepared.push({ chatId, mode: checkout.mode })
+        await accept()
+      },
+    })
+    await h.store.updateProject(h.projectId, 'Manor', [root])
+
+    // Omitting checkout on a Git project isolates onto a worktree instead of falling back silently.
+    const implicit = await propose(h, { assignmentKey: 'implicit-wt', title: 'Implicit worktree' })
+    const wtChatId = await h.module.accept(implicit.workHandoffId)
+    expect(prepared).toEqual([{ chatId: wtChatId, mode: 'worktree' }])
+
+    // Explicit `{ mode: 'current' }` honors opt-out and records a clear warning in the Session transcript.
+    const explicit = await propose(h, { assignmentKey: 'explicit-shared', title: 'Explicit shared' })
+    const sharedChatId = await h.module.accept(explicit.workHandoffId, { checkout: { mode: 'current' } })
+    expect(prepared).toHaveLength(1)
+    const notes = (await h.store.loadEvents(sharedChatId))
+      .filter((event) => event.type === 'system_note')
+      .map((event) => event.text)
+    expect(notes).toContainEqual(expect.stringContaining('Running in the shared checkout:'))
+    expect(notes).toContainEqual(expect.stringContaining('can block other Sessions from merging'))
   })
 })

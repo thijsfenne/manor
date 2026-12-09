@@ -7,10 +7,11 @@
  * `apps/server/test/hookCoverageRatchet.test.ts`), falling back to whole suites on
  * config, lockfile, harness or non-Vitest changes. Full suites stay in pre-push.
  */
-import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { extractFailedTests } from './hook-log.mjs'
 
 const SOURCE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.css', '.json'])
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'])
@@ -34,7 +35,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/connectCardProxy.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts'] },
   { test: 'apps/server/test/effectProxyMcp.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts', 'apps/server/fixtures/fakeMcpServer.mjs'] },
   { test: 'apps/server/test/helperCachingRatchet.test.ts', watches: ['apps/server/src/'] },
-  { test: 'apps/server/test/hookCoverageRatchet.test.ts', watches: ['.githooks/affected-tests.mjs'], watchTestFiles: true },
+  { test: 'apps/server/test/hookCoverageRatchet.test.ts', watches: ['.githooks/affected-tests.mjs', '.githooks/hook-log.mjs'], watchTestFiles: true },
   { test: 'apps/server/test/install-backup-agent.test.ts', watches: ['apps/server/scripts/install-backup-agent.sh', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf'] },
   { test: 'apps/server/test/install-stable-agent.test.ts', watches: ['apps/server/scripts/install-stable-agent.sh', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf'] },
   { test: 'apps/server/test/manorNodeToolchain.test.ts', watches: ['scripts/ensure-node.sh', 'scripts/node-toolchain.conf', 'apps/server/scripts/install-stable-agent.sh', 'apps/server/scripts/install-backup-agent.sh', 'scripts/record-memory.mjs', 'package.json'] },
@@ -250,8 +251,44 @@ function packageOf(relPath, byDir) {
   return byDir.get(dir) ?? null
 }
 
+const WORKSPACE_CRITICAL_SCRIPT_RE = /^(?:pre|post)?(?:test|typecheck|build|prepare|install|pack|publish)(?:$|:)/
+
 function isWorkspaceWideFallback(relPath) {
-  return relPath === 'package.json' || relPath === 'pnpm-lock.yaml' || relPath === 'pnpm-workspace.yaml'
+  return relPath === 'pnpm-lock.yaml' || relPath === 'pnpm-workspace.yaml'
+}
+
+/**
+ * Root `package.json` changes only need all workspace suites when they touch dependencies,
+ * toolchain/pnpm config, lifecycle/test/typecheck scripts, or cannot be compared to HEAD.
+ * Adding or editing standalone helper scripts (such as `bench:*` or `desktop:*`) stays scoped
+ * to registered SOURCE_SCANNERS (like manorNodeToolchain.test.ts) instead of running 7 suites.
+ */
+export function rootPackageRequiresFullSuite(root, prevManifestText) {
+  if (typeof prevManifestText !== 'string' || prevManifestText.trim() === '') return true
+  let prev
+  let next
+  try {
+    prev = JSON.parse(prevManifestText)
+    next = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+  } catch {
+    return true
+  }
+  if (!prev || typeof prev !== 'object' || Array.isArray(prev) || !next || typeof next !== 'object' || Array.isArray(next)) {
+    return true
+  }
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
+  for (const key of keys) {
+    if (key === 'scripts') continue
+    if (JSON.stringify(prev[key]) !== JSON.stringify(next[key])) return true
+  }
+  const prevScripts = prev.scripts && typeof prev.scripts === 'object' && !Array.isArray(prev.scripts) ? prev.scripts : {}
+  const nextScripts = next.scripts && typeof next.scripts === 'object' && !Array.isArray(next.scripts) ? next.scripts : {}
+  const scriptKeys = new Set([...Object.keys(prevScripts), ...Object.keys(nextScripts)])
+  for (const name of scriptKeys) {
+    if (prevScripts[name] === nextScripts[name]) continue
+    if (WORKSPACE_CRITICAL_SCRIPT_RE.test(name)) return true
+  }
+  return false
 }
 
 function isPackageDependentFallback(pkgDir, relPath) {
@@ -271,7 +308,7 @@ function isPackageLocalFallback(pkgDir, relPath) {
  * Computes which workspace packages and test files to run for `stagedFiles`.
  * Pure read-only analysis of `root`.
  */
-export function planAffectedTests(root, rawStagedFiles) {
+export function planAffectedTests(root, rawStagedFiles, options = {}) {
   const stagedFiles = [...new Set(rawStagedFiles.map((f) => toPosix(f.trim())).filter(Boolean))]
   const { packages, byName, byDir } = loadWorkspacePackages(root)
   const testablePackages = packages.filter((pkg) => pkg.testScript !== '')
@@ -282,7 +319,7 @@ export function planAffectedTests(root, rawStagedFiles) {
 
   const fullDirs = new Set()
   for (const rel of stagedFiles) {
-    if (isWorkspaceWideFallback(rel)) {
+    if (isWorkspaceWideFallback(rel) || (rel === 'package.json' && rootPackageRequiresFullSuite(root, options.headPackageJson))) {
       for (const pkg of testablePackages) fullDirs.add(pkg.dir)
       break
     }
@@ -469,13 +506,78 @@ export function findUnregisteredPathReadingTests(root) {
   return unregistered.sort()
 }
 
-function runPlan(root, stagedPathFile) {
+function readOptionalFile(filePath) {
+  if (!filePath || !isFile(filePath)) return undefined
+  try {
+    return readFileSync(filePath, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+function parseFlags(argv) {
+  const positional = []
+  const flags = {}
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--head-package-json' && i + 1 < argv.length) {
+      flags.headPackageJsonPath = argv[++i]
+    } else if (arg === '--summary-out' && i + 1 < argv.length) {
+      flags.summaryOut = argv[++i]
+    } else {
+      positional.push(arg)
+    }
+  }
+  return { positional, flags }
+}
+
+function writeSummary(summaryPath, summary) {
+  if (!summaryPath) return
+  try {
+    writeFileSync(summaryPath, JSON.stringify(summary), 'utf8')
+  } catch {
+    // Logging summary is best-effort and must never fail the hook.
+  }
+}
+
+function runSuite(root, pkg, env) {
+  const args = ['--stream', '--filter', pkg.name, 'test']
+  if (pkg.mode === 'files') args.push(...pkg.files)
+  const started = Date.now()
+  return new Promise((resolve) => {
+    const child = spawn('pnpm', args, {
+      cwd: root,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let captured = ''
+    const keep = (chunk) => {
+      process.stderr.write(chunk)
+      captured += chunk.toString('utf8')
+      if (captured.length > 262_144) captured = captured.slice(-262_144)
+    }
+    child.stdout.on('data', keep)
+    child.stderr.on('data', keep)
+    child.on('error', (error) => {
+      const msg = `pre-commit: failed to run pnpm for ${pkg.dir}: ${error.message}\n`
+      process.stderr.write(msg)
+      resolve({ code: 1, durationMs: Date.now() - started, output: captured + msg })
+    })
+    child.on('close', (code, signal) => {
+      resolve({ code: code ?? (signal ? 1 : 0), durationMs: Date.now() - started, output: captured })
+    })
+  })
+}
+
+async function runPlan(root, stagedPathFile, flags = {}) {
   const raw = readFileSync(stagedPathFile, 'utf8')
   const stagedFiles = raw.split('\0').filter(Boolean)
-  const plan = planAffectedTests(root, stagedFiles)
+  const headPackageJson = readOptionalFile(flags.headPackageJsonPath)
+  const plan = planAffectedTests(root, stagedFiles, { headPackageJson })
 
   if (plan.packages.length === 0) {
     console.error('pre-commit: no affected tests for the staged files.')
+    writeSummary(flags.summaryOut, { suites: [], failedTests: [], reason: 'no-affected-tests' })
     process.exit(0)
   }
 
@@ -491,36 +593,39 @@ function runPlan(root, stagedPathFile) {
     MANOR_HOOK_CHANGED_FILES: plan.changedFiles.join('\n'),
   }
 
+  const suites = []
   for (const pkg of plan.packages) {
-    const args = ['--stream', '--filter', pkg.name, 'test']
-    if (pkg.mode === 'files') args.push(...pkg.files)
-    const result = spawnSync('pnpm', args, {
-      cwd: root,
-      env,
-      stdio: ['ignore', 2, 2],
+    const result = await runSuite(root, pkg, env)
+    suites.push({
+      dir: pkg.dir,
+      mode: pkg.mode,
+      ...(pkg.files.length > 0 ? { files: pkg.files } : {}),
+      durationMs: result.durationMs,
+      status: result.code === 0 ? 'pass' : 'fail',
     })
-    if (result.error) {
-      console.error(`pre-commit: failed to run pnpm for ${pkg.dir}: ${result.error.message}`)
-      process.exit(1)
-    }
-    if (result.status !== 0) {
-      process.exit(result.status ?? 1)
+    if (result.code !== 0) {
+      const failedTests = extractFailedTests(result.output)
+      writeSummary(flags.summaryOut, { suites, failedTests })
+      process.exit(result.code)
     }
   }
+  writeSummary(flags.summaryOut, { suites, failedTests: [] })
   process.exit(0)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
-  const mode = process.argv[2]
-  if (mode === '--run') {
-    runPlan(path.resolve(process.argv[3]), process.argv[4])
-  } else if (mode === '--plan') {
-    const root = path.resolve(process.argv[3])
+  const { positional, flags } = parseFlags(process.argv.slice(2))
+  const mode = positional[0]
+  if (mode === '--run' && positional[1] && positional[2]) {
+    await runPlan(path.resolve(positional[1]), positional[2], flags)
+  } else if (mode === '--plan' && positional[1]) {
+    const root = path.resolve(positional[1])
     const raw = readFileSync(0, 'utf8')
     const files = raw.includes('\0') ? raw.split('\0') : raw.split('\n')
-    console.log(JSON.stringify(planAffectedTests(root, files), null, 2))
+    const headPackageJson = readOptionalFile(flags.headPackageJsonPath)
+    console.log(JSON.stringify(planAffectedTests(root, files, { headPackageJson }), null, 2))
   } else {
-    console.error('Usage: affected-tests.mjs --run <snapshotDir> <nulStagedFile> | --plan <rootDir>')
+    console.error('Usage: affected-tests.mjs --run <snapshotDir> <nulStagedFile> [--head-package-json <file>] [--summary-out <file>] | --plan <rootDir>')
     process.exit(2)
   }
 }

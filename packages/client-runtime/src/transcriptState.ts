@@ -948,6 +948,8 @@ export interface WorkHandoffRow {
   singleModel?: string
   worktreeAvailable?: boolean
   worktreeBranch?: string | null
+  /** Branch name when an accepted Git Session runs directly in the shared checkout instead of a worktree. */
+  sharedCheckoutBranch?: string | null
   /**
    * A DM brief handed to its project thread at Accept (2026-10-10). The card follows
    * the session the thread started and opens the thread, where Confirm lives.
@@ -1845,6 +1847,9 @@ function workHandoffRow(
     ...(target?.singleOverride?.model === undefined ? {} : { singleModel: target.singleOverride.model }),
     worktreeAvailable: ((checkoutStatus[target?.id ?? handoff.projectId] ?? checkoutStatus[handoff.projectId])?.gitRoots.some((root) => project?.repoPaths.includes(root)) ?? false),
     worktreeBranch: target?.checkout.mode === 'worktree' ? target.checkout.branch : null,
+    sharedCheckoutBranch: handoff.acceptedAt !== null && target?.checkout.mode !== 'worktree'
+      ? (handoff.startBranches?.[0]?.branch ?? null)
+      : null,
     ...(handoff.followUp === undefined ? {} : { followUp: {
       sessionChatId: handoff.followUp.sessionChatId,
       title: chatById.get(handoff.followUp.sessionChatId)?.title ?? handoff.followUp.title,

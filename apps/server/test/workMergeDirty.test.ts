@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { dirtyOverlap } from '../src/workMerge.js'
+import { dirtyOverlap, parseMergeOverwriteFiles } from '../src/workMerge.js'
 
 describe('dirtyOverlap', () => {
   const roots: string[] = []
@@ -80,5 +80,23 @@ describe('dirtyOverlap', () => {
 
   it('finds nothing in a clean folder', async () => {
     expect(await dirtyOverlap(fixture({ 'kept.md': 'session\n' }), 'main', 'refs/heads/session')).toEqual([])
+  })
+
+  it('parses local and untracked overwrite file lists from git merge stderr', () => {
+    const tracked = [
+      'error: Your local changes to the following files would be overwritten by merge:',
+      '\tapps/web/src/App.tsx',
+      '\tpackages/contracts/src/index.ts',
+      'Please commit your changes or stash them before you merge.',
+      'Aborting',
+    ].join('\n')
+    expect(parseMergeOverwriteFiles(tracked)).toEqual(['apps/web/src/App.tsx', 'packages/contracts/src/index.ts'])
+    const untracked = [
+      'error: The following untracked working tree files would be overwritten by merge:',
+      '\tdocs/new.md',
+      'Please move or remove them before you merge.',
+      'Aborting',
+    ].join('\n')
+    expect(parseMergeOverwriteFiles(untracked)).toEqual(['docs/new.md'])
   })
 })

@@ -26,6 +26,7 @@ import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
 import { chatSubagents, chatWaitsOnBackground, subagentStateOf, subagentTask } from '../turnTrace'
 import { subagentLevels } from '../subagentLevels'
 import { chatFallbackTargets, composerShowsRecipients, roomAgents } from '../mentions'
+import { usePendingWorkCheckouts } from '../useOpenChatRows'
 import {
   canUnsettle,
   withSessionTitle,
@@ -167,6 +168,7 @@ interface ChatPaneProps {
   saveAgent: (draft: AgentDraft, requestId: string) => boolean
   setChatCheckout: (chatId: string, checkout: CheckoutRequest) => boolean
   askCheckoutStatus: (chatId: string) => boolean
+  askProjectCheckout?: (projectId: string) => boolean
   listRepoFiles: (projectId: string, chatId?: string) => void
   setChatSettled: (chatId: string, settled: boolean) => boolean
   pageContexts: PageContextAttachment[]
@@ -258,6 +260,7 @@ export function ChatPane({
   setChatOverride,
   saveAgent,
   askCheckoutStatus,
+  askProjectCheckout,
   listRepoFiles,
   setChatSettled,
   pageContexts,
@@ -336,6 +339,9 @@ export function ChatPane({
   }
   // Without streamed text: the docks, the question card and Stop read structure only.
   const rows = projectRows(thread)
+  // Split panes (like a project thread beside its Session) do not always match `open` in
+  // useOpenChatRows, so each pane requests checkout status for its own pending proposals.
+  usePendingWorkCheckouts(rows, workspace.projects, status, askProjectCheckout)
   // An isolated Session names its branch above its opening brief, which a later `/goal` brief is not.
   const firstUser = chat.checkout.mode === 'worktree' && chat.checkout.branch !== null
     ? rows.find((row) => row.kind === 'event' && row.event.type === 'user_message')

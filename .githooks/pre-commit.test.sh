@@ -9,11 +9,13 @@ trap 'exit 1' 1 2 15
 # test away from the hook runs of real commits on the same machine.
 TMPDIR=$fixture/tmp
 export TMPDIR
+MANOR_HOOK_LOG=$fixture/git-hooks.jsonl
+export MANOR_HOOK_LOG
 record=$fixture/record
 mkdir -p "$TMPDIR" "$record" "$fixture/repo/apps/probe" "$fixture/repo/packages/shared"
 install_hooks() {
   mkdir "$1/.githooks"
-  cp "$source_root/.githooks/pre-commit" "$source_root/.githooks/lib.sh" "$source_root/.githooks/affected-tests.mjs" "$1/.githooks/"
+  cp "$source_root/.githooks/pre-commit" "$source_root/.githooks/lib.sh" "$source_root/.githooks/affected-tests.mjs" "$source_root/.githooks/hook-log.mjs" "$1/.githooks/"
   chmod +x "$1/.githooks/pre-commit"
 }
 cd "$fixture/repo"
@@ -220,3 +222,43 @@ git -C "$fixture/slow" commit -qm Slow > "$fixture/slow.log" 2>&1 || { cat "$fix
 test ! -e "$TMPDIR/manor-hooks/pre-commit.dead"
 test -d "$TMPDIR/manor-hooks/pre-commit.alive"
 echo 'PASS: the next run removes the folder of a run that was killed'
+
+# Docs-only commits skip the hook and still append a structured log entry.
+printf '# Notes\n' > "$fixture/first/README.md"
+git -C "$fixture/first" add README.md
+git -C "$fixture/first" commit -qm 'Docs only' > "$fixture/docs.log" 2>&1 || { cat "$fixture/docs.log" >&2; exit 1; }
+
+# Root package.json helper script edit does not trigger full-suite run on unrelated packages.
+printf '{"private":true,"packageManager":"pnpm@10.32.1","scripts":{"helper":"echo hi"}}\n' > "$fixture/first/package.json"
+git -C "$fixture/first" add package.json
+: > "$record/log"
+HOOK_TEST_RECORD=$record git -C "$fixture/first" commit -qm 'Helper script' > "$fixture/helper.log" 2>&1 || { cat "$fixture/helper.log" >&2; exit 1; }
+test ! -s "$record/log"
+
+# Verify the structured hook log recorded pass, fail with failedTests, docs-only skip, and no full-suite on helper edit.
+node - "$MANOR_HOOK_LOG" <<'EOF'
+import { readFileSync } from 'node:fs'
+const logPath = process.argv[2]
+const lines = readFileSync(logPath, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+if (lines.length < 5) throw new Error(`expected at least 5 log entries, got ${lines.length}`)
+for (const entry of lines) {
+  if (!entry.at || entry.hook !== 'pre-commit' || !entry.branch || !entry.status || typeof entry.durationMs !== 'number') {
+    throw new Error(`malformed log entry: ${JSON.stringify(entry)}`)
+  }
+}
+const failed = lines.find((e) => e.status === 'fail' && Array.isArray(e.failedTests) && e.failedTests.some((t) => t.includes('foreign package source')))
+if (!failed) throw new Error(`expected failedTests to record assertion failure, got: ${JSON.stringify(lines.filter((e) => e.status === 'fail'))}`)
+const passedWithSuite = lines.find((e) => e.status === 'pass' && Array.isArray(e.suites) && e.suites.some((s) => s.dir === 'apps/probe' && s.status === 'pass'))
+if (!passedWithSuite) throw new Error('expected pass entry with apps/probe suite record')
+const docsSkip = lines.find((e) => e.status === 'skip' && e.reason === 'docs-only')
+if (!docsSkip) throw new Error('expected docs-only skip entry')
+EOF
+echo 'PASS: hook runs append structured JSONL records and narrow root package.json helper edits'
+
+# Log rotation caps file size by moving the old log to .1 when over MANOR_HOOK_LOG_MAX_BYTES.
+printf '# More notes\n' >> "$fixture/first/README.md"
+git -C "$fixture/first" add README.md
+MANOR_HOOK_LOG_MAX_BYTES=200 git -C "$fixture/first" commit -qm 'Rotate log' > "$fixture/rotate.log" 2>&1 || { cat "$fixture/rotate.log" >&2; exit 1; }
+test -s "$MANOR_HOOK_LOG.1"
+test "$(wc -l < "$MANOR_HOOK_LOG")" -eq 1
+echo 'PASS: hook log rotates when over the size cap'

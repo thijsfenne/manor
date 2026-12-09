@@ -8,6 +8,7 @@ import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
 import { captureTurnTree, diffTurnTrees } from '../src/turnFileSnapshots.js'
+import { gitBinary } from '../src/gitBinary.js'
 import { sage, seededChat, smith } from './helpers.js'
 
 export const lead: AgentConfig = { ...sage, mentionAllowlist: ['smith'] }
@@ -126,8 +127,12 @@ export const settledNotes = (events: readonly ThreadEvent[]) => events.filter(
 export function mergeFixture() {
   const roots: string[] = []
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_EDITOR: 'true' }
-  const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_EDITOR: 'true' }
+  delete env.GIT_DIR
+  delete env.GIT_WORK_TREE
+  delete env.GIT_INDEX_FILE
+  delete env.GIT_COMMON_DIR
+  const git = (cwd: string, ...args: string[]) => execFileSync(gitBinary(), args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const lines = (marks: Partial<Record<number, string>>) => Array.from({ length: 12 }, (_, at) => marks[at] ?? `line ${at}`).join('\n') + '\n'
   const completionOf = async (h: Awaited<ReturnType<typeof harness>>, handoffId: string) =>
     (await h.store.listWorkHandoffs()).find((row) => row.id === handoffId)?.goalCompletion
@@ -159,7 +164,7 @@ export function mergeFixture() {
     git(source, 'add', '.')
     git(source, 'commit', '-qm', 'Initial')
     await h.store.updateProject(h.projectId, 'Manor', [source])
-    const sessions = new Map<string, { worktree: string; commit: () => void | Promise<void>; trouble: (text: string) => void
+    const sessions = new Map<string, { worktree: string; commit: () => void | Promise<void>; trouble: (text: string) => void | Promise<void>
       beforeCommit: () => void | Promise<void>; afterCommit: () => void | Promise<void> }>()
     h.orchestrator.runExclusive = async <T>(chatId: string, fn: () => Promise<T>) => {
       await sessions.get(chatId)?.beforeCommit()
@@ -175,7 +180,7 @@ export function mergeFixture() {
     h.orchestrator.runStoredUserMessage.mockImplementation(async (chatId: string, event: ThreadEvent) => {
       const session = sessions.get(chatId)!
       if (event.type === 'user_message') await h.store.replaceEvent(chatId, { ...event, dispatchState: 'started' })
-      if (event.type === 'user_message' && event.mergeTrouble !== undefined) session.trouble(event.instruction ?? '')
+      if (event.type === 'user_message' && event.mergeTrouble !== undefined) await session.trouble(event.instruction ?? '')
       else await session.commit()
       // The exchange's own end reads Git while the request still reads started, as the service's onExchangeFinished does.
       await h.module.reconcileCompletion(chatId)
@@ -211,7 +216,7 @@ export function mergeFixture() {
           git(worktree, 'add', '-A')
           if (git(worktree, 'status', '--porcelain') !== '') git(worktree, 'commit', '-qm', `${title} change`)
         },
-        trouble: (_text: string) => undefined as void,
+        trouble: (_text: string): void | Promise<void> => undefined,
         beforeCommit: (): void | Promise<void> => undefined,
         afterCommit: (): void | Promise<void> => undefined,
       }
