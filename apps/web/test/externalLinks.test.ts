@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ExternalLink, ExternalLinkProvider, isWebsiteUrl } from '../src/components/ExternalLink'
 import { openWebsiteInBrowser } from '../src/desktopBrowser'
 import { BROWSER_HOME_SESSION_ID } from '@manor/contracts'
-import { routeWebsiteLink } from '../src/websiteLinkRoute'
+import { linkTargets, openLinkIn, routeWebsiteLink } from '../src/websiteLinkRoute'
 
 describe('external website links', () => {
   it('recognises only absolute HTTP website links', () => {
@@ -58,10 +58,50 @@ describe('external website links', () => {
     ])
     expect(onFailure).not.toHaveBeenCalled()
 
-    expect(routeWebsiteLink('https://example.com/no-chat', { ...options, chat: undefined })).toBe(false)
-    expect(showPanel).toHaveBeenCalledTimes(2)
-    expect(browser.newTab).toHaveBeenCalledTimes(2)
     expect(showFullBrowser).not.toHaveBeenCalled()
+  })
+
+  it('sends a link from outside any chat, such as Mail, to a new tab of the full Browser', () => {
+    const browser = { newTab: vi.fn(async () => ({ chatId: BROWSER_HOME_SESSION_ID, tabs: [], activeTabId: null })), navigate: vi.fn() }
+    const showPanel = vi.fn()
+    const showFullBrowser = vi.fn()
+    expect(routeWebsiteLink('https://example.com/mail', { browser, chat: undefined, roomSession: false, phone: false, showPanel, showFullBrowser, onFailure: vi.fn() })).toBe(true)
+    expect(showFullBrowser).toHaveBeenCalledOnce()
+    expect(showPanel).not.toHaveBeenCalled()
+    expect(browser.newTab).toHaveBeenCalledWith(BROWSER_HOME_SESSION_ID, 'https://example.com/mail')
+  })
+
+  it('offers the chat browser on a right click only in a chat with its own panel', () => {
+    const browser = { newTab: vi.fn(), navigate: vi.fn() }
+    const options = { browser, roomSession: false, phone: false }
+    expect(linkTargets({ ...options, chat: { id: 'c', kind: 'dm' } })).toEqual(['system', 'full', 'chat'])
+    expect(linkTargets({ ...options, chat: undefined })).toEqual(['system', 'full'])
+    expect(linkTargets({ ...options, chat: { id: 'c', kind: 'project' }, roomSession: true })).toEqual(['system', 'full'])
+    expect(linkTargets({ ...options, chat: { id: 'c', kind: 'browser' } })).toEqual(['system', 'full'])
+    expect(linkTargets({ ...options, chat: { id: 'c', kind: 'dm' }, phone: true })).toEqual([])
+    expect(linkTargets({ ...options, chat: { id: 'c', kind: 'dm' }, browser: undefined })).toEqual([])
+  })
+
+  it('opens each right click pick where it says', () => {
+    const open = vi.fn()
+    vi.stubGlobal('window', { open })
+    try {
+      const browser = { newTab: vi.fn(async () => ({ chatId: 'c', tabs: [], activeTabId: null })), navigate: vi.fn() }
+      const route = { browser, chat: { id: 'c', kind: 'dm' as const }, roomSession: false, phone: false, showPanel: vi.fn(), showFullBrowser: vi.fn(), onFailure: vi.fn() }
+      openLinkIn('https://example.com/', 'system', route)
+      expect(open).toHaveBeenCalledWith('https://example.com/', '_blank', 'noopener,noreferrer')
+      expect(browser.newTab).not.toHaveBeenCalled()
+
+      openLinkIn('https://example.com/', 'full', route)
+      expect(route.showFullBrowser).toHaveBeenCalledOnce()
+      expect(browser.newTab).toHaveBeenLastCalledWith(BROWSER_HOME_SESSION_ID, 'https://example.com/')
+
+      openLinkIn('https://example.com/', 'chat', route)
+      expect(route.showPanel).toHaveBeenCalledWith('c')
+      expect(browser.newTab).toHaveBeenLastCalledWith('c', 'https://example.com/')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('sends a link from a chat without its own Browser panel to a new tab of the full Browser', () => {

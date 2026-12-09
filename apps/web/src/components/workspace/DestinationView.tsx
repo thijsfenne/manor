@@ -14,6 +14,7 @@ import type { WorkspaceView } from '../Sidebar'
 import { BARE_ROWS, HEADED_ROWS, TopBarSlotContext, useTopBarSlot } from '../TopBar'
 import { WorkspaceHeader } from '../WorkspaceHeader'
 import { IconButton } from '../ui/IconButton'
+import { useOpenWebsite } from '../ExternalLink'
 import { NEW_CHAT_DRAFT_KEY, readDraft, writeDraft } from '../../composerDrafts'
 import { suggestionPrompt } from '../../suggestionPrompt'
 import { crossingTargets } from '../../browserCrossing'
@@ -570,6 +571,7 @@ function ArtifactsPage({
   onStartChat: () => void
 }) {
   const { workspace, status } = manor
+  const openWebsite = useOpenWebsite()
   const destinations = useMemo(() => artifactsDestinations({
     agents: workspace.agents, chats: workspace.chats, projects: workspace.projects, chatRows, open,
     staged: pageContextsByChat, canStartChat: newChatProject !== undefined, creating,
@@ -600,7 +602,7 @@ function ArtifactsPage({
       {...(onToggleSidebar === undefined ? {} : { onToggleSidebar })}
       onSearch={manor.listMyMindObjects}
       onLoadMore={manor.loadMoreMyMindObjects}
-      onOpenSource={(url) => window.open(url, '_blank', 'noopener,noreferrer')}
+      onOpenSource={(url) => { if (openWebsite?.(url) !== true) window.open(url, '_blank', 'noopener,noreferrer') }}
       onAddToChat={addToChat}
     />
   )

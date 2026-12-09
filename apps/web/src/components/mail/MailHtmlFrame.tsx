@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { isWebsiteUrl, useLinkMenu, useOpenWebsite } from '../ExternalLink'
 import { mailBodyBlank, readMailHtml, safeMailHref, type MailHtmlOptions } from './mailHtml'
 
 /** The frame's height before the first measurement, small so a short mail does not jump. */
@@ -7,7 +8,7 @@ const START_HEIGHT = 48
 /**
  * One untrusted mail drawn from its own HTML, mounted by the reader per message. The
  * frame is sandboxed without scripts; same origin only lets this page measure it, catch
- * its clicks and forward its keys. `paper` is the thread's decision, which the reader
+ * its clicks and right clicks for the app's link policy, and forward its keys. `paper` is the thread's decision, which the reader
  * takes once for all its messages. `onFail` asks the reader for the plain text instead.
  */
 export function MailHtmlFrame({ html, later, paper, onFail }: { html: string; later: boolean; paper: boolean; onFail: () => void }) {
@@ -17,6 +18,21 @@ export function MailHtmlFrame({ html, later, paper, onFail }: { html: string; la
   const [height, setHeight] = useState(START_HEIGHT)
   const fail = useOnce(html, onFail)
   const unusable = prepared === undefined || prepared.empty
+  const openWebsite = useOpenWebsite()
+  const linkMenu = useLinkMenu()
+  // The frame's listeners outlive a render, so they reach the newest link handlers through here.
+  const links = useRef<FrameLinks>({ open: () => {}, menu: () => false })
+  links.current = {
+    // A website takes the app's link policy; mailto and anything it leaves go to the Mac.
+    open: (href) => {
+      if (!isWebsiteUrl(href) || openWebsite?.(href) !== true) window.open(href, '_blank', 'noopener,noreferrer')
+    },
+    // The frame reports its own coordinates; the menu lives on this page.
+    menu: (href, x, y) => {
+      const box = frame.current?.getBoundingClientRect()
+      return box !== undefined && linkMenu.show(href, box.left + x, box.top + y)
+    },
+  }
 
   useEffect(() => {
     if (unusable) fail()
@@ -38,20 +54,29 @@ export function MailHtmlFrame({ html, later, paper, onFail }: { html: string; la
     detach.current = undefined
     const doc = frame.current?.contentDocument
     if (doc === null || doc === undefined) fail()
-    else detach.current = attach(doc, setHeight, fail)
+    else detach.current = attach(doc, setHeight, fail, links)
   }
 
   return (
-    <iframe
-      ref={frame}
-      title="Mail content"
-      sandbox="allow-same-origin"
-      srcDoc={prepared.srcDoc}
-      onLoad={onLoad}
-      style={{ height }}
-      className="block w-full border-0"
-    />
+    <>
+      <iframe
+        ref={frame}
+        title="Mail content"
+        sandbox="allow-same-origin"
+        srcDoc={prepared.srcDoc}
+        onLoad={onLoad}
+        style={{ height }}
+        className="block w-full border-0"
+      />
+      {linkMenu.menu}
+    </>
   )
+}
+
+interface FrameLinks {
+  open: (href: string) => void
+  /** Whether the right click was claimed for the link menu. */
+  menu: (href: string, x: number, y: number) => boolean
 }
 
 function prepare(html: string, later: boolean, paper: boolean, theme: MailHtmlOptions['theme']) {
@@ -67,7 +92,7 @@ function prepare(html: string, later: boolean, paper: boolean, theme: MailHtmlOp
  * `onBlank` fires when the failed pictures were all the mail had to show. Returns the
  * cleanup, run on the next load, on a new mail and on unmount.
  */
-function attach(doc: Document, setHeight: (height: number) => void, onBlank: () => void) {
+function attach(doc: Document, setHeight: (height: number) => void, onBlank: () => void, links: { current: FrameLinks }) {
   // The root's own box, not its scroll height: that one never reports less than the frame, so a mail could not shrink back.
   const measure = () => setHeight(Math.ceil(doc.documentElement.getBoundingClientRect().height))
 
@@ -85,7 +110,13 @@ function attach(doc: Document, setHeight: (height: number) => void, onBlank: () 
     if (link === null) return
     event.preventDefault()
     const href = safeMailHref(link.getAttribute('href'))
-    if (href !== undefined && (event.type === 'click' || event.button === 1)) window.open(href, '_blank', 'noopener,noreferrer')
+    if (href !== undefined && (event.type === 'click' || event.button === 1)) links.current.open(href)
+  }
+
+  const onMenu = (event: MouseEvent) => {
+    const link = isElement(event.target) ? event.target.closest('a[href], area[href]') : null
+    const href = link === null ? undefined : safeMailHref(link.getAttribute('href'))
+    if (href !== undefined && links.current.menu(href, event.clientX, event.clientY)) event.preventDefault()
   }
 
   // The Mail view's key commands listen on this window, which keys typed in the frame never reach.
@@ -108,6 +139,7 @@ function attach(doc: Document, setHeight: (height: number) => void, onBlank: () 
   doc.addEventListener('error', onPicture, true)
   doc.addEventListener('click', onClick)
   doc.addEventListener('auxclick', onClick)
+  doc.addEventListener('contextmenu', onMenu)
   doc.addEventListener('keydown', onKey)
   const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
   resize?.observe(doc.body)
@@ -121,6 +153,7 @@ function attach(doc: Document, setHeight: (height: number) => void, onBlank: () 
     doc.removeEventListener('error', onPicture, true)
     doc.removeEventListener('click', onClick)
     doc.removeEventListener('auxclick', onClick)
+    doc.removeEventListener('contextmenu', onMenu)
     doc.removeEventListener('keydown', onKey)
     resize?.disconnect()
   }

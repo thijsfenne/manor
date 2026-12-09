@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { LinkSquare02Icon } from '@hugeicons/core-free-icons'
 import type { ComposioKeySource } from '@manor/contracts'
 import { envFileLabel } from '../../envFileLabel'
+import { ExternalLink } from '../ExternalLink'
 import { Icon } from '../Icon'
 import { Modal, ModalFooter } from '../Modal'
 import { Button, buttonClass } from '../ui/Button'
@@ -68,7 +69,7 @@ export function ComposioKeySetup({ live, pending, error, onSave }: {
         <div className="flex min-w-0 flex-col gap-2.5">
           <StepTitle step={1}>Get a key</StepTitle>
           <div className="flex flex-col items-start gap-2 pl-8">
-            <a
+            <ExternalLink
               href={COMPOSIO_KEYS_URL}
               target="_blank"
               rel="noreferrer noopener"
@@ -76,7 +77,7 @@ export function ComposioKeySetup({ live, pending, error, onSave }: {
             >
               Open Composio
               <Icon icon={LinkSquare02Icon} size={14} />
-            </a>
+            </ExternalLink>
             <span className="text-label text-dim">Sign in and copy your project’s API key.</span>
           </div>
         </div>

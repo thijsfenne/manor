@@ -3,6 +3,7 @@ import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MailMessage } from '@manor/contracts'
+import { ExternalLinkProvider } from '../ExternalLink'
 import { MailHtmlFrame } from './MailHtmlFrame'
 import { MailReader } from './MailReader'
 
@@ -114,6 +115,45 @@ describe('MailHtmlFrame', () => {
     if (script === null) throw new Error('missing link')
     expect(click(script)).toBe(false)
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('sends a website to the app link policy on the desktop and mailto still to the Mac', () => {
+    const openWebsite = vi.fn(() => true)
+    render(<ExternalLinkProvider open={openWebsite}><MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} /></ExternalLinkProvider>)
+    const doc = loaded('<a id="web" href="https://example.com/a">web</a><a id="mail" href="mailto:a@example.com">mail</a>')
+
+    click(doc.getElementById('web')!)
+    expect(openWebsite).toHaveBeenCalledWith('https://example.com/a', undefined)
+    expect(open).not.toHaveBeenCalled()
+
+    click(doc.getElementById('mail')!)
+    expect(openWebsite).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith('mailto:a@example.com', '_blank', 'noopener,noreferrer')
+  })
+
+  it('offers the link menu on a right click inside the frame and opens the pick', () => {
+    const openIn = vi.fn()
+    render(
+      <ExternalLinkProvider open={() => true} route={{ targets: () => ['system', 'full'], openIn }}>
+        <MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />
+      </ExternalLinkProvider>,
+    )
+    const doc = loaded('<a id="web" href="https://example.com/a">web</a><a id="mail" href="mailto:a@example.com">mail</a>')
+    const rightClick = (target: Element) => {
+      let claimed = false
+      act(() => { claimed = !target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 4, clientY: 6 })) })
+      return claimed
+    }
+
+    expect(rightClick(doc.getElementById('mail')!)).toBe(false)
+    expect(document.querySelector('[role="menu"]')).toBeNull()
+
+    expect(rightClick(doc.getElementById('web')!)).toBe(true)
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+    expect(items.map((item) => item.textContent)).toEqual(['Open in default browser', 'Open in Manor browser'])
+    act(() => items[1]!.click())
+    expect(openIn).toHaveBeenCalledWith('https://example.com/a', 'full', undefined)
+    expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 
   it('forwards keys typed in the frame to the page window', () => {

@@ -17,7 +17,7 @@ import { DestinationView, isDestinationView } from './components/workspace/Desti
 import { SettingsLayer, useSettingsDoors } from './components/workspace/SettingsLayer'
 import { WorkspaceDialogs } from './components/workspace/WorkspaceDialogs'
 import { WorkspaceNavRail } from './components/workspace/WorkspaceNavRail'
-import { ExternalLinkProvider } from './components/ExternalLink'
+import { ExternalLinkProvider, type LinkMenuRoute } from './components/ExternalLink'
 import { AutoRulesConfigProvider } from './components/settings/AutoRulesPage'
 import { DialogBoundary, retryableLazy, ViewBoundary } from './components/RecoveryBoundary'
 import { useOffModels } from './useOffModels'
@@ -42,7 +42,7 @@ import { navDestinationOf, sidebarPanelOf, type NavDestination } from './navDest
 import type { ScheduleKind } from './routines'
 import { chatOf, emptyThread, isHomeRoom, roomOf, rowsOf, threadOf } from './state'
 import { desktopBrowser, openWebsiteInBrowser, selectSiteTab } from './desktopBrowser'
-import { routeWebsiteLink } from './websiteLinkRoute'
+import { linkTargets, openLinkIn, routeWebsiteLink, type LinkRoute } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
 import { useBrowserPlace, useFloatingBrowser } from './useBrowserPlace'
 import { useOutboundDraftActions } from './useOutboundDraftActions'
@@ -557,7 +557,7 @@ function Workspace({
     if (browserBridge === undefined) return
     await openWebsiteInBrowser(browserBridge, BROWSER_HOME_SESSION_ID, url)
   }
-  const openWebsiteUrl = (url: string, chatId?: string): boolean => routeWebsiteLink(url, {
+  const linkRoute = (chatId?: string): LinkRoute => ({
     browser: browserBridge,
     chat: workspace.chats.find((candidate) => candidate.id === chatId),
     // A chat a subagent view covers has its panel out of sight too, so a link goes to the full Browser.
@@ -567,6 +567,11 @@ function Workspace({
     showFullBrowser: openBrowser,
     onFailure: (failedUrl) => window.alert(`Could not open this website in Browser.\n${failedUrl}`),
   })
+  const openWebsiteUrl = (url: string, chatId?: string): boolean => routeWebsiteLink(url, linkRoute(chatId))
+  const linkMenuRoute: LinkMenuRoute = {
+    targets: (chatId) => linkTargets(linkRoute(chatId)),
+    openIn: (url, target, chatId) => openLinkIn(url, target, linkRoute(chatId)),
+  }
   /** The Browsing line's Show: the chat's Browser panel, on the tab of the site its agent browsed. The phone layout has no panel. */
   const showAgentBrowser = browserBridge === undefined || phone ? undefined : (chatId: string, site: string) => {
     setFocusRequested(false)
@@ -811,7 +816,7 @@ function Workspace({
 
   return (
     <LiveWorkspaceProvider live={manor.live}>
-    <ExternalLinkProvider open={openWebsiteUrl}>
+    <ExternalLinkProvider open={openWebsiteUrl} route={linkMenuRoute}>
     <AutoRulesConfigProvider open={openAutoRules}>
       <FileMarkSprite />
       <BrowserWebviewHost bridge={browserBridge?.webviews} />

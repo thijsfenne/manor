@@ -186,7 +186,8 @@ const components: Components = {
   td: ({ node, children, ...props }) => (
     <td {...props} data-source={node?.position?.start.offset}><Cell>{children}</Cell></td>
   ),
-  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+  // The note's own link handling opens it on press and offers the right click menu, as for a link in the text.
+  a: ({ node: _node, ...props }) => <a {...props} data-href={props.href} onClick={(event) => event.preventDefault()} />,
   // Images remain text so a table cannot change height after an unmeasured load.
   img: ({ alt }) => <span>{alt}</span>,
 }

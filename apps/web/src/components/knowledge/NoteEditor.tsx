@@ -1,6 +1,6 @@
 import { AddSquareIcon, Image01Icon, TableIcon, TextIcon } from '@hugeicons/core-free-icons'
 import { bodyOffset } from '../../vaultNotes'
-import { useOpenWebsite } from '../ExternalLink'
+import { useLinkMenu, useOpenWebsite } from '../ExternalLink'
 import { IconButton } from '../ui/IconButton'
 import { Menu, MenuItem, useMenu } from '../ui/Menu'
 import { TextEditor } from '../ui/TextEditor'
@@ -69,6 +69,7 @@ export function NoteEditor({ toolsSlot, path, document, text, onChange, onFollow
   const followNote = useRef(onFollowNote)
   followNote.current = onFollowNote
   const openWebsite = useOpenWebsite()
+  const linkMenu = useLinkMenu()
   const [view, setView] = useState<EditorView | null>(null)
   const [version, setVersion] = useState(0)
   const handle = useRef<NoteFormattingHandle | null>(null)
@@ -197,12 +198,22 @@ export function NoteEditor({ toolsSlot, path, document, text, onChange, onFollow
     return true
   }
 
+  /** A right click on a website link offers where to open it, as links elsewhere in the app do. */
+  const linkMenuAt = (event: React.MouseEvent) => {
+    const href = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-href]')?.dataset.href : undefined
+    const destination = href === undefined ? undefined : linkDestination(href)
+    if (destination?.kind !== 'website' || !linkMenu.show(destination.url, event.clientX, event.clientY)) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   return (
     <div
       onMouseDownCapture={(event) => {
         if (event.button !== 0 || event.altKey) return
         if (!follow(event)) openLink(event)
       }}
+      onContextMenuCapture={linkMenuAt}
       onKeyDownCapture={(event) => { if (event.key === 'Enter') follow(event) }}
     >
       {rows === null ? null : (
@@ -243,6 +254,7 @@ export function NoteEditor({ toolsSlot, path, document, text, onChange, onFollow
       )}
       <NoteFormatting view={view} version={version} quote={quote} handle={handle} />
       {ai === undefined ? null : <NoteAiLayer view={view} version={version} ai={ai} />}
+      {linkMenu.menu}
     </div>
   )
 }
