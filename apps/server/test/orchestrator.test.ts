@@ -7098,9 +7098,9 @@ describe('Single review prompt composition', () => {
       subagentTaskMap: () => Promise.resolve(taskMap),
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
-    expect(seen[0]?.agent.character).toContain('use the newest allowed GPT Sol at high')
+    expect(seen[0]?.agent.character).toContain('in this order: gpt-6.2-sol at high')
     expect(seen[0]?.agent.character).toContain('Use the newest allowed Sonnet at high when a part needs understanding')
-    policy = { ...DEFAULT_SUBAGENT_POLICY, reviewers: [{ family: 'grok', effort: 'xhigh' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'high' }] }
+    policy = { ...DEFAULT_SUBAGENT_POLICY, reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'claude-opus-5-5', effort: 'high' }] }
     taskMap = { ui: { description: 'Front-end work.', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } }
     await orchestrator.submitUserMessage(chatId, '@Sage inspect it again.')
     expect(seen[1]?.agent.character).toContain(subagentRule({ reviewers: policy.reviewers, taskMap }))

@@ -329,54 +329,43 @@ test('a model turned off in Settings, Models is refused by the subagent policy a
   assert.equal(models.includes('claude-sonnet-5-5'), true)
 })
 
-test('the reviewers save a list of families, each once at an effort it runs, and an old record reads the defaults', async () => {
-  const { DEFAULT_SUBAGENT_POLICY, SubagentPolicySchema, normalizeReviewers, reviewerFamilyEfforts, reviewerFamilyModels } = await import('./index.js')
+test('the reviewers save any model that reviews, each once at an effort it runs, and an old record reads the defaults', async () => {
+  const { DEFAULT_SUBAGENT_POLICY, SubagentPolicySchema, normalizeReviewers } = await import('./index.js')
   const valid = (reviewers: unknown) => SubagentPolicySchema.safeParse({ ...DEFAULT_SUBAGENT_POLICY, reviewers }).success
   assert.deepEqual(DEFAULT_SUBAGENT_POLICY.reviewers, [
-    { family: 'sol', effort: 'high' }, { family: 'grok', effort: 'high' }, { family: 'cursor-grok', effort: 'high' },
+    { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'grok-4.7', effort: 'high' }, { model: 'cursor-grok-4.7', effort: 'high' },
   ])
-  assert.equal(valid([{ family: 'grok', effort: 'xhigh' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'medium' }]), true)
-  assert.equal(valid([{ family: 'grok', effort: 'high' }, { family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
-  // A removed family stays out and an added one saves; an empty list does not.
-  assert.equal(valid([{ family: 'grok', effort: 'high' }]), true)
-  assert.equal(valid([{ family: 'terra', effort: 'high' }, { family: 'muse', effort: 'high' }, { family: 'sol', effort: 'high' }]), true)
+  // Any provider that reviews, Claude included, at a level the model runs.
+  assert.equal(valid([{ model: 'claude-opus-5-5', effort: 'max' }, { model: 'gpt-6.1-terra', effort: 'xhigh' }]), true)
+  assert.equal(valid([{ model: 'grok-4.7', effort: 'high' }]), true)
   assert.equal(valid([]), false)
-  assert.equal(valid([{ family: 'astra', effort: 'high' }]), false)
-  // No Grok model accepts Max.
-  assert.equal(valid([{ family: 'grok', effort: 'max' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
-  assert.equal(reviewerFamilyEfforts('grok').includes('max'), false)
+  assert.equal(valid([{ model: 'grok-4.7', effort: 'high' }, { model: 'grok-4.7', effort: 'low' }]), false)
+  assert.equal(valid([{ model: 'grok-4.7', effort: 'max' }]), false)
+  assert.equal(valid([{ model: 'antigravity:gemini-4-neon', effort: 'high' }]), false)
+  assert.equal(valid([{ model: 'gpt-9-imaginary', effort: 'high' }]), false)
   assert.deepEqual(normalizeReviewers(undefined), DEFAULT_SUBAGENT_POLICY.reviewers)
-  assert.deepEqual(normalizeReviewers([{ family: 'cursor-grok', effort: 'medium' }, { family: 'astra', effort: 'high' }, { family: 'cursor-grok', effort: 'low' }, { family: 'grok', effort: 'max' }]), [
-    { family: 'cursor-grok', effort: 'medium' }, { family: 'grok', effort: 'high' },
+  // A family saved before 2026-12-10 reads as its newest model; a dropped model leaves.
+  assert.deepEqual(normalizeReviewers([
+    { family: 'cursor-grok', effort: 'medium' }, { family: 'astra', effort: 'high' }, { model: 'cursor-grok-4.7', effort: 'low' },
+    { family: 'grok', effort: 'max' }, { model: 'gpt-9-imaginary', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'xhigh' },
+  ]), [
+    { model: 'cursor-grok-4.7', effort: 'medium' }, { model: 'grok-4.7', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'xhigh' },
   ])
-  assert.deepEqual(normalizeReviewers([{ family: 'astra', effort: 'high' }]), DEFAULT_SUBAGENT_POLICY.reviewers)
-  assert.deepEqual(reviewerFamilyModels('terra'), ['gpt-6.1-terra'])
-  assert.deepEqual(reviewerFamilyModels('luna'), ['gpt-6-luna'])
-  assert.deepEqual(reviewerFamilyModels('muse'), ['cursor-muse-wonder-1.0'])
-  assert.deepEqual(reviewerFamilyModels('sol'), ['gpt-6.1-sol', 'gpt-6.2-sol'])
-  assert.deepEqual(reviewerFamilyModels('cursor-grok'), ['cursor-grok-4.6', 'cursor-grok-4.7'])
+  assert.deepEqual(normalizeReviewers([{ model: 'gpt-9-imaginary', effort: 'high' }]), DEFAULT_SUBAGENT_POLICY.reviewers)
 })
 
-test('a reviewer is unavailable with the Settings reason when no model of it can run at its effort', async () => {
+test('a reviewer is unavailable with the Settings reason when its model or effort cannot run', async () => {
   const { DEFAULT_SUBAGENT_POLICY, reviewerAvailability } = await import('./index.js')
-  const sol = { family: 'sol', effort: 'high' } as const
+  const sol = { model: 'gpt-6.2-sol', effort: 'high' } as const
   assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, sol), { available: true })
-  assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, { family: 'grok', effort: 'high' }, ['grok-4.5', 'grok-4.6', 'grok-4.7']), {
-    available: false, reason: 'Every model is turned off in Settings, Models.',
+  assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, sol, ['gpt-6.2-sol']), {
+    available: false, reason: 'Turned off in Settings, Models.',
   })
-  // One Sol model off still leaves the other.
-  assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, sol, ['gpt-6.2-sol']), { available: true })
-  const noCursorGrok = { ...DEFAULT_SUBAGENT_POLICY, models: DEFAULT_SUBAGENT_POLICY.models.filter((model) => !model.startsWith('cursor-grok-')) }
-  assert.deepEqual(reviewerAvailability(noCursorGrok, { family: 'cursor-grok', effort: 'high' }), {
-    available: false, reason: 'No model is allowed for subagents above.',
+  assert.deepEqual(reviewerAvailability({ ...DEFAULT_SUBAGENT_POLICY, models: ['grok-4.7'] }, sol), {
+    available: false, reason: 'Not allowed for subagents above.',
   })
   assert.deepEqual(reviewerAvailability({ ...DEFAULT_SUBAGENT_POLICY, efforts: ['low', 'medium'] }, sol), {
     available: false, reason: 'High effort is not allowed above.',
-  })
-  // Extra is allowed, but only Grok 4.5 is, and it stops at High.
-  const oldGrok = { ...DEFAULT_SUBAGENT_POLICY, models: ['grok-4.5'], efforts: ['high', 'xhigh'] as const }
-  assert.deepEqual(reviewerAvailability({ ...oldGrok, efforts: [...oldGrok.efforts] }, { family: 'grok', effort: 'xhigh' }), {
-    available: false, reason: 'No allowed model runs at Extra effort.',
   })
 })
 

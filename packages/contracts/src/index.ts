@@ -3221,68 +3221,67 @@ export const SUBAGENT_MAX_CONCURRENT_LIMIT = 8
 /** A child is depth 1; with delegation allowed it may start depth 2 children, never deeper. */
 export const SUBAGENT_MAX_DEPTH = 2
 
+/** Enough for every provider's strongest models; a longer list is a lead that never reaches the end. */
+export const SUBAGENT_MAX_REVIEWERS = 8
+
 /**
- * The model families a lead may hand a code review to. Settings keeps a list of them in
- * order, each with its effort, and the user adds and removes families from it. The
- * last-resort fallback and the bans stay fixed in the composer: no Astra, Haiku or
- * Antigravity reviewer, and Claude only as a last resort, so none of them is a family here.
+ * The models a lead may hand a code review to, in the order it tries them, each at its
+ * own effort. The user picks any model of a provider that can review: Antigravity answers
+ * only the user, so it is not one. The last-resort fallback and its bans stay fixed in
+ * the composer.
  */
-export const REVIEWER_FAMILIES = ['sol', 'grok', 'cursor-grok', 'terra', 'luna', 'muse'] as const
-export const ReviewerFamilySchema = z.enum(REVIEWER_FAMILIES)
-export type ReviewerFamily = z.infer<typeof ReviewerFamilySchema>
+export const reviewerDrivers = (): DriverName[] => CATALOG_DRIVERS.filter((driver) => !isAttendedOnly(driver))
 
-export const REVIEWER_FAMILY_DRIVERS: Record<ReviewerFamily, DriverName> = {
-  sol: 'codex',
-  grok: 'grok',
-  'cursor-grok': 'cursor',
-  terra: 'codex',
-  luna: 'codex',
-  muse: 'cursor',
+/** A catalog model of a provider that reviews, run at a level it accepts. */
+const runsReview = (model: string, effort: string): boolean => {
+  const driver = driverForModel(model)
+  return driver !== undefined && reviewerDrivers().includes(driver)
+    && MODELS[driver].some((option) => option.value === model)
+    && effortsFor(driver, model).some((option) => option.value === effort)
 }
 
-/** Which catalog ids belong to a family, by the provider's own naming. */
-const REVIEWER_FAMILY_MATCH: Record<ReviewerFamily, (model: string) => boolean> = {
-  sol: (model) => model.endsWith('-sol'),
-  grok: () => true,
-  'cursor-grok': (model) => model.startsWith('cursor-grok-'),
-  terra: (model) => model.endsWith('-terra'),
-  luna: (model) => model.endsWith('-luna'),
-  muse: (model) => model.startsWith('cursor-muse-'),
-}
-
-/** The effort a reviewer runs at until the user picks another. */
-const DEFAULT_REVIEW_EFFORT: Effort = 'high'
-
-/** The catalog models of one reviewer family, newest last as the catalog lists them. */
-export const reviewerFamilyModels = (family: ReviewerFamily): string[] =>
-  MODELS[REVIEWER_FAMILY_DRIVERS[family]].map((option) => option.value).filter(REVIEWER_FAMILY_MATCH[family])
-
-/** The levels at least one model of the family runs, in the catalog's order. */
-export const reviewerFamilyEfforts = (family: ReviewerFamily): Effort[] => {
-  const driver = REVIEWER_FAMILY_DRIVERS[family]
-  const levels = new Set(reviewerFamilyModels(family).flatMap((model) => effortsFor(driver, model).map((option) => option.value)))
-  return EffortSchema.options.filter((level) => levels.has(level))
-}
-
-export const ReviewerSchema = z.object({ family: ReviewerFamilySchema, effort: EffortSchema })
+export const ReviewerSchema = z.object({ model: z.string().min(1).max(100), effort: EffortSchema })
 export type Reviewer = z.infer<typeof ReviewerSchema>
 
-export const DEFAULT_REVIEWERS: Reviewer[] = (['sol', 'grok', 'cursor-grok'] as const).map((family) => ({ family, effort: DEFAULT_REVIEW_EFFORT }))
+/** The effort a reviewer runs at until the user picks another, or the model's strongest below it. */
+export const reviewerEffort = (model: string, wanted: string = 'high'): Effort => {
+  const efforts = effortsFor(driverForModel(model) ?? 'claude', model).map((option) => option.value)
+  return efforts.find((level) => level === wanted) ?? (efforts.includes('high') ? 'high' : efforts.at(-1) ?? 'high')
+}
+
+/** The newest catalog model whose id passes the test, as the catalog lists newest last. */
+const newest = (driver: DriverName, match: (model: string) => boolean): string | undefined =>
+  MODELS[driver].map((option) => option.value).filter(match).at(-1)
+
+/** Before 2026-12-10 a reviewer was a family, read as that family's newest model. */
+const LEGACY_FAMILIES: Record<string, () => string | undefined> = {
+  sol: () => newest('codex', (model) => model.endsWith('-sol')),
+  grok: () => newest('grok', () => true),
+  'cursor-grok': () => newest('cursor', (model) => model.startsWith('cursor-grok-')),
+  terra: () => newest('codex', (model) => model.endsWith('-terra')),
+  luna: () => newest('codex', (model) => model.endsWith('-luna')),
+  muse: () => newest('cursor', (model) => model.startsWith('cursor-muse-')),
+}
+
+export const DEFAULT_REVIEWERS: Reviewer[] = ['sol', 'grok', 'cursor-grok']
+  .map((family) => LEGACY_FAMILIES[family]!())
+  .filter((model): model is string => model !== undefined)
+  .map((model) => ({ model, effort: reviewerEffort(model) }))
 
 /**
- * The saved families in the saved order, each once; a family the user removed stays
- * out. A record saved before the setting existed, or with no known family left, reads
- * the default, and an effort the family no longer runs reads the default effort.
+ * The saved reviewers in the saved order, each model once. A model the catalog dropped
+ * leaves the list, a saved family reads as its newest model, and an effort the model no
+ * longer runs reads its default. Nothing left reads the default list.
  */
 export const normalizeReviewers = (saved: unknown): Reviewer[] => {
-  const seen = new Set<ReviewerFamily>()
+  const seen = new Set<string>()
   const kept = (Array.isArray(saved) ? saved : []).flatMap((entry: unknown) => {
-    const parsed = z.object({ family: ReviewerFamilySchema, effort: z.string() }).safeParse(entry)
-    if (!parsed.success || seen.has(parsed.data.family)) return []
-    seen.add(parsed.data.family)
-    const { family, effort } = parsed.data
-    const level = reviewerFamilyEfforts(family).find((option) => option === effort) ?? DEFAULT_REVIEW_EFFORT
-    return [{ family, effort: level }]
+    const parsed = z.object({ model: z.string().optional(), family: z.string().optional(), effort: z.string() }).safeParse(entry)
+    if (!parsed.success) return []
+    const model = parsed.data.model ?? LEGACY_FAMILIES[parsed.data.family ?? '']?.()
+    if (model === undefined || seen.has(model) || !runsReview(model, reviewerEffort(model))) return []
+    seen.add(model)
+    return [{ model, effort: reviewerEffort(model, parsed.data.effort) }]
   })
   return kept.length === 0 ? DEFAULT_REVIEWERS : kept
 }
@@ -3305,13 +3304,13 @@ export const SubagentPolicySchema = z.object({
     models: z.array(z.string().min(1).max(100)).max(200).optional(),
     efforts: z.array(EffortSchema).max(EffortSchema.options.length).optional(),
   })),
-  /** The reviewer families in the order a lead tries them, each at its own effort. */
-  reviewers: z.array(ReviewerSchema).min(1, 'Keep at least one reviewer.').max(REVIEWER_FAMILIES.length)
-    .refine((reviewers) => new Set(reviewers.map((reviewer) => reviewer.family)).size === reviewers.length, 'Each reviewer family appears once.'),
+  /** The reviewers in the order a lead tries them, each at its own effort. */
+  reviewers: z.array(ReviewerSchema).min(1, 'Keep at least one reviewer.').max(SUBAGENT_MAX_REVIEWERS)
+    .refine((reviewers) => new Set(reviewers.map((reviewer) => reviewer.model)).size === reviewers.length, 'Each reviewer model appears once.'),
 }).superRefine((policy, context) => {
-  const unrun = policy.reviewers.find((reviewer) => !reviewerFamilyEfforts(reviewer.family).includes(reviewer.effort))
+  const unrun = policy.reviewers.find((reviewer) => !runsReview(reviewer.model, reviewer.effort))
   if (unrun !== undefined) {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: `No ${unrun.family} model runs at ${unrun.effort} effort`, path: ['reviewers'] })
+    context.addIssue({ code: z.ZodIssueCode.custom, message: `${unrun.model} does not review at ${unrun.effort} effort`, path: ['reviewers'] })
   }
   const unknown = [...policy.models, ...Object.values(policy.personas).flatMap((entry) => entry.models ?? [])]
     // An Antigravity choice stands while the account's list is not read yet; starting a child still checks it.
@@ -3330,7 +3329,7 @@ export const SubagentPolicyDraftSchema = z.object({
   allowNested: z.boolean(),
   personas: z.record(z.string(), z.object({ models: z.array(z.string()).optional(), efforts: z.array(z.string()).optional() })),
   /** Absent from a client that predates the setting; the server then keeps the saved reviewers. */
-  reviewers: z.array(z.object({ family: z.string(), effort: z.string() })).optional(),
+  reviewers: z.array(z.object({ model: z.string(), effort: z.string() })).optional(),
 })
 
 /** Every catalog model, the levels most work needs, three at a time, no grandchildren. */
@@ -3611,25 +3610,20 @@ export function subagentChoices(policy: SubagentPolicy, agentId: string, off: re
 }
 
 /**
- * Whether a lead could start this reviewer family now, as far as Settings decides it:
- * some model of it is on, allowed for subagents and runs at the chosen effort. Sign-in and usage
- * limits are left to the lead, who sees them when it delegates.
+ * Whether a lead could start this reviewer now, as far as Settings decides it: the model
+ * is on, allowed for subagents, and its effort is allowed. Sign-in and usage limits are
+ * left to the lead, who sees them when it delegates.
  */
 export function reviewerAvailability(
   policy: SubagentPolicy,
-  { family, effort }: Reviewer,
+  { model, effort }: Reviewer,
   off: readonly string[] = [],
 ): { available: true } | { available: false; reason: string } {
-  const models = reviewerFamilyModels(family)
-  const on = models.filter((model) => !off.includes(model))
-  if (on.length === 0) return { available: false, reason: 'Every model is turned off in Settings, Models.' }
-  const allowed = on.filter((model) => policy.models.includes(model))
-  if (allowed.length === 0) return { available: false, reason: 'No model is allowed for subagents above.' }
+  if (off.includes(model)) return { available: false, reason: 'Turned off in Settings, Models.' }
+  if (!policy.models.includes(model)) return { available: false, reason: 'Not allowed for subagents above.' }
   const label = EFFORTS.find((option) => option.value === effort)?.label ?? effort
   if (!policy.efforts.includes(effort)) return { available: false, reason: `${label} effort is not allowed above.` }
-  const runs = subagentChoices({ ...policy, personas: {} }, '', off)
-    .some((choice) => allowed.includes(choice.model) && choice.efforts.includes(effort))
-  return runs ? { available: true } : { available: false, reason: `No allowed model runs at ${label} effort.` }
+  return { available: true }
 }
 
 /** Allowed, with the provider that runs it, or refused with a reason the calling agent can act on. */

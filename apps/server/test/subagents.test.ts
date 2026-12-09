@@ -24,7 +24,7 @@ const policy: SubagentPolicy = {
   allowNested: false,
   personas: { sage: { models: ['claude-sonnet-5-5'], efforts: ['low'] } },
   // Not the default, so a nested child is seen to read the saved order.
-  reviewers: [{ family: 'grok', effort: 'xhigh' }, { family: 'sol', effort: 'high' }, { family: 'cursor-grok', effort: 'high' }],
+  reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'cursor-grok-4.7', effort: 'high' }],
 }
 
 describe('the subagent policy check', () => {
