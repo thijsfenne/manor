@@ -37,6 +37,7 @@ import {
   type PageContextAttachment,
   type ServerMessage,
   type SkillConfig,
+  type AutoRules,
   type SubagentPolicy,
   type ThreadEvent,
   type UserInputAnswers,
@@ -271,6 +272,8 @@ export interface OrchestratorOptions {
   broadcastDirectory?: () => Promise<void>
   /** What delegate_task may start; the default policy when absent. */
   subagentPolicy?: () => SubagentPolicy
+  /** Auto's task map, which the subagent rule also routes by; absent or undefined keeps the built-in line. */
+  subagentTaskMap?: () => Promise<AutoRules | undefined>
   /** Models turned off in Settings, Models: subagents may not run them and Auto never lands on one. */
   offModels?: () => readonly string[]
   /** Manor's subagent tools for a child that may delegate further, scoped to its turn. */

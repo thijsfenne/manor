@@ -329,6 +329,49 @@ test('a model turned off in Settings, Models is refused by the subagent policy a
   assert.equal(models.includes('claude-sonnet-5-5'), true)
 })
 
+test('the reviewers save each family once at an effort it runs, and an old record reads the defaults', async () => {
+  const { DEFAULT_SUBAGENT_POLICY, SubagentPolicySchema, normalizeReviewers, reviewerFamilyEfforts, reviewerFamilyModels } = await import('./index.js')
+  const valid = (reviewers: unknown) => SubagentPolicySchema.safeParse({ ...DEFAULT_SUBAGENT_POLICY, reviewers }).success
+  assert.deepEqual(DEFAULT_SUBAGENT_POLICY.reviewers, [
+    { family: 'sol', effort: 'high' }, { family: 'grok', effort: 'high' }, { family: 'cursor-grok', effort: 'high' },
+  ])
+  assert.equal(valid([{ family: 'grok', effort: 'xhigh' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'medium' }]), true)
+  assert.equal(valid([{ family: 'grok', effort: 'high' }, { family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
+  assert.equal(valid([{ family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
+  // No Grok model accepts Max.
+  assert.equal(valid([{ family: 'grok', effort: 'max' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
+  assert.equal(reviewerFamilyEfforts('grok').includes('max'), false)
+  assert.deepEqual(normalizeReviewers(undefined), DEFAULT_SUBAGENT_POLICY.reviewers)
+  assert.deepEqual(normalizeReviewers([{ family: 'cursor-grok', effort: 'medium' }, { family: 'astra', effort: 'high' }, { family: 'cursor-grok', effort: 'low' }, { family: 'grok', effort: 'max' }]), [
+    { family: 'cursor-grok', effort: 'medium' }, { family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' },
+  ])
+  assert.deepEqual(reviewerFamilyModels('sol'), ['gpt-6.1-sol', 'gpt-6.2-sol'])
+  assert.deepEqual(reviewerFamilyModels('cursor-grok'), ['cursor-grok-4.6', 'cursor-grok-4.7'])
+})
+
+test('a reviewer is unavailable with the Settings reason when no model of it can run at its effort', async () => {
+  const { DEFAULT_SUBAGENT_POLICY, reviewerAvailability } = await import('./index.js')
+  const sol = { family: 'sol', effort: 'high' } as const
+  assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, sol), { available: true })
+  assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, { family: 'grok', effort: 'high' }, ['grok-4.5', 'grok-4.6', 'grok-4.7']), {
+    available: false, reason: 'Every model is turned off in Settings, Models.',
+  })
+  // One Sol model off still leaves the other.
+  assert.deepEqual(reviewerAvailability(DEFAULT_SUBAGENT_POLICY, sol, ['gpt-6.2-sol']), { available: true })
+  const noCursorGrok = { ...DEFAULT_SUBAGENT_POLICY, models: DEFAULT_SUBAGENT_POLICY.models.filter((model) => !model.startsWith('cursor-grok-')) }
+  assert.deepEqual(reviewerAvailability(noCursorGrok, { family: 'cursor-grok', effort: 'high' }), {
+    available: false, reason: 'No model is allowed for subagents above.',
+  })
+  assert.deepEqual(reviewerAvailability({ ...DEFAULT_SUBAGENT_POLICY, efforts: ['low', 'medium'] }, sol), {
+    available: false, reason: 'High effort is not allowed above.',
+  })
+  // Extra is allowed, but only Grok 4.5 is, and it stops at High.
+  const oldGrok = { ...DEFAULT_SUBAGENT_POLICY, models: ['grok-4.5'], efforts: ['high', 'xhigh'] as const }
+  assert.deepEqual(reviewerAvailability({ ...oldGrok, efforts: [...oldGrok.efforts] }, { family: 'grok', effort: 'xhigh' }), {
+    available: false, reason: 'No allowed model runs at Extra effort.',
+  })
+})
+
 test('Settings keeps one model on, and a provider switch lands on a model still on', async () => {
   const { CATALOG_DRIVERS, HouseSettingsSchema, MODELS, everyModelOff, landingModel } = await import('./index.js')
   const all = CATALOG_DRIVERS.flatMap((driver) => MODELS[driver].map((option) => option.value))

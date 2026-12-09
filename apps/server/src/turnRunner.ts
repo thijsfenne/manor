@@ -39,6 +39,7 @@ import {
   isOpenRoom,
   userInputAnswerText,
   BROWSER_HOME_SESSION_ID,
+  DEFAULT_SUBAGENT_POLICY,
 } from '@manor/contracts'
 import { groupTurnTranscript } from './groupTurnRouter.js'
 import { preferenceAnswerText, type AnsweredQuestion } from './interactionBroker.js'
@@ -1517,6 +1518,14 @@ export class TurnRunner {
           mode: resolvedRelay?.handoff === true ? 'handoff' as const : room?.kind === 'dm' ? 'async' as const : 'sync' as const,
         }
       : undefined
+    const delegates = allowSubagents && interactionMcp !== undefined &&
+      (!single || interactionMcp.server.tools.includes('delegate_task'))
+    // Read each turn, so a saved order or an edited task map applies without a restart.
+    const taskMap = delegates ? await this.options.subagentTaskMap?.().catch(() => undefined) : undefined
+    const subagentRouting = {
+      reviewers: (this.options.subagentPolicy?.() ?? DEFAULT_SUBAGENT_POLICY).reviewers,
+      ...(taskMap === undefined ? {} : { taskMap }),
+    }
     // House style is applied last, after this stack: last-instruction-wins, and a
     // brevity rule at the front is drowned by the project memory and skills that
     // follow. The routine block is a room property and sits just before it.
@@ -1530,10 +1539,7 @@ export class TurnRunner {
       const memoryRuled = withMemoryRule(
         withProjectMemory(
           withMcpConnections(
-            allowSubagents && interactionMcp !== undefined &&
-            (!single || interactionMcp.server.tools.includes('delegate_task'))
-              ? withSubagentRule(housed, single)
-              : housed,
+            delegates ? withSubagentRule(housed, subagentRouting, single) : housed,
             baseMcpServers,
           ),
           promptMemory,

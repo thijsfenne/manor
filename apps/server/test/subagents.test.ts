@@ -12,7 +12,7 @@ import {
 } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
-import { SUBAGENT_REVIEW_RULE } from '../src/composer.js'
+import { subagentReviewRule } from '../src/composer.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { Subagents, SubagentRefusal, childTools, startsDelegates, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
 import { smith } from './helpers.js'
@@ -23,6 +23,8 @@ const policy: SubagentPolicy = {
   maxConcurrent: 2,
   allowNested: false,
   personas: { sage: { models: ['claude-sonnet-5-5'], efforts: ['low'] } },
+  // Not the default, so a nested child is seen to read the saved order.
+  reviewers: [{ family: 'grok', effort: 'xhigh' }, { family: 'sol', effort: 'high' }, { family: 'cursor-grok', effort: 'high' }],
 }
 
 describe('the subagent policy check', () => {
@@ -270,10 +272,10 @@ describe('a delegated child', () => {
     expect(nestedMcp.mock.calls[0]![3]).toBe('smith')
     expect(driver.turns[0]!.input.mcpServers).toHaveLength(1)
     expect(driver.turns[0]!.input.agent.character).toContain('delegate_task')
-    expect(driver.turns[0]!.input.agent.character).toContain(SUBAGENT_REVIEW_RULE)
+    expect(driver.turns[0]!.input.agent.character).toContain(subagentReviewRule(policy.reviewers))
     expect(driver.turns[1]!.input.mcpServers).toBeUndefined()
     expect(driver.turns[1]!.input.agent.character).toContain('Do not delegate')
-    expect(driver.turns[1]!.input.agent.character).not.toContain(SUBAGENT_REVIEW_RULE)
+    expect(driver.turns[1]!.input.agent.character).not.toContain(subagentReviewRule(policy.reviewers))
   })
 })
 

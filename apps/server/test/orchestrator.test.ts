@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_COMPACT_TOKENS, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
+import { ANTIGRAVITY_COMPACT_TOKENS, DEFAULT_SUBAGENT_POLICY, type AutoRules, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { chmod, mkdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
@@ -24,10 +24,13 @@ import {
   SESSION_CEILING_CHARS,
   SESSION_CONTEXT_FRACTION,
   SESSION_CONTEXT_TOKEN_CAP,
-  SUBAGENT_RULE,
-  SINGLE_SUBAGENT_RULE,
+  subagentRule,
+  singleSubagentRule,
   SESSION_PLAN_RULE,
 } from '../src/composer.js'
+
+const SUBAGENT_RULE = subagentRule({ reviewers: DEFAULT_SUBAGENT_POLICY.reviewers })
+const SINGLE_SUBAGENT_RULE = singleSubagentRule({ reviewers: DEFAULT_SUBAGENT_POLICY.reviewers })
 import { RESUME_FAILURE_PREFIX } from '../src/drivers/resumeFailure.js'
 import {
   LIVE_COMPACT_DONE,
@@ -102,6 +105,8 @@ interface HarnessOptions {
   onStoredMessageSettled?: OrchestratorOptions['onStoredMessageSettled']
   selectAutoRuntime?: OrchestratorOptions['selectAutoRuntime']
   offModels?: OrchestratorOptions['offModels']
+  subagentPolicy?: OrchestratorOptions['subagentPolicy']
+  subagentTaskMap?: OrchestratorOptions['subagentTaskMap']
   builtInMcp?: OrchestratorOptions['builtInMcp']
   browserTargetContext?: OrchestratorOptions['browserTargetContext']
   computerTargetReady?: OrchestratorOptions['computerTargetReady']
@@ -216,6 +221,8 @@ async function harness(driver: Driver, options: HarnessOptions = {}): Promise<Ha
     ...(options.generateMemoryTrace === undefined ? {} : { generateMemoryTrace: options.generateMemoryTrace }),
     ...(options.selectAutoRuntime === undefined ? {} : { selectAutoRuntime: options.selectAutoRuntime }),
     ...(options.offModels === undefined ? {} : { offModels: options.offModels }),
+    ...(options.subagentPolicy === undefined ? {} : { subagentPolicy: options.subagentPolicy }),
+    ...(options.subagentTaskMap === undefined ? {} : { subagentTaskMap: options.subagentTaskMap }),
     ...(options.memoryRoots === undefined ? {} : { memoryRoots: options.memoryRoots }),
     ...(options.structuredMemoryRoot === undefined ? {} : { structuredMemoryRoot: options.structuredMemoryRoot }),
     ...(options.rankStructuredMemory === undefined ? {} : { rankStructuredMemory: options.rankStructuredMemory }),
@@ -7079,6 +7086,24 @@ describe('Single review prompt composition', () => {
       expect(input.mcpServers?.find(({ server }) => server.id === 'builtin_manor')?.server.tools)
         .toContain('delegate_task')
     }
+  })
+
+  it('gives the next turn the reviewers saved in Settings and the current task map, without a restart', async () => {
+    const seen: TurnInput[] = []
+    let policy = DEFAULT_SUBAGENT_POLICY
+    let taskMap: AutoRules | undefined
+    const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
+      interactionMcp: interaction,
+      subagentPolicy: () => policy,
+      subagentTaskMap: () => Promise.resolve(taskMap),
+    })
+    await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
+    expect(seen[0]?.agent.character).toContain('use the newest allowed GPT Sol at high')
+    expect(seen[0]?.agent.character).toContain('Use the newest allowed Sonnet at high when a part needs understanding')
+    policy = { ...DEFAULT_SUBAGENT_POLICY, reviewers: [{ family: 'grok', effort: 'xhigh' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'high' }] }
+    taskMap = { ui: { description: 'Front-end work.', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } }
+    await orchestrator.submitUserMessage(chatId, '@Sage inspect it again.')
+    expect(seen[1]?.agent.character).toContain(subagentRule({ reviewers: policy.reviewers, taskMap }))
   })
 
   it('leaves Multiple guidance unchanged and withholds the Single rule from Cursor and empty Settings', async () => {

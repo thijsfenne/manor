@@ -24,6 +24,9 @@ import {
   type NoteQuote,
   type ThreadEvent,
   type TurnInput,
+  type AutoRules,
+  type Reviewer,
+  type ReviewerFamily,
 } from '@manor/contracts'
 import { connectionCatalogEntry } from './mcp/capabilityCatalog.js'
 import { agentNotesPath, type MemoryTarget } from './memoryTarget.js'
@@ -1037,28 +1040,70 @@ export function withChatCodeChangeRule(agent: AgentConfig): AgentConfig {
 const SUBAGENT_GUIDANCE = 'Delegate when parts of the work are independent or span many files and a separate context helps; do a handful of tool calls yourself.'
 
 /**
- * Reviewer choice stays in the prompt: Settings, sign-in and usage limits change between
- * turns, and the lead sees what delegate_task allows. The last-resort step (2026-11-13)
- * lets a one-subscription install still get a review.
+ * What the subagent rule is built from, read from Settings and the task map file on
+ * every turn, so a change needs no restart. No task map (missing or broken file) keeps
+ * the built-in Sonnet and Opus line.
  */
-export const SUBAGENT_REVIEW_RULE = [
-  'For code review or a second opinion, use the newest allowed GPT Sol at high. If no Sol model is allowed and available at high, use the newest allowed Grok at high, then the newest allowed Grok through Cursor at high. For a GPT lead, try Grok first, then Grok through Cursor, then Sol, all newest allowed and available at high.',
-  'A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit.',
-  'Only when no Sol or Grok reviewer is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer. Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included.',
-  'Name the reviewer in your report, and say it was a fallback when it came from one, so the user can weigh it. Report a blocker instead of claiming a review or reporting Done only when no model at all can review.',
-  'GPT and Grok review code better, and Claude Opus writes the nicest code: a review that calls for a full rewrite sends the rewrite to the newest allowed Opus, not the review.',
-  'Findings are input, not a task list. A reviewer, GPT Sol above all, is over-thorough and reports edge cases that real use will not hit, often under a high label. Judge each finding yourself and fix only a must: a failure that real use can hit, a realistic security or data loss risk, a broken project rule, or a missing requirement of the task. Leave the rest unfixed.',
-].join(' ')
+export interface SubagentRouting {
+  reviewers: readonly Reviewer[]
+  taskMap?: AutoRules
+}
 
-export const SUBAGENT_RULE = [
-  '[Manor] Subagents:',
-  SUBAGENT_GUIDANCE,
-  'Start every subagent with delegate_task, never a built-in agent or task tool, so the Settings limits apply and the user sees each child.',
-  'Use the newest allowed Haiku at high for cheap, broad work: locating code (where X is defined, every use of Y), gathering and summarizing files, or trying many variants in parallel; ask for file:line hits and the searches it ran. Never use it to review or verify. Use the newest allowed Sonnet at high when a part needs understanding or judgment, and for implementation with a clear spec. Pick Opus when a part needs deep reasoning.',
-  SUBAGENT_REVIEW_RULE,
-  'Write each task as a complete brief with observable done criteria. Keep design decisions, integration and final verification yourself.',
-  'A subagent’s result is a claim: check it with the cheapest probe (one grep, one test, one file read) before you build on it. Only report subagent work that actually ran.',
-].join('\n')
+const REVIEWER_FAMILY_LABELS: Record<ReviewerFamily, string> = {
+  sol: 'GPT Sol',
+  grok: 'Grok',
+  'cursor-grok': 'Grok through Cursor',
+}
+
+/**
+ * Reviewer choice stays in the prompt: Settings, sign-in and usage limits change between
+ * turns, and the lead sees what delegate_task allows. The family order and each family's
+ * effort come from Settings; the last-resort step (2026-11-13), which lets a
+ * one-subscription install still get a review, and the bans stay fixed here.
+ */
+export function subagentReviewRule(reviewers: readonly Reviewer[]): string {
+  const at = (reviewer: Reviewer, label = REVIEWER_FAMILY_LABELS[reviewer.family]) => `${label} at ${reviewer.effort}`
+  const [first, ...rest] = reviewers
+  if (first === undefined) throw new Error('a review rule needs at least one reviewer')
+  const firstShort = first.family === 'sol' ? 'Sol' : REVIEWER_FAMILY_LABELS[first.family]
+  // A GPT lead does not review its own provider's work first, so Sol goes last.
+  const sol = reviewers.find((reviewer) => reviewer.family === 'sol')
+  const gptLead = [...reviewers.filter((reviewer) => reviewer.family !== 'sol').map((reviewer) => at(reviewer)), ...(sol === undefined ? [] : [at(sol, 'Sol')])]
+  return [
+    `For code review or a second opinion, use the newest allowed ${at(first)}. If no ${firstShort} model is allowed and available at ${first.effort}, ${rest.map((reviewer, index) => `${index === 0 ? 'use' : 'then'} the newest allowed ${at(reviewer)}`).join(', ')}. For a GPT lead, try ${gptLead.map((entry, index) => index === 0 ? `${entry} first` : `then ${entry}`).join(', ')}, each the newest allowed and available.`,
+    'A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit.',
+    'Only when no Sol or Grok reviewer is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer. Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included.',
+    'Name the reviewer in your report, and say it was a fallback when it came from one, so the user can weigh it. Report a blocker instead of claiming a review or reporting Done only when no model at all can review.',
+    'GPT and Grok review code better, and Claude Opus writes the nicest code: a review that calls for a full rewrite sends the rewrite to the newest allowed Opus, not the review.',
+    'Findings are input, not a task list. A reviewer, GPT Sol above all, is over-thorough and reports edge cases that real use will not hit, often under a high label. Judge each finding yourself and fix only a must: a failure that real use can hit, a realistic security or data loss risk, a broken project rule, or a missing requirement of the task. Leave the rest unfixed.',
+  ].join(' ')
+}
+
+const firstSentence = (text: string) => text.trim().split(/(?<=[.!?])\s/)[0] ?? text
+
+/**
+ * Which model and effort the rest of the work gets. With a task map that is Auto's own
+ * map (one map, two readers, 2026-12-09); the lead matches each part to a category itself.
+ */
+function subagentWorkLine(taskMap: AutoRules | undefined): string {
+  if (taskMap === undefined) {
+    return 'Use the newest allowed Sonnet at high when a part needs understanding or judgment, and for implementation with a clear spec. Pick Opus when a part needs deep reasoning.'
+  }
+  const rows = Object.entries(taskMap).map(([key, rule]) => `${key} (${firstSentence(rule.description)}) runs ${rule.model} at ${rule.effort}`)
+  return `For every other part, take the model and effort from the task map, the same map Auto uses: pick the category whose description fits that part best. When its model is not allowed, use the closest allowed model. The map: ${rows.join('; ')}.`
+}
+
+export function subagentRule({ reviewers, taskMap }: SubagentRouting): string {
+  return [
+    '[Manor] Subagents:',
+    SUBAGENT_GUIDANCE,
+    'Start every subagent with delegate_task, never a built-in agent or task tool, so the Settings limits apply and the user sees each child.',
+    `Use the newest allowed Haiku at high for cheap, broad work: locating code (where X is defined, every use of Y), gathering and summarizing files, or trying many variants in parallel; ask for file:line hits and the searches it ran. Never use it to review or verify. ${subagentWorkLine(taskMap)}`,
+    subagentReviewRule(reviewers),
+    'Write each task as a complete brief with observable done criteria. Keep design decisions, integration and final verification yourself.',
+    'A subagent’s result is a claim: check it with the cheapest probe (one grep, one test, one file read) before you build on it. Only report subagent work that actually ran.',
+  ].join('\n')
+}
 
 /** Codex reads user skills from `~/.agents/skills`; `~/.claude/skills` only symlinks there. */
 export const REVIEW_SKILL_PATHS = {
@@ -1077,9 +1122,9 @@ export const SINGLE_REVIEW_LOOP_RULES = [
   'Deadlock: a finding still disputed after two exchanges with the reviewer ends the loop. Your report shows both sides in two or three lines each, and the user decides. A timeout, an error or an empty reply from the reviewer is never approval.',
 ]
 
-export const SINGLE_SUBAGENT_RULE = [
-  SUBAGENT_RULE.replace(SUBAGENT_GUIDANCE,
-    'Default to delegation for broad code search across files you have not opened (newest allowed Haiku at high, file:line hits and searches run), independent implementation slices with a clear spec (newest allowed Sonnet at high), and code review (the reviewer order below). Keep small lookups with the lead.'),
+export const singleSubagentRule = (routing: SubagentRouting): string => [
+  subagentRule(routing).replace(SUBAGENT_GUIDANCE,
+    `Default to delegation for broad code search across files you have not opened (newest allowed Haiku at high, file:line hits and searches run), independent implementation slices with a clear spec (${routing.taskMap === undefined ? 'newest allowed Sonnet at high' : 'the task map below'}), and code review (the reviewer order below). Keep small lookups with the lead.`),
   'Review only significant code changes in Single Sessions. Judge the actual final diff against the threshold below. For a non-significant diff, skip review and report Done or call goal_reached without a review child. If no code changed, skip the review.',
   'A significant change requires one read-only review subagent through delegate_task with review set to true before reporting Done and before calling goal_reached when available. Use that single reviewer for code-review on both the Standards and Spec axes, and anti-slop in after-implementation mode. The single reviewer checks correctness and safety first, then reports anti-slop in a separate section. Significant means any of: more than three files changed, a new module, component or behaviour, a schema or contract change, or roughly 150 or more changed lines. Review again after fixing, and keep going while a must is open that you rank P0, P1 or alarming P2 yourself, whatever the reviewer called it. Other findings end the review instead of starting another round: name what you left in one short line.',
   ...SINGLE_REVIEW_LOOP_RULES,
@@ -1088,8 +1133,8 @@ export const SINGLE_SUBAGENT_RULE = [
 ].join('\n')
 
 /** For turns that hold delegate_task, persona and Single alike; subagents get their own line in `subagents.ts`. */
-export function withSubagentRule(agent: AgentConfig, single = false): AgentConfig {
-  return { ...agent, character: `${agent.character}\n\n${single ? SINGLE_SUBAGENT_RULE : SUBAGENT_RULE}` }
+export function withSubagentRule(agent: AgentConfig, routing: SubagentRouting, single = false): AgentConfig {
+  return { ...agent, character: `${agent.character}\n\n${single ? singleSubagentRule(routing) : subagentRule(routing)}` }
 }
 
 export const WORK_HANDOFF_HEADING = '[Manor] Explicit project handoffs:'

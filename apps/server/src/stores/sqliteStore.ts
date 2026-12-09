@@ -7,7 +7,7 @@ import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
 import { SqliteCanvas } from './sqliteCanvas.js'
 import { SqliteTriggers } from './sqliteTriggers.js'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type AgentConfig, type AgentDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, DriverSchema, DEFAULT_SUBAGENT_POLICY, normalizeReviewers, DEFAULT_USER_PROFILE, DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, ROUTINE_LEASE_MS, SIDE_CHAT_DEFAULTS, driverForModel, type SubagentPolicy, CURRENT_CHECKOUT, checkoutFromMapping, type AgentConfig, type AgentDraft, type Chat, type ChatOverride, type McpServerConfig, type Project, type ProjectIcon, type ProjectMemoryScope, type ProjectRepoIcon, type Routine, type SkillConfig, type ThreadEvent, type UserProfile, type WorkHandoff, isOpenRoom, } from '@manor/contracts'
 import { agents as seedAgents } from '../agents.js'
 import { keptRepoIcon } from '../repoIcons.js'
 import { sessionChangedFiles } from '../goalReview.js'
@@ -524,7 +524,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       chats.set(chatId, { ...chat, subagent })
       return { ...chat, subagent }
     },
-    getSubagentPolicy: () => subagentPolicy.get('current') ?? DEFAULT_SUBAGENT_POLICY,
+    getSubagentPolicy() {
+      const stored = subagentPolicy.get('current')
+      // A record saved before the reviewers existed reads the default reviewers.
+      return stored === undefined ? DEFAULT_SUBAGENT_POLICY : { ...stored, reviewers: normalizeReviewers(stored.reviewers) }
+    },
     saveSubagentPolicy(policy) {
       subagentPolicy.set('current', policy)
       return policy

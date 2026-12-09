@@ -432,6 +432,7 @@ export class ManorService {
         return line
       },
       subagentPolicy: () => this.subagentPolicy,
+      ...(options.autoRules === undefined ? {} : { subagentTaskMap: () => options.autoRules!.read() }),
       offModels: () => this.settings.disabledModels,
       ...(options.subagentMcp === undefined ? {} : { subagentMcp: options.subagentMcp }),
       ...(options.routineMcp === undefined ? {} : { routineMcp: options.routineMcp }),
@@ -1197,7 +1198,7 @@ export class ManorService {
         reply({ type: 'subagent_policy', policy: this.subagentPolicy, ...(requestId === undefined ? {} : { requestId }) })
         return
       case 'save_subagent_policy': {
-        const checked = SubagentPolicySchema.safeParse(message.policy)
+        const checked = SubagentPolicySchema.safeParse({ ...message.policy, reviewers: message.policy.reviewers ?? this.subagentPolicy.reviewers })
         if (!checked.success) {
           const issue = checked.error.issues[0]
           reply({ type: 'notice', kind: 'error', text: issue?.message ?? 'invalid subagent settings' })

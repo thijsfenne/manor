@@ -14,13 +14,15 @@ import { Pill, PillGroup } from '../ui/Pill'
 import { RequestNotice } from '../ui/RequestNotice'
 import { Select } from '../ui/Select'
 import { Switch } from '../ui/Switch'
+import { ReviewOrderGroup } from './ReviewOrderGroup'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 import { useOffModels } from '../../useOffModels'
 
 const policyKey = (policy: SubagentPolicy) => JSON.stringify(policy)
 
+// The review order has its own group and its own restore.
 const atDefaults = (policy: SubagentPolicy) =>
-  policyKey({ ...policy, personas: {} }) === policyKey(DEFAULT_SUBAGENT_POLICY)
+  policyKey({ ...policy, personas: {}, reviewers: DEFAULT_SUBAGENT_POLICY.reviewers }) === policyKey(DEFAULT_SUBAGENT_POLICY)
 
 /**
  * What subagents may run, house-wide. Every pick applies the moment it is made, like
@@ -111,7 +113,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
     >
       <SettingsGroup
         title="Allowed"
-        onRestore={() => apply({ ...DEFAULT_SUBAGENT_POLICY, personas: draft.personas })}
+        onRestore={() => apply({ ...DEFAULT_SUBAGENT_POLICY, personas: draft.personas, reviewers: draft.reviewers })}
         restoreDisabled={atDefaults(draft)}
       >
         <div className="flex flex-col gap-3 py-3">
@@ -176,6 +178,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
           <Switch label="Allow subagents to delegate" checked={draft.allowNested} onChange={(allowNested) => apply({ allowNested })} />
         </SettingsRow>
       </SettingsGroup>
+      <ReviewOrderGroup policy={draft} off={off} onChange={(reviewers) => apply({ reviewers })} />
       {notice !== null ? (
         <RequestNotice notice={notice} onDismiss={onDismissNotice} />
       ) : offline ? (

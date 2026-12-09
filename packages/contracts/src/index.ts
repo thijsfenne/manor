@@ -1,5 +1,5 @@
 export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, readAntigravityModels, setAntigravityModels, type AntigravityModel } from './runtimeCatalog.js'
-import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
+import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
 import { DevicePersonNameSchema, PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
@@ -3221,6 +3221,65 @@ export const SUBAGENT_MAX_CONCURRENT_LIMIT = 8
 /** A child is depth 1; with delegation allowed it may start depth 2 children, never deeper. */
 export const SUBAGENT_MAX_DEPTH = 2
 
+/**
+ * The model families a lead may hand a code review to, in the order Settings keeps them.
+ * Only the order and each family's effort are settings: the last-resort fallback and the
+ * bans (no Astra, Haiku or Antigravity reviewer, Claude only as a last resort) stay fixed
+ * in the composer.
+ */
+export const REVIEWER_FAMILIES = ['sol', 'grok', 'cursor-grok'] as const
+export const ReviewerFamilySchema = z.enum(REVIEWER_FAMILIES)
+export type ReviewerFamily = z.infer<typeof ReviewerFamilySchema>
+
+export const REVIEWER_FAMILY_DRIVERS: Record<ReviewerFamily, DriverName> = {
+  sol: 'codex',
+  grok: 'grok',
+  'cursor-grok': 'cursor',
+}
+
+/** The effort a reviewer runs at until the user picks another. */
+const DEFAULT_REVIEW_EFFORT: Effort = 'high'
+
+/** The catalog models of one reviewer family, newest last as the catalog lists them. */
+export const reviewerFamilyModels = (family: ReviewerFamily): string[] => {
+  const ids = family === 'sol'
+    ? MODELS.codex.filter((option) => option.value.endsWith('-sol'))
+    : family === 'grok'
+      ? MODELS.grok
+      : MODELS.cursor.filter((option) => option.value.startsWith('cursor-grok-'))
+  return ids.map((option) => option.value)
+}
+
+/** The levels at least one model of the family runs, in the catalog's order. */
+export const reviewerFamilyEfforts = (family: ReviewerFamily): Effort[] => {
+  const driver = REVIEWER_FAMILY_DRIVERS[family]
+  const levels = new Set(reviewerFamilyModels(family).flatMap((model) => effortsFor(driver, model).map((option) => option.value)))
+  return EffortSchema.options.filter((level) => levels.has(level))
+}
+
+export const ReviewerSchema = z.object({ family: ReviewerFamilySchema, effort: EffortSchema })
+export type Reviewer = z.infer<typeof ReviewerSchema>
+
+export const DEFAULT_REVIEWERS: Reviewer[] = REVIEWER_FAMILIES.map((family) => ({ family, effort: DEFAULT_REVIEW_EFFORT }))
+
+/**
+ * Every family once: the known ones in the saved order, then any missing ones in the
+ * default order at the default effort. A record saved before the setting existed reads
+ * the default, and an effort the family no longer runs reads the default effort.
+ */
+export const normalizeReviewers = (saved: unknown): Reviewer[] => {
+  const seen = new Set<ReviewerFamily>()
+  const kept = (Array.isArray(saved) ? saved : []).flatMap((entry: unknown) => {
+    const parsed = z.object({ family: ReviewerFamilySchema, effort: z.string() }).safeParse(entry)
+    if (!parsed.success || seen.has(parsed.data.family)) return []
+    seen.add(parsed.data.family)
+    const { family, effort } = parsed.data
+    const level = reviewerFamilyEfforts(family).find((option) => option === effort) ?? DEFAULT_REVIEW_EFFORT
+    return [{ family, effort: level }]
+  })
+  return [...kept, ...DEFAULT_REVIEWERS.filter((reviewer) => !seen.has(reviewer.family))]
+}
+
 export const SubagentStateSchema = z.enum(['running', 'done', 'failed', 'cancelled'])
 export type SubagentState = z.infer<typeof SubagentStateSchema>
 
@@ -3239,7 +3298,14 @@ export const SubagentPolicySchema = z.object({
     models: z.array(z.string().min(1).max(100)).max(200).optional(),
     efforts: z.array(EffortSchema).max(EffortSchema.options.length).optional(),
   })),
+  /** The reviewer families in the order a lead tries them, each at its own effort. */
+  reviewers: z.array(ReviewerSchema).length(REVIEWER_FAMILIES.length)
+    .refine((reviewers) => new Set(reviewers.map((reviewer) => reviewer.family)).size === reviewers.length, 'Each reviewer family appears once.'),
 }).superRefine((policy, context) => {
+  const unrun = policy.reviewers.find((reviewer) => !reviewerFamilyEfforts(reviewer.family).includes(reviewer.effort))
+  if (unrun !== undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: `No ${unrun.family} model runs at ${unrun.effort} effort`, path: ['reviewers'] })
+  }
   const unknown = [...policy.models, ...Object.values(policy.personas).flatMap((entry) => entry.models ?? [])]
     // An Antigravity choice stands while the account's list is not read yet; starting a child still checks it.
     .find((model) => !isCatalogModel(model) && !model.startsWith(ANTIGRAVITY_MODEL_PREFIX))
@@ -3256,6 +3322,8 @@ export const SubagentPolicyDraftSchema = z.object({
   maxConcurrent: z.number(),
   allowNested: z.boolean(),
   personas: z.record(z.string(), z.object({ models: z.array(z.string()).optional(), efforts: z.array(z.string()).optional() })),
+  /** Absent from a client that predates the setting; the server then keeps the saved reviewers. */
+  reviewers: z.array(z.object({ family: z.string(), effort: z.string() })).optional(),
 })
 
 /** Every catalog model, the levels most work needs, three at a time, no grandchildren. */
@@ -3265,6 +3333,7 @@ export const DEFAULT_SUBAGENT_POLICY: SubagentPolicy = {
   maxConcurrent: 3,
   allowNested: false,
   personas: {},
+  reviewers: DEFAULT_REVIEWERS,
 }
 
 /**
@@ -3532,6 +3601,28 @@ export function subagentChoices(policy: SubagentPolicy, agentId: string, off: re
       efforts: effortsFor(driver, option.value).map((level) => level.value).filter((level) => efforts.includes(level)),
     }))
     .filter((choice) => choice.efforts.length > 0))
+}
+
+/**
+ * Whether a lead could start this reviewer family now, as far as Settings decides it:
+ * some model of it is on, allowed for subagents and runs at the chosen effort. Sign-in and usage
+ * limits are left to the lead, who sees them when it delegates.
+ */
+export function reviewerAvailability(
+  policy: SubagentPolicy,
+  { family, effort }: Reviewer,
+  off: readonly string[] = [],
+): { available: true } | { available: false; reason: string } {
+  const models = reviewerFamilyModels(family)
+  const on = models.filter((model) => !off.includes(model))
+  if (on.length === 0) return { available: false, reason: 'Every model is turned off in Settings, Models.' }
+  const allowed = on.filter((model) => policy.models.includes(model))
+  if (allowed.length === 0) return { available: false, reason: 'No model is allowed for subagents above.' }
+  const label = EFFORTS.find((option) => option.value === effort)?.label ?? effort
+  if (!policy.efforts.includes(effort)) return { available: false, reason: `${label} effort is not allowed above.` }
+  const runs = subagentChoices({ ...policy, personas: {} }, '', off)
+    .some((choice) => allowed.includes(choice.model) && choice.efforts.includes(effort))
+  return runs ? { available: true } : { available: false, reason: `No allowed model runs at ${label} effort.` }
 }
 
 /** Allowed, with the provider that runs it, or refused with a reason the calling agent can act on. */

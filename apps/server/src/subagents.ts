@@ -25,7 +25,7 @@ import {
   type UserInputQuestion,
 } from '@manor/contracts'
 import { attachedMcpEnvironment, redactGrantedEnvValues } from './childEnv.js'
-import { SUBAGENT_REVIEW_RULE } from './composer.js'
+import { subagentReviewRule } from './composer.js'
 import type { UserInputContext } from './interactionCapability.js'
 import { mcpEnvironmentKeys } from './mcp/httpHeaders.js'
 import { askModeFor } from './mcp/interactionAttachment.js'
@@ -643,7 +643,7 @@ export class Subagents {
         delegates
           ? 'You may split off a separable part with delegate_task, within the limits it reports. Prefer the newest allowed Haiku for purely mechanical parts (renames, formatting, finding every occurrence).'
           : 'Do not delegate or start other agents.',
-        ...(delegates ? [SUBAGENT_REVIEW_RULE] : []),
+        ...(delegates ? [subagentReviewRule(this.options.policy().reviewers)] : []),
       ].join(' '),
     }
   }
