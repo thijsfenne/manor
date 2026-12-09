@@ -110,7 +110,7 @@ describe('Single subagent guidance', () => {
   it.each([SUBAGENT_RULE, SINGLE_SUBAGENT_RULE])('keeps reviewer selection and the last-resort fallback in shared guidance', (rule) => {
     expect(rule).toContain('use the newest allowed GPT Sol at high. If no Sol model is allowed and available at high, use the newest allowed Grok at high, then the newest allowed Grok through Cursor at high')
     expect(rule).toContain('For a GPT lead, try Grok first, then Grok through Cursor, then Sol, all newest allowed and available at high')
-    expect(rule).toContain('A model is unavailable when Settings does not allow it, its provider is not signed in, or its usage limit is hit')
+    expect(rule).toContain('A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit')
     expect(rule).toContain('Only when no Sol or Grok reviewer is available, fall back: the strongest available model from a provider other than yours reviews')
     expect(rule).toContain('when only your own provider is available, its strongest model reviews (Opus for a Claude lead)')
     expect(rule).toContain('Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer')

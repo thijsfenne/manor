@@ -84,6 +84,7 @@ async function setup(options: {
   parent?: AgentConfig
   parentEnded?: () => boolean
   nestedMcp?: ConstructorParameters<typeof Subagents>[0]['nestedMcp']
+  offModels?: () => readonly string[]
 } = {}) {
   const store = createMemoryStore({ agents: [smith] })
   const parentChat = (await store.listChats())[0]!
@@ -102,6 +103,7 @@ async function setup(options: {
     changed,
     ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),
     ...(options.nestedMcp === undefined ? {} : { nestedMcp: options.nestedMcp }),
+    ...(options.offModels === undefined ? {} : { offModels: options.offModels }),
   })
   const context = { chatId: parentChat.id, agentId: 'smith', turnId: 'turn_1' }
   return { store, parentChat, driver, emitted, changed, subagents, context }
@@ -204,6 +206,21 @@ describe('a delegated child', () => {
     await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'xhigh' })).rejects.toBeInstanceOf(SubagentRefusal)
     expect(driver.turns).toHaveLength(0)
     expect(await store.loadEvents(parentChat.id)).toHaveLength(0)
+  })
+
+  it('refuses a model turned off in Settings, Models, leaves it out of the list, and takes it back once on', async () => {
+    let off: string[] = ['gpt-6.1-sol']
+    const { subagents, context, driver } = await setup({ offModels: () => off })
+    await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'high' }))
+      .rejects.toThrow(/^gpt-6\.1-sol is turned off in Settings, Models\. Allowed: claude-sonnet-5-5 \(low, medium, high\); cursor-grok-4\.6/)
+    expect(driver.turns).toHaveLength(0)
+    const listed = async () => ((await subagents.capabilities(context)).models as { model: string }[]).map((choice) => choice.model)
+    expect(await listed()).toEqual(['claude-sonnet-5-5', 'cursor-grok-4.6'])
+
+    off = []
+    expect(await listed()).toContain('gpt-6.1-sol')
+    await expect(subagents.delegate(context, { task: 'Review.', model: 'gpt-6.1-sol', effort: 'high', wait: false }))
+      .resolves.toMatchObject({ status: 'running', model: 'gpt-6.1-sol' })
   })
 
   it('runs a child on Antigravity as work the user started, and never as a reviewer', async () => {
