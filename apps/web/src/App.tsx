@@ -1125,28 +1125,24 @@ const FRAME_CORNER_STYLE: CSSProperties = {
   height: 'var(--radius-frame)',
 }
 
-const FRAME_CORNER_POSITIONS = [
-  'top-0 left-0',
-  'top-0 right-0 -scale-x-100',
-  'bottom-0 left-0 -scale-y-100',
-  'bottom-0 right-0 -scale-100',
+const FRAME_CORNER_CLASSES = [
+  'corner-cap corner-cap-tl z-[11]',
+  'corner-cap corner-cap-tr z-[11]',
+  'corner-cap corner-cap-bl z-[11]',
+  'corner-cap corner-cap-br z-[11]',
 ] as const
 
 function FrameCorners() {
   return (
     <>
-      {FRAME_CORNER_POSITIONS.map((position) => (
-        <svg
-          key={position}
+      {FRAME_CORNER_CLASSES.map((className) => (
+        <div
+          key={className}
           aria-hidden="true"
           data-frame-corner=""
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className={`pointer-events-none absolute z-[11] select-none ${position}`}
+          className={className}
           style={FRAME_CORNER_STYLE}
-        >
-          <path d="M0,0H100A100,100,0,0,0,0,100Z" fill="var(--color-frame)" />
-        </svg>
+        />
       ))}
     </>
   )

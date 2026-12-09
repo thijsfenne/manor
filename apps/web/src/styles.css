@@ -534,6 +534,74 @@
 }
 
 /*
+ * Concave corner caps for full-viewport containers (`.stage-canvas` and docked
+ * `<webview>` hosts) where `border-radius` + `overflow: hidden` would force Chromium
+ * Viz to allocate full-window offscreen IOSurface render passes. Each cap is a small
+ * `R × R` box whose `200%` `::after` wears the real CSS corner radius and casts an
+ * outset `box-shadow` in the outer frame colour, so it inherits `corner-shape: squircle`
+ * in Chromium 139+ and falls back to a matching circular arc elsewhere with zero extra
+ * GPU render passes.
+ */
+.corner-cap {
+  pointer-events: none;
+  position: absolute;
+  overflow: hidden;
+  user-select: none;
+}
+
+.corner-cap::after {
+  content: '';
+  position: absolute;
+  width: 200%;
+  height: 200%;
+  box-shadow: 0 0 0 var(--corner-cap-spread, var(--radius-frame)) var(--corner-cap-fill, var(--color-frame));
+}
+
+.corner-cap-tl {
+  top: 0;
+  left: 0;
+}
+
+.corner-cap-tl::after {
+  top: 0;
+  left: 0;
+  border-top-left-radius: 50%;
+}
+
+.corner-cap-tr {
+  top: 0;
+  right: 0;
+}
+
+.corner-cap-tr::after {
+  top: 0;
+  right: 0;
+  border-top-right-radius: 50%;
+}
+
+.corner-cap-br {
+  bottom: 0;
+  right: 0;
+}
+
+.corner-cap-br::after {
+  bottom: 0;
+  right: 0;
+  border-bottom-right-radius: 50%;
+}
+
+.corner-cap-bl {
+  bottom: 0;
+  left: 0;
+}
+
+.corner-cap-bl::after {
+  bottom: 0;
+  left: 0;
+  border-bottom-left-radius: 50%;
+}
+
+/*
  * Light is not dark inverted. Inverting would put the sidebar and the floating
  * surfaces *above* white, and there is nothing above white — so the axis flips
  * instead: white is the top of the stack, and everything below it is a shade of the

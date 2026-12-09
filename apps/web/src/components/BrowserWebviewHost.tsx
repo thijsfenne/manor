@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import type { BrowserViewportBounds, BrowserWebviewSnapshot, BrowserWebviewSurface, DesktopBrowserWebviewsBridge } from '@manor/contracts'
 import { intersect, useBrowserFrame, useBrowserSidebarHidden, type BrowserFrame } from '../useBrowserSlot'
@@ -121,13 +121,14 @@ const BrowserWebview = memo(function BrowserWebview({ surface, bridge, frame, cl
   // Clipping a full-size `<webview>` with CSS `border-radius` + `overflow: hidden`
   // prevents Chromium Viz overlay promotion and allocates ~55 MB of offscreen GPU
   // render passes across tabs. Hidden tabs need no rounding, and filling sidebar tabs
-  // round their corners with four tiny SVG corner caps instead. Small floating previews
-  // and centered device previews over mixed backgrounds keep CSS rounding.
+  // round their corners with four tiny CSS corner caps (`.corner-cap`) that inherit
+  // `corner-shape: squircle`. Small floating previews and centered device previews
+  // over mixed backgrounds keep CSS rounding.
   const cssRadius = !hidden && (surface.presentation === 'floating' || corners === undefined)
   const radius = cssRadius ? 'var(--radius-lg)' : undefined
   const plateRadius = cssRadius ? 'calc(var(--radius-lg) * 1.5)' : undefined
-  const svgCorners = !hidden && surface.presentation === 'sidebar' && corners !== undefined ? corners : null
-  const svgFills = frame?.cornerFills
+  const cornerCaps = !hidden && surface.presentation === 'sidebar' && corners !== undefined ? corners : null
+  const cornerFills = frame?.cornerFills
   return <div data-browser-webview={surface.id} data-presentation={surface.presentation}
     aria-hidden={!interactive} {...(!interactive ? { inert: '' } : {})}
     className="fixed overflow-hidden"
@@ -146,29 +147,30 @@ const BrowserWebview = memo(function BrowserWebview({ surface, bridge, frame, cl
         transform: `scale(${surface.magnify.scale}) translate(${-surface.magnify.x * 100}%, ${-surface.magnify.y * 100}%)` } : undefined} />
       {error && !hidden ? <p role="alert" className="absolute inset-x-0 bottom-0 m-0 bg-raised p-3 text-label text-danger">Browser page unavailable. Close this tab and reopen it.</p> : null}
     </div>
-    {svgCorners && svgFills ? WEBVIEW_CORNER_POSITIONS.map((position, index) => {
-      const size = svgCorners[index] ?? 0
+    {cornerCaps && cornerFills ? WEBVIEW_CORNER_CLASSES.map((className, index) => {
+      const size = cornerCaps[index] ?? 0
       if (size <= 0.5) return null
       return (
-        <svg
-          key={position}
+        <div
+          key={className}
           aria-hidden="true"
           data-webview-corner={index}
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          className={`pointer-events-none absolute z-10 select-none ${position}`}
-          style={{ width: size, height: size }}
-        >
-          <path d="M0,0H100A100,100,0,0,0,0,100Z" fill={svgFills[index]} />
-        </svg>
+          className={className}
+          style={{
+            width: size,
+            height: size,
+            '--corner-cap-spread': `${size}px`,
+            '--corner-cap-fill': cornerFills[index],
+          } as CSSProperties}
+        />
       )
     }) : null}
   </div>
 })
 
-const WEBVIEW_CORNER_POSITIONS = [
-  'top-0 left-0',
-  'top-0 right-0 -scale-x-100',
-  'bottom-0 right-0 -scale-100',
-  'bottom-0 left-0 -scale-y-100',
+const WEBVIEW_CORNER_CLASSES = [
+  'corner-cap corner-cap-tl z-10',
+  'corner-cap corner-cap-tr z-10',
+  'corner-cap corner-cap-br z-10',
+  'corner-cap corner-cap-bl z-10',
 ] as const

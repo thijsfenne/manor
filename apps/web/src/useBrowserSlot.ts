@@ -16,7 +16,7 @@ const slots = new WeakMap<DesktopBrowserBridge, { owner: symbol | null; pending:
 export interface BrowserFrame extends BrowserViewportBounds {
   clip: BrowserViewportBounds | null
   corners: Corners
-  /** Background color behind each rounded corner, so SVG caps match without CSS borderRadius clipping. */
+  /** Background color behind each rounded corner, so corner caps match without CSS borderRadius clipping. */
   cornerFills: CornerFills
 }
 
@@ -121,7 +121,7 @@ function clipOf(node: HTMLElement, bounds: BrowserViewportBounds): Pick<BrowserF
     let radii = radiiOf(style, inset)
     let fill = parentBgOf(parent, 'var(--color-frame)')
     if (typeof parent.hasAttribute === 'function' && parent.hasAttribute('data-frame-corners') && radii.every((r) => r === 0)) {
-      const cap = parent.querySelector<SVGElement>('[data-frame-corner]')
+      const cap = parent.querySelector<HTMLElement>('[data-frame-corner]')
       const frameRadius = Math.max(0, (cap?.getBoundingClientRect().width ?? 0) - inset)
       if (frameRadius > 0) {
         radii = [frameRadius, frameRadius, frameRadius, frameRadius]

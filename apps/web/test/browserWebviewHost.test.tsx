@@ -383,6 +383,14 @@ describe('persistent browser guests', () => {
     expect(style()).toMatchObject({ left: 46, top: 120, width: 700, height: 676 })
     expect(style().borderRadius).toBeUndefined()
     expect(cornerSizes()).toEqual([0, 0, 0, 33])
+    const blCap = tree!.root.findByProps({ 'data-webview-corner': 3 })
+    expect(blCap.props.className).toContain('corner-cap-bl')
+    expect(blCap.props.style).toMatchObject({
+      width: 33,
+      height: 33,
+      '--corner-cap-spread': '33px',
+      '--corner-cap-fill': 'var(--color-frame)',
+    })
     expect(shell.show).toHaveBeenLastCalledWith({ x: 46, y: 120, width: 700, height: 676 }, 'chat', undefined, 'sidebar')
 
     // A fractional edge reaches the guest as it is, so it meets the divider exactly; the host gets whole pixels.
