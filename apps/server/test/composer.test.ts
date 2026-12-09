@@ -116,7 +116,7 @@ describe('Single subagent guidance', () => {
     expect(rule).toContain('use the newest allowed GPT Sol at high. If no Sol model is allowed and available at high, use the newest allowed Grok at high, then the newest allowed Grok through Cursor at high')
     expect(rule).toContain('For a GPT lead, try Grok at high first, then Grok through Cursor at high, then Sol at high, each the newest allowed and available')
     expect(rule).toContain('A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit')
-    expect(rule).toContain('Only when no Sol or Grok reviewer is available, fall back: the strongest available model from a provider other than yours reviews')
+    expect(rule).toContain('Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews')
     expect(rule).toContain('when only your own provider is available, its strongest model reviews (Opus for a Claude lead)')
     expect(rule).toContain('Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer')
     expect(rule).toContain('Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included')
@@ -135,7 +135,7 @@ describe('Single subagent guidance', () => {
     ])
     expect(rule).toContain('use the newest allowed Grok through Cursor at medium. If no Grok through Cursor model is allowed and available at medium, use the newest allowed GPT Sol at xhigh, then the newest allowed Grok at high.')
     expect(rule).toContain('For a GPT lead, try Grok through Cursor at medium first, then Grok at high, then Sol at xhigh, each the newest allowed and available.')
-    expect(rule).toContain('Only when no Sol or Grok reviewer is available, fall back')
+    expect(rule).toContain('Only when none of these reviewers is available, fall back')
     expect(rule).toContain('Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer')
     expect(rule).toContain('Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included')
     // The order reaches both the persona and the Single block.
@@ -143,6 +143,19 @@ describe('Single subagent guidance', () => {
     const grokFirst = { reviewers: [{ family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }, { family: 'cursor-grok', effort: 'high' }] } as const
     expect(withSubagentRule(agent, { reviewers: [...grokFirst.reviewers] }).character).toContain('use the newest allowed Grok at high')
     expect(withSubagentRule(agent, { reviewers: [...grokFirst.reviewers] }, true).character).toContain('use the newest allowed Grok at high')
+  })
+
+  it('names only the reviewers the user kept or added', () => {
+    const one = subagentReviewRule([{ family: 'grok', effort: 'xhigh' }])
+    expect(one).toContain('For code review or a second opinion, use the newest allowed Grok at xhigh. A model is unavailable')
+    expect(one).not.toMatch(/If no|For a GPT lead|Sol at/)
+    const added = subagentReviewRule([
+      { family: 'terra', effort: 'high' }, { family: 'muse', effort: 'medium' }, { family: 'sol', effort: 'high' },
+    ])
+    expect(added).toContain('use the newest allowed GPT Terra at high. If no Terra model is allowed and available at high, use the newest allowed Muse through Cursor at medium, then the newest allowed GPT Sol at high.')
+    expect(added).toContain('For a GPT lead, try Muse through Cursor at medium first, then Terra at high, then Sol at high, each the newest allowed and available.')
+    // Sol already last for a GPT lead needs no second sentence.
+    expect(subagentReviewRule([{ family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }])).not.toContain('For a GPT lead')
   })
 
   it('routes the other subagent work by the task map Auto uses, and keeps the built-in line without one', () => {
@@ -189,7 +202,7 @@ describe('Single subagent guidance', () => {
     const character = withSubagentRule(agent, DEFAULT_ROUTING, true).character
     expect(character).toBe(`${agent.character}\n\n${SINGLE_SUBAGENT_RULE}`)
     expect(character).toContain('Round cap: at most 3 review rounds')
-    expect(character).toContain('Only when no Sol or Grok reviewer is available, fall back')
+    expect(character).toContain('Only when none of these reviewers is available, fall back')
   })
 
   it('keeps Multiple delegation and review scope unchanged', () => {

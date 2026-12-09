@@ -3222,12 +3222,12 @@ export const SUBAGENT_MAX_CONCURRENT_LIMIT = 8
 export const SUBAGENT_MAX_DEPTH = 2
 
 /**
- * The model families a lead may hand a code review to, in the order Settings keeps them.
- * Only the order and each family's effort are settings: the last-resort fallback and the
- * bans (no Astra, Haiku or Antigravity reviewer, Claude only as a last resort) stay fixed
- * in the composer.
+ * The model families a lead may hand a code review to. Settings keeps a list of them in
+ * order, each with its effort, and the user adds and removes families from it. The
+ * last-resort fallback and the bans stay fixed in the composer: no Astra, Haiku or
+ * Antigravity reviewer, and Claude only as a last resort, so none of them is a family here.
  */
-export const REVIEWER_FAMILIES = ['sol', 'grok', 'cursor-grok'] as const
+export const REVIEWER_FAMILIES = ['sol', 'grok', 'cursor-grok', 'terra', 'luna', 'muse'] as const
 export const ReviewerFamilySchema = z.enum(REVIEWER_FAMILIES)
 export type ReviewerFamily = z.infer<typeof ReviewerFamilySchema>
 
@@ -3235,20 +3235,27 @@ export const REVIEWER_FAMILY_DRIVERS: Record<ReviewerFamily, DriverName> = {
   sol: 'codex',
   grok: 'grok',
   'cursor-grok': 'cursor',
+  terra: 'codex',
+  luna: 'codex',
+  muse: 'cursor',
+}
+
+/** Which catalog ids belong to a family, by the provider's own naming. */
+const REVIEWER_FAMILY_MATCH: Record<ReviewerFamily, (model: string) => boolean> = {
+  sol: (model) => model.endsWith('-sol'),
+  grok: () => true,
+  'cursor-grok': (model) => model.startsWith('cursor-grok-'),
+  terra: (model) => model.endsWith('-terra'),
+  luna: (model) => model.endsWith('-luna'),
+  muse: (model) => model.startsWith('cursor-muse-'),
 }
 
 /** The effort a reviewer runs at until the user picks another. */
 const DEFAULT_REVIEW_EFFORT: Effort = 'high'
 
 /** The catalog models of one reviewer family, newest last as the catalog lists them. */
-export const reviewerFamilyModels = (family: ReviewerFamily): string[] => {
-  const ids = family === 'sol'
-    ? MODELS.codex.filter((option) => option.value.endsWith('-sol'))
-    : family === 'grok'
-      ? MODELS.grok
-      : MODELS.cursor.filter((option) => option.value.startsWith('cursor-grok-'))
-  return ids.map((option) => option.value)
-}
+export const reviewerFamilyModels = (family: ReviewerFamily): string[] =>
+  MODELS[REVIEWER_FAMILY_DRIVERS[family]].map((option) => option.value).filter(REVIEWER_FAMILY_MATCH[family])
 
 /** The levels at least one model of the family runs, in the catalog's order. */
 export const reviewerFamilyEfforts = (family: ReviewerFamily): Effort[] => {
@@ -3260,11 +3267,11 @@ export const reviewerFamilyEfforts = (family: ReviewerFamily): Effort[] => {
 export const ReviewerSchema = z.object({ family: ReviewerFamilySchema, effort: EffortSchema })
 export type Reviewer = z.infer<typeof ReviewerSchema>
 
-export const DEFAULT_REVIEWERS: Reviewer[] = REVIEWER_FAMILIES.map((family) => ({ family, effort: DEFAULT_REVIEW_EFFORT }))
+export const DEFAULT_REVIEWERS: Reviewer[] = (['sol', 'grok', 'cursor-grok'] as const).map((family) => ({ family, effort: DEFAULT_REVIEW_EFFORT }))
 
 /**
- * Every family once: the known ones in the saved order, then any missing ones in the
- * default order at the default effort. A record saved before the setting existed reads
+ * The saved families in the saved order, each once; a family the user removed stays
+ * out. A record saved before the setting existed, or with no known family left, reads
  * the default, and an effort the family no longer runs reads the default effort.
  */
 export const normalizeReviewers = (saved: unknown): Reviewer[] => {
@@ -3277,7 +3284,7 @@ export const normalizeReviewers = (saved: unknown): Reviewer[] => {
     const level = reviewerFamilyEfforts(family).find((option) => option === effort) ?? DEFAULT_REVIEW_EFFORT
     return [{ family, effort: level }]
   })
-  return [...kept, ...DEFAULT_REVIEWERS.filter((reviewer) => !seen.has(reviewer.family))]
+  return kept.length === 0 ? DEFAULT_REVIEWERS : kept
 }
 
 export const SubagentStateSchema = z.enum(['running', 'done', 'failed', 'cancelled'])
@@ -3299,7 +3306,7 @@ export const SubagentPolicySchema = z.object({
     efforts: z.array(EffortSchema).max(EffortSchema.options.length).optional(),
   })),
   /** The reviewer families in the order a lead tries them, each at its own effort. */
-  reviewers: z.array(ReviewerSchema).length(REVIEWER_FAMILIES.length)
+  reviewers: z.array(ReviewerSchema).min(1, 'Keep at least one reviewer.').max(REVIEWER_FAMILIES.length)
     .refine((reviewers) => new Set(reviewers.map((reviewer) => reviewer.family)).size === reviewers.length, 'Each reviewer family appears once.'),
 }).superRefine((policy, context) => {
   const unrun = policy.reviewers.find((reviewer) => !reviewerFamilyEfforts(reviewer.family).includes(reviewer.effort))

@@ -1,9 +1,10 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { Reorder, useDragControls } from 'motion/react'
-import { DragDropVerticalIcon } from '@hugeicons/core-free-icons'
+import { Delete02Icon, DragDropVerticalIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import {
   DEFAULT_REVIEWERS,
   EFFORTS,
+  REVIEWER_FAMILIES,
   reviewerAvailability,
   reviewerFamilyEfforts,
   type DriverName,
@@ -14,6 +15,9 @@ import {
 } from '@manor/contracts'
 import { Icon } from '../Icon'
 import { ProviderMark } from '../ProviderMark'
+import { buttonClass } from '../ui/Button'
+import { IconButton } from '../ui/IconButton'
+import { Menu, MenuItem, useMenu } from '../ui/Menu'
 import { Select } from '../ui/Select'
 import { SettingsGroup } from './SettingsLayout'
 
@@ -22,6 +26,15 @@ const FAMILY_ROWS: Record<ReviewerFamily, { driver: DriverName; label: string }>
   sol: { driver: 'codex', label: 'GPT Sol' },
   grok: { driver: 'grok', label: 'Grok' },
   'cursor-grok': { driver: 'cursor', label: 'Cursor Grok' },
+  terra: { driver: 'codex', label: 'GPT Terra' },
+  luna: { driver: 'codex', label: 'GPT Luna' },
+  muse: { driver: 'cursor', label: 'Muse' },
+}
+
+/** A family joins at High when it runs High, else at its strongest level. */
+const startEffort = (family: ReviewerFamily): Effort => {
+  const efforts = reviewerFamilyEfforts(family)
+  return efforts.includes('high') ? 'high' : efforts.at(-1) ?? 'high'
 }
 
 const sameReviewers = (left: readonly Reviewer[], right: readonly Reviewer[]) =>
@@ -29,10 +42,10 @@ const sameReviewers = (left: readonly Reviewer[], right: readonly Reviewer[]) =>
   left.every((reviewer, index) => reviewer.family === right[index]?.family && reviewer.effort === right[index]?.effort)
 
 /**
- * The reviewer families in the order a lead tries them, each with the effort it runs
- * at. A drag on the grip saves on drop, and a focused row moves with Alt and an arrow
- * key. The fallback and the banned reviewers are fixed in the agents' rule, so they
- * are not rows here.
+ * The reviewers in the order a lead tries them, each with the effort it runs at. A drag
+ * on the grip saves on drop, and a focused row moves with Alt and an arrow key. Families
+ * can be added and removed down to one. The fallback and the banned reviewers are fixed
+ * in the agents' rule, so they are never rows here.
  */
 export function ReviewOrderGroup({ policy, off, onChange }: {
   policy: SubagentPolicy
@@ -65,6 +78,9 @@ export function ReviewOrderGroup({ policy, off, onChange }: {
   }
   const setEffort = (family: ReviewerFamily, effort: Effort) =>
     onChange(policy.reviewers.map((reviewer) => (reviewer.family === family ? { family, effort } : reviewer)))
+  const remove = (family: ReviewerFamily) =>
+    onChange(policy.reviewers.filter((reviewer) => reviewer.family !== family))
+  const addable = REVIEWER_FAMILIES.filter((family) => !policy.reviewers.some((reviewer) => reviewer.family === family))
 
   return (
     <SettingsGroup
@@ -74,7 +90,7 @@ export function ReviewOrderGroup({ policy, off, onChange }: {
     >
       <div className="flex flex-col gap-2 py-3">
         <span className="text-label text-muted">
-          The order a lead tries reviewers in, and the effort each runs at. A GPT lead tries Sol last.
+          The order a lead tries reviewers in, and the effort each runs at. A GPT lead tries the GPT reviewers last.
         </span>
         <Reorder.Group
           as="ol"
@@ -94,15 +110,52 @@ export function ReviewOrderGroup({ policy, off, onChange }: {
               onDrop={drop}
               onMove={move}
               onEffort={setEffort}
+              onRemove={reviewers.length > 1 ? remove : undefined}
             />
           ))}
         </Reorder.Group>
+        {addable.length === 0 ? null : (
+          <AddReviewer
+            families={addable}
+            onAdd={(family) => onChange([...policy.reviewers, { family, effort: startEffort(family) }])}
+          />
+        )}
       </div>
     </SettingsGroup>
   )
 }
 
-function ReviewerRow({ reviewer, index, policy, off, onDrop, onMove, onEffort }: {
+function AddReviewer({ families, onAdd }: {
+  families: readonly ReviewerFamily[]
+  onAdd: (family: ReviewerFamily) => void
+}) {
+  const [menu, trigger] = useMenu({ maxHeight: 320, minHeight: 120, minWidth: 200 })
+  return <>
+    <button
+      ref={trigger}
+      type="button"
+      className={`${buttonClass('secondary', 'small')} flex items-center gap-1.5 self-start`}
+      aria-haspopup="menu"
+      aria-expanded={menu.open}
+      onClick={menu.toggle}
+    >
+      <Icon icon={PlusSignIcon} size={13} />
+      Add a reviewer
+    </button>
+    <Menu menu={menu} label="Add a reviewer">
+      {families.map((family) => (
+        <MenuItem key={family} onClick={() => { menu.close(); onAdd(family) }}>
+          <span className="inline-flex items-center gap-2">
+            <ProviderMark driver={FAMILY_ROWS[family].driver} size={14} />
+            {FAMILY_ROWS[family].label}
+          </span>
+        </MenuItem>
+      ))}
+    </Menu>
+  </>
+}
+
+function ReviewerRow({ reviewer, index, policy, off, onDrop, onMove, onEffort, onRemove }: {
   reviewer: Reviewer
   index: number
   policy: SubagentPolicy
@@ -110,6 +163,8 @@ function ReviewerRow({ reviewer, index, policy, off, onDrop, onMove, onEffort }:
   onDrop: () => void
   onMove: (event: KeyboardEvent, from: number) => void
   onEffort: (family: ReviewerFamily, effort: Effort) => void
+  /** Absent on the last reviewer, which stays. */
+  onRemove: ((family: ReviewerFamily) => void) | undefined
 }) {
   // Only the grip starts a drag, so a press on the effort picker opens it instead.
   const controls = useDragControls()
@@ -153,6 +208,12 @@ function ReviewerRow({ reviewer, index, policy, off, onDrop, onMove, onEffort }:
           onChange={(next: Effort) => onEffort(family, next)}
         />
       </div>
+      <IconButton
+        icon={Delete02Icon}
+        label={onRemove === undefined ? 'Keep at least one reviewer' : `Remove ${row.label}`}
+        disabled={onRemove === undefined}
+        onClick={() => onRemove?.(family)}
+      />
     </Reorder.Item>
   )
 }

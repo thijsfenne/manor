@@ -329,7 +329,7 @@ test('a model turned off in Settings, Models is refused by the subagent policy a
   assert.equal(models.includes('claude-sonnet-5-5'), true)
 })
 
-test('the reviewers save each family once at an effort it runs, and an old record reads the defaults', async () => {
+test('the reviewers save a list of families, each once at an effort it runs, and an old record reads the defaults', async () => {
   const { DEFAULT_SUBAGENT_POLICY, SubagentPolicySchema, normalizeReviewers, reviewerFamilyEfforts, reviewerFamilyModels } = await import('./index.js')
   const valid = (reviewers: unknown) => SubagentPolicySchema.safeParse({ ...DEFAULT_SUBAGENT_POLICY, reviewers }).success
   assert.deepEqual(DEFAULT_SUBAGENT_POLICY.reviewers, [
@@ -337,14 +337,22 @@ test('the reviewers save each family once at an effort it runs, and an old recor
   ])
   assert.equal(valid([{ family: 'grok', effort: 'xhigh' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'medium' }]), true)
   assert.equal(valid([{ family: 'grok', effort: 'high' }, { family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
-  assert.equal(valid([{ family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
+  // A removed family stays out and an added one saves; an empty list does not.
+  assert.equal(valid([{ family: 'grok', effort: 'high' }]), true)
+  assert.equal(valid([{ family: 'terra', effort: 'high' }, { family: 'muse', effort: 'high' }, { family: 'sol', effort: 'high' }]), true)
+  assert.equal(valid([]), false)
+  assert.equal(valid([{ family: 'astra', effort: 'high' }]), false)
   // No Grok model accepts Max.
   assert.equal(valid([{ family: 'grok', effort: 'max' }, { family: 'cursor-grok', effort: 'high' }, { family: 'sol', effort: 'high' }]), false)
   assert.equal(reviewerFamilyEfforts('grok').includes('max'), false)
   assert.deepEqual(normalizeReviewers(undefined), DEFAULT_SUBAGENT_POLICY.reviewers)
   assert.deepEqual(normalizeReviewers([{ family: 'cursor-grok', effort: 'medium' }, { family: 'astra', effort: 'high' }, { family: 'cursor-grok', effort: 'low' }, { family: 'grok', effort: 'max' }]), [
-    { family: 'cursor-grok', effort: 'medium' }, { family: 'grok', effort: 'high' }, { family: 'sol', effort: 'high' },
+    { family: 'cursor-grok', effort: 'medium' }, { family: 'grok', effort: 'high' },
   ])
+  assert.deepEqual(normalizeReviewers([{ family: 'astra', effort: 'high' }]), DEFAULT_SUBAGENT_POLICY.reviewers)
+  assert.deepEqual(reviewerFamilyModels('terra'), ['gpt-6.1-terra'])
+  assert.deepEqual(reviewerFamilyModels('luna'), ['gpt-6-luna'])
+  assert.deepEqual(reviewerFamilyModels('muse'), ['cursor-muse-wonder-1.0'])
   assert.deepEqual(reviewerFamilyModels('sol'), ['gpt-6.1-sol', 'gpt-6.2-sol'])
   assert.deepEqual(reviewerFamilyModels('cursor-grok'), ['cursor-grok-4.6', 'cursor-grok-4.7'])
 })

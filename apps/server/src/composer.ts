@@ -25,6 +25,7 @@ import {
   type ThreadEvent,
   type TurnInput,
   type AutoRules,
+  REVIEWER_FAMILY_DRIVERS,
   type Reviewer,
   type ReviewerFamily,
 } from '@manor/contracts'
@@ -1053,26 +1054,41 @@ const REVIEWER_FAMILY_LABELS: Record<ReviewerFamily, string> = {
   sol: 'GPT Sol',
   grok: 'Grok',
   'cursor-grok': 'Grok through Cursor',
+  terra: 'GPT Terra',
+  luna: 'GPT Luna',
+  muse: 'Muse through Cursor',
 }
+
+/** The name in "if no Sol model" and in a GPT lead's own list, where GPT goes without saying. */
+const reviewerShortName = (family: ReviewerFamily) => REVIEWER_FAMILY_DRIVERS[family] === 'codex'
+  ? REVIEWER_FAMILY_LABELS[family].replace(/^GPT /, '')
+  : REVIEWER_FAMILY_LABELS[family]
 
 /**
  * Reviewer choice stays in the prompt: Settings, sign-in and usage limits change between
- * turns, and the lead sees what delegate_task allows. The family order and each family's
- * effort come from Settings; the last-resort step (2026-11-13), which lets a
+ * turns, and the lead sees what delegate_task allows. The reviewers, their order and
+ * each one's effort come from Settings; the last-resort step (2026-11-13), which lets a
  * one-subscription install still get a review, and the bans stay fixed here.
  */
 export function subagentReviewRule(reviewers: readonly Reviewer[]): string {
   const at = (reviewer: Reviewer, label = REVIEWER_FAMILY_LABELS[reviewer.family]) => `${label} at ${reviewer.effort}`
   const [first, ...rest] = reviewers
   if (first === undefined) throw new Error('a review rule needs at least one reviewer')
-  const firstShort = first.family === 'sol' ? 'Sol' : REVIEWER_FAMILY_LABELS[first.family]
-  // A GPT lead does not review its own provider's work first, so Sol goes last.
-  const sol = reviewers.find((reviewer) => reviewer.family === 'sol')
-  const gptLead = [...reviewers.filter((reviewer) => reviewer.family !== 'sol').map((reviewer) => at(reviewer)), ...(sol === undefined ? [] : [at(sol, 'Sol')])]
+  const order = [`For code review or a second opinion, use the newest allowed ${at(first)}.`]
+  if (rest.length > 0) {
+    order.push(`If no ${reviewerShortName(first.family)} model is allowed and available at ${first.effort}, ${rest.map((reviewer, index) => `${index === 0 ? 'use' : 'then'} the newest allowed ${at(reviewer)}`).join(', ')}.`)
+  }
+  // A GPT lead does not review its own provider's work first, so the GPT families go last.
+  const gpt = (reviewer: Reviewer) => REVIEWER_FAMILY_DRIVERS[reviewer.family] === 'codex'
+  const gptLead = [...reviewers.filter((reviewer) => !gpt(reviewer)), ...reviewers.filter(gpt)]
+  if (gptLead.some((reviewer, index) => reviewer !== reviewers[index])) {
+    const named = gptLead.map((reviewer) => gpt(reviewer) ? at(reviewer, reviewerShortName(reviewer.family)) : at(reviewer))
+    order.push(`For a GPT lead, try ${named.map((entry, index) => index === 0 ? `${entry} first` : `then ${entry}`).join(', ')}, each the newest allowed and available.`)
+  }
   return [
-    `For code review or a second opinion, use the newest allowed ${at(first)}. If no ${firstShort} model is allowed and available at ${first.effort}, ${rest.map((reviewer, index) => `${index === 0 ? 'use' : 'then'} the newest allowed ${at(reviewer)}`).join(', ')}. For a GPT lead, try ${gptLead.map((entry, index) => index === 0 ? `${entry} first` : `then ${entry}`).join(', ')}, each the newest allowed and available.`,
+    order.join(' '),
     'A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit.',
-    'Only when no Sol or Grok reviewer is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer. Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included.',
+    'Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Outside that fallback, never use a Claude model (Haiku, Sonnet, Opus, or Cursor-hosted Claude) as a reviewer. Never use GPT Astra, Haiku or an Antigravity model as a reviewer, fallback included.',
     'Name the reviewer in your report, and say it was a fallback when it came from one, so the user can weigh it. Report a blocker instead of claiming a review or reporting Done only when no model at all can review.',
     'GPT and Grok review code better, and Claude Opus writes the nicest code: a review that calls for a full rewrite sends the rewrite to the newest allowed Opus, not the review.',
     'Findings are input, not a task list. A reviewer, GPT Sol above all, is over-thorough and reports edge cases that real use will not hit, often under a high label. Judge each finding yourself and fix only a must: a failure that real use can hit, a realistic security or data loss risk, a broken project rule, or a missing requirement of the task. Leave the rest unfixed.',
