@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createTextPacer, usePacedText } from '../src/pacedText'
+import { PACE_COMMIT_MS, createTextPacer, usePacedText } from '../src/pacedText'
 
 const FRAME_MS = 1000 / 60
 
@@ -78,14 +79,19 @@ describe('pacing a bursty stream', () => {
   })
 })
 
-let frames: ((now: number) => void)[] = []
+const frames = new Map<number, (now: number) => void>()
+let frameId = 0
 let clock = 0
+/** One screen frame: the timers that came due, then the frames they asked for. */
 const tick = (count = 1) => {
   for (let index = 0; index < count; index += 1) {
     clock += FRAME_MS
-    const run = frames
-    frames = []
-    act(() => run.forEach((frame) => frame(clock)))
+    act(() => {
+      vi.advanceTimersByTime(FRAME_MS)
+      const run = [...frames.values()]
+      frames.clear()
+      run.forEach((frame) => frame(clock))
+    })
   }
 }
 
@@ -104,14 +110,21 @@ describe('the paced reply on screen', () => {
   afterEach(() => {
     act(() => view?.unmount())
     vi.unstubAllGlobals()
-    frames = []
+    vi.useRealTimers()
+    Reflect.deleteProperty(document, 'visibilityState')
+    frames.clear()
     reduced = false
   })
   const stubClock = () => {
-    vi.stubGlobal('requestAnimationFrame', (run: (now: number) => void) => frames.push(run))
-    vi.stubGlobal('cancelAnimationFrame', () => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.stubGlobal('requestAnimationFrame', (run: (now: number) => void) => {
+      frames.set(++frameId, run)
+      return frameId
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id))
     vi.stubGlobal('performance', { now: () => clock })
   }
+  const nothingScheduled = () => frames.size === 0 && vi.getTimerCount() === 0
   const opening = 'Hello '
   const burst = `${opening}${'word '.repeat(60)}`
 
@@ -127,6 +140,52 @@ describe('the paced reply on screen', () => {
     expect(partway.length).toBeLessThan(burst.length)
     act(() => view.update(render(burst, false)))
     expect(shownText()).toBe(burst)
+  })
+
+  it('steps at most once per PACE_COMMIT_MS while deltas keep arriving, and schedules nothing once it has caught up', () => {
+    stubClock()
+    act(() => { view = create(render(opening, true)) })
+    const ticks = 30
+    let steps = 0
+    let last = shownText()
+    for (let index = 1; index <= ticks; index += 1) {
+      act(() => view.update(render(burst.slice(0, opening.length + index * 10), true)))
+      tick()
+      if (shownText() !== last) steps += 1
+      last = shownText()
+    }
+    // A step on every frame would be 30 of them.
+    expect(steps).toBeGreaterThan(5)
+    expect(steps).toBeLessThanOrEqual(Math.ceil((ticks * FRAME_MS) / PACE_COMMIT_MS) + 1)
+    tick(120)
+    expect(shownText()).toBe(burst)
+    expect(nothingScheduled()).toBe(true)
+  })
+
+  it('holds the reveal in a hidden window and lands on the whole text when it is back', () => {
+    stubClock()
+    act(() => { view = create(render(opening, true)) })
+    act(() => view.update(render(burst.slice(0, 40), true)))
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    // Hidden: nothing is scheduled, and what arrives meanwhile is not drawn.
+    act(() => view.update(render(burst, true)))
+    tick(120)
+    expect(shownText()).toBe(opening)
+    expect(nothingScheduled()).toBe(true)
+    // Back: the whole text at once, with no replay of what arrived while it was away.
+    Reflect.deleteProperty(document, 'visibilityState')
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(shownText()).toBe(burst)
+  })
+
+  it('leaves nothing scheduled after it unmounts mid-reveal', () => {
+    stubClock()
+    act(() => { view = create(render(opening, true)) })
+    act(() => view.update(render(burst, true)))
+    tick(3)
+    act(() => view.unmount())
+    expect(nothingScheduled()).toBe(true)
   })
 
   it('appends at once for a reader who asked for reduced motion', () => {

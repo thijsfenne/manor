@@ -406,6 +406,33 @@ describe('lease', () => {
       await kill(waiter)
       assert.equal(yieldIfIdle(path, 'A', TEN, { pid: detached().pid, now, ifUnqueued: true }), true)
     })
+
+    it('shuts down promptly when the owning chat turn has finished, even if another run is queued', async () => {
+      const { path, checkout } = fresh()
+      tryAcquire(path, me('A', checkout, detached().pid), { now: () => 1000 })
+      const waiter = detached()
+      tryAcquire(path, me('B', checkout, waiter.pid))
+      assert.deepEqual(
+        idleWatchVerdict(readLease(path), 'A', TEN, { now: () => 5000, ownerRunning: false, ownerDoneGraceMs: 10_000 }),
+        { action: 'wait', ms: 6001 },
+      )
+      assert.deepEqual(
+        idleWatchVerdict(readLease(path), 'A', TEN, { now: () => 12_000, ownerRunning: false, ownerDoneGraceMs: 10_000 }),
+        { action: 'shutdown', reason: 'owner-done' },
+      )
+      // Still waits while a command of the run is active.
+      const command = detached()
+      markUse(path, 'A', { pid: command.pid, now: () => 12_000 })
+      assert.equal(
+        idleWatchVerdict(readLease(path), 'A', TEN, { now: () => 30_000, ownerRunning: false, ownerDoneGraceMs: 10_000 }).action,
+        'wait',
+      )
+      await kill(command)
+      assert.deepEqual(
+        idleWatchVerdict(readLease(path), 'A', TEN, { now: () => 30_000, ownerRunning: false, ownerDoneGraceMs: 10_000 }),
+        { action: 'shutdown', reason: 'owner-done' },
+      )
+    })
   })
 
   it('describes the holder for a waiting message', () => {

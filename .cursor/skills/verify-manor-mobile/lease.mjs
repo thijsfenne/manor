@@ -34,6 +34,11 @@ export const DEFAULT_IDLE_MS = 5 * 60 * 1000
  * simulator at 5 minutes, and this only frees the RAM when nobody wants it.
  */
 export const DEFAULT_SHUTDOWN_IDLE_MS = 10 * 60 * 1000
+/**
+ * How long a run whose owning Session turn has already finished waits before its idle watch
+ * shuts down Simulator, Metro and Maestro immediately instead of idling for 10 minutes.
+ */
+export const DEFAULT_OWNER_DONE_GRACE_MS = 10_000
 /** How often an idle watch looks again while a queue or a handover keeps it from shutting down. */
 const WATCH_POLL_MS = 30_000
 
@@ -203,15 +208,27 @@ export function yieldIfIdle(path, runId, idleMs, { pid = process.pid, startOf = 
 /**
  * What the idle watch of run `runId` does next, from the lease as stored:
  * `stop` when the run no longer holds the lease (cleaned up, handed over or reclaimed), so nothing
- * of it is left to watch; `shutdown` once it has been undriven longer than `idleMs` with nobody
- * queued; otherwise `wait` for `ms`. A live waiter or a live handover never shuts it down.
+ * of it is left to watch; `shutdown` once its owning Session turn has ended (`ownerRunning === false`,
+ * past `ownerDoneGraceMs`, even if someone queues so the simulator frees at once) or once it has been
+ * undriven longer than `idleMs` with nobody queued; otherwise `wait` for `ms`. A live handover never
+ * shuts it down.
  */
-export function idleWatchVerdict(lease, runId, idleMs, { startOf = processStart, now = Date.now } = {}) {
+export function idleWatchVerdict(
+  lease,
+  runId,
+  idleMs,
+  { startOf = processStart, now = Date.now, ownerRunning = null, ownerDoneGraceMs = DEFAULT_OWNER_DONE_GRACE_MS } = {},
+) {
   const holder = lease.holder
   if (holder?.runId !== runId) return { action: 'stop' }
   // A handover whose cleanup died is no handover: yieldIfIdle takes it over once the run is idle.
-  if ((holder.yielding && alive(holder.yielding, startOf)) || lease.waiters.some((waiter) => alive(waiter, startOf))) return { action: 'wait', ms: WATCH_POLL_MS }
+  if (holder.yielding && alive(holder.yielding, startOf)) return { action: 'wait', ms: WATCH_POLL_MS }
   const idle = holderIdleMs(holder, { startOf, now })
+  if (ownerRunning === false) {
+    if (idle > ownerDoneGraceMs) return { action: 'shutdown', reason: 'owner-done' }
+    return { action: 'wait', ms: Math.max(1000, ownerDoneGraceMs - idle + 1) }
+  }
+  if (lease.waiters.some((waiter) => alive(waiter, startOf))) return { action: 'wait', ms: WATCH_POLL_MS }
   if (idle > idleMs) return { action: 'shutdown' }
   return { action: 'wait', ms: Math.max(1000, idleMs - idle + 1) }
 }

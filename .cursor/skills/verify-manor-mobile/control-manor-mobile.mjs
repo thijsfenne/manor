@@ -19,13 +19,14 @@ import {
   unlinkSync,
   utimesSync,
 } from 'node:fs'
-import { homedir } from 'node:os'
+import { cpus, homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { chatRunning, cwdOf, describeAge, envOf, groupMembers, parseElapsed, resolveOwner, staleReason, staleVerdict, stopGroup } from '../verify-manor/stale-run.mjs'
-import { DEFAULT_IDLE_MS, DEFAULT_LEASE_PATH, DEFAULT_SHUTDOWN_IDLE_MS, DEFAULT_STALL_MS, addPids, alive, describeHolder, holderIdleMs, idleWatchVerdict, leaveQueue, markUse, processStart, readLease, release, tryAcquire, waitForLease, yieldIfIdle } from './lease.mjs'
+import { DEFAULT_IDLE_MS, DEFAULT_LEASE_PATH, DEFAULT_OWNER_DONE_GRACE_MS, DEFAULT_SHUTDOWN_IDLE_MS, DEFAULT_STALL_MS, addPids, alive, describeHolder, holderIdleMs, idleWatchVerdict, leaveQueue, markUse, processStart, readLease, release, tryAcquire, waitForLease, yieldIfIdle } from './lease.mjs'
+import { DEFAULT_CACHE_DIR, appBinaryMtimeMs, computeNativeFingerprint, findCachedApp, fingerprintMatches, readInstalledRecord, saveCachedApp, writeInstalledRecord } from './native-fingerprint.mjs'
 
 const SKILL_DIR = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(SKILL_DIR, '../../..')
@@ -61,8 +62,26 @@ const STALL_MS = envMs('MANOR_MOBILE_VERIFY_STALL_MS', DEFAULT_STALL_MS)
 const IDLE_MS = envMs('MANOR_MOBILE_VERIFY_IDLE_MS', DEFAULT_IDLE_MS)
 // A run undriven this long with nobody queued has its simulator, Metro and fixture shut down by its idle watch.
 const SHUTDOWN_IDLE_MS = envMs('MANOR_MOBILE_VERIFY_SHUTDOWN_MS', DEFAULT_SHUTDOWN_IDLE_MS)
+// Once a Session turn ends, its run shuts down after this short grace instead of idling for 10 minutes.
+const OWNER_DONE_GRACE_MS = envMs('MANOR_MOBILE_VERIFY_OWNER_DONE_MS', DEFAULT_OWNER_DONE_GRACE_MS)
 // The longest the idle watch sleeps, so it ends soon after its run is cleaned up or its checkout removed.
 const WATCH_MAX_SLEEP_MS = 60_000
+// When a run belongs to a chat, poll more often so a finished turn frees the simulator promptly.
+const WATCH_OWNER_POLL_MS = 10_000
+const CACHE_DIR = resolve(process.env.MANOR_MOBILE_VERIFY_CACHE ?? DEFAULT_CACHE_DIR)
+// Left in an `apps/mobile/ios` this script generated: the source hash it was prebuilt from.
+const PREBUILD_MARK = '.manor-verify-prebuild'
+const TASKPOLICY_BIN = '/usr/sbin/taskpolicy'
+const LOW_PRIORITY = process.platform === 'darwin' && process.env.MANOR_MOBILE_VERIFY_QOS !== 'default' && existsSync(TASKPOLICY_BIN)
+const METRO_WORKERS = (() => {
+  const n = Number(process.env.MANOR_MOBILE_VERIFY_METRO_WORKERS)
+  return Number.isInteger(n) && n > 0 ? n : 2
+})()
+const XCODE_JOBS = (() => {
+  const n = Number(process.env.MANOR_MOBILE_VERIFY_XCODE_JOBS)
+  return Number.isInteger(n) && n > 0 ? n : Math.max(2, Math.min(4, Math.floor(cpus().length / 2)))
+})()
+const FORCE_REBUILD = process.env.MANOR_MOBILE_VERIFY_REBUILD === '1' || process.env.MANOR_MOBILE_VERIFY_REBUILD === 'true' || process.argv.includes('--rebuild')
 const MAC_BLOCKER =
   'blocked: this worker cannot run an iOS Simulator. Need a Mac cloud worker / private Mac worker (Xcode + Simulator). Linux, Expo web, and browser screenshots are not mobile proof.'
 
@@ -109,6 +128,17 @@ function pidAlive(pid) {
 
 function isDarwin() {
   return process.platform === 'darwin'
+}
+
+/**
+ * Runs a command under the macOS utility clamp (`taskpolicy -c utility`), which its children
+ * inherit: the build, Metro, Maestro and the fixture give way to whatever the user is doing,
+ * and still use every core when the Mac is free. Not `-b`: that confines work to the
+ * efficiency cores, where the same build measured 13 times slower. The simulator keeps its
+ * own priority, because a slow device is what makes a flow time out.
+ */
+function lowPriority(command, args) {
+  return LOW_PRIORITY ? [TASKPOLICY_BIN, ['-c', 'utility', command, ...args]] : [command, args]
 }
 
 function hasXcode() {
@@ -543,7 +573,8 @@ async function startFixture() {
   mkdirSync(RUN_DIR, { recursive: true })
   const run = runIdentity()
   const logFd = openSync(join(RUN_DIR, 'fixture.log'), 'a')
-  const child = spawn(findTsx(), [join(SKILL_DIR, 'fixture-server.mjs')], {
+  const [fixtureCmd, fixtureArgs] = lowPriority(findTsx(), [join(SKILL_DIR, 'fixture-server.mjs')])
+  const child = spawn(fixtureCmd, fixtureArgs, {
     cwd: SKILL_DIR,
     env: {
       ...process.env,
@@ -589,11 +620,16 @@ async function startMetro() {
   mkdirSync(RUN_DIR, { recursive: true })
   const run = runIdentity()
   const logFd = openSync(METRO_LOG, 'a')
-  const child = spawn(
+  const [metroCmd, metroArgs] = lowPriority(
     'pnpm',
     // `--clear` because Metro's file map cache is shared with ordinary dev runs, which
     // list `.env.local`; reusing it puts the live socket back into the fixture bundle.
-    ['--filter', '@manor/mobile', 'exec', 'expo', 'start', '--dev-client', '--host', 'lan', '--port', String(METRO_PORT), '--clear'],
+    // `--max-workers` keeps Metro from saturating all CPU cores in parallel.
+    ['--filter', '@manor/mobile', 'exec', 'expo', 'start', '--dev-client', '--host', 'lan', '--port', String(METRO_PORT), '--max-workers', String(METRO_WORKERS), '--clear'],
+  )
+  const child = spawn(
+    metroCmd,
+    metroArgs,
     {
       cwd: REPO_ROOT,
       env: { ...fixtureAppEnv(), ...runMarks(run) },
@@ -679,10 +715,9 @@ function dedicatedSimulator() {
   return udid
 }
 
-/** Boots this run's own device beside whatever else is booted, which it leaves alone. */
-function bootSimulator() {
+/** Boots this run's own device headlessly beside whatever else is booted, which it leaves alone. */
+function bootSimulator(udid = dedicatedSimulator()) {
   const state = loadState()
-  const udid = dedicatedSimulator()
   if (bootedUdid({ only: udid })) {
     // A second `launch` finds the simulator this run booted; it stays ours to shut down.
     const ours = Boolean(state.claimedSimulator) && state.simulatorUdid === udid
@@ -766,48 +801,144 @@ function installedAppPath(udid) {
   }
 }
 
-function buildDevClient(udid) {
-  const log = join(RUN_DIR, 'build.log')
-  console.error(`No Manor dev client exists on this Mac. Building it with Xcode (several minutes, log: ${log}).`)
+function runBuildStep(command, args, { cwd, env, log, label, timeout = 30 * 60_000 }) {
+  mkdirSync(RUN_DIR, { recursive: true })
+  const [wrappedCmd, wrappedArgs] = lowPriority(command, args)
   const fd = openSync(log, 'a')
-  // Only an installed app counts as success; the exit status of the build's own launch does not.
-  spawnSync('pnpm', ['--filter', '@manor/mobile', 'exec', 'expo', 'run:ios', '--device', udid, '--no-bundler'], {
-    cwd: REPO_ROOT,
-    // CocoaPods stops in `pod install` without a UTF-8 locale, and a Session shell sets none.
-    env: { ...fixtureAppEnv(), LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' },
+  const res = spawnSync(wrappedCmd, wrappedArgs, {
+    cwd,
+    env,
     stdio: ['ignore', fd, fd],
-    timeout: 30 * 60_000,
+    timeout,
   })
-  if (!installedAppPath(udid)) {
-    fail(`Building the Manor dev client failed. Last log lines:\n${tailOf(log, 25)}`)
+  if (res.status !== 0) {
+    fail(`${label} failed (exit ${res.status ?? res.signal}). Last log lines:\n${tailOf(log, 25)}`)
   }
 }
 
 /**
- * Leaves a launchable dev client on the simulator: reuses it, copies one from another
- * simulator, or builds it, and applies the SDK workaround whenever the build needs it.
+ * Builds the iOS Simulator dev client headlessly at low priority
+ * without booting the simulator or opening Simulator.app. Uses `expo prebuild`, `pod install`
+ * and `xcodebuild -jobs <XCODE_JOBS>`, then stores the resulting `Manor.app` in `CACHE_DIR`
+ * indexed by the native fingerprint.
  */
-function ensureDevClient(udid) {
-  let source = installedAppPath(udid)
-  if (!source) {
-    const elsewhere = installedDevClients().find((client) => client.udid !== udid)
-    if (elsewhere) {
-      console.error(`Installing the Manor dev client from simulator ${elsewhere.udid}.`)
-      source = elsewhere.path
-      if (!needsSdkPatch(source)) {
-        simctl('install', udid, source)
-        return
-      }
-    } else {
-      buildDevClient(udid)
-      source = installedAppPath(udid)
-      if (!needsSdkPatch(source)) return
-    }
-  } else if (!needsSdkPatch(source)) {
-    return
+function buildDevClient(udid, run, { sourceHash, reason = 'native inputs changed' }) {
+  const log = join(RUN_DIR, 'build.log')
+  const mobileDir = join(REPO_ROOT, 'apps/mobile')
+  const iosDir = join(mobileDir, 'ios')
+  const derivedData = join(iosDir, 'build')
+  const buildEnv = {
+    ...fixtureAppEnv(),
+    ...runMarks(run),
+    // CocoaPods stops in `pod install` without a UTF-8 locale, and a Session shell sets none.
+    LANG: 'en_US.UTF-8',
+    LC_ALL: 'en_US.UTF-8',
   }
-  console.error('Applying the Xcode 27 UIScene workaround (lowered SDK, re-signed copy).')
-  simctl('install', udid, patchedCopy(source))
+  console.error(`Building the Manor dev client headlessly at low priority (${reason}, jobs=${XCODE_JOBS}, log: ${log}).`)
+
+  // Never `--clean`: that wipes signing settings somebody made by hand in Xcode. An `ios/`
+  // this script generated is prebuilt again, on top of itself, once the inputs it was
+  // generated from changed; one made by hand has no mark and is built as it stands.
+  const markPath = join(iosDir, PREBUILD_MARK)
+  const generatedFrom = existsSync(markPath) ? readFileSync(markPath, 'utf8').trim() : undefined
+  const missing = !existsSync(join(iosDir, 'Podfile')) || !existsSync(join(iosDir, 'Manor.xcodeproj'))
+  const needsPrebuild = missing || (generatedFrom !== undefined && generatedFrom !== sourceHash)
+  if (needsPrebuild) {
+    runBuildStep('pnpm', ['--filter', '@manor/mobile', 'exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], {
+      cwd: REPO_ROOT,
+      env: buildEnv,
+      log,
+      label: 'Expo iOS prebuild',
+      timeout: 10 * 60_000,
+    })
+    writeFileSync(markPath, `${sourceHash}\n`)
+  }
+
+  // Always: an edited Podfile leaves both lock files equal, and half a minute is nothing beside the build.
+  runBuildStep('pod', ['install'], {
+    cwd: iosDir,
+    env: buildEnv,
+    log,
+    label: 'CocoaPods install',
+    timeout: 15 * 60_000,
+  })
+
+  runBuildStep(
+    'xcodebuild',
+    [
+      '-workspace', join(iosDir, 'Manor.xcworkspace'),
+      '-scheme', 'Manor',
+      '-configuration', 'Debug',
+      '-sdk', 'iphonesimulator',
+      '-destination', `id=${udid}`,
+      '-derivedDataPath', derivedData,
+      '-jobs', String(XCODE_JOBS),
+      'build',
+    ],
+    {
+      cwd: iosDir,
+      env: buildEnv,
+      log,
+      label: 'Xcode simulator build',
+      timeout: 30 * 60_000,
+    },
+  )
+
+  const builtApp = join(derivedData, 'Build/Products/Debug-iphonesimulator/Manor.app')
+  if (!existsSync(builtApp)) {
+    fail(`Xcode build succeeded but ${builtApp} was not found. Last log lines:\n${tailOf(log, 25)}`)
+  }
+  const postFingerprint = computeNativeFingerprint(REPO_ROOT)
+  const saved = saveCachedApp(CACHE_DIR, builtApp, postFingerprint)
+  return { status: 'built', appPath: saved.appPath, fingerprint: saved.meta }
+}
+
+/**
+ * Decides before booting the simulator whether the dev client can be reused from the device
+ * or the shared native cache, or must be built. Keeping the build before `bootSimulator()`
+ * avoids holding a booted simulator in RAM/CPU while Xcode compiles.
+ */
+function prepareDevClient(udid, run, { forceRebuild = FORCE_REBUILD } = {}) {
+  const current = computeNativeFingerprint(REPO_ROOT)
+  if (!forceRebuild) {
+    const installed = installedDevClients().find((client) => client.udid === udid)
+    if (installed && !needsSdkPatch(installed.path)) {
+      const recorded = readInstalledRecord(CACHE_DIR, udid)
+      const mtime = appBinaryMtimeMs(installed.path)
+      if (recorded && fingerprintMatches(recorded, current) && recorded.appMtimeMs === mtime) {
+        return { status: 'reused-installed', appPath: installed.path, fingerprint: recorded }
+      }
+    }
+    const cached = findCachedApp(CACHE_DIR, current)
+    if (cached && !needsSdkPatch(cached.appPath)) {
+      console.error(`Reusing cached Manor dev client (${current.sourceHash.slice(0, 8)}).`)
+      return { status: 'from-cache', appPath: cached.appPath, fingerprint: cached.meta }
+    }
+  }
+  const reason = forceRebuild ? 'forced via --rebuild' : 'no cached build matches current native inputs'
+  return buildDevClient(udid, run, { sourceHash: current.sourceHash, reason })
+}
+
+/** Installs the prepared dev client onto the now-booted simulator when it is not already in place. */
+function installPreparedDevClient(udid, prepared) {
+  if (prepared.status === 'reused-installed') {
+    const live = installedAppPath(udid)
+    if (live && !needsSdkPatch(live)) return
+  }
+  let toInstall = prepared.appPath
+  if (needsSdkPatch(toInstall)) {
+    console.error('Applying the Xcode 27 UIScene workaround (lowered SDK, re-signed copy).')
+    toInstall = patchedCopy(toInstall)
+  }
+  simctl('install', udid, toInstall)
+  const live = installedAppPath(udid)
+  if (!live) fail(`Installing the Manor dev client on ${udid} did not leave an app container.`)
+  writeInstalledRecord(CACHE_DIR, udid, {
+    sourceHash: prepared.fingerprint.sourceHash,
+    iosHash: prepared.fingerprint.iosHash ?? null,
+    appMtimeMs: appBinaryMtimeMs(live),
+    installedAt: Date.now(),
+  })
 }
 
 function launchApp(udid) {
@@ -877,7 +1008,7 @@ async function waitForFirstScreen() {
   let lastOutput = ''
   while (Date.now() < deadline) {
     try {
-      runMaestro(flow(), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 })
+      runMaestro(flow(), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 })
       return
     } catch (err) {
       lastOutput = `${err.stdout ?? ''}${err.stderr ?? ''}`.trim().split('\n').slice(-8).join('\n')
@@ -926,41 +1057,97 @@ async function cmdLaunch() {
     reclaimedLease = `Took over the phone verify lease from a run that left it (${describeHolder(lease.reclaimed.holder)}): ${why}.`
     console.error(reclaimedLease)
   }
-  // A launch that ends with nothing running must not hold up the queue; a run left running keeps
-  // the lease, idle from the moment this launch ended.
+  // A run starting afresh is as old as this moment, not as the launch that once queued for it.
+  const ours = loadState()
+  const freshRun = !pidAlive(ours.fixturePid) && !pidAlive(ours.metroPid)
+  let launchComplete = false
+  // A launch that ends with nothing running (or fails mid-start on a fresh run) must not hold
+  // up the queue or leave a booted simulator/Metro/Maestro idling for 10 minutes.
   process.on('exit', () => {
     try {
       // A lease that moved on is the next run's, and one in a handover is that cleanup's to release.
       if (!markUse(LEASE_PATH, runId)) return
       const state = loadState()
-      if (!pidAlive(state.fixturePid) && !pidAlive(state.metroPid)) {
-        // Nothing of this run is left to need a device it booted, and the idle watch has no lease to go on: shut it down before others may adopt it.
-        if (state.claimedSimulator && state.simulatorUdid) {
-          if (bootedUdid({ only: state.simulatorUdid })) try { simctl('shutdown', state.simulatorUdid) } catch { /* not booted any more */ }
-          // The claim ends with the boot: a later retry must not shut down a device somebody else booted.
-          const { claimedSimulator, simulatorUdid, ...rest } = loadState()
-          saveState(rest)
-        }
+      if ((freshRun && !launchComplete) || (!pidAlive(state.fixturePid) && !pidAlive(state.metroPid))) {
+        teardownRunResources(state, { shutdownSimulator: true })
+        if (existsSync(STATE_PATH)) unlinkSync(STATE_PATH)
         release(LEASE_PATH, runId)
       }
     } catch { /* once this launcher is gone, the next in line takes over a lease nothing keeps alive */ }
   })
-  // A run starting afresh is as old as this moment, not as the launch that once queued for it.
-  const ours = loadState()
-  if (!pidAlive(ours.fixturePid) && !pidAlive(ours.metroPid)) saveState({ ...ours, startedAt: Date.now() })
+  if (freshRun) saveState({ ...ours, startedAt: Date.now() })
   // Before anything slow: a stale run from another checkout may hold the fixed ports.
   if (!pidAlive(ours.fixturePid)) await waitForPort(FIXTURE_PORT, 'Fixture', runId)
   if (!pidAlive(ours.metroPid)) await waitForPort(METRO_PORT, 'Metro', runId)
   requireMaestro()
   ensureDependencies()
+  const udid = dedicatedSimulator()
+  const run = runIdentity()
+  // Build headlessly while the simulator is still shut down so Xcode and CoreSimulator do not fight for RAM and CPU.
+  const prepared = prepareDevClient(udid, run, { forceRebuild: FORCE_REBUILD })
+  // If this run already had Metro running (re-launch after a JS edit), restart Metro cleanly so CI=1 serves the new JS.
+  if (!freshRun && pidAlive(ours.metroPid)) {
+    await restartMetroOnly(runId)
+  }
   holdWith(runId, await startFixture())
   await waitForFixture()
-  const udid = bootSimulator()
-  ensureDevClient(udid)
+  bootSimulator(udid)
+  installPreparedDevClient(udid, prepared)
   holdWith(runId, await startMetro())
   await waitForMetro()
   await launchAndWait(udid)
-  console.log(JSON.stringify({ ok: true, fixture: FIXTURE_WS, udid, bundleId: BUNDLE_ID, ...(PAIR_ON ? { pairingLink: FIXTURE_PAIRING_LINK } : {}), ...(stoppedStale.length === 0 ? {} : { stoppedStale }), ...(reclaimedLease ? { reclaimedLease } : {}) }, null, 2))
+  launchComplete = true
+  console.log(JSON.stringify({
+    ok: true,
+    fixture: FIXTURE_WS,
+    udid,
+    bundleId: BUNDLE_ID,
+    devClient: prepared.status,
+    nativeFingerprint: prepared.fingerprint.sourceHash,
+    lowPriority: LOW_PRIORITY,
+    ...(PAIR_ON ? { pairingLink: FIXTURE_PAIRING_LINK } : {}),
+    ...(stoppedStale.length === 0 ? {} : { stoppedStale }),
+    ...(reclaimedLease ? { reclaimedLease } : {}),
+  }, null, 2))
+}
+
+/** Stops only this run's Metro process so a JS-only refresh gets a fresh bundle without rebooting the simulator. */
+async function restartMetroOnly(runId) {
+  const state = loadState()
+  if (state.metroPid && state.claimedMetro) {
+    killClaimed(state.metroPid, state.claimedMetro, state.runId)
+    for (let waited = 0; waited < 5_000 && portOwners(METRO_PORT).length > 0; waited += 150) await sleep(150)
+    const { metroPid, claimedMetro, metroPort, ...rest } = loadState()
+    saveState(rest)
+  }
+  await waitForPort(METRO_PORT, 'Metro', runId)
+}
+
+/**
+ * Refreshes JavaScript only on an already-running verify session: checks that native inputs
+ * have not changed, restarts Metro cleanly, and relaunches the app without rebooting the
+ * Simulator. Falls back to a full rebuild/install if native inputs changed.
+ */
+async function cmdRefresh() {
+  requireLease()
+  assertSafeWs()
+  if (!isDarwin() || !hasXcode()) fail(MAC_BLOCKER, 2)
+  const state = loadState()
+  const udid = bootedUdid()
+  if (!udid) fail('No booted simulator. Run `launch` first.')
+  const prepared = prepareDevClient(udid, state, { forceRebuild: FORCE_REBUILD })
+  if (prepared.status !== 'reused-installed') installPreparedDevClient(udid, prepared)
+  await restartMetroOnly(state.runId)
+  holdWith(state.runId, await startMetro())
+  await waitForMetro()
+  await launchAndWait(udid)
+  console.log(JSON.stringify({
+    ok: true,
+    refreshed: true,
+    udid,
+    devClient: prepared.status,
+    nativeFingerprint: prepared.fingerprint.sourceHash,
+  }, null, 2))
 }
 
 /**
@@ -995,15 +1182,26 @@ async function cmdIdleWatch() {
   // A state file caught mid-write reads as still ours; the next look settles it.
   const watching = () => { try { return loadState().runId === runId } catch { return true } }
   while (runId && watching()) {
-    const verdict = idleWatchVerdict(readLease(LEASE_PATH), runId, SHUTDOWN_IDLE_MS)
+    let state = {}
+    try { state = loadState() } catch { /* mid-write */ }
+    const ownerRunning = state.chatId ? chatRunning(state.chatId, state.dataDir) : null
+    const verdict = idleWatchVerdict(readLease(LEASE_PATH), runId, SHUTDOWN_IDLE_MS, {
+      ownerRunning,
+      ownerDoneGraceMs: OWNER_DONE_GRACE_MS,
+    })
     if (verdict.action === 'stop') return
     if (verdict.action === 'shutdown') {
-      cleanupIn(SKILL_DIR, runId, ['--idle', '--idle-after', String(SHUTDOWN_IDLE_MS)])
+      const extra = verdict.reason === 'owner-done'
+        ? ['--idle', '--owner-done', '--idle-after', String(OWNER_DONE_GRACE_MS)]
+        : ['--idle', '--idle-after', String(SHUTDOWN_IDLE_MS)]
+      cleanupIn(SKILL_DIR, runId, extra)
+      if (!watching() || idleWatchVerdict(readLease(LEASE_PATH), runId, SHUTDOWN_IDLE_MS).action === 'stop') return
       // A cleanup that left the run alone (driven again, or a queue appeared) is asked again after a pause.
       await sleep(5000)
       continue
     }
-    await sleep(Math.min(verdict.ms, WATCH_MAX_SLEEP_MS))
+    const maxSleep = state.chatId ? WATCH_OWNER_POLL_MS : WATCH_MAX_SLEEP_MS
+    await sleep(Math.min(verdict.ms, maxSleep))
   }
 }
 
@@ -1033,6 +1231,9 @@ async function cmdDoctor() {
     skillDepsInstalled: skillDepsInstalled(),
     maestro: maestroBin() || null,
     javaHome: javaHome() || null,
+    lowPriority: LOW_PRIORITY,
+    nativeFingerprint: computeNativeFingerprint(REPO_ROOT).sourceHash,
+    devClientCached: Boolean(findCachedApp(CACHE_DIR, computeNativeFingerprint(REPO_ROOT))),
     lease: {
       path: LEASE_PATH,
       holder: lease.holder ? describeHolder(lease.holder) : null,
@@ -1093,7 +1294,8 @@ function javaHome() {
 function maestroEnv() {
   const home = javaHome()
   const path = [home && join(home, 'bin'), join(homedir(), '.maestro/bin'), process.env.PATH].filter(Boolean).join(':')
-  return { ...process.env, ...(home ? { JAVA_HOME: home } : {}), PATH: path }
+  const state = loadState()
+  return { ...process.env, ...(home ? { JAVA_HOME: home } : {}), PATH: path, ...runMarks(state) }
 }
 
 function writeTempFlow(steps) {
@@ -1120,7 +1322,8 @@ function requireMaestro() {
 
 function runMaestro(flowPath, options = { stdio: 'inherit' }) {
   const bin = requireMaestro()
-  return execFileSync(bin, [...onSimulator(), 'test', flowPath], { env: maestroEnv(), ...options })
+  const [cmd, args] = lowPriority(bin, [...onSimulator(), 'test', flowPath])
+  return execFileSync(cmd, args, { env: maestroEnv(), ...options })
 }
 
 /** Pins Maestro to the booted simulator; without a pin it may pick a connected iPhone. */
@@ -1224,7 +1427,8 @@ function cmdSnapshot() {
   const path = flag('--path')
   const bin = maestroBin()
   if (!bin) fail('snapshot needs Maestro (`maestro hierarchy`); not found on PATH or in ~/.maestro/bin')
-  const xml = execFileSync(bin, [...onSimulator(), 'hierarchy'], { encoding: 'utf8', env: maestroEnv(), maxBuffer: 64 * 1024 * 1024 })
+  const [cmd, args] = lowPriority(bin, [...onSimulator(), 'hierarchy'])
+  const xml = execFileSync(cmd, args, { encoding: 'utf8', env: maestroEnv(), maxBuffer: 64 * 1024 * 1024 })
   // Without --path the screen comes back as compact text, ready to grep; the full dump is evidence.
   if (!path) {
     console.log(compactHierarchy(JSON.parse(xml.slice(xml.indexOf('{')))).join('\n'))
@@ -1265,6 +1469,49 @@ function signalGroup(pid, fallbackToPid) {
   }
 }
 
+/**
+ * Stops any lingering child processes tagged with this run's `MANOR_VERIFY_MOBILE=<runId>`
+ * marker (such as Maestro JVM, XCTest runner, xcodebuild or Metro workers) without touching
+ * processes outside this run or the current cleanup process itself.
+ */
+function killMarkedProcesses(runId) {
+  if (!runId) return
+  try {
+    const out = execFileSync('ps', ['eww', '-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const needle = `${MARKER_VAR}=${runId}`
+    for (const line of out.split('\n')) {
+      if (!line.includes(needle)) continue
+      const match = /^\s*(\d+)\s+/.exec(line)
+      if (!match) continue
+      const pid = Number(match[1])
+      if (pid === process.pid || pid === process.ppid) continue
+      try { process.kill(pid, 'SIGTERM') } catch { /* already gone */ }
+    }
+  } catch {
+    /* best-effort sweep */
+  }
+}
+
+/** Tears down all resources owned by `state` (Metro, fixture, Maestro, idle-watch, and claimed Simulator). */
+function teardownRunResources(state, { shutdownSimulator = false } = {}) {
+  if (state.idleWatch && state.idleWatch.pid !== process.pid && state.idleWatch.pid !== process.ppid && alive(state.idleWatch)) {
+    try { process.kill(state.idleWatch.pid, 'SIGTERM') } catch { /* already gone */ }
+  }
+  killClaimed(state.metroPid, state.claimedMetro, state.runId)
+  killClaimed(state.fixturePid, state.claimedFixture, state.runId)
+  killMarkedProcesses(state.runId)
+  if (shutdownSimulator && state.claimedSimulator && isDarwin() && hasXcode() && bootedUdid({ only: state.simulatorUdid })) {
+    try { simctl('terminate', state.simulatorUdid, BUNDLE_ID) } catch { /* not running */ }
+    try { simctl('terminate', state.simulatorUdid, 'dev.mobile.maestro-driver-iosUITests.xctrunner') } catch { /* not running */ }
+    try {
+      simctl('shutdown', state.simulatorUdid)
+    } catch {
+      /* leave an already-booted shared sim alone if shutdown fails */
+    }
+  }
+  rmSync(join(RUN_DIR, 'devclient'), { recursive: true, force: true })
+}
+
 function cmdCleanup() {
   const state = loadState()
   // `--expect <runId>` is how another checkout's launch asks this one to stop the run it inspected.
@@ -1276,10 +1523,18 @@ function cmdCleanup() {
   // With `--idle` the run must still hold the lease and be undriven for IDLE_MS, decided once
   // and under the lease lock: from then on its drive commands are refused, so there is nothing
   // to ask again, and a second cleanup for the same run is left out.
-  // `--idle-after <ms>` is the idle watch asking, with its own limit, and then a queue also keeps the run.
+  // `--idle-after <ms>` is the idle watch asking, with its own limit, and then a queue also keeps the run,
+  // unless `--owner-done` is set (the owning Session turn has already finished, so free the simulator at once).
   const idleOnly = expected !== undefined && process.argv.includes('--idle')
+  const ownerDone = idleOnly && process.argv.includes('--owner-done')
   const idleAfter = flag('--idle-after') === undefined ? IDLE_MS : Number(flag('--idle-after'))
-  if (idleOnly && !yieldIfIdle(LEASE_PATH, expected, idleAfter, { ifUnqueued: flag('--idle-after') !== undefined })) {
+  if (ownerDone) {
+    if (!state.chatId || chatRunning(state.chatId, state.dataDir) !== false) {
+      console.log('left alone: that run is no longer stale.')
+      return
+    }
+  }
+  if (idleOnly && !yieldIfIdle(LEASE_PATH, expected, idleAfter, { ifUnqueued: !ownerDone && flag('--idle-after') !== undefined })) {
     console.log('left alone: that run is no longer stale.')
     return
   }
@@ -1305,20 +1560,13 @@ function cmdCleanup() {
   if (!due()) return halted()
   killClaimed(state.fixturePid, state.claimedFixture, state.runId)
   if (!due()) return halted()
-  if (simulatorOurs && state.claimedSimulator && isDarwin() && hasXcode() && bootedUdid({ only: state.simulatorUdid })) {
-    try {
-      simctl('shutdown', state.simulatorUdid)
-    } catch {
-      /* leave an already-booted shared sim alone if shutdown fails */
-    }
-  }
-  rmSync(join(RUN_DIR, 'devclient'), { recursive: true, force: true })
+  teardownRunResources(state, { shutdownSimulator: simulatorOurs })
   if (existsSync(STATE_PATH)) unlinkSync(STATE_PATH)
   // Others queue for the simulator behind this run.
   if (state.runId) release(LEASE_PATH, state.runId)
   console.log(simulatorOurs
-    ? 'cleaned claimed fixture, metro, and simulator. Evidence was not deleted.'
-    : 'cleaned claimed fixture and metro; left the simulator running because another run holds or is queued for the phone verify lease. Evidence was not deleted.')
+    ? 'cleaned claimed fixture, metro, maestro, and simulator. Evidence was not deleted.'
+    : 'cleaned claimed fixture, metro, and maestro; left the simulator running because another run holds or is queued for the phone verify lease. Evidence was not deleted.')
 }
 
 function flag(name) {
@@ -1334,6 +1582,7 @@ function escapeYaml(value) {
 const command = process.argv[2]
 const commands = {
   launch: cmdLaunch,
+  refresh: cmdRefresh,
   deps: async () => {
     ensureDependencies()
     console.log('mobile and skill dependencies are installed')

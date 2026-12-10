@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useReducedMotion } from 'motion/react'
+import { useWindowShown } from './windowShown'
 
 /** The slowest reveal, in characters per second, before the stream's own rate is known. */
 const MIN_CPS = 90
@@ -13,6 +14,14 @@ const MAX_LAG_S = 0.8
 const RATE_TAU_S = 1
 /** A gap this long is a pause (a tool call, a thinking stretch), not a slow stream. */
 const PAUSE_S = 1
+/**
+ * The shortest gap between two steps of a live reveal, in milliseconds. Every step
+ * parses and lays out the reply again, and one per frame kept the renderer near a full
+ * core while a reply streamed. A new word fades in over 220ms (`.reveal-word-new`),
+ * which hides the difference between a step on every frame and one on every second
+ * frame of a 60Hz screen.
+ */
+export const PACE_COMMIT_MS = 30
 
 /**
  * Turns text that arrives in bursts into an even reveal. It plays at the stream's own
@@ -68,22 +77,43 @@ export function createTextPacer(start = 0): TextPacer {
  */
 export function usePacedText(text: string, live: boolean): string {
   const reduce = useReducedMotion() ?? false
+  const shown = useWindowShown()
   const paced = live && !reduce
   const pacer = useRef<TextPacer | null>(null)
+  const stepped = useRef(0)
   const [cut, setCut] = useState(text.length)
   useEffect(() => {
-    if (!paced) return
-    pacer.current ??= createTextPacer(cut)
+    // Nobody sees a hidden window, and the desktop shell keeps its frames running: the
+    // reveal holds where it is, and lands on the whole text when the window is back.
+    if (!paced || !shown) {
+      pacer.current = null
+      return
+    }
+    if (pacer.current === null) {
+      pacer.current = createTextPacer(text.length)
+      setCut(text.length)
+    }
     const active = pacer.current
     active.receive(text.length, performance.now())
-    let frame = requestAnimationFrame(function step(now) {
+    let frame = 0
+    const step = (now: number) => {
       const length = active.advance(now)
+      stepped.current = now
       setCut(length)
-      if (length < text.length) frame = requestAnimationFrame(step)
-    })
-    return () => cancelAnimationFrame(frame)
-    // `cut` only seeds the pacer once; the pacer owns the position after that.
-  }, [text, paced])
+      if (length < text.length) wait()
+    }
+    let timer: ReturnType<typeof setTimeout>
+    const wait = () => {
+      timer = setTimeout(() => {
+        frame = requestAnimationFrame(step)
+      }, Math.max(0, PACE_COMMIT_MS - (performance.now() - stepped.current)))
+    }
+    wait()
+    return () => {
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+    }
+  }, [text, paced, shown])
   if (!paced) return text
   // Never between the two halves of an emoji: a lone half draws as a replacement glyph.
   const half = cut < text.length && /[\uD800-\uDBFF]/.test(text.charAt(cut - 1))

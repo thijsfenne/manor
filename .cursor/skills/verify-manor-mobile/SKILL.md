@@ -50,7 +50,7 @@ node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs launch
 
 Ready when `launch` exits 0: screenshots taken now show the Agents tab, not the splash. Its title is `Agents`.
 
-**After an edit to app code, run `cleanup`, then `launch`.** A Metro that is already up has served the bundle from before the edit (seen 2026-12-06: its log says `iOS Bundled … (1 module)` and the app shows the old code), so a `launch` on a running run can prove stale client code. A fresh Metro bundles every module again.
+**After an edit to app code, run `refresh`.** A Metro that is already up has served the bundle from before the edit (seen 2026-12-06: its log says `iOS Bundled … (1 module)` and the app shows the old code), so the old client code would pass as proof. `refresh` stops this run's Metro, starts a fresh one that bundles every module again, and restarts the app; the Simulator stays booted and the native build is reused unless its inputs changed. A second `launch` on a running run does the same.
 
 **One run at a time.** Every checkout shares one simulator and the fixed ports, so one run at a time owns them through a machine-wide lease (`~/.manor/verify-mobile.lease.json`). `launch` queues for it in arrival order and prints its place, who holds it and since when (`chat 1a2b3c4d, checkout /path, since 14:02 (12 minutes)`). A holder whose processes are all gone, or whose checkout was removed, is taken over (`reclaimedLease` in the JSON). The stale rule below still applies to an abandoned holder that is alive. A run that has not been driven for 5 minutes (`MANOR_MOBILE_VERIFY_IDLE_MS`) gives the simulator to a waiting launch through its own `cleanup`, even while its chat is still working; a command that is running counts as use, so a long `launch` is safe, though a command that hangs longer than 30 minutes no longer counts as use. So do the verification round in one go. A run that nobody drives and nobody queues for is shut down after 10 minutes (`MANOR_MOBILE_VERIFY_SHUTDOWN_MS`) by its own detached idle watch, which `launch` starts: it stops Metro and the fixture and shuts the Simulator down when this run booted it, so a finished chat that never ran `cleanup` no longer leaves 9 GB of RAM in use. A `launch` that ends with nothing of its run left alive shuts down the Simulator it booted the same way. The next `launch` boots it again. `launch` waits as long as the queue moves or the run in front is being used, with no total limit, so with several chats waiting it can take an hour or more. Run it like this:
 
@@ -74,15 +74,21 @@ The stale rule lives in `../verify-manor/stale-run.mjs`; `node --test .cursor/sk
 
 Keep `apps/mobile/.env.local` in place. `EXPO_NO_DOTENV=1` alone does not keep it out: Expo's development bundle reads `.env*` files at runtime and lets them win, which ships the live Tailscale socket. `apps/mobile/metro.config.js` drops the dotenv watcher extensions under that flag, and `launch` starts Metro with `--clear` because the file map cache is shared with ordinary dev runs. `launch` points the app at the fixture with `EXPO_PUBLIC_MANOR_DEV_SERVER`, which only a development build honours and which skips pairing. Run `doctor` before driving. If the app reaches live Manor or shows the Connect screen on an ordinary run, stop the drive and check the served bundle for `ts.net` before retrying.
 
-### Dev client and the Xcode 27 SIGTRAP
+After finishing verification, always run `cleanup` immediately; if a Session turn ends without running `cleanup`, its `idle-watch` shuts down the Simulator, Metro, Maestro and fixture after 10 seconds (`MANOR_MOBILE_VERIFY_OWNER_DONE_MS`) instead of idling for 10 minutes.
 
-The native binary is installed once per simulator, not per checkout; Metro supplies the JavaScript. An Xcode 27 build without a scene manifest stops at launch with SIGTRAP ("UIScene life cycle is required for apps built with this SDK"). `apps/mobile` now adopts the scene lifecycle through `ios.enableSceneSupport`, so a new dev client runs unpatched. Only an older dev client (SDK 27 or newer, no `UIApplicationSceneManifest`) still gets the workaround, a copy whose recorded SDK is lowered and re-signed. `launch` decides per build:
+The build, Metro, Maestro and the fixture run under the macOS utility clamp (`taskpolicy -c utility`) with capped worker and job counts (`--max-workers 2`, `xcodebuild -jobs`), and nothing opens `Simulator.app`, so foreground work on the Mac wins while a free Mac still gives the run every core. Background priority (`taskpolicy -b`) is not used: it confines work to the efficiency cores, where the same CPU work measured 13 times slower, which turns a 15 minute build into hours. The simulator keeps its own priority, because a slow device is what makes a flow time out.
 
-- Dev client already on the simulator: used as is, patched only when it is such an older build.
-- On another simulator on this Mac: copied over, with the same check.
-- Nowhere: built with `expo run:ios --no-bundler` against the fixture env (log `.run/build.log`, several minutes, and a worktree without `apps/mobile/ios` is prebuilt first).
+### Dev client, native fingerprinting and the Xcode 27 SIGTRAP
 
-`launch` never rebuilds a dev client that exists, so after a native change uninstall it from every simulator first.
+The native binary is fingerprinted (`native-fingerprint.mjs`) over `apps/mobile/package.json` dependencies, `pnpm-lock.yaml` mobile dependencies, `app.json` / `app.config.*`, `plugins/`, `modules/`, native assets, and any local `apps/mobile/ios/` native inputs (`Podfile`, `Podfile.lock`, Xcode project and native sources). Built `.app` bundles are cached in `~/.manor/verify-mobile-cache`, one per source hash and `ios/` hash, keeping the latest 3. `launch` decides before booting the Simulator:
+
+- Matching dev client already on `Manor Verify`: reused in place (no Xcode build).
+- Matching dev client in `~/.manor/verify-mobile-cache`: installed via `simctl install` (no Xcode build).
+- Native inputs changed, no cached match, or forced with `launch --rebuild` / `MANOR_MOBILE_VERIFY_REBUILD=1`: built headlessly before booting the Simulator (`expo prebuild`, `pod install`, `xcodebuild`, log `.run/build.log`), then cached and installed.
+
+The build never runs `expo prebuild --clean`, which would wipe signing settings made by hand in Xcode. A missing `apps/mobile/ios` is prebuilt and marked with `.manor-verify-prebuild`; a marked one is prebuilt again, on top of itself, once its source hash changed. An `ios/` without the mark is somebody's own and is built as it stands, so after a config plugin or `app.json` change there, prebuild it yourself first. `--rebuild` skips the cache; Xcode still compiles incrementally from `ios/build`. Use it after a change the fingerprint cannot see: of `pnpm-lock.yaml` it reads only the entries of `apps/mobile` itself, so a native package that only another package depends on can move without changing it. A checkout without `ios/` takes the newest build of its sources, whichever checkout made it.
+
+An Xcode 27 build without a scene manifest stops at launch with SIGTRAP ("UIScene life cycle is required for apps built with this SDK"). `apps/mobile` now adopts the scene lifecycle through `ios.enableSceneSupport`, so a new dev client runs unpatched. Only an older dev client (SDK 27 or newer, no `UIApplicationSceneManifest`) still gets the workaround, a copy whose recorded SDK is lowered and re-signed.
 
 The patch is `xcrun vtool -set-build-version iossim 16.4 26.4 -replace -output …` on `Manor` and `Manor.debug.dylib`, then `codesign --force --sign -` on the dylib and the app. The copy lives in `.run/devclient` and `cleanup` removes it.
 
@@ -215,7 +221,8 @@ brew install openjdk@21
 
 | Command | What it does |
 |---|---|
-| `launch` | Wait for the phone verify lease as long as the queue moves or the run in front is used (exit 3 after 40 minutes with neither), then deps, fixture 43182, Simulator, dev client, Metro 8088, launch app and wait for first render |
+| `launch [--rebuild]` | Wait for the phone verify lease, check native fingerprint (building headlessly only when native inputs changed or `--rebuild` is passed), then fixture 43182, headless Simulator, Metro 8088, launch app and wait for first render |
+| `refresh [--rebuild]` | Restart only Metro and relaunch the app after a JS edit without rebooting the Simulator (rebuilds native only if native inputs changed or `--rebuild` is passed) |
 | `deps` | Install missing mobile and skill dependencies from the lockfile, nothing else |
 | `doctor` | Read-only health as JSON; exit 2 on non-Mac |
 | `home` | Relaunch the Manor bundle on `Manor Verify` and wait for first render (same JavaScript; it does not pick up edits Fast Refresh missed) |
@@ -247,5 +254,9 @@ Environment: set the same variables on `launch` and on every later command of th
 | `MANOR_MOBILE_VERIFY_BUNDLE_TIMEOUT_MS` / `MANOR_MOBILE_VERIFY_RENDER_TIMEOUT_MS` | Wait budgets, 240000 / 180000 |
 | `MANOR_MOBILE_VERIFY_STALL_MS` | How long `launch` waits without progress before it exits 3: for the lease, a run in front that is neither used nor given up; for a fixed port, the same listener. 2400000 (40 minutes) |
 | `MANOR_MOBILE_VERIFY_IDLE_MS` | How long a lease holder may go undriven before a waiting `launch` has it cleaned up, 300000 (5 minutes) |
-| `MANOR_MOBILE_VERIFY_SHUTDOWN_MS` | How long a run may go undriven with nobody queued before its idle watch shuts down the Simulator (only one this run booted), Metro and the fixture, 600000 (10 minutes). Read by the watch at `launch`, so `cleanup` and `launch` to change it |
+| `MANOR_MOBILE_VERIFY_SHUTDOWN_MS` | How long a hand-started run may go undriven with nobody queued before its idle watch shuts down the Simulator (only one this run booted), Metro and the fixture, 600000 (10 minutes). Read by the watch at `launch`, so `cleanup` and `launch` to change it |
+| `MANOR_MOBILE_VERIFY_OWNER_DONE_MS` | Grace period (ms) before `idle-watch` shuts down a Session's run once its owning chat turn finishes, 10000 (10 seconds) |
+| `MANOR_MOBILE_VERIFY_REBUILD=1` | Build the native dev client even when the native fingerprint matches the cache, same as `--rebuild` |
+| `MANOR_MOBILE_VERIFY_QOS=default` | Run the build, Metro, Maestro and the fixture at normal priority instead of the utility clamp |
+| `MANOR_MOBILE_VERIFY_XCODE_JOBS` / `MANOR_MOBILE_VERIFY_METRO_WORKERS` | Parallelism caps for `xcodebuild` (default half of cores, 2..4) and Metro (default 2) |
 | `MANOR_MOBILE_VERIFY_LEASE=<file>` | Another lease file, only for testing the lease itself; never to get around it |
