@@ -375,10 +375,11 @@ async function assertPackage(directory: string, version: string, signal?: AbortS
 }
 
 function withSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(new InstallError('timed out'))
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new InstallError('timed out'))
-    signal.addEventListener('abort', onAbort, { once: true })
+    // Past the deadline the work still gets its handlers below, or its own rejection goes unhandled.
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
     work.then(
       (value) => { signal.removeEventListener('abort', onAbort); resolve(value) },
       (error) => { signal.removeEventListener('abort', onAbort); reject(error) },

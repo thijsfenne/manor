@@ -178,6 +178,40 @@ describe('CodexInstallation', () => {
     expect(await pointer()).toEqual({ version: '1.0.0' })
   })
 
+  it('times out without a stray rejection when the deadline passes before the check starts', async () => {
+    const { root, installation, pointer, release } = harness({
+      pinned: '1.0.0', latest: '1.1.0',
+      check: async (command) => (command.includes('1.1.0') ? { ok: false, reason: 'not yet' } : { ok: true }),
+    })
+    await installation.ensure()
+    // Leaves 1.1.0 on disk, so the next update goes straight to its check.
+    await installation.update()
+    const stray: unknown[] = []
+    const onStray = (reason: unknown) => { stray.push(reason) }
+    process.on('unhandledRejection', onStray)
+    let checkedLate = false
+    const updating = new CodexInstallation({
+      root, pinned: release('1.0.0').release, timeoutMs: 1,
+      fetchFn: (async () => new Response('unused', { status: 500 })) as typeof fetch,
+      latest: async () => release('1.1.0').release,
+      // Holds the thread past the deadline before the check is reached.
+      now: () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); return Date.now() },
+      check: async (_command, signal) => {
+        checkedLate = signal?.aborted === true
+        throw signal?.reason
+      },
+    })
+    try {
+      expect(await updating.update()).toEqual({ ok: false, reason: 'Codex 1.1.0 timed out, kept 1.0.0.' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    } finally {
+      process.off('unhandledRejection', onStray)
+    }
+    expect(checkedLate).toBe(true)
+    expect(stray).toEqual([])
+    expect(await pointer()).toEqual({ version: '1.0.0' })
+  })
+
   it('installs nothing from a download that fails its SHA-256 check', async () => {
     const h = harness({ pinned: '1.0.0' })
     const installation = new CodexInstallation({

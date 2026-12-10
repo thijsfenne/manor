@@ -12,6 +12,19 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { AgentConfig, DeliveredFile } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
+import {
+  createPageSizer,
+  deliveredPageUrl,
+  deliveredPageWidth,
+  isDeliveredPage,
+  MAX_DRAWN_PAGE_HEIGHT,
+  PAGE_LINK_GAP_MS,
+  PAGE_PLACEHOLDER_HEIGHT,
+  readPageLink,
+  readPageSize,
+  type PageSize,
+  type PageTheme,
+} from '@manor/client-runtime/delivered-page'
 import { deliveredViewerFile, opensInViewer, splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { requestPageSelection } from '../browserPageSelection'
 import { desktopFiles } from '../desktopBrowser'
@@ -27,9 +40,6 @@ import { MiddleCut } from './MiddleCut'
 import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
 
 const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((module) => module.FileViewer))
-
-/** An HTML file the chat draws live, from the server's sandboxed `?view=1` page. */
-const previewsInChat = (file: DeliveredFile) => file.mime === 'text/html' && file.src !== undefined
 
 /**
  * Files a persona handed over, under the answer of the turn that made them; pictures
@@ -65,7 +75,7 @@ export function DeliveredFiles({ files, bubble = false }: { files: readonly Deli
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {files.map((file) => {
-        if (previewsInChat(file)) return <DeliveredPage key={file.id} file={file} />
+        if (isDeliveredPage(file)) return <DeliveredPage key={file.id} file={file} />
         const at = viewable.indexOf(file)
         return <DeliveredFileRow key={file.id} file={file} bubble={bubble} onView={at === -1 ? undefined : () => setViewing(at)} />
       })}
@@ -142,30 +152,13 @@ function DeliveredFileRow({ file, bubble, onView }: { file: DeliveredFile; bubbl
   )
 }
 
-/** The widths a mockup is laid out at before it is scaled to the column. */
-const DESKTOP_WIDTH = 1280
-const PHONE_WIDTH = 390
-/** A bound against a runaway page only; any real page is drawn at its full height. */
-const MAX_DRAWN_HEIGHT = 20_000
-/** Held until the page reports its own height, so the row does not start at nothing. */
-const PLACEHOLDER_HEIGHT = 240
 /** How far outside the window a page stays live; further away it pauses at its size. */
 const LIVE_MARGIN = '1200px 0px'
-/**
- * After this many growths in a row, each filling the frame just set, the frame holds
- * still for `GROWTH_PROBE_MS`: a page that keeps growing anyway is real content, one that
- * stops was growing with its frame (100vh plus a margin) and grows no further.
- */
-const GROWTH_LIMIT = 6
-const GROWTH_PROBE_MS = 400
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
 
-type Theme = 'light' | 'dark'
-interface PageSize { height: number; width: number; viewport: number }
-
 /** The theme the stage shows, which a manual choice can set apart from the OS. */
-export function useStageTheme(): Theme {
-  const read = (): Theme => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
+export function useStageTheme(): PageTheme {
+  const read = (): PageTheme => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
   const [theme, setTheme] = useState(read)
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(read()))
@@ -184,16 +177,6 @@ export function wrappedPage(frame: HTMLIFrameElement | null): Window | null {
   }
 }
 
-/** The page's own report from the server's size script; anything else it posts is ignored. */
-function readPageSize(data: unknown): PageSize | undefined {
-  if (data === null || typeof data !== 'object') return undefined
-  const { type, height, width, viewport } = data as Record<string, unknown>
-  if (type !== 'manor:size') return undefined
-  const valid = (value: unknown, max: number): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max
-  if (!valid(height, 50_000) || !valid(width, 20_000) || !valid(viewport, 20_000)) return undefined
-  return { height: Math.ceil(height), width: Math.ceil(width), viewport: Math.ceil(viewport) }
-}
-
 /**
  * How far a page wider than the column shrinks to fit it. Past this its text stops being
  * readable, so the page keeps this scale and the preview scrolls sideways instead.
@@ -206,31 +189,25 @@ export function fitScale(available: number, layoutWidth: number): number {
   return Math.max(MIN_PAGE_SCALE, Math.min(1, available / layoutWidth))
 }
 
-/** The least time between two links one page opens. */
-const LINK_GAP_MS = 1000
-
 /**
  * Opens a link clicked in the page inside `frame()`, which the server's link script posts
  * as `manor:open` instead of navigating the frame. The page is untrusted and runs
  * scripts, so the address must be http, https or mailto, come from that frame's own
  * page while the frame has focus and this window holds a fresh user activation (a click
  * or key press inside the frame lends it one; browsers without the API skip that check),
- * and at most one opens per `LINK_GAP_MS`. A page alone cannot open anything, nor
+ * and at most one opens per `PAGE_LINK_GAP_MS`. A page alone cannot open anything, nor
  * open a run of links off one click. `last` is the time of the latest open.
  */
 export function pageLinkOpener(frame: () => HTMLIFrameElement | null, last: { current: number }, open: (url: string) => void) {
   return (event: MessageEvent) => {
     const current = frame()
     if (current === null || event.source === null || event.source !== wrappedPage(current)) return
-    const data: unknown = event.data
-    if (typeof data !== 'object' || data === null || !('type' in data) || data.type !== 'manor:open' || !('url' in data) || typeof data.url !== 'string') return
-    let url: URL
-    try { url = new URL(data.url) } catch { return }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'mailto:') return
+    const url = readPageLink(event.data)
+    if (url === undefined) return
     if (document.activeElement !== current || navigator.userActivation?.isActive === false) return
-    if (event.timeStamp - last.current < LINK_GAP_MS) return
+    if (event.timeStamp - last.current < PAGE_LINK_GAP_MS) return
     last.current = event.timeStamp
-    open(url.href)
+    open(url)
   }
 }
 
@@ -263,10 +240,10 @@ function DeliveredPage({ file }: { file: DeliveredFile }) {
   const [zoomed, setZoomed] = useState(false)
   const src = file.src!
   const mockup = file.viewport !== undefined
-  const pageWidth = file.viewport === 'phone' ? PHONE_WIDTH : file.viewport === 'desktop' ? DESKTOP_WIDTH : undefined
-  const browserUrl = withParam(src, `view=1&theme=${theme}`)
+  const pageWidth = deliveredPageWidth(file.viewport)
+  const browserUrl = deliveredPageUrl(src, theme)
   // A visual answer's wrapper stays clear so the page sits on the chat's own background.
-  const frameUrl = mockup ? browserUrl : withParam(browserUrl, 'embed=1')
+  const frameUrl = deliveredPageUrl(src, theme, { embed: !mockup })
   // Select picks inside the chat's own Browser, which only the Mac has.
   const canSelect = desktop && picks && openWebsite !== null && chatId !== undefined
 
@@ -322,7 +299,7 @@ function DeliveredPage({ file }: { file: DeliveredFile }) {
 function FittedFrame({ url, title, theme, pageWidth, framed }: {
   url: string
   title: string
-  theme: Theme
+  theme: PageTheme
   pageWidth: number | undefined
   framed: boolean
 }) {
@@ -337,10 +314,8 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
   // Sticky: a page with a min-width would otherwise flip between both layouts forever.
   const [fixedWidth, setFixedWidth] = useState<number>()
   const layoutHeight = useRef(0)
-  const shown = useRef<PageSize>()
-  const growth = useRef(0)
-  const probe = useRef<{ trigger: number; timer: ReturnType<typeof setTimeout> }>()
-  const frozen = useRef(false)
+  // Kept for the frame's life, so a new `pageWidth` keeps the growth state.
+  const [sizer] = useState(() => createPageSizer(setSize))
 
   useEffect(() => {
     const box = boxRef.current
@@ -364,58 +339,24 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
       const next = readPageSize(event.data)
       if (next === undefined) return
       if (pageWidth === undefined && next.width > next.viewport + 1) setFixedWidth((current) => Math.max(current ?? 0, next.width))
-      const current = shown.current
-      const apply = (value: PageSize) => {
-        shown.current = value
-        setSize(value)
-      }
-      if (current === undefined || next.height <= current.height) {
-        clearTimeout(probe.current?.timer)
-        probe.current = undefined
-        growth.current = 0
-        apply(next)
-        return
-      }
-      if (frozen.current) return apply({ ...next, height: current.height })
-      if (probe.current !== undefined) {
-        if (next.height <= probe.current.trigger) return
-        clearTimeout(probe.current.timer)
-        probe.current = undefined
-        growth.current = 0
-        return apply(next)
-      }
-      growth.current = Math.abs(current.height - layoutHeight.current) <= 1 ? growth.current + 1 : 0
-      if (growth.current <= GROWTH_LIMIT) return apply(next)
-      probe.current = {
-        trigger: next.height,
-        // The last step is still shown: harmless for a loop, and real content keeps its end.
-        timer: setTimeout(() => {
-          probe.current = undefined
-          frozen.current = true
-          apply(next)
-        }, GROWTH_PROBE_MS),
-      }
+      sizer.receive(next, layoutHeight.current)
     }
     window.addEventListener('message', receive)
     return () => {
       window.removeEventListener('message', receive)
-      clearTimeout(probe.current?.timer)
-      probe.current = undefined
+      sizer.dispose()
     }
-  }, [pageWidth])
+  }, [pageWidth, sizer])
 
   // A new address (a theme switch) is a new page; it loads and reports afresh.
   useEffect(() => {
     setLoaded(false)
-    clearTimeout(probe.current?.timer)
-    probe.current = undefined
-    frozen.current = false
-    growth.current = 0
-  }, [url])
+    sizer.reset()
+  }, [url, sizer])
 
   const layoutWidth = pageWidth ?? fixedWidth ?? available
   const scale = fitScale(available, layoutWidth)
-  const drawn = size === undefined ? PLACEHOLDER_HEIGHT : Math.min(MAX_DRAWN_HEIGHT, Math.max(1, size.height * scale))
+  const drawn = size === undefined ? PAGE_PLACEHOLDER_HEIGHT : Math.min(MAX_DRAWN_PAGE_HEIGHT, Math.max(1, size.height * scale))
   const frameHeight = drawn / scale
   const shownWidth = layoutWidth * scale
   const scrolls = shownWidth > available + 0.5
@@ -462,7 +403,7 @@ function ZoomedPage({ name, url, pageWidth, theme, canSelect, onSelect, onOpen, 
   name: string
   url: string
   pageWidth: number | undefined
-  theme: Theme
+  theme: PageTheme
   canSelect: boolean
   onSelect: () => void
   onOpen: () => void

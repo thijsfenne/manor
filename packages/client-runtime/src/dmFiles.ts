@@ -1,4 +1,5 @@
 import { dmFileKind, PDF_MIME, type DeliveredFile, type DmFile, type DmFileKind, type EventImage } from '@manor/contracts'
+import { isDeliveredPage } from './deliveredPage'
 
 /** The library's filter chips. Media is pictures and video; Files is everything else. */
 export const DM_FILE_FILTERS = [
@@ -78,10 +79,11 @@ export function splitDeliveredFiles(files: readonly DeliveredFile[], shown: read
   return { rows, pictures }
 }
 
-/** A delivered file as the viewer takes it, in the shape the DM library lists it. */
+/** A delivered file as the viewer takes it, in the shape the DM library lists it; an HTML page with its bytes is drawn there live. */
 export const deliveredViewerFile = (file: DeliveredFile): DmFile => ({
   id: file.id, name: file.name, mime: file.mime, kind: dmFileKind(file.mime), size: file.size, ts: 0,
   ...(file.src === undefined ? {} : { src: file.src }),
+  ...(isDeliveredPage(file) ? { page: true as const } : {}),
 })
 
 /** Media the viewer draws in every browser Manor runs in; other video and image types may not play there. */

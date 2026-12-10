@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { AVATAR_FINISHES, CONTEXT_CLEARED_NOTE, ServerMessageSchema, chatCommandOf } from '../../../packages/contracts/src/index.ts'
 import { NEWEST_BYTES, OLDER_BYTES, stretchStart } from '../../../apps/server/src/threadPages.ts'
+import { HTML_VIEW_CSP, htmlViewPage } from '../../../apps/server/src/deliveredPageView.ts'
 import { WebSocketServer } from 'ws'
 
 /**
@@ -94,6 +95,14 @@ const directory = {
       projectId: 'project-manor',
       title: 'Schermafbeeldingen',
       preview: 'De schermen kloppen.',
+      minutesAgo: 0,
+    }), mode: 'single' },
+    // Six delivered HTML pages, one per turn, for the inline frames and their memory.
+    { ...chat({
+      id: 'chat-delivered-pages',
+      projectId: 'project-manor',
+      title: 'Delivered pages',
+      preview: 'The same week chart, for the comparison.',
       minutesAgo: 0,
     }), mode: 'single' },
     { ...chat({
@@ -316,6 +325,196 @@ const dmFiles = [
 function delivered(id, ts, turnId, name) {
   const file = dmFiles.find((entry) => entry.name === name)
   return { id, ts, type: 'file_delivery', agentId: 'agent-marlow', turnId, file: { id: `${id}-doc`, name, mime: file.mime, size: file.size, src: file.src } }
+}
+
+// ── Delivered HTML pages ──────────────────────────────────────────────────────────────
+// Three self-contained documents a persona could hand over with `deliver_file`, styled
+// only with the `--manor-*` variables the server's prelude injects, so they follow the
+// chat's colour mode. Each seeded delivery has its own `/media/pages/<n>/<run>`, which
+// answers `?view=1` with the server's own sandboxed wrapper (`htmlViewPage`).
+// Invented numbers for 1 to 10 December: day, hours of sleep, ml fed, stretches, longest stretch, feeds.
+const PAGE_DAYS = [
+  [1, 14.0, 680, 6, 4.5, 8], [2, 13.2, 700, 7, 3.5, 8], [3, 14.5, 690, 5, 5.0, 7], [4, 13.5, 720, 6, 4.0, 8], [5, 12.8, 740, 7, 3.0, 9],
+  [6, 14.1, 710, 6, 4.5, 8], [7, 13.0, 760, 7, 3.5, 9], [8, 15.2, 730, 5, 5.5, 8], [9, 13.8, 750, 6, 4.0, 8], [10, 14.4, 770, 5, 5.0, 8],
+]
+const PAGE_HEAD = (title, css) =>
+  `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>\n<style>${css}</style></head>\n`
+// Bars as columns of the full plot height, so a tap anywhere above a day hits it.
+const PAGE_BAR_CSS = '.plot{position:relative;display:flex;gap:2px;align-items:flex-end;padding-left:30px}' +
+  '.grid{position:absolute;left:30px;right:0;height:0;border-top:1px solid var(--manor-line)}' +
+  '.grid span{position:absolute;left:-30px;top:-8px;font-size:11px;line-height:16px;color:var(--manor-dim)}' +
+  '.col{position:relative;flex:1;height:100%;display:flex;align-items:flex-end}' +
+  '.bar{width:100%;border-radius:4px 4px 0 0;transition:opacity .15s}' +
+  '.days{display:flex;gap:2px;padding-left:30px;margin-top:6px}' +
+  '.days span{flex:1;text-align:center;font-size:11px;color:var(--manor-muted)}'
+const pageGrid = (height, max, steps, unit) => steps.map((value) =>
+  `<div class="grid" style="bottom:${Math.round((value / max) * height)}px"><span>${value}${value === 0 ? '' : ` ${unit}`}</span></div>`).join('')
+const pageDayLabels = `<div class="days" aria-hidden="true">${PAGE_DAYS.map(([day]) => `<span>${day}</span>`).join('')}</div>`
+
+const WEEK_OVERVIEW_HTML = PAGE_HEAD('Week overview',
+  'body{font-family:var(--manor-font);color:var(--manor-text)}' +
+  'h1{margin:0;font-size:17px;font-weight:500;line-height:1.3;display:flex;align-items:center;gap:8px}' +
+  'h1 svg{flex:none;color:var(--manor-chart-1)}' +
+  '.sub{margin:2px 0 0;font-size:13px;color:var(--manor-muted)}' +
+  '#tip{margin:10px 0 8px;min-height:20px;font-size:13px;line-height:20px;font-variant-numeric:tabular-nums}' +
+  PAGE_BAR_CSS + '.plot{height:220px}.bar{background:var(--manor-chart-1)}.plot.active .col:not(.on) .bar{opacity:.4}' +
+  '.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:16px}' +
+  '.tile{background:var(--manor-surface);border-radius:var(--manor-radius);padding:10px 12px}' +
+  '.tile p{margin:0;font-size:12px;color:var(--manor-muted)}' +
+  '.tile strong{display:block;margin-top:2px;font-size:17px;font-weight:500;font-variant-numeric:tabular-nums}' +
+  '.foot{margin:12px 0 0;font-size:12px;color:var(--manor-muted)}.foot a{color:var(--manor-text)}') +
+`<body>
+<h1><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 15.5A8.5 8.5 0 0 1 8.5 4a8.5 8.5 0 1 0 11.5 11.5z"/></svg>Sleep, 1 to 10 December</h1>
+<p class="sub">Hours of sleep per day. Feeds in the tooltip.</p>
+<p id="tip" aria-live="polite">Hover a bar</p>
+<div class="plot" id="plot">${pageGrid(220, 16, [0, 8, 16], 'h')}</div>
+${pageDayLabels}
+<div class="tiles">
+<div class="tile"><p>Average sleep</p><strong id="avg-sleep"></strong></div>
+<div class="tile"><p>Average feed</p><strong id="avg-feed"></strong></div>
+<div class="tile"><p>Longest stretch</p><strong id="longest"></strong></div>
+</div>
+<p class="foot">Invented sample data. <a href="https://example.com/">Source</a></p>
+<script>
+var days = ${JSON.stringify(PAGE_DAYS)};
+var plot = document.getElementById('plot'), tip = document.getElementById('tip');
+function label(d) { return d[0] + ' Dec: ' + d[1].toFixed(1) + ' h sleep, ' + d[2] + ' ml'; }
+days.forEach(function (d) {
+  var col = document.createElement('div'), bar = document.createElement('div');
+  col.className = 'col'; col.setAttribute('role', 'img'); col.setAttribute('aria-label', label(d));
+  bar.className = 'bar'; bar.style.height = (d[1] / 16 * 100) + '%';
+  col.appendChild(bar);
+  col.addEventListener('mouseenter', function () { col.classList.add('on'); plot.classList.add('active'); tip.textContent = label(d); });
+  col.addEventListener('mouseleave', function () { col.classList.remove('on'); plot.classList.remove('active'); tip.textContent = 'Hover a bar'; });
+  plot.appendChild(col);
+});
+var sum = function (i) { return days.reduce(function (total, d) { return total + d[i]; }, 0); };
+document.getElementById('avg-sleep').textContent = (Math.round(sum(1) / days.length * 10) / 10).toFixed(1) + ' h';
+document.getElementById('avg-feed').textContent = Math.round(sum(2) / days.length) + ' ml';
+document.getElementById('longest').textContent = Math.max.apply(null, days.map(function (d) { return d[4]; })).toFixed(1) + ' h';
+</script>
+</body></html>
+`
+
+const PAGE_REMARKS = [
+  'A calm first day; the evening stretch started just after seven.',
+  'More short naps than usual, most of them in the afternoon.',
+  'The longest night so far, with one short wake around three.',
+  'Feeds moved slightly earlier, and the morning nap ran long.',
+  'A restless day with nine feeds and the least sleep of the period.',
+  'Back to a steadier rhythm after a quiet morning walk.',
+  'Several brief wakes in the early evening, each settled within minutes.',
+  'The best night of the ten, one long stretch until morning.',
+  'An ordinary day; naps were short but evenly spread.',
+  'A strong finish, with the largest total feed of the period.',
+]
+const LONG_REPORT_HTML = PAGE_HEAD('Ten-day report',
+  'body{font-family:var(--manor-font);color:var(--manor-text)}' +
+  'h1{margin:0;font-size:20px;font-weight:500;line-height:1.3}h2{margin:28px 0 8px;font-size:17px;font-weight:500}h3{margin:20px 0 4px;font-size:15px;font-weight:500}' +
+  'p{margin:0 0 10px}.sub,.caption{color:var(--manor-muted);font-size:13px}.caption{margin:12px 0 8px}' +
+  '.line{position:relative;height:160px;border-bottom:1px solid var(--manor-line)}.line svg{display:block;width:100%;height:160px}' +
+  '.line span{position:absolute;left:0;font-size:11px;color:var(--manor-dim)}' +
+  '.labels{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--manor-muted)}' +
+  PAGE_BAR_CSS + '.plot{height:140px}.bar{background:var(--manor-chart-3)}' +
+  'table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}' +
+  'th,td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--manor-line)}th:first-child,td:first-child{text-align:left}th{font-weight:500;color:var(--manor-muted)}') +
+`<body>
+<h1>Ten-day report, 1 to 10 December</h1>
+<p class="sub">Sleep and feeds, written up day by day. Invented sample data.</p>
+<h2>Summary</h2>
+<p>Over ten days sleep stayed between ${Math.min(...PAGE_DAYS.map((d) => d[1]))} and ${Math.max(...PAGE_DAYS.map((d) => d[1]))} hours a day, and the daily feed rose from ${PAGE_DAYS[0][2]} ml to ${PAGE_DAYS[9][2]} ml. Nights grew more settled in the second half: the longest single stretch reached 5.5 hours on 8 December, and the last three days kept to five or six stretches.</p>
+<p>The two charts below carry the shape of the period; the day notes after them carry the detail. The table at the end repeats every number for reference.</p>
+<p class="caption">Hours of sleep per day</p>
+<div class="line"><span style="top:0">16 h</span><span style="bottom:2px">10 h</span>
+<svg viewBox="0 0 300 160" preserveAspectRatio="none" aria-label="Hours of sleep per day, 1 to 10 December">
+<line x1="0" x2="300" y1="80" y2="80" style="stroke:var(--manor-line)" vector-effect="non-scaling-stroke"/>
+<polyline fill="none" style="stroke:var(--manor-chart-2)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${PAGE_DAYS.map(([, hours], index) => `${(index * 300) / 9},${(160 - ((hours - 10) / 6) * 160).toFixed(1)}`).join(' ')}"/>
+</svg></div>
+<div class="labels" aria-hidden="true">${PAGE_DAYS.map(([day]) => `<span>${day}</span>`).join('')}</div>
+<h2>Day by day</h2>
+${PAGE_DAYS.map(([day, hours, ml, stretches, longest, feeds], index) => `<h3>${day} December</h3>
+<p>Sleep came to ${hours.toFixed(1)} hours over ${stretches} stretches, the longest ${longest.toFixed(1)} hours. Feeds added up to ${ml} ml in ${feeds} feeds, about ${Math.round(ml / feeds)} ml each. ${PAGE_REMARKS[index]}</p>
+${index === 4 ? `<p class="caption">Millilitres fed per day</p>
+<div class="plot">${pageGrid(140, 800, [0, 400, 800], 'ml')}${PAGE_DAYS.map(([d, , amount]) => `<div class="col" role="img" aria-label="${d} Dec: ${amount} ml"><div class="bar" style="height:${(amount / 800) * 100}%"></div></div>`).join('')}</div>
+${pageDayLabels}` : ''}`).join('\n')}
+<h2>Method</h2>
+<p>Every stretch of sleep longer than twenty minutes counts, and a wake shorter than five minutes does not end a stretch. Feeds are measured in millilitres as prepared, not as finished, so the totals run slightly high.</p>
+<p>The days run from seven in the morning to seven the next morning, which keeps each night inside a single day.</p>
+<h2>All numbers</h2>
+<table><thead><tr><th>Day</th><th>Sleep</th><th>Stretches</th><th>Longest</th><th>Feed</th><th>Feeds</th></tr></thead><tbody>
+${PAGE_DAYS.map(([day, hours, ml, stretches, longest, feeds]) => `<tr><td>${day} Dec</td><td>${hours.toFixed(1)} h</td><td>${stretches}</td><td>${longest.toFixed(1)} h</td><td>${ml} ml</td><td>${feeds}</td></tr>`).join('\n')}
+</tbody></table>
+<p class="caption">End of report.</p>
+</body></html>
+`
+
+const SIGNUP_MOCKUP_HTML = PAGE_HEAD('Sign up',
+  'body{font-family:var(--manor-font);color:var(--manor-text)}' +
+  '.app{border:1px solid var(--manor-line);border-radius:var(--manor-radius);overflow:hidden}' +
+  'header{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--manor-line)}' +
+  '.brand{display:flex;align-items:center;gap:8px;font-weight:500}.brand svg{color:var(--manor-chart-2)}' +
+  'header span{font-size:13px;color:var(--manor-muted)}' +
+  'main{max-width:400px;margin:0 auto;padding:24px 16px 28px}' +
+  'h1{margin:0 0 4px;font-size:22px;font-weight:500;line-height:1.25}.lead{margin:0;color:var(--manor-muted);font-size:14px}' +
+  'label{display:block;margin:18px 0 6px;font-size:13px;color:var(--manor-muted)}' +
+  'input{display:block;width:100%;box-sizing:border-box;padding:11px 12px;font:inherit;color:var(--manor-text);background:var(--manor-surface);border:1px solid var(--manor-line);border-radius:8px}' +
+  'button{display:block;width:100%;margin-top:22px;padding:12px;font:inherit;font-weight:500;color:var(--manor-surface);background:var(--manor-text);border:0;border-radius:var(--manor-radius)}' +
+  '#state{margin:14px 0 0;text-align:center;font-size:14px;color:var(--manor-muted)}#state.done{color:var(--manor-text)}' +
+  '.small{margin:18px 0 0;text-align:center;font-size:13px;color:var(--manor-dim)}') +
+`<body>
+<div class="app">
+<header><div class="brand"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 12.5l2.5 2.5L16 9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Sample app</div><span>Step 1 of 2</span></header>
+<main>
+<h1>Create your account</h1>
+<p class="lead">Keep your days in one place.</p>
+<label for="email">Email</label><input id="email" type="email" placeholder="name@example.com" autocomplete="off">
+<label for="password">Password</label><input id="password" type="password" placeholder="At least 8 characters" autocomplete="off">
+<button id="create" type="button">Create account</button>
+<p id="state" role="status">Not signed up yet</p>
+<p class="small">Already have an account? Sign in</p>
+</main>
+</div>
+<script>
+var state = document.getElementById('state'), signedUp = false;
+document.getElementById('create').addEventListener('click', function () {
+  signedUp = !signedUp;
+  state.textContent = signedUp ? 'Account created' : 'Not signed up yet';
+  state.classList.toggle('done', signedUp);
+});
+</script>
+</body></html>
+`
+
+const PAGE_DOCUMENTS = { 'week-overview.html': WEEK_OVERVIEW_HTML, 'long-report.html': LONG_REPORT_HTML, 'signup-mockup.html': SIGNUP_MOCKUP_HTML }
+/** Every seeded page by its `src` path: the name and the bytes the persona wrote. */
+const pageBytes = new Map()
+// A page answers as immutable, as on the Mac, and the app keeps it across launches. The
+// path changes with every start, so an edit to a document or to the prelude is never
+// hidden behind the copy an earlier run left.
+const PAGE_RUN = `fixture-${Date.now().toString(36)}`
+/** One delivered page, `/media/pages/<n>/<run>`: its own file id and link, as every real delivery has. */
+function deliveredPage(n, name, viewport) {
+  const bytes = Buffer.from(PAGE_DOCUMENTS[name])
+  const src = `/media/pages/${n}/${PAGE_RUN}`
+  pageBytes.set(src, { name, bytes })
+  return { id: `page-${n}`, name, mime: 'text/html', size: bytes.byteLength, src, ...(viewport === undefined ? {} : { viewport }) }
+}
+/** A finished turn that hands one page over: the ask, a one-sentence reply, the delivery, the result. */
+function pageTurn(prefix, ts, agentId, ask, say, file) {
+  const turnId = `turn-${prefix}`
+  return [
+    { id: `${prefix}-ask`, ts, type: 'user_message', text: ask, mentions: [] },
+    { id: `${prefix}-say`, ts: ts + 1, type: 'agent_message', agentId, turnId, messageId: `${prefix}-m1`, text: say },
+    { id: `${prefix}-f0`, ts: ts + 2, type: 'file_delivery', agentId, turnId, file },
+    { id: `${prefix}-result`, ts: ts + 3, type: 'turn_result', agentId, turnId },
+  ]
+}
+// Marlow's newest turn, which his library lists too, as the server lists a delivery:
+// `<event id>:f0`, the turn's last message for Show in chat, and `page: true`.
+const marlowPageTurn = pageTurn('wp', now - 5_000, 'agent-marlow', 'Show me the week as a chart.', 'Here is the week at a glance.', deliveredPage(1, 'week-overview.html'))
+{
+  const { file } = marlowPageTurn[2]
+  dmFiles.unshift({ id: 'wp-f0:f0', name: file.name, mime: file.mime, kind: 'file', size: file.size, ts: marlowPageTurn[2].ts, agentId: 'agent-marlow', messageId: 'wp-say', src: file.src, page: true })
 }
 
 // Pictures the `Schermafbeeldingen` reads link to, as the Mac links what a tool call read.
@@ -612,6 +811,8 @@ const snapshots = {
     note('tn5', 3 - 1 / 60_000, 'Sent to “Weekmenu”.', { hintFor: 'tn4', sessionForward: { sessionChatId: 'chat-notes-session', title: 'Weekmenu', turnId: 'turn-tn-forward', agentId: '__single__' } }),
     { id: 'tn6', ts: now - 3 * 60_000 + 2, type: 'agent_message', turnId: 'turn-tn-forward', agentId: '__single__', messageId: 'tn-m2', text: 'Doorgestuurd naar Weekmenu. Die meldt zich hier als het klaar is.' },
     { id: 'tn7', ts: now - 3 * 60_000 + 3, type: 'turn_result', turnId: 'turn-tn-forward', agentId: '__single__', contextTokens: 121_000, contextWindow: 400_000 },
+    // A finished turn that delivered an HTML page, the last before the turn still running.
+    ...pageTurn('tp', now - 60_000, '__single__', 'Put the week in a chart.', 'Here is the week as a chart.', deliveredPage(2, 'week-overview.html')),
     // A turn still running with a tool call: the phone shows the working face and no tool row.
     { id: 'tr-u', ts: now - 20_000, type: 'user_message', text: 'Werk de notities bij.', mentions: [] },
     { id: 'tr-tool', ts: now - 19_000, type: 'tool_use', turnId: 'turn-tr', agentId: '__single__', toolCallId: 'tr-read', tool: 'Read', subject: 'notes.md', detail: 'notes.md' },
@@ -750,6 +951,16 @@ const snapshots = {
   })(),
   // Three mail cards in three turns: an open draft with a Cc line, Sent with the
   // persona's confirmation below it, and Discarded last, so the folds fill the first screen. Send and Discard are only acked here.
+  // Six pages, one per turn, oldest first: each its own file and link, for the frames' memory.
+  'chat-delivered-pages': [
+    ['week-overview.html', undefined, 'Show me the week as a chart.', 'Here is the week at a glance.'],
+    ['long-report.html', undefined, 'Write the full report for the ten days.', 'Here is the full report, day by day.'],
+    ['signup-mockup.html', 'phone', 'Mock up the sign-up screen for the phone.', 'Here is the sign-up screen at phone width.'],
+    ['signup-mockup.html', 'desktop', 'Now the same screen at desktop width.', 'Here is the same screen at desktop width.'],
+    ['week-overview.html', undefined, 'The week chart again, please.', 'Here is the week chart again.'],
+    ['week-overview.html', undefined, 'Once more, for the comparison.', 'The same week chart, for the comparison.'],
+  ].flatMap(([name, viewport, ask, say], index) =>
+    pageTurn(`dp${index + 1}`, now - (12 - index * 2) * 60_000, '__single__', ask, say, deliveredPage(3 + index, name, viewport))),
   'chat-mail-drafts': (() => {
     const agentId = '__single__'
     const mail = (id, extra) => ({ draftId: id, channel: 'gmail', to: 'info@example.com', from: 'you@example.com', subject: 'Portfolio', body: 'Hi, here is the portfolio link you asked for.', ...extra })
@@ -888,6 +1099,8 @@ const snapshots = {
     // A short sent line led by a quote pill, for the pill's centre against the words.
     { id: 'wq-short', ts: now - 10_000, type: 'user_message', mentions: [], text: '[Quote #1] al gedaan',
       quotes: [{ kind: 'message', eventId: 'we-say', agentId: 'agent-marlow', text: 'Het icoon en de planning als PDF.' }] },
+    // The newest turn hands over an HTML page, so its chart is on screen when the DM opens.
+    ...marlowPageTurn,
   ],
   'chat-background-wait': [
     { id: 'b1', ts: now - 60_000, type: 'user_message', text: 'Run background helpers, please.', mentions: [] },
@@ -2028,6 +2241,27 @@ function answerBench(request, response) {
   return false
 }
 
+/**
+ * A delivered HTML page as the server's media route answers it: with `view=1` (and no
+ * `download=1`) the sandboxed wrapper from the server's own `htmlViewPage` under its
+ * policy, otherwise the raw bytes as an attachment under the file policy.
+ */
+function answerPage(request, response, url, { name, bytes }) {
+  const viewed = url.searchParams.get('download') !== '1' && url.searchParams.get('view') === '1'
+  const body = viewed ? htmlViewPage(name, bytes, url.searchParams.get('theme') === 'light' ? 'light' : 'dark', url.searchParams.get('embed') === '1') : bytes
+  response.writeHead(200, {
+    'content-type': viewed ? 'text/html; charset=utf-8' : 'text/html',
+    'content-length': String(body.byteLength),
+    ...(viewed ? {} : { 'accept-ranges': 'bytes' }),
+    'content-disposition': `${viewed ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    'cache-control': 'private, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'content-security-policy': viewed ? HTML_VIEW_CSP : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+  })
+  response.end(request.method === 'HEAD' ? undefined : body)
+}
+
 // The socket and the result's screenshots share one port, as on the Mac.
 const http = createServer((request, response) => {
   if (BENCH && answerBench(request, response)) return
@@ -2073,6 +2307,11 @@ const http = createServer((request, response) => {
     response.end(vaultPicture)
     return
   }
+  const servedPage = pageBytes.get(icon.pathname)
+  if (servedPage !== undefined) {
+    answerPage(request, response, icon, servedPage)
+    return
+  }
   const listed = dmFileBytes.get(icon.pathname)
   if (listed !== undefined) {
     response.writeHead(200, { 'content-type': listed.type, 'content-length': String(listed.bytes.byteLength) })
@@ -2113,6 +2352,11 @@ const repoIconOffer = (project) => {
 const overrides = new Map([
   ['chat-single-notes', { __single__: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high', auto: true, autoResolved: true } }],
 ])
+// The delivered pages through the same schema `send()` uses, so a wrong shape stops the fixture at start.
+for (const chatId of ['chat-dm-marlow', 'chat-thread-notes', 'chat-delivered-pages']) {
+  if (snapshots[chatId] !== undefined) ServerMessageSchema.parse({ type: 'snapshot', chatId, events: snapshots[chatId], usage: {}, overrides: overrides.get(chatId) ?? {}, ...activeTurns[chatId] })
+}
+ServerMessageSchema.parse({ type: 'dm_files', chatId: 'chat-dm-marlow', files: dmFiles })
 const server = new WebSocketServer({ server: http, path: '/ws' })
 http.listen(PORT, HOST)
 

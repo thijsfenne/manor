@@ -773,7 +773,8 @@ function buildDevClient(udid) {
   // Only an installed app counts as success; the exit status of the build's own launch does not.
   spawnSync('pnpm', ['--filter', '@manor/mobile', 'exec', 'expo', 'run:ios', '--device', udid, '--no-bundler'], {
     cwd: REPO_ROOT,
-    env: fixtureAppEnv(),
+    // CocoaPods stops in `pod install` without a UTF-8 locale, and a Session shell sets none.
+    env: { ...fixtureAppEnv(), LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' },
     stdio: ['ignore', fd, fd],
     timeout: 30 * 60_000,
   })

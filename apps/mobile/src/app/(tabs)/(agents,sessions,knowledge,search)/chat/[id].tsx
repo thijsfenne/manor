@@ -83,6 +83,7 @@ import { ConsultedAgents, dmTurnDrawsNothing, TranscriptCovered, Turn } from '@/
 import { TaskCard } from '@/components/TaskCard'
 import { SubagentsSheet } from '@/components/SubagentsSheet'
 import { RelayedAgentMessage } from '@/components/RelayedAgentMessage'
+import { ROW_VIEWABILITY, RowInView } from '@/components/RowInView'
 import { ProjectFileWriteCard } from '@/components/ProjectFileWriteCard'
 import { ProviderSwitchLine } from '@/components/ProviderSwitchLine'
 import { ThreadBundle } from '@/components/ThreadBundle'
@@ -1733,6 +1734,7 @@ function LiveTranscript({
         ? <ThreadWorkingLabel status={dmStatus(working, nameOf)} />
         : <DmTypingDots name={nameOf(working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : chat?.memberIds[0] ?? 'unknown')} />}
       recycleItems={false}
+      viewabilityConfig={ROW_VIEWABILITY}
       ListEmptyComponent={
         thread.hasSnapshot
           ? <View style={styles.empty}><Text style={styles.emptyTitle}>An empty conversation</Text></View>
@@ -1743,10 +1745,14 @@ function LiveTranscript({
       {...(sharedValues === undefined ? {} : { sharedValues })}
       {...(arrivalMotion === undefined ? {} : { onScrollBeginDrag: () => disarmArrival(arrivalMotion) })}
       ref={listRef}
-      renderItem={({ item }) => arrivalMotion === undefined ? renderRow(item) : (
-        <ArrivalRow arrival={arrivals.keys.get(listKeyOf(item))} motion={arrivalMotion} slideStyle={slideStyle} rowKey={listKeyOf(item)} still={arrival?.still ?? false}>
-          {renderRow(item)}
-        </ArrivalRow>
+      renderItem={({ item }) => (
+        <RowInView>
+          {arrivalMotion === undefined ? renderRow(item) : (
+            <ArrivalRow arrival={arrivals.keys.get(listKeyOf(item))} motion={arrivalMotion} slideStyle={slideStyle} rowKey={listKeyOf(item)} still={arrival?.still ?? false}>
+              {renderRow(item)}
+            </ArrivalRow>
+          )}
+        </RowInView>
       )}
       scrollEventThrottle={80}
       scrollIndicatorInsets={{ top: topInset - spacing.lg }}

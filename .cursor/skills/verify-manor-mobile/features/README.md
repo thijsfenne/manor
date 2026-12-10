@@ -45,3 +45,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Direct chats](./direct-chats.md) covers the Agents room (direct chats) and opening Marlow.
 - [Agent overview](./agent-overview.md) covers a DM's header pill, the overview with Name, Title and Model, and its read-only lists.
 - [DM files](./dm-files.md) covers a DM's Files button and overview row: the library, its filter, the long-press menu, the viewer and the empty state.
+- [Delivered pages](./delivered-pages.md) covers delivered HTML files drawn inline in a chat, their row and the full-screen viewer.

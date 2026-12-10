@@ -17,15 +17,15 @@ A DM's header has a Library button, and its agent overview a Library row. Both o
 
 ## Driving it with control-manor-mobile
 
-Preconditions: `doctor` is green. The fixture answers `get_dm_files` with ten files for Marlow's DM and none for any other DM. The commands below leave out `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs`.
+Preconditions: `doctor` is green. The fixture answers `get_dm_files` with eleven files for Marlow's DM and none for any other DM. The newest is the delivered page `week-overview.html` (kind `file`, `page: true`, see `delivered-pages.md`). The commands below leave out `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs`.
 
-- **Open.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`, `tap --name "Library"`. Expect `This week` with five rows and `Show more`, and `Older` with three.
+- **Open.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`, `tap --name "Library"`. Expect `This week` with five rows of eight and `Show more`, and `Older` with three.
 - **Filter.** `tap --name "Media"` leaves the five pictures.
-- **Viewer.** `tap --name "splash-icon.png"` shows the picture and `3 / 10`. A strip thumbnail steps: `tap --name "release-note.md"` shows the rendered markdown, `tap --name "planning.pdf"` the card with `Open` and `Download`. `tap --name "Close"` goes back.
+- **Viewer.** `tap --name "splash-icon.png"` shows the picture and `4 / 11`. A strip thumbnail steps: `tap --name "release-note.md"` shows the rendered markdown, `tap --name "planning.pdf"` the card with `Open` and `Download`. `tap --name "Close"` goes back.
 - **Unavailable.** `tap --name "contract.pdf"` opens the card with `This file is no longer available in Manor.`, both actions disabled and no `Download` in the header.
 - **Menu.** `long-press --name "icon.png"`, then `tap --name "Show in chat"` returns to the DM at that message.
 - **Empty.** Back to Agents, `tap --name "Sage.*"`, then the same door.
-- **Delivered pictures.** At the foot of Marlow's DM, two turns handed files over: two pictures without rows, then a picture with the rows `planning.pdf` and `release-note.md`. `tap --name "Open icon-dark.png"` opens the viewer over that message's pictures, `1 / 2`, with `Download`.
+- **Delivered pictures.** Near the foot of Marlow's DM, above the newest turn (which delivers the page `week-overview.html`), two turns handed files over: two pictures without rows, then a picture with the rows `planning.pdf` and `release-note.md`. `tap --name "Open icon-dark.png"` opens the viewer over that message's pictures, `1 / 2`, with `Download`.
 - **Delivered rows.** Open on the `release-note.md` row reads the rendered note in the viewer, `1 / 1`; `Close` goes back. Open on the `planning.pdf` row still takes the in-app browser. Every row has an `Open` button and the DM's proposal tray covers the rows at the foot, so swipe the transcript up (a Maestro `swipe` from `200,500` to `200,250`), read the row's points from `snapshot` once it is on screen (points of a row off screen are not usable), and tap it by point from a hand-written Maestro flow run with `maestro --device <udid> test <flow>`.
 
 ## Gotchas

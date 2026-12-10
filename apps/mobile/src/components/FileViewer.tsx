@@ -6,13 +6,14 @@ import Pdf01Icon from '@hugeicons/core-free-icons/Pdf01Icon'
 import SquareArrowUpRightIcon from '@hugeicons/core-free-icons/SquareArrowUpRightIcon'
 import Video01Icon from '@hugeicons/core-free-icons/Video01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import type { AgentConfig, DmFile, DmFileKind } from '@manor/contracts'
+import type { AgentConfig, DeliveredViewport, DmFile, DmFileKind } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
+import { deliveredPageUrl, deliveredPageWidth, PAGE_LINK_GAP_MS } from '@manor/client-runtime/delivered-page'
 import { dmFileReadsAs, dmFileTypeLabel } from '@manor/client-runtime/dm-files'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { ActivityIndicator, FlatList, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated'
 
@@ -20,13 +21,14 @@ import { EdgeScrim, SCRIM_REACH } from '@/components/EdgeScrim'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassPressable } from '@/components/GlassPressable'
 import { Markdown } from '@/components/Markdown'
+import { PageWebView } from '@/components/PageWebView'
 import { Text } from '@/components/Text'
 import { ViewerModal } from '@/components/ViewerModal'
 import { usePageZoom, ZoomableImage } from '@/components/ZoomableImage'
 import { useGlassSettle } from '@/components/useGlassSettle'
 import { serverMediaUri } from '@/lib/connection'
 import { FILE_GONE, fileFailure, saveToShareSheet } from '@/lib/fileSave'
-import { colors, fonts, radius, spacing, squircle } from '@/theme'
+import { colors, fonts, radius, spacing, squircle, useScheme } from '@/theme'
 import { useKeepPage } from '@/lib/viewerOrientation'
 
 const GLYPHS = { image: Image01Icon, video: Video01Icon, pdf: Pdf01Icon, file: File01Icon } as const
@@ -50,11 +52,19 @@ const STRIP_GAP = spacing.sm
 /**
  * Full-screen viewer for a DM's files. Swiping pages through `files` (the library's
  * current filter, or one message's pictures); the strip at the bottom jumps to one. Pictures
- * show in place, markdown and text are read into the page, anything else is a card
- * with Open and Download. The empty band under the strip is kept free for a message box.
- * Pictures pinch and double-tap to zoom, and the viewer turns with the phone while open.
+ * show in place, markdown and text are read into the page, a delivered HTML page is drawn
+ * live, anything else is a card with Open and Download. The empty band under the strip is
+ * kept free for a message box. Pictures and pages pinch to zoom, and the viewer turns with
+ * the phone while open. `viewports` names the mockups among the pages by file id, which a
+ * `DmFile` does not carry.
  */
-export function FileViewer(props: { files: readonly DmFile[]; initialId: string; agents: readonly AgentConfig[]; onClose: () => void }) {
+export function FileViewer(props: {
+  files: readonly DmFile[]
+  initialId: string
+  agents: readonly AgentConfig[]
+  viewports?: Readonly<Record<string, DeliveredViewport>>
+  onClose: () => void
+}) {
   return (
     <ViewerModal onClose={props.onClose}>
       <FilePager {...props} />
@@ -62,7 +72,13 @@ export function FileViewer(props: { files: readonly DmFile[]; initialId: string;
   )
 }
 
-function FilePager({ files, initialId, agents, onClose }: { files: readonly DmFile[]; initialId: string; agents: readonly AgentConfig[]; onClose: () => void }) {
+function FilePager({ files, initialId, agents, viewports, onClose }: {
+  files: readonly DmFile[]
+  initialId: string
+  agents: readonly AgentConfig[]
+  viewports?: Readonly<Record<string, DeliveredViewport>> | undefined
+  onClose: () => void
+}) {
   const { width, height } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const start = Math.max(0, files.findIndex((file) => file.id === initialId))
@@ -114,7 +130,7 @@ function FilePager({ files, initialId, agents, onClose }: { files: readonly DmFi
         pagingEnabled
         ref={pager}
         renderItem={({ item, index }) => (
-          <Page active={index === current} agents={agents} file={item} height={height} onZoomedChange={reportZoom} width={width} />
+          <Page active={index === current} agents={agents} file={item} height={height} onZoomedChange={reportZoom} viewport={viewports?.[item.id]} width={width} />
         )}
         scrollEnabled={!zoomed}
         showsHorizontalScrollIndicator={false}
@@ -182,18 +198,20 @@ function StripThumb({ file, selected, onPress }: { file: DmFile; selected: boole
   )
 }
 
-function Page({ file, active, width, height, agents, onZoomedChange }: {
+function Page({ file, active, width, height, agents, viewport, onZoomedChange }: {
   file: DmFile
   active: boolean
   width: number
   height: number
   agents: readonly AgentConfig[]
+  viewport: DeliveredViewport | undefined
   onZoomedChange: (page: string, zoomed: boolean) => void
 }) {
   const uri = file.src === undefined ? undefined : serverMediaUri(file.src)
   const reads = dmFileReadsAs(file)
   let body = <FileCard file={file} uri={uri} {...(uri === undefined ? { note: FILE_GONE } : {})} />
   if (uri !== undefined && file.kind === 'image') body = <PictureBody active={active} file={file} height={height} onZoomedChange={onZoomedChange} uri={uri} width={width} />
+  else if (uri !== undefined && file.page === true) body = <PageBody file={file} onZoomedChange={onZoomedChange} uri={uri} viewport={viewport} />
   else if (uri !== undefined && reads !== null) body = <TextBody agents={agents} file={file} reads={reads} uri={uri} />
   return <View style={[styles.page, { width }]}>{body}</View>
 }
@@ -253,6 +271,77 @@ function TextBody({ file, uri, reads, agents }: { file: DmFile; uri: string; rea
           <Text selectable style={styles.mono}>{text}</Text>
         )}
       </ScrollView>
+    </Animated.View>
+  )
+}
+
+/** How recent a touch on the page must be for a link it reports to open. */
+const LINK_TOUCH_MS = 1000
+
+/**
+ * A delivered HTML page drawn live between the floating header and the footer. It
+ * scrolls inside its own frame, so the view is padded clear of both rather than the
+ * content. A mockup lays out at its screen width scaled to the screen; a visual answer
+ * at the screen width less a gutter (it carries no padding of its own), on the viewer's
+ * own background. A link the page reports opens the
+ * way a chat link does, only right after a touch on the page and at most one per
+ * `PAGE_LINK_GAP_MS`, so the page alone cannot open anything. When the page cannot be
+ * shown it falls back to the file's card.
+ */
+function PageBody({ file, uri, viewport, onZoomedChange }: {
+  file: DmFile
+  uri: string
+  viewport: DeliveredViewport | undefined
+  onZoomedChange: (page: string, zoomed: boolean) => void
+}) {
+  const still = useReducedMotion()
+  const theme = useScheme()
+  const insets = useSafeAreaInsets()
+  const [area, setArea] = useState<{ width: number; height: number } | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const lastTouch = useRef(-Infinity)
+  const lastOpen = useRef(-Infinity)
+
+  if (failed) return <FileCard file={file} uri={uri} note="The page could not be shown here." />
+
+  const measure = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout
+    setArea((current) => (current?.width === width && current.height === height ? current : { width, height }))
+  }
+  // Touches still reach the page; this only notes when one landed on it.
+  const touched = () => { lastTouch.current = Date.now() }
+  const openLink = (url: string) => {
+    const now = Date.now()
+    if (now - lastTouch.current > LINK_TOUCH_MS || now - lastOpen.current < PAGE_LINK_GAP_MS) return
+    lastOpen.current = now
+    void Linking.openURL(url)
+  }
+
+  const gutter = viewport === undefined ? spacing.lg : 0
+  const layoutWidth = deliveredPageWidth(viewport) ?? area?.width ?? 0
+  const scale = area === null || layoutWidth === 0 ? 1 : Math.min(1, area.width / layoutWidth)
+  return (
+    <Animated.View
+      entering={still ? undefined : FadeIn.duration(120)}
+      style={[styles.textFrame, { paddingTop: insets.top + 76, paddingBottom: insets.bottom + 200, paddingLeft: insets.left + gutter, paddingRight: insets.right + gutter }]}
+    >
+      <View onLayout={measure} onTouchEnd={touched} onTouchStart={touched} style={styles.pageArea}>
+        {area === null || area.width === 0 || area.height === 0 ? null : (
+          <PageWebView
+            interactive
+            layoutHeight={area.height / scale}
+            layoutWidth={layoutWidth}
+            onFail={() => setFailed(true)}
+            onLink={openLink}
+            onLoad={() => setLoaded(true)}
+            onZoomed={(zoomed) => onZoomedChange(file.id, zoomed)}
+            scale={scale}
+            url={deliveredPageUrl(uri, theme, { embed: true })}
+          />
+        )}
+        {loaded ? null : <ActivityIndicator color={colors.muted} style={styles.pageLoading} />}
+      </View>
     </Animated.View>
   )
 }
@@ -338,6 +427,8 @@ const styles = StyleSheet.create({
   reserved: { height: 56 },
   status: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, paddingHorizontal: spacing.xl, textAlign: 'center' },
   textFrame: { alignSelf: 'stretch', flex: 1 },
+  pageArea: { alignItems: 'center', flex: 1 },
+  pageLoading: { ...StyleSheet.absoluteFill },
   mono: { color: colors.text, fontFamily: fonts.mono, fontSize: 13, lineHeight: 19 },
   card: { alignItems: 'center', gap: spacing.sm, maxWidth: 320, paddingHorizontal: spacing.xl },
   cardGlyph: { alignItems: 'center', backgroundColor: colors.surface2, borderRadius: radius.lg, ...squircle, height: 72, justifyContent: 'center', marginBottom: spacing.sm, width: 72 },

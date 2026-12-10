@@ -59,6 +59,9 @@ function drawn(head: Head, at: Figure, [px, py]: Pair): Pair {
   return [50 + (x - 50) * at.fit, 50 + (y - 50) * at.fit]
 }
 
+// The sweeps over every silhouette take seconds, and several times that on a busy machine.
+const SWEEP_TIMEOUT_MS = 30_000
+
 describe('the working loop', () => {
   it('has eight moves that each start and end in the working pose', () => {
     expect(MOVE_IDS).toEqual(['lean', 'rock', 'turn', 'top', 'shrink', 'away', 'think', 'down'])
@@ -196,7 +199,7 @@ describe('the working loop', () => {
         }
       }
     }
-  })
+  }, SWEEP_TIMEOUT_MS)
 
   // A level pair on the middle of its head carries each eye a little nearer the edge than a
   // seeded one did, so a clover draws the moves in by one step. A triangle's eyes sit where it
@@ -235,7 +238,7 @@ describe('the working loop', () => {
         expect(least, `${id} on ${shape}`).toBeGreaterThanOrEqual(2)
       }
     }
-  })
+  }, SWEEP_TIMEOUT_MS)
 
   it('turns the outline into a circle of the same area, and back into itself', () => {
     for (const { shape, head } of heads) {

@@ -15,6 +15,9 @@ function frame(name: string, shape: string) {
 const ids = Object.keys(GESTURES) as GestureId[]
 const names = Array.from({ length: 24 }, (_, index) => `persona ${index}`)
 
+// The sweeps over every silhouette take seconds, and several times that on a busy machine.
+const SWEEP_TIMEOUT_MS = 30_000
+
 describe('a body gesture', () => {
   it('keeps every silhouette inside its slot, at or near full size', () => {
     for (const { id: shape } of BLOB_SHAPES) {
@@ -31,7 +34,7 @@ describe('a body gesture', () => {
         }
       }
     }
-  })
+  }, SWEEP_TIMEOUT_MS)
 
   it('would clip a tight body that did not draw in', () => {
     const tight = BLOB_SHAPES.flatMap(({ id: shape }) => names.map((name) => frame(name, shape))).filter((face) => fit(face, GESTURES.bounce).drawIn < 1)

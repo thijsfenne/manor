@@ -4,35 +4,48 @@ import SquareArrowUpRightIcon from '@hugeicons/core-free-icons/SquareArrowUpRigh
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import type { AgentConfig, DeliveredFile } from '@manor/contracts'
 import { describeBytes } from '@manor/client-runtime/attachments'
+import { isDeliveredPage } from '@manor/client-runtime/delivered-page'
 import { deliveredViewerFile, dmFileReadsAs } from '@manor/client-runtime/dm-files'
 import * as WebBrowser from 'expo-web-browser'
 import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
+import { DeliveredPage } from '@/components/DeliveredPage'
 import { FileViewer } from '@/components/FileViewer'
 import { Text } from '@/components/Text'
+import { serverMediaUri } from '@/lib/connection'
 import { FILE_GONE, FILE_UNREACHABLE, fileFailure, saveToShareSheet } from '@/lib/fileSave'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /**
- * Files a persona handed over, under the answer of the turn that made them. Open
- * reads Markdown and text in the file viewer, stepping through the turn's other such
- * files; anything else opens in the in-app browser, which previews PDFs, Office files
- * and images. Save downloads a copy and hands it to the share sheet, where “Save to
- * Files” lives.
+ * Files a persona handed over, under the answer of the turn that made them. An HTML
+ * page is drawn into the thread itself, with its row under it. Open reads Markdown and
+ * text in the file viewer and shows a page there live, stepping through the turn's other
+ * such files; anything else opens in the in-app browser, which previews PDFs, Office
+ * files and images. Save downloads a copy and hands it to the share sheet, where “Save
+ * to Files” lives.
  */
 export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFile[]; agents: readonly AgentConfig[] }) {
   const [viewingId, setViewingId] = useState<string | null>(null)
   if (files.length === 0) return null
   // The browser already previews PDFs and video; the viewer would only show them as a card.
-  const readable = files.filter((file) => file.src !== undefined && dmFileReadsAs(file) !== null)
+  const viewable = files.filter((file) => isDeliveredPage(file) || (file.src !== undefined && dmFileReadsAs(file) !== null))
+  const viewports = Object.fromEntries(files.flatMap((file) => (file.viewport === undefined ? [] : [[file.id, file.viewport] as const])))
   return (
     <View style={styles.stack}>
-      {files.map((file) => (
-        <DeliveredFileRow file={file} key={file.id} onRead={readable.includes(file) ? () => setViewingId(file.id) : undefined} />
-      ))}
+      {files.map((file) => {
+        const onRead = viewable.includes(file) ? () => setViewingId(file.id) : undefined
+        const row = <DeliveredFileRow file={file} key={file.id} onRead={onRead} />
+        if (!isDeliveredPage(file)) return row
+        return (
+          <View key={file.id} style={styles.page}>
+            <DeliveredPage file={file} onOpen={() => setViewingId(file.id)} />
+            {row}
+          </View>
+        )
+      })}
       {viewingId === null ? null : (
-        <FileViewer agents={agents} files={readable.map(deliveredViewerFile)} initialId={viewingId} onClose={() => setViewingId(null)} />
+        <FileViewer agents={agents} files={viewable.map(deliveredViewerFile)} initialId={viewingId} onClose={() => setViewingId(null)} viewports={viewports} />
       )}
     </View>
   )
@@ -41,7 +54,8 @@ export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFil
 function DeliveredFileRow({ file, onRead }: { file: DeliveredFile; onRead: (() => void) | undefined }) {
   const [busy, setBusy] = useState<'open' | 'save' | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const src = file.src
+  // A Manor path, which loads only once the Mac it names is in front of it.
+  const src = file.src === undefined ? undefined : serverMediaUri(file.src)
 
   const run = async (action: 'open' | 'save') => {
     if (src === undefined || busy !== null) return
@@ -99,6 +113,7 @@ function Action({ label, icon, busy, disabled, onPress }: { label: string; icon:
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
+  page: { gap: spacing.sm },
   row: { gap: spacing.xs },
   card: {
     alignItems: 'center',

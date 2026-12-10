@@ -277,6 +277,7 @@ describe('chat media', () => {
       MutationObserver: Observer,
       document: { documentElement: {}, addEventListener() {} },
       addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+      matchMedia: () => ({ matches: false }),
     }
     page.window = page
     runInNewContext(script, page)
@@ -294,6 +295,27 @@ describe('chat media', () => {
     expect(click('other.html')).toBe(true)
     expect(click('javascript:void(0)')).toBe(false)
     expect(posted).toEqual([{ type: 'manor:open', url: 'https://example.com/a%20b' }, { type: 'manor:open', url: 'mailto:sam@example.com' }])
+  })
+
+  it('listens for the mouse on a touch screen only, so a tap there reaches hover handlers', () => {
+    const script = /<script>(.*)<\/script>/s.exec(injectManorPrelude('<p>x</p>', 'dark'))![1]!
+    const Observer = class { observe() {} }
+    const heardOnDocument = (touch: boolean) => {
+      const heard: string[] = []
+      const page: Record<string, unknown> = {
+        top: { postMessage() {} },
+        ResizeObserver: Observer,
+        MutationObserver: Observer,
+        document: { documentElement: {}, addEventListener: (type: string) => heard.push(type) },
+        addEventListener() {},
+        matchMedia: (query: string) => ({ matches: touch && query === '(hover:none)' }),
+      }
+      page.window = page
+      runInNewContext(script, page)
+      return heard
+    }
+    expect(heardOnDocument(true)).toContain('mousemove')
+    expect(heardOnDocument(false)).not.toContain('mousemove')
   })
 
   it('reads the pixel size of PNG, JPEG and WebP headers', () => {
