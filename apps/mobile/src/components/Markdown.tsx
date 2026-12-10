@@ -406,27 +406,29 @@ function Block({
             // the bullet's place and the link stays a plain link, as on the Mac.
             const source = !cites || block.ordered || item.done !== undefined ? undefined : sourceItemHref(item.text)
             return (
-              <View key={index} style={[styles.item, { paddingLeft: item.depth * 18 }]}>
-                {source !== undefined ? (
-                  <View style={styles.sourceMark}>
-                    <Favicon href={source} key={source} size={16} />
-                  </View>
-                ) : item.done === undefined ? (
-                  <Text style={[styles.marker, size, ink]}>{block.ordered ? `${block.start + index}.` : '•'}</Text>
-                ) : (
-                  // A box where the bullet would be, never both, and it is drawn rather
-                  // than pressed: ticking one is a write, and the phone reads the note.
-                  <View style={styles.box}>
-                    <HugeiconsIcon
-                      color={item.done ? colors.ok : colors.dim}
-                      icon={item.done ? CheckmarkSquare02Icon : SquareIcon}
-                      size={16}
-                      strokeWidth={1.8}
-                    />
-                  </View>
-                )}
+              <View key={index} style={{ paddingLeft: item.depth * MARK_WIDTH + MARK_ROOM }}>
+                <View style={[styles.mark, { left: item.depth * MARK_WIDTH }]}>
+                  {source !== undefined ? (
+                    <View style={styles.sourceMark}>
+                      <Favicon href={source} key={source} size={16} />
+                    </View>
+                  ) : item.done === undefined ? (
+                    <Text style={[styles.marker, size, ink]}>{block.ordered ? `${block.start + index}.` : '•'}</Text>
+                  ) : (
+                    // A box where the bullet would be, never both, and it is drawn rather
+                    // than pressed: ticking one is a write, and the phone reads the note.
+                    <View style={styles.box}>
+                      <HugeiconsIcon
+                        color={item.done ? colors.ok : colors.dim}
+                        icon={item.done ? CheckmarkSquare02Icon : SquareIcon}
+                        size={16}
+                        strokeWidth={1.8}
+                      />
+                    </View>
+                  )}
+                </View>
                 <PlainLinks.Provider value={source !== undefined}>
-                  <Text {...press} style={[styles.paragraph, size, styles.itemText, ink]}><Inline agents={agents} links={links} text={item.text} /></Text>
+                  <Text {...press} style={[styles.paragraph, size, ink]}><Inline agents={agents} links={links} text={item.text} /></Text>
                 </PlainLinks.Provider>
               </View>
             )
@@ -1089,6 +1091,11 @@ const PILL_TEXT = StyleSheet.create({
 
 type ReadingSize = 'small' | 'bubble'
 
+/** A list mark's column, which is also one step of nesting. */
+const MARK_WIDTH = 18
+/** The indent a list item's text starts at: the mark's column and the gap after it. */
+const MARK_ROOM = MARK_WIDTH + spacing.sm
+
 /** The other reading sizes, each with its headings the same steps above its body. */
 const READING = {
   small: StyleSheet.create({
@@ -1150,10 +1157,15 @@ const styles = StyleSheet.create({
   codeInner: { padding: spacing.md },
   code: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: colors.text },
   list: { gap: 4 },
-  item: { flexDirection: 'row', gap: spacing.sm },
-  marker: { width: 18, color: colors.muted, fontFamily: fonts.sans, fontSize: 17, lineHeight: 25, textAlign: 'right' },
-  box: { width: 18, alignItems: 'flex-end', paddingTop: 4 },
-  sourceMark: { width: 18, alignItems: 'flex-end', paddingTop: 5 },
+  // The mark hangs in the item's indent instead of standing beside the text in a row. In a
+  // bubble that sizes to its words, a row measured the text at the whole width and only then
+  // shrank it by the mark's room, so the bubble kept the taller first measure (blank lines at
+  // its foot) while the text was drawn wider than the bubble. With the text the item's only
+  // child, its width is the bubble's less the indent from the first measure on.
+  mark: { position: 'absolute', top: 0 },
+  marker: { width: MARK_WIDTH, color: colors.muted, fontFamily: fonts.sans, fontSize: 17, lineHeight: 25, textAlign: 'right' },
+  box: { width: MARK_WIDTH, alignItems: 'flex-end', paddingTop: 4 },
+  sourceMark: { width: MARK_WIDTH, alignItems: 'flex-end', paddingTop: 5 },
   favicon: { borderRadius: radius.xs },
   // An inline view rests its bottom on the baseline; the nudge centres it on the type.
   // Shorter than the paragraph's fixed line height, so a pill never pushes lines apart.
@@ -1163,9 +1175,6 @@ const styles = StyleSheet.create({
   },
   sourcePillPressed: { opacity: 0.6 },
   sourcePillText: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 14, lineHeight: 17 },
-  // Shrink, never `flex: 1`: a sent bubble sizes to its content, and a zero flex basis
-  // left the item out of that size, so the bubble ended before its list did.
-  itemText: { flexShrink: 1 },
   tableScroll: { flexGrow: 0 },
   tableMask: { flex: 1, flexDirection: 'row' },
   tableMaskBody: { flex: 1, backgroundColor: scrims.dark.mask },
