@@ -19,14 +19,16 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /**
  * Files a persona handed over, under the answer of the turn that made them. An HTML
- * page is drawn into the thread itself, with its row under it. Open reads Markdown and
- * text in the file viewer and shows a page there live, stepping through the turn's other
- * such files; anything else opens in the in-app browser, which previews PDFs, Office
- * files and images. Save downloads a copy and hands it to the share sheet, where “Save
- * to Files” lives.
+ * page is drawn into the thread itself, as on the Mac without a row: a tap opens it in
+ * the file viewer, which holds Download. A page that cannot be drawn gets its row back.
+ * Every other file is a row. Open reads Markdown and text in the file viewer, stepping
+ * through the turn's other such files and pages; anything else opens in the in-app
+ * browser, which previews PDFs, Office files and images. Save downloads a copy and hands
+ * it to the share sheet, where “Save to Files” lives.
  */
 export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFile[]; agents: readonly AgentConfig[] }) {
   const [viewingId, setViewingId] = useState<string | null>(null)
+  const [undrawn, setUndrawn] = useState<readonly string[]>([])
   if (files.length === 0) return null
   // The browser already previews PDFs and video; the viewer would only show them as a card.
   const viewable = files.filter((file) => isDeliveredPage(file) || (file.src !== undefined && dmFileReadsAs(file) !== null))
@@ -35,13 +37,14 @@ export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFil
     <View style={styles.stack}>
       {files.map((file) => {
         const onRead = viewable.includes(file) ? () => setViewingId(file.id) : undefined
-        const row = <DeliveredFileRow file={file} key={file.id} onRead={onRead} />
-        if (!isDeliveredPage(file)) return row
+        if (!isDeliveredPage(file) || undrawn.includes(file.id)) return <DeliveredFileRow file={file} key={file.id} onRead={onRead} />
         return (
-          <View key={file.id} style={styles.page}>
-            <DeliveredPage file={file} onOpen={() => setViewingId(file.id)} />
-            {row}
-          </View>
+          <DeliveredPage
+            file={file}
+            key={file.id}
+            onFail={() => setUndrawn((ids) => (ids.includes(file.id) ? ids : [...ids, file.id]))}
+            onOpen={() => setViewingId(file.id)}
+          />
         )
       })}
       {viewingId === null ? null : (
@@ -113,7 +116,6 @@ function Action({ label, icon, busy, disabled, onPress }: { label: string; icon:
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
-  page: { gap: spacing.sm },
   row: { gap: spacing.xs },
   card: {
     alignItems: 'center',

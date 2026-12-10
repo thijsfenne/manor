@@ -1,11 +1,11 @@
 # Delivered pages
 
-A persona can deliver an HTML file (a `file_delivery` event whose file has mime `text/html`). The chat draws it inline in a WebView from the server's sandboxed page, `<src>?view=1&theme=light|dark&embed=1`, under the turn's reply. The page's row below it keeps `Open` and `Save`, and a full-screen viewer shows the page on its own.
+A persona can deliver an HTML file (a `file_delivery` event whose file has mime `text/html`). The chat draws it inline in a WebView from the server's sandboxed page, `<src>?view=1&theme=light|dark&embed=1`, under the turn's reply. A drawn page has no file row, as on the Mac, and a full-screen viewer shows the page on its own.
 
 ## Sub-features
 
 - `page-inline` is the inline preview, a button labelled `Preview of <file name>` (for example `Preview of week-overview.html`).
-- `page-row` is the file's row under the preview, with `Open` and `Save`.
+- `page-row` is the file's row with `Open` and `Save`. A drawn page has none, as on the Mac; the row stands in only for a page that cannot be drawn.
 - `page-viewer` is the full-screen viewer, with `Close` and `Download`.
 - `page-script` is the page's own script running in the sandbox, and hover by tap: the bars in `week-overview.html` listen for `mouseenter` and `mouseleave` only, and in the viewer the line `tip` reads `Hover a bar` until a bar is tapped, then the day, for example `4 Dec: 13.5 h sleep, 720 ml`. A tap on another bar moves it and a tap beside the chart clears it. The inline preview takes no touches of its own, so there every tap opens the viewer. The button in `signup-mockup.html` switches its state line from `Not signed up yet` to `Account created` and back.
 - `page-theme` is the page following the phone's appearance through the injected `--manor-*` variables.
@@ -46,7 +46,7 @@ The fixture answers `?view=1` with the server's own wrapper (`htmlViewPage` from
 - **Inline in the DM.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`. The chart stands under `Here is the week at a glance.`; `snapshot | grep "Preview of week-overview.html"` finds the preview.
 - **Inline in the thread.** From the Sessions tab, `tap --name "Open project thread Notities.*"` (the label ends in `, needs you`). The chart stands under `Here is the week as a chart.`, above the running turn `Werk de notities bij.`.
 - **The six pages.** `tap --name "Open menu"`, `tap --name "Sessions"`, `tap --name "Open Delivered pages"`. The newest turn is at the foot; the older ones are above.
-- **Viewer.** `Open` on the row (or the button `Preview of week-overview.html`) leads to the viewer; `tap --name "Close"` goes back.
+- **Viewer.** The button `Preview of week-overview.html` leads to the viewer, whose header holds `Download`; `tap --name "Close"` goes back.
 - **Tap a bar.** In the viewer the page's own elements are in the native tree, each bar under its label: `tap --name "4 Dec: 13.5 h sleep, 720 ml"`, then `snapshot | grep -n "Dec:"` shows the `tip` line reading that day above the bars. `tap --name "Average sleep"` clears it back to `Hover a bar`.
 - **Link.** `tap --name "Source"` in the viewer opens `example.com` in Safari. `xcrun simctl launch <udid> <bundle id>` brings the app back without a restart; `xcrun simctl terminate <udid> com.apple.mobilesafari` stops Safari before a memory measurement.
 - **Scroll in the viewer.** Open `Preview of long-report.html` and swipe (`swipe: { start: "50%,60%", end: "50%,25%", duration: 500 }`); the frames in `snapshot` move up.

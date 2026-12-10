@@ -37,14 +37,13 @@ let lastColumn = 0
  * a wider layout keeps that width and is scaled down, never scrolled sideways. A mockup
  * (`viewport` desktop or phone) lays out at that screen width, scaled to the column, as a
  * framed screen. The preview takes no touches of its own: a tap opens the full-screen
- * viewer. When the page cannot be shown it draws nothing and the file row below remains.
+ * viewer, which holds Download. `onFail` tells the caller the page cannot be shown.
  */
-export function DeliveredPage({ file, onOpen }: { file: DeliveredFile; onOpen: () => void }) {
+export function DeliveredPage({ file, onOpen, onFail }: { file: DeliveredFile; onOpen: () => void; onFail: () => void }) {
   const theme = useScheme()
   const [column, setColumn] = useState(lastColumn)
-  const [failed, setFailed] = useState(false)
   const uri = file.src === undefined ? undefined : serverMediaUri(file.src)
-  if (failed || uri === undefined) return null
+  if (uri === undefined) return null
 
   const measure = (event: LayoutChangeEvent) => {
     const width = event.nativeEvent.layout.width
@@ -61,7 +60,7 @@ export function DeliveredPage({ file, onOpen }: { file: DeliveredFile; onOpen: (
           column={column}
           file={file}
           key={pageSizeKey(file.id, column, theme)}
-          onFail={() => setFailed(true)}
+          onFail={onFail}
           onOpen={onOpen}
           theme={theme}
           uri={uri}
