@@ -16,6 +16,7 @@ import {
   type FileAttachment,
   type ImageAttachment,
   type InlineQuote,
+  type SessionMention,
   type MessageReply,
   type McpServerDraft,
   type PageContextAttachment,
@@ -237,6 +238,7 @@ export interface Manor {
     pageContexts?: PageContextAttachment[],
     replyTo?: MessageReply,
     quotes?: InlineQuote[],
+    sessions?: SessionMention[],
   ) => boolean
   /**
    * Sends into the side panel's thread, which is deliberately not the chat on the
@@ -1106,6 +1108,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       pageContexts: PageContextAttachment[] = [],
       replyTo?: MessageReply,
       quotes?: InlineQuote[],
+      sessions?: SessionMention[],
     ) => {
       const { images, files, documents } = attachments
       const sent = send({
@@ -1118,6 +1121,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         pageContexts,
         ...(replyTo === undefined ? {} : { replyTo }),
         ...(quotes?.length ? { quotes } : {}),
+        ...(sessions?.length ? { sessions } : {}),
       })
       // Only a send that actually left gets a bubble. The composer clears itself on
       // a true return, so a bubble for a dropped send would be the only copy of a
@@ -1129,6 +1133,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         pageContexts,
         ...(replyTo === undefined ? {} : { replyTo }),
         ...(quotes?.length ? { quotes } : {}),
+        ...(sessions?.length ? { sessions } : {}),
       }))
       return sent
     },

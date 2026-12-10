@@ -4,6 +4,7 @@ import type {
   ImageAttachment,
   MessageReply,
   InlineQuote,
+  SessionMention,
   PageContextAttachment,
   WorkHandoff,
 } from '@manor/contracts'
@@ -349,7 +350,7 @@ export function sendingUserMessage(
   state: WorkspaceState,
   chatId: string,
   text: string,
-  attachments: { images?: ImageAttachment[]; files?: FileAttachment[]; documents?: DocumentUpload[]; pageContexts?: PageContextAttachment[]; replyTo?: MessageReply; quotes?: InlineQuote[] } = {},
+  attachments: { images?: ImageAttachment[]; files?: FileAttachment[]; documents?: DocumentUpload[]; pageContexts?: PageContextAttachment[]; replyTo?: MessageReply; quotes?: InlineQuote[]; sessions?: SessionMention[] } = {},
 ): WorkspaceState {
   const thread = state.threads[chatId]
   if (thread === undefined) return state
@@ -366,6 +367,7 @@ export function sendingUserMessage(
     pageContexts: attachments.pageContexts ?? [],
     ...(attachments.replyTo === undefined ? {} : { replyTo: attachments.replyTo }),
     ...(attachments.quotes?.length ? { quotes: attachments.quotes } : {}),
+    ...(attachments.sessions?.length ? { sessions: attachments.sessions } : {}),
   }
   return {
     ...state,

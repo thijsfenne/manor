@@ -1396,7 +1396,7 @@ function runtimeOf(chatId, agentId) {
   return { driver: pin.driver ?? own.driver, model: pin.model ?? own.model }
 }
 
-function reply(chatId, agentId, text, images = [], quotes = []) {
+function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
   const id = `reply-${++replies}`
   const turnId = `turn-${id}`
   const messageId = `${id}-m`
@@ -1415,7 +1415,7 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
     broadcast({ type: 'event', chatId, event: message })
   }
   at(40, () => {
-    message = { id: `${id}-u`, ts: Date.now(), type: 'user_message', text, mentions: [], dispatchState: 'pending', ...(images.length > 0 ? { images } : {}), ...(quotes.length > 0 ? { quotes } : {}) }
+    message = { id: `${id}-u`, ts: Date.now(), type: 'user_message', text, mentions: [], dispatchState: 'pending', ...(images.length > 0 ? { images } : {}), ...(quotes.length > 0 ? { quotes } : {}), ...(sessions.length > 0 ? { sessions } : {}) }
     record(message)
   })
   at(100, () => dispatch('started'))
@@ -1437,11 +1437,25 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
     if (chatId.startsWith('chat-dm-')) record({ id: `${id}-open`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId: `${id}-open-m`, text: 'Ik vergelijk de twee vluchten voor je.' })
     broadcast({ type: 'turn_status', chatId, turnId, agentId, status: { text: 'Comparing flight options', at: Date.now() } })
   })
-  at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
-  at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-read`, outcome: 'success' }))
+  // A thread message that names a Session by `@` and says `mock read` or `mock send to` gets the
+  // turn a real thread runs for it: `read_session`, or `send_to_session` and its `Sent to` note.
+  const named = chatId.startsWith('chat-thread-') ? sessions[0] : undefined
+  const sessionTool = named === undefined ? undefined : /\bmock read\b/i.test(text) ? 'read' : /\bmock send to\b/i.test(text) ? 'send' : undefined
+  const replyText = sessionTool === 'read' ? `Session "${named.title}" is settled and its result is confirmed. No open questions.`
+    : sessionTool === 'send' ? `Sent to “${named.title}”.` : REPLY_TEXT
+  if (sessionTool === undefined) {
+    at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
+    at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-read`, outcome: 'success' }))
+  } else {
+    const tool = sessionTool === 'read' ? 'mcp__manor__read_session' : 'mcp__manor__send_to_session'
+    at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-session`, tool, subject: named.chatId, detail: named.chatId }))
+    at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-session`, outcome: 'success' }))
+    if (sessionTool === 'send') at(1_000, () => record({ id: `${id}-forward`, ts: Date.now(), type: 'system_note', kind: 'info', hintFor: message.id,
+      text: `Sent to ${named.title}.`, sessionForward: { sessionChatId: named.chatId, title: named.title, turnId, agentId } }))
+  }
   // The thread and the Single Session both edit a file, so a changed-files pill would show
   // in either: the Session keeps it, the project thread never states one.
-  if (chatId === 'chat-thread-stilte' || chatId === 'chat-single-notes') {
+  if ((chatId === 'chat-thread-stilte' && sessionTool === undefined) || chatId === 'chat-single-notes') {
     at(1_000, () => record({ id: `${id}-edit`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-edit`, tool: 'Edit', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md',
       edits: [{ path: '/tmp/manor-mobile-verify/Stilte/CHANGELOG.md', before: '# Changelog\n', after: '# Changelog\n\n- Tijdzones toegevoegd\n- Datumlabels rond middernacht\n' }] }))
     at(1_300, () => record({ id: `${id}-edit-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-edit`, outcome: 'success' }))
@@ -1457,14 +1471,14 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
     context(11_000, { contextTokens: 52_000, compacting: false, compacted: true })
   }
   // Deltas append, so the reply streams in six chunks.
-  const words = REPLY_TEXT.split(' ')
+  const words = replyText.split(' ')
   const cut = (step) => Math.ceil((words.length * step) / 6)
   for (let step = 1; step <= 6; step += 1) {
     const chunk = `${step === 1 ? '' : ' '}${words.slice(cut(step - 1), cut(step)).join(' ')}`
     at(12_000 + step * 300, () => broadcast({ type: 'delta', chatId, turnId, agentId, messageId, text: chunk }))
   }
   at(14_500, () => {
-    record({ id: `${id}-a`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId, text: REPLY_TEXT })
+    record({ id: `${id}-a`, ts: Date.now(), type: 'agent_message', turnId, agentId, messageId, text: replyText })
     record({ id: `${id}-r`, ts: Date.now(), type: 'turn_result', turnId, agentId, driver: runtime.driver, reportedModel: runtime.model, ...(live ? { contextTokens: 52_000, contextWindow: 400_000 } : {}) })
     broadcast({ type: 'turn_state', chatId, turnId, agentId, state: 'done' })
     dispatch('completed')
@@ -1477,7 +1491,7 @@ function reply(chatId, agentId, text, images = [], quotes = []) {
   }
   // A reply in the Stilte thread proposes a Session, the way a real thread does, so a card
   // arrives while the user sits at the bottom. `kill -HUP` moves it on (see below).
-  if (chatId === 'chat-thread-stilte') at(15_000, () => proposeLive(id, record))
+  if (chatId === 'chat-thread-stilte' && sessionTool === undefined) at(15_000, () => proposeLive(id, record))
 }
 
 /**
@@ -2653,7 +2667,7 @@ server.on('connection', (socket, request) => {
     }
     const command = message.type === 'send_message' ? chatCommandOf(message) : undefined
     if (command !== undefined) runCommand(message.chatId, command)
-    else if (message.type === 'send_message' && REPLIES[message.chatId] !== undefined) reply(message.chatId, REPLIES[message.chatId], message.text, message.images, message.quotes)
+    else if (message.type === 'send_message' && REPLIES[message.chatId] !== undefined) reply(message.chatId, REPLIES[message.chatId], message.text, message.images, message.quotes, message.sessions)
     if (message.requestId) {
       send(socket, { type: 'ack', requestId: message.requestId })
     }

@@ -16,7 +16,7 @@ const render = (text: string) =>
   renderToStaticMarkup(<AgentBubble color="#3b82f6" text={text} agents={ROSTER} />)
 
 /** The chip's own padding, which nothing else in a bubble wears (its avatar included). */
-const chips = (html: string) => html.match(/pr-\[7px\] pl-\[4px\]/g)?.length ?? 0
+const chips = (html: string) => html.match(/data-agent-chip/g)?.length ?? 0
 
 describe('mentions inside an agent reply', () => {
   it('draws a chip when one persona hands work to another', () => {
@@ -53,7 +53,8 @@ describe('skills inside a sent message', () => {
     const html = renderToStaticMarkup(<UserBubble text="$job-application" agents={ROSTER} skills={SKILLS} />)
 
     expect(html).toContain('var(--color-skill)')
-    expect(html).toContain('var(--color-skill)_20%')
+    // Icon and name in that colour, no fill behind them.
+    expect(html).not.toContain('var(--color-skill)_20%')
     expect(html).toContain('job-application')
   })
 })

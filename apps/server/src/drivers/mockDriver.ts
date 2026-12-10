@@ -336,6 +336,14 @@ function stallReply(input: TurnInput): string[] {
   return /\bmock stall\b/i.test(line) ? ['\n\nIk ga nu de tests draaien.'] : []
 }
 
+/** A reference that starts with `[Session #n]`, as the id the user's latest message holds for it; anything else as written. */
+function mentionedSession(input: TurnInput, reference: string): string {
+  const number = /^\[Session #(\d+)\]/.exec(reference)?.[1]
+  if (number === undefined) return reference
+  const message = [...input.catchUp].reverse().find((event) => event.type === 'user_message')
+  return (message?.type === 'user_message' ? message.sessions?.[Number(number) - 1]?.chatId : undefined) ?? reference
+}
+
 function lastUserLine(input: TurnInput): string {
   for (let index = input.catchUp.length - 1; index >= 0; index -= 1) {
     const event = input.catchUp[index]
@@ -1033,6 +1041,8 @@ function ruleScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | 
  * "mock send to <Session title or id>: <message>" in a thread turn the user started sends
  * the message on to that Session through the real `send_to_session`; a trailing
  * "[images: 1,2]" or "[files: ]" picks which attachments go along.
+ * "mock read <Session title or id>" reads it through the real `read_session`. In both, a
+ * `[Session #n]` the user picked stands for that Session's id.
  */
 function projectScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
   const text = lastUserLine(input)
@@ -1120,6 +1130,18 @@ function projectScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep
       },
     }
   }
+  const reader = manorEndpoint(input, 'read_session', '--project-url')
+  const read = /\bmock read ([^\n]+)/i.exec(text)
+  if (read !== null && reader !== undefined) {
+    return {
+      tool: 'mcp__manor__read_session',
+      run: async (signal) => {
+        const payload = await postManor(request, reader, { action: 'read', session: mentionedSession(input, read[1]!.trim()) }, signal)
+        // The reading's first line names the Session and its state.
+        return typeof payload.note === 'string' ? payload.note.split('\n')[0]! : 'Read.'
+      },
+    }
+  }
   const forward = /\bmock send to ([^:\n]+):\s*([^\n]+)/i.exec(text)
   const forwarder = manorEndpoint(input, 'send_to_session', '--project-url')
   if (forward !== null && forwarder !== undefined) {
@@ -1132,7 +1154,7 @@ function projectScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep
           picks[option[1]!.toLowerCase()] ??= option[2]!.split(',').map((number) => number.trim()).filter(Boolean).map(Number)
           message = message.slice(0, option.index).trim()
         }
-        const payload = await postManor(request, forwarder, { action: 'forward', session: forward[1]!.trim(), message, ...picks }, signal)
+        const payload = await postManor(request, forwarder, { action: 'forward', session: mentionedSession(input, forward[1]!.trim()), message, ...picks }, signal)
         // The note's first sentence is the receipt; the rest is guidance for a real model.
         return typeof payload.note === 'string' ? payload.note.split(' as the user')[0]! + '.' : 'Sent.'
       },

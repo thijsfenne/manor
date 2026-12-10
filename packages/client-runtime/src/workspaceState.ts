@@ -39,7 +39,7 @@ import type {
   WorkHandoff,
   ContextFiles,
 } from '@manor/contracts'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, type CanvasDesign, type CanvasDesignSummary, type CanvasFolder, type CanvasOverviewDesign, type DmFile, type SessionRepo } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, withSessionTitles, type CanvasDesign, type CanvasDesignSummary, type CanvasFolder, type CanvasOverviewDesign, type DmFile, type SessionRepo } from '@manor/contracts'
 import { confirmTasks } from './confirmTasks'
 import { plainPreview } from './plainPreview'
 import { NO_REMINDERS_YET, reduceReminders, type RemindersState } from './reminders'
@@ -797,7 +797,7 @@ const previewOf = (event: ThreadEvent): string | null => {
   if (event.type === 'agent_message' && event.interrupted === true) return null
   // Flattening is linear in what it reads, so it reads a bounded window: a long
   // reply cannot make every arriving event pay for text the row will never show.
-  const shown = event.type === 'user_message' ? withQuoteExcerpts(splitUserMessage(event).visible, event.quotes) : event.text
+  const shown = event.type === 'user_message' ? withSessionTitles(withQuoteExcerpts(splitUserMessage(event).visible, event.quotes), event.sessions) : event.text
   const flat = plainPreview(shown.slice(0, PREVIEW_LIMIT * 4))
   // A cut line says so, since the notice for it shows up to three lines and may fit all of it.
   const cut = flat.length > PREVIEW_LIMIT || shown.length > PREVIEW_LIMIT * 4

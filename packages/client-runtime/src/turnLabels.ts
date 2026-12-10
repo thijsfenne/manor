@@ -220,6 +220,7 @@ const NAMED_TOOLS: Readonly<Record<string, readonly [string, string]>> = {
   mcp__manor__task_cancel: ['Cancelling a helper', 'Cancelled a helper'],
   mcp__manor__subagent_capabilities: ['Checking helper models', 'Checked helper models'],
   mcp__manor__send_to_session: ['Messaging a Session', 'Messaged a Session'],
+  mcp__manor__read_session: ['Reading a Session', 'Read a Session'],
   mcp__manor__report_to_project: ['Reporting to the project', 'Reported to the project'],
   mcp__manor__answer_session_question: ['Answering a Session', 'Answered a Session'],
   mcp__manor__review_passed: ['Passing the review', 'Passed the review'],

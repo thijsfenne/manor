@@ -1,10 +1,14 @@
 import CheckmarkSquare02Icon from '@hugeicons/core-free-icons/CheckmarkSquare02Icon'
 import BoxIcon from '@hugeicons/core-free-icons/BoxIcon'
+import BubbleChatIcon from '@hugeicons/core-free-icons/BubbleChatIcon'
+import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import File01Icon from '@hugeicons/core-free-icons/File01Icon'
 import Globe02Icon from '@hugeicons/core-free-icons/Globe02Icon'
+import Image01Icon from '@hugeicons/core-free-icons/Image01Icon'
+import MessageMultiple01Icon from '@hugeicons/core-free-icons/MessageMultiple01Icon'
 import SquareIcon from '@hugeicons/core-free-icons/SquareIcon'
-import { HugeiconsIcon } from '@hugeicons/react-native'
-import { faviconSource, imageRefSpans, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SkillConfig } from '@manor/contracts'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
+import { faviconSource, imageRefSpans, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { personaOf } from '@manor/client-runtime/state'
 import { readWikilink } from '@manor/client-runtime/vault-notes'
 import MaskedView from '@react-native-masked-view/masked-view'
@@ -132,13 +136,16 @@ export interface SentMessage {
   /** What its `[Quote #n]` references stand for: each is drawn as a pill with the opening words. */
   quotes?: readonly InlineQuote[]
   onOpenQuote?: (index: number) => void
+  /** The Sessions its `[Session #n]` references name in a project thread: a pill with the title that opens it. */
+  sessions?: readonly SessionMention[]
+  onOpenSession?: (chatId: string) => void
   /** The skills a `$slug` in the text may name: a known one is drawn as a skill pill. */
   skills?: readonly SkillConfig[]
 }
 
-/** A reference in a sent message's text: a picture or a quote it carries, by number. */
+/** A reference in a sent message's text: a picture, a quote or a Session it carries, by number. */
 interface SentRef {
-  kind: 'image' | 'quote'
+  kind: 'image' | 'quote' | 'session'
   start: number
   end: number
   number: number
@@ -146,18 +153,21 @@ interface SentRef {
 
 const EMPTY_SENT_REFS: SentRef[] = []
 
-/** The `[Image #n]` and `[Quote #n]` references in `text` that name something the message carries. */
+/** The `[Image #n]`, `[Quote #n]` and `[Session #n]` references in `text` that name something the message carries. */
 function sentRefs(text: string, message: SentMessage | undefined): SentRef[] {
   if (message === undefined || !text.includes('[')) return EMPTY_SENT_REFS
   const imageCount = message.imageCount ?? 0
   const quoteCount = message.quotes?.length ?? 0
-  if (imageCount === 0 && quoteCount === 0) return EMPTY_SENT_REFS
+  const sessionCount = message.sessions?.length ?? 0
+  if (imageCount === 0 && quoteCount === 0 && sessionCount === 0) return EMPTY_SENT_REFS
   const images = imageCount > 0 ? imageRefSpans(text, imageCount) : []
   const quotes = quoteCount > 0 ? quoteRefSpans(text, quoteCount) : []
-  if (images.length === 0 && quotes.length === 0) return EMPTY_SENT_REFS
+  const sessions = sessionCount > 0 ? sessionRefSpans(text, sessionCount) : []
+  if (images.length === 0 && quotes.length === 0 && sessions.length === 0) return EMPTY_SENT_REFS
   return [
     ...images.map((span): SentRef => ({ ...span, kind: 'image' })),
     ...quotes.map((span): SentRef => ({ ...span, kind: 'quote' })),
+    ...sessions.map((span): SentRef => ({ ...span, kind: 'session' })),
   ].sort((a, b) => a.start - b.start)
 }
 
@@ -930,8 +940,8 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
   const hasDollar = text.includes('$')
   const hasBracket = text.includes('[')
   if (!hasAt && !hasDollar && !hasBracket) return text
-  // His `[Image #n]` and `[Quote #n]` references read as pills: an image opens the
-  // picture it names, a quote opens the words it holds.
+  // His `[Image #n]`, `[Quote #n]` and `[Session #n]` references read as pills: an image
+  // opens the picture it names, a quote the words it holds, a Session that Session.
   const refs = hasBracket ? sentRefs(text, message) : EMPTY_SENT_REFS
   if (refs.length > 0) {
     const parts: ReactNode[] = []
@@ -939,14 +949,27 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
     for (const ref of refs) {
       if (ref.start > at) parts.push(<Mentions agents={agents} key={`t${at}`} text={text.slice(at, ref.start)} />)
       const quote = ref.kind === 'quote' ? message?.quotes?.[ref.number - 1] : undefined
+      const session = ref.kind === 'session' ? message?.sessions?.[ref.number - 1] : undefined
+      const openSession = message?.onOpenSession
       const open = ref.kind === 'image' ? message?.onOpenImage : message?.onOpenQuote
       parts.push(
-        <InlinePill
-          key={`${ref.kind}${ref.start}`}
-          label={quote === undefined ? `Image #${ref.number}` : quoteExcerpt(quote)}
-          tone="carried"
-          {...(open === undefined ? {} : { onPress: () => open(ref.number - 1) })}
-        />,
+        session !== undefined ? (
+          <InlinePill
+            key={`${ref.kind}${ref.start}`}
+            label={session.title}
+            tone="carried"
+            icon={CellsIcon}
+            {...(openSession === undefined ? {} : { onPress: () => openSession(session.chatId) })}
+          />
+        ) : (
+          <InlinePill
+            key={`${ref.kind}${ref.start}`}
+            label={quote === undefined ? `Image #${ref.number}` : quoteExcerpt(quote)}
+            tone="carried"
+            icon={quote === undefined ? Image01Icon : BubbleChatIcon}
+            {...(open === undefined ? {} : { onPress: () => open(ref.number - 1) })}
+          />
+        ),
       )
       at = ref.end
     }
@@ -977,7 +1000,7 @@ function Mentions({ text, agents }: { text: string; agents: readonly AgentConfig
       const persona = personaOf([...agents], agent.id)
       out.push(<Text key={span.start} style={[styles.mention, { color: tint?.ink ?? persona.color }]}>@{agent.name}</Text>)
     } else {
-      out.push(<InlinePill key={span.start} label={handle === 'browser' ? 'Browser' : 'Sessions'} tone="chip" />)
+      out.push(<InlinePill key={span.start} label={handle === 'browser' ? 'Browser' : 'Sessions'} tone="chip" icon={handle === 'browser' ? Globe02Icon : MessageMultiple01Icon} />)
     }
     last = span.start + 1 + span.handle.length
   }
@@ -1016,33 +1039,44 @@ function filePathName(code: string): string | null {
 }
 
 /**
- * A rounded chip inside a sentence: short code (`code`), a file path by its name (`file`), a
- * destination handle (`chip`), a picture or quote the message carries (`carried`, blue as on
- * desktop), or a skill it runs (`skill`, purple as in the Mac's composer and sent bubble). An inline view like `SourcePill`, because nested text draws no rounded corners on
- * iOS. On a tinted bubble every tone takes the bubble's wash and ink, so it keeps contrast on
- * any face or project colour.
+ * A chip inside a sentence. Short code (`code`) keeps its rounded fill, as code does in prose.
+ * Every other tone is its icon and its words in one colour with no fill, as on the Mac: a file
+ * path by its name (`file`), a destination handle (`chip`), a picture, quote or Session the
+ * message carries (`carried`), all blue, or a skill (`skill`, purple). On a tinted bubble the
+ * colour is the bubble's ink, so it keeps contrast on any face or project colour.
  */
-function InlinePill({ label, title = label, tone, onPress }: {
+function InlinePill({ label, title = label, tone, icon, onPress }: {
   label: string
   /** The whole thing the pill stands for, for VoiceOver, when the label is cut down. */
   title?: string
   tone: 'code' | 'chip' | 'carried' | 'file' | 'skill'
+  icon?: IconSvgElement
   onPress?: () => void
 }) {
   const tint = useBubbleTint()
-  const sent = useContext(SentContext) !== undefined
-  // In his own grey bubble every pill but a skill's is blue like a quote; in agent prose they
-  // stay grey. A skill keeps its own purple, the way a persona keeps its face colour.
   const inBubble = useContext(InBubble)
-  const blue = tint === undefined && sent && tone !== 'skill'
-  const box = [styles.pill, inBubble && styles.pillInBubble, PILL_FILL[tone], blue && PILL_FILL.carried, tint && { backgroundColor: tint.wash }]
-  const text = (
-    <>
-      {tone === 'file' ? <HugeiconsIcon color={tint?.ink ?? (blue ? colors.busy : colors.muted)} icon={File01Icon} size={12} strokeWidth={1.8} /> : null}
-      {tone === 'skill' ? <HugeiconsIcon color={tint?.ink ?? colors.skill} icon={BoxIcon} size={12} strokeWidth={1.8} /> : null}
-      <Text numberOfLines={1} style={[styles.pillText, PILL_TEXT[tone], blue && styles.pillTextBlue, tint && { color: tint.ink }]}>{label}</Text>
-    </>
-  )
+  // Short code in his own grey bubble reads blue on a blue wash, like longer code there.
+  const sent = useContext(SentContext) !== undefined
+  const blueCode = tint === undefined && sent
+  const code = tone === 'code'
+  const color = tint?.ink ?? (code ? (blueCode ? colors.busy : colors.text) : tone === 'skill' ? colors.skill : colors.busy)
+  const shown = icon ?? (tone === 'file' ? File01Icon : tone === 'skill' ? BoxIcon : undefined)
+  if (!code) {
+    // Nested text rather than an inline view: the words take the sentence's own size and
+    // baseline, and only the glyph is a view.
+    return (
+      <Text
+        accessibilityLabel={title}
+        {...(onPress === undefined ? {} : { accessibilityRole: 'link' as const, onPress })}
+        style={[styles.linkPillText, { color }]}
+      >
+        {shown === undefined ? null : <ChipGlyph><HugeiconsIcon color={color} icon={shown} size={inBubble ? 16 : 13} strokeWidth={1.8} /></ChipGlyph>}
+        {label}
+      </Text>
+    )
+  }
+  const box = [styles.pill, inBubble && styles.pillInBubble, styles.codePill, blueCode && styles.inlineCodeBlue, tint && { backgroundColor: tint.wash }]
+  const text = <Text numberOfLines={1} style={[styles.pillText, styles.codePillText, { color }]}>{label}</Text>
   if (onPress === undefined) return <View accessibilityLabel={title} style={box}>{text}</View>
   return (
     <Pressable
@@ -1057,37 +1091,29 @@ function InlinePill({ label, title = label, tone, onPress }: {
 }
 
 /**
- * A persona he named in his own message: her face and name on a wash of her colour, as
- * the Mac draws it. Inside a DM bubble it takes that bubble's wash and ink instead.
+ * A persona he named in his own message: her face and name in her colour, no fill, as the
+ * Mac draws it. Inside a tinted bubble the name takes that bubble's ink instead.
  */
 function AgentPill({ agent }: { agent: AgentConfig }) {
   const tint = useBubbleTint()
-  // Persona colours are hex runtime data; 2E is the Mac chip's 18% wash.
-  const wash = /^#[0-9a-f]{6}$/i.test(agent.color) ? `${agent.color}2E` : colors.chip
   const inBubble = useContext(InBubble)
   return (
-    <View accessibilityLabel={`@${agent.name}`} style={[styles.pill, inBubble && styles.pillInBubble, styles.agentPill, inBubble && styles.agentPillInBubble, { backgroundColor: tint?.wash ?? wash }]}>
-      <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} size={14} src={agent.avatar} finish={agent.avatarFinish} tone={agent.avatarTone} />
-      <Text numberOfLines={1} style={[styles.pillText, PILL_TEXT.chip, { color: tint?.ink ?? agent.color }]}>{agent.name}</Text>
-    </View>
+    <Text accessibilityLabel={`@${agent.name}`} style={[styles.linkPillText, { color: tint?.ink ?? agent.color }]}>
+      <ChipGlyph>
+        <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} size={inBubble ? 17 : 14} src={agent.avatar} finish={agent.avatarFinish} tone={agent.avatarTone} />
+      </ChipGlyph>
+      {agent.name}
+    </Text>
   )
 }
 
-const PILL_FILL = StyleSheet.create({
-  code: { backgroundColor: colors.chip },
-  file: { backgroundColor: colors.chip, gap: 4 },
-  chip: { backgroundColor: colors.chip },
-  carried: { backgroundColor: colors.busyWash },
-  skill: { backgroundColor: colors.skillWash, gap: 4 },
-})
-
-const PILL_TEXT = StyleSheet.create({
-  code: { fontFamily: fonts.mono, fontSize: 13 },
-  file: {},
-  chip: { fontWeight: '500' },
-  carried: { color: colors.busy, fontWeight: '500' },
-  skill: { color: colors.skill, fontWeight: '500' },
-})
+/**
+ * The glyph or face in front of a chip's words, centred on the capitals, with a narrow gap
+ * before the words.
+ */
+function ChipGlyph({ children }: { children: ReactNode }) {
+  return <View style={styles.chipGlyph}>{children}</View>
+}
 
 type ReadingSize = 'small' | 'bubble'
 
@@ -1132,20 +1158,18 @@ const styles = StyleSheet.create({
   deadLink: { color: colors.dim, textDecorationLine: 'underline' },
   mention: { fontWeight: '500' },
   // Sized like `sourcePill`, so it sits on the type without pushing lines apart.
-  pill: {
-    flexDirection: 'row', alignItems: 'center', height: 19, maxWidth: 220, paddingHorizontal: 7,
-    borderRadius: radius.round, ...squircle, transform: [{ translateY: 2 }],
-  },
+  pill: { flexDirection: 'row', alignItems: 'center', height: 19, maxWidth: 220, transform: [{ translateY: 2 }] },
+  codePill: { paddingHorizontal: 7, borderRadius: radius.round, ...squircle, backgroundColor: colors.chip },
+  codePillText: { fontFamily: fonts.mono, fontSize: 13 },
+  linkPillText: { fontFamily: fonts.sans, fontWeight: '500' },
+  // iOS stands an inline view low against the line; lifted 3pt it centres on the capitals (measured).
+  chipGlyph: { marginRight: 3, transform: [{ translateY: -3 }] },
   pillText: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 14, lineHeight: 17 },
   // A taller inline view lifts the line's top to its own, so at the bubble size a 19pt pill
   // made a one-line bubble taller and pushed its words down. At 18 the line keeps a plain
   // line's height. The half-point nudge (measured) splits the last point between the bubble's
   // centre and the capitals', which sit a point apart.
   pillInBubble: { height: 18, transform: [{ translateY: 0.5 }] },
-  // The face makes this pill read low beside the text, so it takes 1 of the shared 2px nudge.
-  agentPill: { gap: 4, paddingLeft: 3, transform: [{ translateY: 1 }] },
-  agentPillInBubble: { transform: [{ translateY: -0.5 }] },
-  pillTextBlue: { color: colors.busy },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginVertical: spacing.xs },
   imageParagraph: { gap: spacing.sm },
   imageRoom: { alignItems: 'flex-start' },

@@ -1,5 +1,5 @@
-import { ArtboardIcon, BoxIcon, BubbleChatIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
-import { numberedMarks, quoteExcerpt, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SkillConfig } from '@manor/contracts'
+import { ArtboardIcon, BoxIcon, BubbleChatIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
+import { numberedMarks, quoteExcerpt, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
 import { accentStyle } from '../accent'
 import { useRef, useState, type ReactNode } from 'react'
@@ -11,6 +11,15 @@ import { useHoverCard } from './ui/useHoverCard'
 import { ImageLightbox, type GalleryImage } from './ui/ZoomableImage'
 
 /**
+ * Every chip inside a sentence, in the composer and in a message: its icon and its words in
+ * one colour, no fill, so it reads as a link in the text rather than a button on it. The
+ * chip stays inline, so its words are the text's own size and sit on the text's baseline.
+ */
+const INLINE_CHIP = 'mx-[1px] font-medium'
+/** The glyph in front of a chip's words, centred on the capitals around it. */
+const CHIP_ICON = 'mr-[3px] inline-block align-[-0.15em]'
+
+/**
  * A file pointer from the composer. The chip shows the file name and carries the
  * whole pointer in its title: a path is long, a bubble is narrow, and the segment
  * someone scans for is the last one. The text the persona received is unchanged.
@@ -20,9 +29,9 @@ export function FileChip({ path }: { path: string }) {
     <span
       title={path}
       data-inline-chip
-      className="mx-[1px] inline-flex max-w-full items-center gap-[4px] rounded-chip bg-[color-mix(in_srgb,var(--color-muted)_22%,transparent)] px-[5px] py-[1px] align-middle text-[0.92em] whitespace-normal text-text"
+      className={`${INLINE_CHIP} whitespace-normal text-[var(--color-busy)]`}
     >
-      <Icon icon={File01Icon} size={12} className="flex-none text-muted" />
+      <Icon icon={File01Icon} className={CHIP_ICON} />
       {path.slice(path.lastIndexOf('/') + 1)}
     </span>
   )
@@ -35,9 +44,9 @@ export function DestinationChip({ kind }: { kind: 'browser' | 'computer' | 'work
     <span
       data-mention-target={kind}
       data-inline-chip
-      className="mx-[1px] inline-flex max-w-full items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-muted)_18%,transparent)] py-[3px] pr-[7px] pl-[5px] align-middle text-[0.92em] leading-none font-medium whitespace-normal text-text"
+      className={`${INLINE_CHIP} whitespace-normal text-[var(--color-busy)]`}
     >
-      <Icon icon={icon} size={13} className="flex-none text-muted" />
+      <Icon icon={icon} className={CHIP_ICON} />
       {label}
     </span>
   )
@@ -49,9 +58,9 @@ export function SkillChip({ skill }: { skill: SkillConfig }) {
       title={skill.description}
       data-inline-chip
       data-skill-chip
-      className="mx-[1px] inline-flex max-w-full items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-skill)_20%,transparent)] py-[3px] pr-[7px] pl-[5px] align-middle text-[0.92em] leading-none font-medium whitespace-normal text-[var(--color-skill)]"
+      className={`${INLINE_CHIP} whitespace-normal text-[var(--color-skill)]`}
     >
-      <Icon icon={BoxIcon} size={13} className="flex-none text-[var(--color-skill)]" />
+      <Icon icon={BoxIcon} className={CHIP_ICON} />
       {skill.name}
     </span>
   )
@@ -68,21 +77,22 @@ export function AgentChip({ agent }: { agent: AgentConfig }) {
     <span
       data-inline-chip
       data-agent-chip
-      className="relative -top-0.5 mx-[1px] inline-flex max-w-full items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] py-[3px] pr-[7px] pl-[4px] align-middle text-[0.92em] leading-none font-medium whitespace-normal text-[var(--accent-fg)]"
+      className={`${INLINE_CHIP} whitespace-normal text-[var(--accent-fg)]`}
       style={accentStyle(agent.color)}
     >
-      <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={15} />
-      {/* Geist sits high at a line height of 1: the name drops a pixel inside the pill, and the pill rises two so it centres on the text around it. */}
-      <span className="relative top-px">{agent.name}</span>
+      <span className="mr-[3px] inline-block align-[-0.2em]">
+        <Avatar name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={15} />
+      </span>
+      {agent.name}
     </span>
   )
 }
 
-/** Pictures and quotes, what a message carries with it, rather than who or what it addresses. */
-const CARRIED_CHIP = 'mx-[1px] inline-flex max-w-full items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--color-busy)_18%,transparent)] py-[3px] pr-[7px] pl-[5px] align-middle text-[0.92em] leading-none font-medium text-[var(--color-busy)]'
+/** Pictures, quotes and Sessions, what a message carries with it, rather than who or what it addresses. */
+const CARRIED_CHIP = `${INLINE_CHIP} text-[var(--color-busy)]`
 const IMAGE_CHIP = `${CARRIED_CHIP} whitespace-normal`
 const QUOTE_CHIP = `${CARRIED_CHIP} whitespace-nowrap`
-const CARRIED_CHIP_HOVER = 'hover:bg-[color-mix(in_srgb,var(--color-busy)_28%,transparent)]'
+const CARRIED_CHIP_HOVER = 'bg-transparent p-0 hover:underline focus-visible:underline'
 
 /**
  * `[Image #n]`, one of the pictures this message carries, by the number its thumbnail
@@ -93,7 +103,7 @@ export function ImageRefChip({ number, images }: { number: number; images?: read
   const [open, setOpen] = useState(false)
   const content = (
     <>
-      <Icon icon={Image01Icon} size={13} className="flex-none" />
+      <Icon icon={Image01Icon} className={CHIP_ICON} />
       Image #{number}
     </>
   )
@@ -136,7 +146,7 @@ export function QuoteRefChip({ number, quote, sent }: {
 }) {
   const content = (
     <>
-      <Icon icon={quote.kind === 'layer' ? ArtboardIcon : BubbleChatIcon} size={13} className="flex-none" />
+      <Icon icon={quote.kind === 'layer' ? ArtboardIcon : BubbleChatIcon} className={CHIP_ICON} />
       {quoteExcerpt(quote)}
     </>
   )
@@ -206,6 +216,37 @@ function SentQuoteChip({ number, quote, content, agents, showAuthor, onOpenSourc
  * The number a picture answers to, on its thumbnail in the composer tray and in a sent
  * message whose text refers to its pictures. Over the picture, so it reads on any of them.
  */
+/**
+ * A Session of the project a thread message names by title. In the draft it is a label;
+ * once sent, a press opens that Session.
+ */
+export function SessionRefChip({ number, session, onOpen }: {
+  number: number
+  session: SessionMention
+  onOpen?: (chatId: string) => void
+}) {
+  const content = (
+    <>
+      <Icon icon={CellsIcon} className={CHIP_ICON} />
+      {session.title}
+    </>
+  )
+  if (onOpen === undefined) return <span data-session-ref={number} data-inline-chip title={session.title} className={IMAGE_CHIP}>{content}</span>
+  return (
+    <button
+      type="button"
+      data-session-ref={number}
+      data-inline-chip
+      aria-label={`Open Session ${session.title}`}
+      title={session.title}
+      className={`${IMAGE_CHIP} cursor-pointer border-0 [font-family:inherit] ${CARRIED_CHIP_HOVER}`}
+      onClick={() => onOpen(session.chatId)}
+    >
+      {content}
+    </button>
+  )
+}
+
 export function ImageNumberBadge({ number }: { number: number }) {
   return (
     <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-media-scrim px-1.5 py-px text-[12px] leading-4 font-medium text-on-media">

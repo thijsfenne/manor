@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_ATTACHMENTS, type DocumentUpload, type FileAttachment, type ImageAttachment, type InlineQuote } from '@manor/contracts'
+import { MAX_MESSAGE_ATTACHMENTS, type DocumentUpload, type FileAttachment, type ImageAttachment, type InlineQuote, type SessionMention } from '@manor/contracts'
 import { insertQuote } from '@manor/client-runtime/message-quotes'
 import type { DraftImage } from './imageMarks'
 
@@ -12,6 +12,8 @@ export interface ComposerDraft {
   documents?: DocumentUpload[]
   /** What the text's `[Quote #n]` pills name. A removed pill's quote stays so undo finds it. */
   quotes?: InlineQuote[]
+  /** What the text's `[Session #n]` pills name, in a project thread. Kept like quotes. */
+  sessions?: SessionMention[]
 }
 
 export const EMPTY_DRAFT: ComposerDraft = { text: '', images: [], files: [], documents: [] }

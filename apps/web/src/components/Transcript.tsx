@@ -980,6 +980,8 @@ export function Transcript({
         pageContexts={row.pageContexts}
         {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })}
         {...(row.quotes === undefined ? {} : { quotes: row.quotes })}
+        {...(row.sessions === undefined ? {} : { sessions: row.sessions })}
+        {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
         onOpenQuoteSource={stableOpenQuoteSource}
         quoteAuthors={quoteAuthors}
         dm={bubbleReplies}
@@ -1312,6 +1314,8 @@ const EventRow = memo(function EventRow({
           {...(event.noteQuote === undefined ? {} : { noteQuote: event.noteQuote })}
           {...(event.quotes === undefined ? {} : { quotes: event.quotes })}
           {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })}
+          {...(event.sessions === undefined ? {} : { sessions: event.sessions })}
+          {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
           {...(userBubbleTint === undefined ? {} : { tint: userBubbleTint })}
           dm={dm}
           quoteAuthors={quoteAuthors}

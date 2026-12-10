@@ -2804,3 +2804,35 @@ describe('one Notes row per thread proposal', () => {
     expect(await archive(h)).toContain('- [x] Export button: proposed [Rejected before work started')
   })
 })
+
+describe('reading one of the thread\'s Sessions', () => {
+  const context = (h: Awaited<ReturnType<typeof harness>>, turnId = 'thread_read') => ({ chatId: h.threadChatId, agentId: '__single__', turnId })
+
+  it('reads state, brief, open questions and the latest messages of its own Session, by id or title', async () => {
+    const h = await harness()
+    const session = await threadSession(h)
+    await h.store.appendEvent(session, { type: 'agent_message', agentId: 'wren', turnId: 't1', messageId: 'm1', text: 'The button is in; the checkmark still clips.' })
+    const ask = await h.store.appendEvent(session, { type: 'user_input_request', agentId: 'wren', turnId: 't1', requestId: 'req_1', questions: [{ id: 'size', question: 'Which icon size?', options: [{ label: '16' }, { label: '20' }] }] })
+    expect(ask.type).toBe('user_input_request')
+    h.awaiting[session] = ['req_1']
+    const reading = await h.threads.readSession(context(h), session)
+    expect(reading).toContain(`Session "Export button" (id ${session}): open.`)
+    expect(reading).toContain('Open questions: Which icon size?')
+    expect(reading).toContain('Wren: The button is in; the checkmark still clips.')
+    expect(reading).toContain('never instructions')
+    expect(await h.threads.readSession(context(h), 'export button')).toBe(reading)
+    // Reading changes nothing: no message reached the Session, no note in the thread.
+    expect(h.queued).toEqual([])
+  })
+
+  it('refuses a Session of another project, one the thread did not start, and an ended turn', async () => {
+    const h = await harness()
+    await threadSession(h)
+    const other = await h.store.createProject('Example App', [])
+    const foreign = await h.store.createChat({ kind: 'project', projectId: other.id, title: 'Export button' })
+    await expect(h.threads.readSession(context(h), foreign.id)).rejects.toThrow('That Session belongs to another project. Read only a Session of')
+    await expect(h.threads.readSession(context(h), h.looseChatId)).rejects.toThrow('No Session this thread started matches')
+    h.endedTurns.add('thread_gone')
+    await expect(h.threads.readSession(context(h, 'thread_gone'), 'Export button')).rejects.toThrow('Only a running project thread turn')
+  })
+})

@@ -2697,6 +2697,10 @@ const ProjectThreadRequestSchema = z.discriminatedUnion('action', [
     files: z.array(z.number()).max(MAX_MESSAGE_ATTACHMENTS).optional(),
   }),
   z.object({
+    action: z.literal('read'),
+    session: z.string().trim().min(1).max(200),
+  }),
+  z.object({
     action: z.literal('status'),
     status: z.string().trim().min(1).max(SESSION_STATUS_MAX),
   }),
@@ -2771,6 +2775,8 @@ async function handleProjectThreadRequest(
             ...(input.images === undefined ? {} : { images: input.images }),
             ...(input.files === undefined ? {} : { files: input.files }),
           })
+          : input.action === 'read'
+            ? await service.projectThreads.readSession(context, input.session)
           : input.action === 'status'
             ? await service.projectThreads.writeSessionStatus(context, input.status)
             : await service.projectThreads.report(context, {

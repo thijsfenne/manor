@@ -9,7 +9,7 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { $isListItemNode, $isListNode, ListItemNode, ListNode } from '@lexical/list'
 import { $convertFromMarkdownString, $convertToMarkdownString, ORDERED_LIST, UNORDERED_LIST, type Transformer } from '@lexical/markdown'
-import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SkillConfig } from '@manor/contracts'
+import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import {
   $applyNodeReplacement,
   $createLineBreakNode,
@@ -49,7 +49,7 @@ import {
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
 import { mentionSegments } from '../mentions'
 import { useStableCallback } from '../useStableCallback'
-import { AgentChip, DestinationChip, ImageRefChip, QuoteRefChip, SkillChip } from './MentionText'
+import { AgentChip, DestinationChip, ImageRefChip, QuoteRefChip, SessionRefChip, SkillChip } from './MentionText'
 
 // Lexical supports React 18, but its published JSX return type can resolve through
 // the workspace's React 19 mobile types. Keep that package-manager detail outside
@@ -71,12 +71,14 @@ const COMPOSER_UNORDERED_LIST = {
 const LIST_TRANSFORMERS: Transformer[] = [COMPOSER_UNORDERED_LIST, ORDERED_LIST]
 
 const NO_QUOTES: readonly InlineQuote[] = []
+const NO_SESSIONS: readonly SessionMention[] = []
 
 type ComposerMention =
   | { kind: 'agent'; source: string; agent: AgentConfig }
   | { kind: 'skill'; source: string; skill: SkillConfig }
   | { kind: 'image'; source: string; number: number }
   | { kind: 'quote'; source: string; number: number; quote: InlineQuote }
+  | { kind: 'session'; source: string; number: number; session: SessionMention }
   | { kind: 'browser' | 'computer' | 'work'; source: string }
 
 /**
@@ -103,7 +105,7 @@ class ComposerMentionNode extends DecoratorNode<ReactElement> {
 
   createDOM() {
     const element = document.createElement('span')
-    element.className = 'relative inline-flex align-[0.0625em] leading-none data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-full data-[composer-chip-selected]:after:bg-text/20 data-[composer-chip-selected]:after:content-[\'\']'
+    element.className = 'relative inline-block data-[composer-chip-selected]:after:pointer-events-none data-[composer-chip-selected]:after:absolute data-[composer-chip-selected]:after:inset-0 data-[composer-chip-selected]:after:rounded-[4px] data-[composer-chip-selected]:after:bg-text/20 data-[composer-chip-selected]:after:content-[\'\']'
     return element
   }
 
@@ -130,7 +132,9 @@ class ComposerMentionNode extends DecoratorNode<ReactElement> {
               ? <ImageRefChip number={this.__mention.number} />
               : this.__mention.kind === 'quote'
                 ? <QuoteRefChip number={this.__mention.number} quote={this.__mention.quote} />
-                : <DestinationChip kind={this.__mention.kind} />}
+                : this.__mention.kind === 'session'
+                  ? <SessionRefChip number={this.__mention.number} session={this.__mention.session} />
+                  : <DestinationChip kind={this.__mention.kind} />}
       </span>
     )
   }
@@ -143,10 +147,11 @@ function $createComposerMentionNode(mention: ComposerMention) {
   return $applyNodeReplacement(new ComposerMentionNode(mention))
 }
 
-function $mentionNodes(text: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[]) {
-  return mentionSegments(text, agents, skills, imageCount, quotes).map((segment) => {
+function $mentionNodes(text: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[], sessions: readonly SessionMention[]) {
+  return mentionSegments(text, agents, skills, imageCount, quotes, sessions).map((segment) => {
     if (segment.kind === 'image') return $createComposerMentionNode({ kind: 'image', source: segment.text, number: segment.number })
     if (segment.kind === 'quote') return $createComposerMentionNode({ kind: 'quote', source: segment.text, number: segment.number, quote: segment.quote })
+    if (segment.kind === 'session') return $createComposerMentionNode({ kind: 'session', source: segment.text, number: segment.number, session: segment.session })
     if (segment.kind === 'agent') return $createComposerMentionNode({ kind: 'agent', source: segment.text, agent: segment.agent })
     if ((segment.kind === 'browser' && allowBrowser) || (segment.kind === 'computer' && allowComputer) || (segment.kind === 'work' && allowWork)) {
       return $createComposerMentionNode({ kind: segment.kind, source: segment.text })
@@ -156,23 +161,23 @@ function $mentionNodes(text: string, agents: readonly AgentConfig[], skills: rea
   })
 }
 
-function $pastedNodes(text: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[]) {
+function $pastedNodes(text: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[], sessions: readonly SessionMention[]) {
   const nodes: LexicalNode[] = []
   for (const part of text.split(/(\r?\n|\t)/)) {
     if (part === '\n' || part === '\r\n') nodes.push($createLineBreakNode())
     else if (part === '\t') nodes.push($createTabNode())
-    else if (part !== '') nodes.push(...$mentionNodes(part, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes))
+    else if (part !== '') nodes.push(...$mentionNodes(part, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions))
   }
   return nodes
 }
 
-function $setComposerValue(value: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[]) {
+function $setComposerValue(value: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[], sessions: readonly SessionMention[]) {
   const root = $getRoot()
   // The importer unescapes what `$composerValue` no longer escapes, so a backslash the user
   // typed before one of those characters is doubled first and comes back as typed.
   $convertFromMarkdownString(value.replace(/^(\s*)• /gm, '$1- ').replace(/\\(?=[*_`~\\])/g, '\\\\'), LIST_TRANSFORMERS, root, true)
   for (const textNode of root.getAllTextNodes()) {
-    const nodes = $mentionNodes(textNode.getTextContent(), agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes)
+    const nodes = $mentionNodes(textNode.getTextContent(), agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions)
     if (nodes.length === 1 && $isTextNode(nodes[0])) continue
     const first = nodes[0]
     if (!first) {
@@ -376,7 +381,7 @@ function MentionDeletionPlugin() {
   return null
 }
 
-function MentionPastePlugin({ agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes }: { agents: readonly AgentConfig[]; skills: readonly SkillConfig[]; allowBrowser: boolean; allowComputer: boolean; allowWork: boolean; imageCount: number; quotes: readonly InlineQuote[] }) {
+function MentionPastePlugin({ agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions }: { agents: readonly AgentConfig[]; skills: readonly SkillConfig[]; allowBrowser: boolean; allowComputer: boolean; allowWork: boolean; imageCount: number; quotes: readonly InlineQuote[]; sessions: readonly SessionMention[] }) {
   const [editor] = useLexicalComposerContext()
   useEffect(() => editor.registerCommand(PASTE_COMMAND, (event) => {
     if (!('clipboardData' in event) || event.clipboardData === null || event.clipboardData.files.length > 0) return false
@@ -385,10 +390,10 @@ function MentionPastePlugin({ agents, skills, allowBrowser, allowComputer, allow
     const range = $readSelectionRange()
     if (pasted === '' || range === null || !$isRangeSelection(selection)) return false
     event.preventDefault()
-    selection.insertNodes($pastedNodes(pasted, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes))
+    selection.insertNodes($pastedNodes(pasted, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions))
     $setCaret(range.start + pasted.length)
     return true
-  }, COMMAND_PRIORITY_HIGH), [agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, editor])
+  }, COMMAND_PRIORITY_HIGH), [agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions, editor])
   return null
 }
 
@@ -542,6 +547,8 @@ interface ComposerEditorProps {
   imageCount?: number
   /** The draft's quotes; `[Quote #n]` up to this length is drawn as a pill. */
   quotes?: readonly InlineQuote[]
+  /** The Sessions the draft names; `[Session #n]` up to this length is drawn as a pill. */
+  sessions?: readonly SessionMention[]
   placeholder: string
   autoFocus: boolean
   dense: boolean
@@ -562,12 +569,12 @@ interface ComposerEditorProps {
   onPaste: ClipboardEventHandler<HTMLDivElement>
 }
 
-function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
+function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
   const [editor] = useLexicalComposerContext()
   const snapshot = useRef({ value, caret })
   const applying = useRef(false)
   const focusedInitially = useRef(false)
-  const agentSignature = `${imageCount}:${quotes.map(quoteExcerpt).join('|')}:${allowBrowser}:${allowComputer}:${allowWork}:` + agents.map((agent) => `${agent.id}:${agent.name}:${agent.color}:${agent.avatar ?? ''}:${agent.avatarShape ?? ''}:${agent.avatarTone ?? ''}:${agent.avatarFinish ?? ''}`).join('|') + ':' + skills.map((skill) => `${skill.id}:${skill.name}:${skill.description}`).join('|')
+  const agentSignature = `${imageCount}:${quotes.map(quoteExcerpt).join('|')}:${sessions.map((session) => session.title).join('|')}:${allowBrowser}:${allowComputer}:${allowWork}:` + agents.map((agent) => `${agent.id}:${agent.name}:${agent.color}:${agent.avatar ?? ''}:${agent.avatarShape ?? ''}:${agent.avatarTone ?? ''}:${agent.avatarFinish ?? ''}`).join('|') + ':' + skills.map((skill) => `${skill.id}:${skill.name}:${skill.description}`).join('|')
   const agentSignatureRef = useRef(agentSignature)
   const imageCountRef = useRef(imageCount)
   const [history] = useState(createEmptyHistoryState)
@@ -588,7 +595,7 @@ function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allow
     const removedPicture = imageCount < imageCountRef.current
     imageCountRef.current = imageCount
     editor.update(() => {
-      if (snapshot.current.value !== $composerValue() || agentsChanged) $setComposerValue(value, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes)
+      if (snapshot.current.value !== $composerValue() || agentsChanged) $setComposerValue(value, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions)
       $setCaret(caret)
     }, {
       ...(focused ? {} : { tag: SKIP_DOM_SELECTION_TAG }),
@@ -601,7 +608,7 @@ function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allow
     queueMicrotask(() => {
       applying.current = false
     })
-  }, [agentSignature, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, caret, editor, value, history])
+  }, [agentSignature, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions, caret, editor, value, history])
 
   const focusAt = (nextCaret: number) => {
     // A value applied just before this, while the editor had no focus, is committed
@@ -673,7 +680,7 @@ function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allow
       <OnChangePlugin onChange={handleChange} />
       <CommandPlugin onCommand={onCommand} />
       <MentionDeletionPlugin />
-      <MentionPastePlugin agents={agents} skills={skills} allowBrowser={allowBrowser} allowComputer={allowComputer} allowWork={allowWork} imageCount={imageCount} quotes={quotes} />
+      <MentionPastePlugin agents={agents} skills={skills} allowBrowser={allowBrowser} allowComputer={allowComputer} allowWork={allowWork} imageCount={imageCount} quotes={quotes} sessions={sessions} />
       <MentionSelectionPlugin />
       <ImageRefDropPlugin imageCount={imageCount} />
       <ListPlugin shouldPreserveNumbering />
@@ -688,11 +695,11 @@ const Inner = forwardRef(ComposerEditorInner)
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(props, ref) {
   // The editor is built once, from the props it mounted with; later ones arrive through `Inner`.
   const [config] = useState<InitialConfigType>(() => {
-    const { value, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES } = props
+    const { value, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS } = props
     return {
       namespace: 'manor-composer',
       nodes: [ComposerMentionNode, ListNode, ListItemNode],
-      editorState: () => $setComposerValue(value, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes),
+      editorState: () => $setComposerValue(value, agents, skills, allowBrowser, allowComputer, allowWork, imageCount, quotes, sessions),
       onError: (error) => { throw error },
     }
   })

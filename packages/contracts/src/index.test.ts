@@ -79,7 +79,7 @@ test('an MCP draft refuses mixed stdio and HTTP transport', () => {
 })
 
 
-import { ClientMessageSchema, OutboundDraftContentSchema, SlackRichTextSchema, slackRichTextFallback, type SlackRichText } from './index.js'
+import { ClientMessageSchema, OutboundDraftContentSchema, SlackRichTextSchema, slackRichTextFallback, ThreadEventSchema, compactSessionRefs, sessionRefSpans, withSessionTitles, SessionMentionsSchema, MAX_MESSAGE_SESSIONS, type SlackRichText } from './index.js'
 
 const richText: SlackRichText = {
   type: 'rich_text',
@@ -503,4 +503,23 @@ test('a layer quote points at one layer of a frame, within its bounds, and reads
   const empty = InlineQuoteSchema.parse({ ...layer, label: 'Image', text: '' })
   assert.equal(quoteText(empty), 'Image')
   assert.equal(quoteExcerpt(empty), 'Image')
+})
+
+test('a project thread message names Sessions by number, and the id rides in its list', () => {
+  const one = { chatId: 'chat-a', title: 'Fix login' }
+  const two = { chatId: 'chat-b', title: 'Fix login' }
+  // Removed pills drop out, a Session named twice keeps one entry, numbers follow reading order.
+  assert.deepEqual(compactSessionRefs('Send to [Session #2] and [Session #3], see [Session #2]', [one, two, one]), {
+    text: 'Send to [Session #1] and [Session #2], see [Session #1]',
+    sessions: [two, one],
+  })
+  // A number past the list is prose.
+  assert.deepEqual(sessionRefSpans('[Session #1] [Session #4]', 1), [{ start: 0, end: 12, number: 1 }])
+  assert.equal(withSessionTitles('Read [Session #1] please', [one]), 'Read @Fix login please')
+  const sent = ClientMessageSchema.parse({ type: 'send_message', chatId: 'thread', text: 'Read [Session #1]', sessions: [one] })
+  assert.deepEqual(sent.type === 'send_message' && sent.sessions, [one])
+  assert.equal(ClientMessageSchema.safeParse({ type: 'send_message', chatId: 'thread', text: 'x', sessions: [{ chatId: '', title: 'x' }] }).success, false)
+  assert.equal(SessionMentionsSchema.safeParse(Array.from({ length: MAX_MESSAGE_SESSIONS + 1 }, () => one)).success, false)
+  const event = ThreadEventSchema.parse({ id: 'e1', ts: 1, type: 'user_message', text: 'Read [Session #1]', mentions: [], sessions: [one] })
+  assert.deepEqual(event.type === 'user_message' && event.sessions, [one])
 })

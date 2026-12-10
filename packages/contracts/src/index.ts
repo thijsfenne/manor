@@ -11,6 +11,7 @@ export * from './vaultImages.js'
 export * from './webLinks.js'
 export * from './imageRefs.js'
 export * from './quoteRefs.js'
+export * from './sessionRefs.js'
 export * from './noteMarker.js'
 export * from './userMessage.js'
 export * from './chatCommands.js'
@@ -34,6 +35,7 @@ import {
 export * from './directoryPatch.js'
 export { UrlStringSchema } from './urlString.js'
 import { UrlStringSchema } from './urlString.js'
+import { SessionMentionsSchema } from './sessionRefs.js'
 import { SlackRichTextSchema, type SlackRichText } from './slackRichText.js'
 import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME } from './vaultImages.js'
 
@@ -1442,6 +1444,8 @@ const UserMessageEventWireSchema = z.object({
   pageContexts: z.array(PageContextAttachmentSchema).max(MAX_PAGE_CONTEXT_ATTACHMENTS).optional(),
   replyTo: MessageReplySchema.optional(),
   quotes: InlineQuotesSchema.optional(),
+  // Sessions of this project thread's project the message names as `[Session #n]`.
+  sessions: SessionMentionsSchema.optional(),
   // Messages from before inline quotes, read only: nothing writes these two any more.
   quote: MessageQuoteSchema.optional(),
   noteQuote: NoteQuoteSchema.optional(),
@@ -4775,6 +4779,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     pageContexts: z.array(PageContextAttachmentSchema).max(MAX_PAGE_CONTEXT_ATTACHMENTS).optional(),
     replyTo: MessageReplySchema.optional(),
     quotes: InlineQuotesSchema.optional(),
+    /** Sessions the text names as `[Session #n]`; only a project thread takes them. */
+    sessions: SessionMentionsSchema.optional(),
     /** What an older phone build still sends; see `placeQuotesAfterText`. */
     quote: MessageQuoteSchema.optional(),
     noteQuote: NoteQuoteSchema.optional(),

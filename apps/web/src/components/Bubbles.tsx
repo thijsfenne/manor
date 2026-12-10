@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { DISCLOSURE } from '../motion'
 import { AlertCircleIcon, ArrowDown01Icon, Clock01Icon, MinusSignIcon, PencilEdit02Icon, RefreshIcon, TaskDone01Icon, Tick02Icon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { ROUTINE_LATE_AFTER_MS, eventImageSource, imageRefSpans, numberedMarks, originalImageIndexes, projectFileWriteDetail, projectFileWriteLabel, type EventImage, type NumberedMark, type ProjectFileWrite } from '@manor/contracts'
-import type { AgentConfig, AvatarFinish, EventDocument, FileAttachment, InlineQuote, MessageQuote, MessageReply, NoteQuote, PageContextAttachment, SkillConfig, WakeItem } from '@manor/contracts'
+import type { AgentConfig, AvatarFinish, EventDocument, FileAttachment, InlineQuote, MessageQuote, MessageReply, NoteQuote, PageContextAttachment, SessionMention, SkillConfig, WakeItem } from '@manor/contracts'
 import { wakeLines } from '../turnLabels'
 import { fileWriteGroups, type MessageQuoteSource, type PendingDocument } from '@manor/client-runtime/state'
 import { describeBytes, utf8Size } from '@manor/client-runtime/attachments'
@@ -135,6 +135,7 @@ function useBubbleCorner(enabled: boolean): [ref: RefObject<HTMLDivElement>, cor
  * message and will not move when it settles.
  */
 const NO_INLINE_QUOTES: readonly InlineQuote[] = []
+const NO_SESSIONS: readonly SessionMention[] = []
 
 export function UserBubble({
   text,
@@ -148,6 +149,8 @@ export function UserBubble({
   quote,
   noteQuote,
   quotes = NO_INLINE_QUOTES,
+  sessions = NO_SESSIONS,
+  onOpenSession,
   sourceEventId,
   onOpenQuoteSource,
   quoteAuthors = false,
@@ -173,6 +176,9 @@ export function UserBubble({
   noteQuote?: NoteQuote
   /** What the text's `[Quote #n]` pills hold. */
   quotes?: readonly InlineQuote[]
+  /** The Sessions its `[Session #n]` chips name, in a project thread. */
+  sessions?: readonly SessionMention[]
+  onOpenSession?: (chatId: string) => void
   /** Durable source identity; absent on an optimistic bubble. */
   sourceEventId?: string
   onOpenQuoteSource?: (eventId: string) => void
@@ -284,7 +290,7 @@ export function UserBubble({
             {...(sourceEventId === undefined ? {} : { 'data-quote-event-id': sourceEventId, tabIndex: -1 })}
           >
             <ClampedMessage clamp={wordCount(text) > CLAMP_WORDS}>
-              <MessageMarkdown text={text} agents={agents} skills={skills} images={gallery} quotes={quotes} quoteAuthors={quoteAuthors} {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })} />
+              <MessageMarkdown text={text} agents={agents} skills={skills} images={gallery} quotes={quotes} quoteAuthors={quoteAuthors} {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })} sessions={sessions} {...(onOpenSession === undefined ? {} : { onOpenSession })} />
             </ClampedMessage>
           </div>
         ) : null}
@@ -345,8 +351,8 @@ export function KickoffAttachments({ images, files }: { images: readonly EventIm
  * still carry the composer's own `• ` bullet, written before sends were normalised,
  * so it is read as the list it was meant to be rather than as a bullet inside one.
  */
-function MessageMarkdown({ text, agents, skills, images, quotes, quoteAuthors, onOpenQuoteSource }: { text: string; agents: readonly AgentConfig[]; skills: readonly SkillConfig[]; images: readonly GalleryImage[]; quotes: readonly InlineQuote[]; quoteAuthors: boolean; onOpenQuoteSource?: (eventId: string) => void }) {
-  const { markdown, plugins, components } = useMessageChips(normalizeComposerLists(text), agents, skills, images, { quotes, showAuthor: quoteAuthors, ...(onOpenQuoteSource === undefined ? {} : { onOpenSource: onOpenQuoteSource }) })
+function MessageMarkdown({ text, agents, skills, images, quotes, quoteAuthors, onOpenQuoteSource, sessions, onOpenSession }: { text: string; agents: readonly AgentConfig[]; skills: readonly SkillConfig[]; images: readonly GalleryImage[]; quotes: readonly InlineQuote[]; quoteAuthors: boolean; onOpenQuoteSource?: (eventId: string) => void; sessions: readonly SessionMention[]; onOpenSession?: (chatId: string) => void }) {
+  const { markdown, plugins, components } = useMessageChips(normalizeComposerLists(text), agents, skills, images, { quotes, showAuthor: quoteAuthors, ...(onOpenQuoteSource === undefined ? {} : { onOpenSource: onOpenQuoteSource }) }, { sessions, ...(onOpenSession === undefined ? {} : { onOpen: onOpenSession }) })
   return <Markdown text={markdown} plugins={plugins} components={components} sources={false} />
 }
 

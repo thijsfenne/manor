@@ -1,4 +1,5 @@
 import { WorkHandoffCard } from '@/components/WorkHandoffCard'
+import { projectSessionMentions } from '@manor/client-runtime/session-mentions'
 import { Badge } from '@/components/Badge'
 import { FoldedBody } from '@/components/FoldedBody'
 import { KickoffCard } from '@/components/KickoffCard'
@@ -13,7 +14,7 @@ import GitBranchIcon from '@hugeicons/core-free-icons/GitBranchIcon'
 import LockIcon from '@hugeicons/core-free-icons/LockIcon'
 import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { dmReferenceAgents, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, projectThreadOf, withQuoteExcerpts, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type AgentConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SkillConfig, type ThreadEvent } from '@manor/contracts'
+import { dmReferenceAgents, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, projectThreadOf, withQuoteExcerpts, withSessionTitles, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type AgentConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 import type { StagedFile } from '@manor/client-runtime/attachments'
 import { avatarBubbleTint, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
@@ -422,6 +423,16 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [projectThread, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
   )
   // The Sessions button's one dot: the user is needed, a Session finished unseen, or one runs.
+  // The thread's `@` also names its own Sessions, open ones first.
+  const sessionMentions = useMemo(
+    () => projectThread && chatId !== undefined
+      ? projectSessionMentions({
+          projects: workspace.projects, chats: workspace.chats, workHandoffs: workspace.workHandoffs, activity: workspace.activity,
+          subagents: workspace.subagents, backgroundWork: workspace.backgroundWork, houseSettings: workspace.houseSettings,
+        }, chatId)
+      : undefined,
+    [projectThread, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
+  )
   const sessionsMark = useMemo(() => sessionOverview === null ? null : sessionsDot(sessionOverview), [sessionOverview])
   // A thread that stops being a project thread (its project deleted elsewhere) has no overview to show.
   if (overviewOpen && sessionOverview === null) setOverviewOpen(false)
@@ -796,12 +807,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     }
   }
 
-  const submit = (text: string, images: ImageAttachment[], textFiles: StagedFile[]) => {
+  const submit = (text: string, images: ImageAttachment[], textFiles: StagedFile[], sessions?: SessionMention[]) => {
     const placed = placeQuotesAfterText({ text, ...(quote === undefined ? {} : { quote }) })
     // Only from the end of the chat: scrolled up, the send keeps its jump.
     const plain = images.length === 0 && textFiles.length === 0 && replyTo === undefined && quote === undefined
     const flight = chat?.kind === 'dm' && !still && !showJump && plain && text.trim() !== '' ? measureFlight() : undefined
-    if (chatId === undefined || !sendMessage(chatId, placed.text, images, textFiles, replyTo, placed.quotes)) return false
+    if (chatId === undefined || !sendMessage(chatId, placed.text, images, textFiles, replyTo, placed.quotes, sessions)) return false
     if (flight !== undefined) {
       const id = requestFlight(arrivalMotion, flight.dx, flight.dy)
       setFieldFlight({ id, text, field: flight.field, textWidth: flight.textWidth })
@@ -1280,6 +1291,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
               // because half of what is pasted into one is somebody else's text. No
               // skills means the trigger stays the character it is.
               skills={chat?.kind === 'side' ? NO_SKILLS : workspace.skills}
+              {...(sessionMentions === undefined ? {} : { sessionMentions })}
             />
           )}
         </View>
@@ -1392,7 +1404,7 @@ type ChatComposerProps = Omit<ComposerProps, 'draft' | 'onChangeDraft' | 'images
   /** Who a draft reaches if sent now. `'unknown'` and absent mean what they mean on `Composer`. */
   recipientsOf?: (draft: string) => AgentConfig[] | 'unknown'
   /** Says whether the message left: a refused send keeps what was typed and staged. */
-  onSend: (text: string, images: ImageAttachment[], files: StagedFile[]) => boolean
+  onSend: (text: string, images: ImageAttachment[], files: StagedFile[], sessions?: SessionMention[]) => boolean
 }
 
 /**
@@ -1421,8 +1433,8 @@ function ChatComposer({ chatId, recipientsOf, onSend, ...composer }: ChatCompose
     setTextFiles(next)
     writeDraft(chatId, { ...readDraft(chatId), files: next })
   }
-  const send = (text: string) => {
-    if (!onSend(text, images, textFiles)) return
+  const send = (text: string, sessions?: SessionMention[]) => {
+    if (!onSend(text, images, textFiles, sessions)) return
     setDraft('')
     setImages([])
     setTextFiles([])
@@ -1931,6 +1943,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
           {...(eventRow.event.quote === undefined ? {} : { quote: eventRow.event.quote })}
           {...(eventRow.event.quotes === undefined ? {} : { quotes: eventRow.event.quotes })}
           onOpenQuoteSource={onOpenQuoteSource}
+          {...(eventRow.event.sessions === undefined ? {} : { sessions: eventRow.event.sessions, onOpenSession: onOpenAgentRelay })}
           {...(links?.repo === undefined ? {} : { repo: links.repo })}
           {...(eventRow.event.noteQuote === undefined ? {} : { noteQuote: eventRow.event.noteQuote })}
           {...(bubbleReplies && eventRow.event.reaction?.agentId !== undefined ? {
@@ -1959,7 +1972,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
   }
   const content = (() => {
   if (row.kind === 'pending') {
-    return <Bubble agents={agents} dim dm={bubbleReplies} quoteAuthors={quoteAuthors} skills={skills} files={row.files} {...(row.documents === undefined ? {} : { documents: row.documents })} images={row.images} text={row.text} {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })} {...(row.quotes === undefined ? {} : { quotes: row.quotes })} onOpenQuoteSource={onOpenQuoteSource} />
+    return <Bubble agents={agents} dim dm={bubbleReplies} quoteAuthors={quoteAuthors} skills={skills} files={row.files} {...(row.documents === undefined ? {} : { documents: row.documents })} images={row.images} text={row.text} {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })} {...(row.quotes === undefined ? {} : { quotes: row.quotes })} {...(row.sessions === undefined ? {} : { sessions: row.sessions, onOpenSession: onOpenAgentRelay })} onOpenQuoteSource={onOpenQuoteSource} />
   }
   if (row.kind === 'thread_bundle') {
     // Each item draws as it would stand on its own; none of the row's own spacing or stamps.
@@ -2143,7 +2156,7 @@ function FoldedMessage({ clamp, lineHeight, children }: { clamp: boolean; lineHe
 }
 
 /** `tint` fills a DM bubble with the face he is talking to; its chips read the same tint. A dimmed (pending) bubble stays grey so its fade cannot pull the tinted ink below AA. `dm` sets the words at the DM bubble size and lets a taller bubble soften its corner. */
-function Bubble({ text, images: sent, agents, files = [], documents = [], replyTo, quote, noteQuote, quotes = NO_INLINE_QUOTES, sourceEventId, onQuoteSource, onOpenQuoteSource, dim = false, tint, dm = false, quoteAuthors = false, skills, repo, reaction, reactionColor }: { text: string; images: readonly EventImage[]; agents: readonly AgentConfig[]; files?: readonly FileAttachment[]; documents?: readonly (EventDocument | PendingDocument)[]; replyTo?: MessageReply; quote?: MessageQuote; noteQuote?: NoteQuote; quotes?: readonly InlineQuote[]; sourceEventId?: string; onQuoteSource?: (source: QuoteSelectionSource) => void; onOpenQuoteSource?: (eventId: string) => void; dim?: boolean; tint?: BubbleTint; dm?: boolean; quoteAuthors?: boolean; skills: readonly SkillConfig[]
+function Bubble({ text, images: sent, agents, files = [], documents = [], replyTo, quote, noteQuote, quotes = NO_INLINE_QUOTES, sessions, onOpenSession, sourceEventId, onQuoteSource, onOpenQuoteSource, dim = false, tint, dm = false, quoteAuthors = false, skills, repo, reaction, reactionColor }: { text: string; images: readonly EventImage[]; agents: readonly AgentConfig[]; files?: readonly FileAttachment[]; documents?: readonly (EventDocument | PendingDocument)[]; replyTo?: MessageReply; quote?: MessageQuote; noteQuote?: NoteQuote; quotes?: readonly InlineQuote[]; sessions?: readonly SessionMention[]; onOpenSession?: (chatId: string) => void; sourceEventId?: string; onQuoteSource?: (source: QuoteSelectionSource) => void; onOpenQuoteSource?: (eventId: string) => void; dim?: boolean; tint?: BubbleTint; dm?: boolean; quoteAuthors?: boolean; skills: readonly SkillConfig[]
   /** The chat's repo listing, so a file path he wrote opens in Files. */
   repo?: RepoLinks
   /** The agent's reaction, a badge in its accent on the bubble's bottom right edge. */
@@ -2188,9 +2201,10 @@ function Bubble({ text, images: sent, agents, files = [], documents = [], replyT
                   skills,
                   ...(numbered ? { imageCount: images.length, onOpenImage: setOpenImage } : {}),
                   ...(quotes.length === 0 ? {} : { quotes, onOpenQuote: setOpenQuote }),
+                  ...(sessions === undefined ? {} : { sessions, ...(onOpenSession === undefined ? {} : { onOpenSession }) }),
                   ...(sourceEventId === undefined ? {} : {
                     accessibilityHint: 'Press and hold to quote text',
-                    ...(onQuoteSource === undefined ? {} : { onLongPress: () => onQuoteSource({ eventId: sourceEventId, text: withQuoteExcerpts(text, quotes) }) }),
+                    ...(onQuoteSource === undefined ? {} : { onLongPress: () => onQuoteSource({ eventId: sourceEventId, text: withSessionTitles(withQuoteExcerpts(text, quotes), sessions) }) }),
                   }),
                 }}
               />

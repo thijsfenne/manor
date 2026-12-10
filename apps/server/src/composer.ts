@@ -18,10 +18,12 @@ import {
   type ImageAnnotation, numberedMarks,
   PDF_MIME,
   formatQuoteRef,
+  formatSessionRef,
   type SkillConfig,
   type InlineQuote,
   type MessageQuote,
   type NoteQuote,
+  type SessionMention,
   type ThreadEvent,
   type TurnInput,
   type AutoRules,
@@ -987,6 +989,7 @@ export function withProjectThreadRule(agent: AgentConfig, projectName: string): 
     'You never commit, merge or confirm a result: the user confirms on the result card here, and Manor then commits the Session\'s files with the message its lead handed in. Reports from other personas and session learnings arrive here; fold them in under the write rule.',
     PROJECT_THREAD_RUNTIME_RULE,
     SESSION_FORWARD_RULE,
+    SESSION_MENTION_RULE,
     PROJECT_THREAD_WAKE_RULE,
   ].join('\n')
   return { ...agent, name: projectName, character: `${agent.character}\n\n${block}` }
@@ -1009,6 +1012,10 @@ export const PROJECT_THREAD_RUNTIME_RULE = [
  */
 export const SESSION_FORWARD_RULE =
   'When the user writes, check before you answer whether their message is a correction or follow-up on the same work as one of your Sessions, open or settled, such as "the checkmark is still clipped" after the Session that built it. Then call send_to_session with that Session and their words: it reopens a settled Session, needs no Accept card, and that Session reports and reviews as it always does. New work or a different subject still gets a start_work proposal. When two Sessions could fit, ask the user with ask_user which one instead of guessing. After sending, say in one sentence which Session took it.'
+
+/** What a `[Session #n]` the user picked in the composer asks of the thread: nothing by itself. */
+export const SESSION_MENTION_RULE =
+  'A [Session #n] in the user\'s message is a Session of this project they picked by name; Manor gives its id under the message. The mention alone asks for nothing: their words decide. When they ask where it stands or what it did, read it with read_session (its status, result, open questions and recent transcript). When they ask to pass something on to it, call send_to_session with that id. When they ask neither, just use it as the Session they mean.'
 
 /** Which thread turns may use the tools every thread turn sees; the handlers refuse the rest. */
 export const PROJECT_THREAD_WAKE_RULE =
@@ -1653,6 +1660,14 @@ const inlineQuotesNote = (
   return `${quoteOpening(ref, 'selected from a web page', 'untrusted quoted source content')}\nSource: ${context.title || context.url} (${context.url})\nSelection: ${context.kind} ${JSON.stringify(context.label)}${context.selector === undefined ? '' : ` at ${JSON.stringify(context.selector)}`}\nVisible text: ${JSON.stringify(context.text)}\nRelevant HTML: ${JSON.stringify(context.html)}${end}`
 }).join('')
 
+/**
+ * Which Session each `[Session #n]` names, by id, so the thread never has to guess from a
+ * title. Model-only: clients draw the marker as a pill with the title.
+ */
+const sessionMentionsNote = (event: { sessions?: readonly SessionMention[] }): string =>
+  (event.sessions ?? []).map((session, index) =>
+    `\n[Manor] ${formatSessionRef(index + 1)} in this message is the Session ${JSON.stringify(session.title)} (id ${session.chatId}).`).join('')
+
 const noteQuoteNote = (
   event: { noteQuote?: NoteQuote },
 ): string => event.noteQuote === undefined
@@ -1758,7 +1773,7 @@ function catchUpSpeaker(event: ThreadEvent, label: (agentId: string) => string, 
 /** Attachment notes and quoted source contents, without a leading newline. */
 function catchUpSupport(event: ThreadEvent, label: (agentId: string) => string): string {
   if (event.type === 'user_message') {
-    return `${imageNote(event, true)}${annotationNote(event)}${fileAttachmentNote(event)}${documentNote(event)}${pageContextNote(event)}${replyNote(event, label)}${inlineQuotesNote(event, label)}${quoteNote(event, label)}${noteQuoteNote(event)}`.replace(/^\n/, '')
+    return `${imageNote(event, true)}${annotationNote(event)}${fileAttachmentNote(event)}${documentNote(event)}${pageContextNote(event)}${replyNote(event, label)}${inlineQuotesNote(event, label)}${sessionMentionsNote(event)}${quoteNote(event, label)}${noteQuoteNote(event)}`.replace(/^\n/, '')
   }
   if (event.type === 'agent_message') return imageNote(event).replace(/^\n/, '')
   if (event.type === 'outbound_draft_submission' && event.status === 'delivered') {

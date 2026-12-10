@@ -580,7 +580,21 @@ const sessionForwardTool = {
   },
 } as const
 
-const PROJECT_TOOL_ACTIONS = { update_project_file: 'write', update_notes: 'write', answer_session_question: 'answer', report_to_project: 'report', send_to_session: 'forward', set_session_status: 'status', update_mail_filter: 'mail_filter' } as const
+// Read-only: what one of the thread's own Sessions is and where it stands.
+const sessionReadTool = {
+  name: 'read_session',
+  description: 'Read one Session this project thread started: its status, brief, result card, open questions and its last messages. Read-only; it sends nothing and changes nothing. Use it when the user asks where a Session stands or what it did, such as a [Session #n] they named. Only Sessions of this project.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      session: { type: 'string', minLength: 1, maxLength: 200, description: 'The Session id (from a [Session #n] note or the Sessions list), or its exact title.' },
+    },
+    required: ['session'],
+    additionalProperties: false,
+  },
+} as const
+
+const PROJECT_TOOL_ACTIONS = { update_project_file: 'write', update_notes: 'write', answer_session_question: 'answer', report_to_project: 'report', send_to_session: 'forward', read_session: 'read', set_session_status: 'status', update_mail_filter: 'mail_filter' } as const
 const isProjectTool = (name: string): name is keyof typeof PROJECT_TOOL_ACTIONS => Object.hasOwn(PROJECT_TOOL_ACTIONS, name)
 
 async function projectThreadCall(projectUrl: string, capability: string, tool: keyof typeof PROJECT_TOOL_ACTIONS, arguments_: JsonRecord): Promise<string> {
@@ -804,7 +818,7 @@ export function interactionMcpServer(argv: readonly string[]): McpToolServer {
     name: 'manor-interaction',
     tools: [
       askTool(askMode), secretTool(askMode), draftTool, relayTool(relayMode), ...(catalog === undefined ? [] : subagentTools(catalog)),
-      deliverTool, reactTool, goalTool, reviewTool, projectFileTool, notesTool, sessionAnswerTool, projectReportTool, sessionForwardTool, sessionStatusTool,
+      deliverTool, reactTool, goalTool, reviewTool, projectFileTool, notesTool, sessionAnswerTool, projectReportTool, sessionForwardTool, sessionReadTool, sessionStatusTool,
       instructionsTool, instructionsOfferTool, mailFilterTool,
     ].filter((tool) => enabled.has(tool.name)),
     failureMessage: 'The Manor tool failed.',

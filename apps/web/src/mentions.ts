@@ -1,4 +1,4 @@
-import { imageRefSpans, parseMentions, mentionSpans, quoteRefSpans, type AgentConfig, type InlineQuote, type SkillConfig } from '@manor/contracts'
+import { imageRefSpans, parseMentions, mentionSpans, quoteRefSpans, sessionRefSpans, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { agentMentionSpans } from '@manor/client-runtime/mentions'
 
 export { parseMentions, mentionSpans }
@@ -38,6 +38,7 @@ export type MentionSegment =
   | { kind: 'skill'; text: string; skill: SkillConfig }
   | { kind: 'image'; text: string; number: number }
   | { kind: 'quote'; text: string; number: number; quote: InlineQuote }
+  | { kind: 'session'; text: string; number: number; session: SessionMention }
 
 /**
  * A `$` or path-shaped `@` token, from a word boundary to the next space.
@@ -68,6 +69,8 @@ export function mentionSegments(
   imageCount = 0,
   /** The draft's or message's own quotes; `[Quote #n]` past the last is prose. */
   quotes: readonly InlineQuote[] = [],
+  /** The Sessions a project thread message names; `[Session #n]` past the last is prose. */
+  sessions: readonly SessionMention[] = [],
 ): MentionSegment[] {
   const byName = new Map(agents.map((agent) => [agent.name.toLowerCase(), agent]))
   const bySkillId = new Map(skills.map((skill) => [skill.id, skill]))
@@ -80,6 +83,9 @@ export function mentionSegments(
   }))
   for (const span of quoteRefSpans(text, quotes.length)) {
     marks.push({ start: span.start, end: span.end, segment: { kind: 'quote', text: text.slice(span.start, span.end), number: span.number, quote: quotes[span.number - 1]! } })
+  }
+  for (const span of sessionRefSpans(text, sessions.length)) {
+    marks.push({ start: span.start, end: span.end, segment: { kind: 'session', text: text.slice(span.start, span.end), number: span.number, session: sessions[span.number - 1]! } })
   }
 
   for (const span of mentionSpans(text)) {
@@ -181,10 +187,10 @@ export function remarkAgentMentions(agents: readonly AgentConfig[]) {
  * picked them from the composer's menu, so the bubble keeps showing what they picked.
  * Each becomes a `span` carrying what it names, matched by `useMessageChips`.
  */
-export function remarkMessageChips(agents: readonly AgentConfig[], skills: readonly SkillConfig[], files: readonly string[] = [], imageCount = 0, quotes: readonly InlineQuote[] = []) {
+export function remarkMessageChips(agents: readonly AgentConfig[], skills: readonly SkillConfig[], files: readonly string[] = [], imageCount = 0, quotes: readonly InlineQuote[] = [], sessions: readonly SessionMention[] = []) {
   const chips = (value: string) =>
-    value.includes('@') || value.includes('$') || (imageCount > 0 && value.includes('[Image #')) || (quotes.length > 0 && value.includes('[Quote #'))
-      ? expandChips(mentionSegments(value, agents, skills, imageCount, quotes), true)
+    value.includes('@') || value.includes('$') || (imageCount > 0 && value.includes('[Image #')) || (quotes.length > 0 && value.includes('[Quote #')) || (sessions.length > 0 && value.includes('[Session #'))
+      ? expandChips(mentionSegments(value, agents, skills, imageCount, quotes, sessions), true)
       : null
   return () => (tree: MdNode) => {
     walkChips(tree, files.length === 0 ? chips : (value) => {
@@ -199,19 +205,19 @@ export function remarkMessageChips(agents: readonly AgentConfig[], skills: reado
     })
     // Inside code and link labels a set-aside path is the text it was.
     if (files.length > 0) restoreShielded(tree, files)
-    if (imageCount > 0 || quotes.length > 0) restoreRefs(tree)
+    if (imageCount > 0 || quotes.length > 0 || sessions.length > 0) restoreRefs(tree)
   }
 }
 
 /**
- * A picture or quote reference keeps its brackets from markdown: right before `(detail)`
+ * A picture, quote or Session reference keeps its brackets from markdown: right before `(detail)`
  * or `: note` it would otherwise become a link or a definition and its chip would be gone.
  * A private-use mark after the `]` breaks that adjacency; `remarkMessageChips` takes
  * every mark back out, in text, code and raw HTML alike, and nothing else.
  */
-export function shieldMessageRefs(text: string, imageCount: number, quoteCount = 0): string {
+export function shieldMessageRefs(text: string, imageCount: number, quoteCount = 0, sessionCount = 0): string {
   if (text.includes(REF_MARK)) return text
-  const spans = [...imageRefSpans(text, imageCount), ...quoteRefSpans(text, quoteCount)].sort((left, right) => right.end - left.end)
+  const spans = [...imageRefSpans(text, imageCount), ...quoteRefSpans(text, quoteCount), ...sessionRefSpans(text, sessionCount)].sort((left, right) => right.end - left.end)
   let out = text
   for (const span of spans) out = out.slice(0, span.end) + REF_MARK + out.slice(span.end)
   return out
@@ -338,6 +344,7 @@ function chipProperties(segment: Exclude<MentionSegment, { kind: 'text' }>): Rec
     case 'file': return { 'data-file': segment.path }
     case 'image': return { 'data-image': String(segment.number) }
     case 'quote': return { 'data-quote': String(segment.number) }
+    case 'session': return { 'data-session': String(segment.number) }
     default: return { 'data-destination': segment.kind }
   }
 }

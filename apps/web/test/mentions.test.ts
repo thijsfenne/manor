@@ -306,6 +306,23 @@ describe('quote references in a sent message', () => {
   })
 })
 
+describe('Session references in a project thread message', () => {
+  const session = { chatId: 'chat-1', title: 'Export button' }
+
+  it('become chips that name their Session, before a link bracket too, and past the last stay prose', () => {
+    expect(mentionSegments('ask [Session #1] not [Session #2]', [], [], 0, [], [session])).toEqual([
+      { kind: 'text', text: 'ask ' },
+      { kind: 'session', text: '[Session #1]', number: 1, session },
+      { kind: 'text', text: ' not [Session #2]' },
+    ])
+    const processor = unified().use(remarkParse).use(remarkMessageChips([], [], [], 0, [], [session]))
+    const tree = JSON.stringify(processor.runSync(processor.parse(shieldMessageRefs('See [Session #1](why) and `[Session #1]`', 0, 0, 1))))
+    expect(tree.match(/"data-session":"1"/g)).toHaveLength(1)
+    expect(tree).not.toContain('"type":"link"')
+    expect(tree).toContain('"type":"inlineCode","value":"[Session #1]"')
+  })
+})
+
 describe('image references in a sent message', () => {
   it('stay chips before brackets markdown would read as a link, and stay literal in code and HTML', () => {
     const processor = unified().use(remarkParse).use(remarkMessageChips([], [], [], 2))

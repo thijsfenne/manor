@@ -1,4 +1,5 @@
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
+import { projectSessionMentions } from '@manor/client-runtime/session-mentions'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Cancel01Icon, LockIcon } from '@hugeicons/core-free-icons'
 import {
@@ -13,6 +14,7 @@ import {
   type ChatOverride,
   type CheckoutRequest,
   type InlineQuote,
+  type SessionMention,
   type MessageQuote,
   type MessageReply,
   type PageContextAttachment,
@@ -100,6 +102,7 @@ export interface ChatPaneSend {
     pageContexts: PageContextAttachment[],
     replyTo?: MessageReply,
     quotes?: InlineQuote[],
+    sessions?: SessionMention[],
   ): boolean
 }
 
@@ -156,6 +159,7 @@ interface ChatPaneProps {
     pageContexts?: PageContextAttachment[],
     replyTo?: MessageReply,
     quotes?: InlineQuote[],
+    sessions?: SessionMention[],
   ) => boolean
   stopTurn: (turnId: string) => void
   /** The chat-wide Stop while it only waits on background work its turns started. */
@@ -366,6 +370,8 @@ export function ChatPane({
   // A project thread (2026-10-10) holds its sessions' questions; a session it started
   // confirms there and asks there. Its sessions themselves stand in the room's overview.
   const projectThread = isProjectThread(workspace, chat.id)
+  // The thread's `@` also names its own Sessions, open ones first.
+  const sessionMentions = projectThread ? projectSessionMentions(workspace, chat.id) : undefined
   // The thread bundles what needs nothing from the user; the docks and the question card read the full rows.
   const liveRows = (live: ThreadState) => {
     const projected = projectRows(live)
@@ -475,8 +481,8 @@ export function ChatPane({
   const canBrowseFiles = project !== undefined && (project.repoPaths.length ?? 0) > 0 && status === 'live'
   const opening = !thread.hasSnapshot
 
-  const send: ChatPaneSend = (text, attachments, pageContexts, replyTo, quotes) =>
-    sendToChat(chat.id, text, attachments, pageContexts, replyTo, quotes)
+  const send: ChatPaneSend = (text, attachments, pageContexts, replyTo, quotes, sessions) =>
+    sendToChat(chat.id, text, attachments, pageContexts, replyTo, quotes, sessions)
 
   // A subagent lies over the chat that started it, which stays mounted underneath: the
   // scroll position, the fold of each turn and an unsent draft all survive the visit.
@@ -572,6 +578,7 @@ export function ChatPane({
       files={composerFiles?.files}
       filesTruncated={composerFiles?.truncated}
       skills={workspace.skills}
+      {...(sessionMentions === undefined ? {} : { sessionMentions })}
       dictation={workspace.houseSettings}
       {...(!singleChat && composerFallback !== undefined ? { fallbackTargets: composerFallback } : {})}
       draftKey={chat.id}

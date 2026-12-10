@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
-import { ArrowUp01Icon, Attachment01Icon, BotIcon, BoxIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
-import { DEFAULT_HOUSE_SETTINGS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_QUOTES, MAX_PAGE_CONTEXT_ATTACHMENTS, addsAgentMention, compactQuoteRefs, formatImageRef, imageRefSpans, quoteRefSpans, renumberImageRefs, snapRefDeletion } from '@manor/contracts'
+import { ArrowUp01Icon, Attachment01Icon, BotIcon, BoxIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { DEFAULT_HOUSE_SETTINGS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_QUOTES, MAX_MESSAGE_SESSIONS, MAX_PAGE_CONTEXT_ATTACHMENTS, addsAgentMention, compactQuoteRefs, compactSessionRefs, formatImageRef, imageRefSpans, quoteRefSpans, renumberImageRefs, sessionRefSpans, snapRefDeletion } from '@manor/contracts'
+import { activeSessionMention, insertSessionRef, matchSessions, type SessionMentionRow } from '@manor/client-runtime/session-mentions'
 import { insertQuote } from '@manor/client-runtime/message-quotes'
-import type { AgentConfig, ChatCommandContext, ChatOverride, ImageAttachment, InlineQuote, MessageReply, PageContextAttachment, SkillConfig } from '@manor/contracts'
+import type { AgentConfig, ChatCommandContext, ChatOverride, ImageAttachment, InlineQuote, MessageReply, PageContextAttachment, SessionMention, SkillConfig } from '@manor/contracts'
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from 'motion/react'
 import { accentStyle } from '../accent'
 import {
@@ -69,6 +70,8 @@ const NO_RECIPIENTS: AgentConfig[] = []
 const NO_FILES: string[] = []
 const NO_SKILLS: SkillConfig[] = []
 const NO_QUOTES: InlineQuote[] = []
+const NO_SESSIONS: SessionMention[] = []
+const NO_SESSION_ROWS: readonly SessionMentionRow[] = []
 const NO_PAGE_CONTEXTS: PageContextAttachment[] = []
 const NO_OVERRIDES: Record<string, ChatOverride> = {}
 
@@ -114,6 +117,7 @@ type MentionRow =
   | { kind: 'file'; path: string }
   | { kind: 'skill'; skill: SkillConfig }
   | { kind: 'image'; number: number }
+  | { kind: 'session'; session: SessionMentionRow }
   | { kind: 'command'; command: ChatCommandRow }
 
 interface ComposerProps {
@@ -141,6 +145,8 @@ interface ComposerProps {
   filesTruncated?: boolean
   /** Imported skills. Agent attachment decides which ones the `$` menu offers. */
   skills?: SkillConfig[]
+  /** A project thread's own Sessions, which its `@` names by title. Absent everywhere else. */
+  sessionMentions?: readonly SessionMentionRow[]
   /**
    * Who an un-mentioned draft goes to — the DM's recipient or the chat's follow-up
    * target — so the `$` menu offers that persona's skills. Absent means the chief
@@ -220,6 +226,7 @@ interface ComposerProps {
     pageContexts: PageContextAttachment[],
     replyTo?: MessageReply,
     quotes?: InlineQuote[],
+    sessions?: SessionMention[],
   ) => boolean
   /** Browser quotes attached to this draft. The browser owns adding; the chip owns removal. */
   pageContexts?: PageContextAttachment[]
@@ -327,7 +334,7 @@ interface ComposerProps {
 const CARD_REACH = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:12px]'
 const CARD_REACH_DENSE = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:8px]'
 
-export function Composer({ agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
+export function Composer({ agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
   const hostAuto = useHostAuto()
   const canMentionComputer = (allowComputerMentions ?? desktopComputer() !== undefined) && !touchMode
   const reduceMotion = useReducedMotion()
@@ -419,6 +426,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
   const [textFiles, setTextFiles] = useState(() => readDraft(draftKey).files)
   const [documents, setDocuments] = useState(() => readDraft(draftKey).documents ?? [])
   const [quotes, setQuotes] = useState(() => readDraft(draftKey).quotes ?? NO_QUOTES)
+  const [sessions, setSessions] = useState(() => readDraft(draftKey).sessions ?? NO_SESSIONS)
   /**
    * The picture open in the mark-up editor: a staged one by its place in the tray, or
    * one handed in from the transcript (`index` null) that joins the tray on Done.
@@ -483,7 +491,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
   const liveDraft = useRef(EMPTY_DRAFT)
   const liveCaret = useRef(0)
   useLayoutEffect(() => {
-    liveDraft.current = { text: value, images, files: textFiles, documents, quotes }
+    liveDraft.current = { text: value, images, files: textFiles, documents, quotes, sessions }
     liveCaret.current = caret
   })
   const parkedKey = useRef(draftKey)
@@ -511,9 +519,14 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
   // typed into a composer with no skills behind it stays plain text.
   const skillQuery = allowSkills ? activeSkill(value, caret) : null
   const imageQuery = mention === null && skillQuery === null && allowAttachments ? activeImageRef(value, caret, images.length) : null
+  // A Session title may hold spaces, so its query reads past where a persona's would stop.
+  const sessionQuery = sessionMentions.length === 0 ? null : activeSessionMention(value, caret)
+  const sessionRows = sessionQuery === null || (mention !== null && mention.start !== sessionQuery.start) ? NO_SESSION_ROWS : matchSessions(sessionMentions, sessionQuery.query)
   const commandQuery = commandContext === undefined || images.length + textFiles.length + documents.length + pageContexts.length > 0 ? null : commandDraft(value)
   const completion = mention !== null
     ? { kind: 'mention' as const, ...mention }
+    : sessionQuery !== null && sessionRows.length > 0
+    ? { kind: 'mention' as const, ...sessionQuery }
     : skillQuery !== null
       ? { kind: 'skill' as const, ...skillQuery }
       : imageQuery !== null
@@ -563,6 +576,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
     ? matchImageRefs(images.length, completion.query).map((number): MentionRow => ({ kind: 'image', number }))
     : [
         ...agentRows.map((agent): MentionRow => ({ kind: 'agent', agent })),
+        ...sessionRows.map((session): MentionRow => ({ kind: 'session', session })),
         ...(allowBrowserMentions && completion?.kind === 'mention' && matchesBrowserMention(completion.query) ? [{ kind: 'browser' as const }] : []),
         ...(canMentionComputer && completion?.kind === 'mention' && 'computer'.includes(completion.query.toLowerCase()) ? [{ kind: 'computer' as const }] : []),
         ...(allowWorkDestination && completion?.kind === 'mention' && matchesWorkMention(completion.query) ? [{ kind: 'work' } as const] : []),
@@ -602,7 +616,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
    */
   useLayoutEffect(() => {
     if (parkedKey.current === draftKey) return
-    writeDraft(parkedKey.current, { text: value, images, files: textFiles, documents, quotes })
+    writeDraft(parkedKey.current, { text: value, images, files: textFiles, documents, quotes, sessions })
     parkedKey.current = draftKey
     setHeldKey(draftKey)
     const next = readDraft(draftKey)
@@ -611,6 +625,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
     setTextFiles(next.files)
     setDocuments(next.documents ?? [])
     setQuotes(next.quotes ?? NO_QUOTES)
+    setSessions(next.sessions ?? NO_SESSIONS)
     caretHeld.current = false
     staged.current = next.images.length + next.files.length + (next.documents?.length ?? 0)
     setAnnotating(null)
@@ -719,6 +734,19 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
       }
       return
     }
+    if (row.kind === 'session') {
+      const placed = insertSessionRef(value, sessions, row.session, caret, completion.start)
+      if (placed === null) {
+        setAttachError(`A message can name up to ${MAX_MESSAGE_SESSIONS} Sessions.`)
+        return
+      }
+      pendingSelection.current = { start: placed.caret, end: placed.caret }
+      setSessions(placed.sessions)
+      setValue(placed.text)
+      setCaret(placed.caret)
+      setDismissedAt(null)
+      return
+    }
     const next = row.kind === 'skill'
       ? applySkill(value, caret, completion.start, row.skill.id)
       : row.kind === 'image'
@@ -733,7 +761,9 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
   const submit = (picked?: string) => {
     // A command picked from the list is its own words; a typed draft goes out with only
     // the quotes whose pill is still in it, numbered in reading order.
-    const placed = picked === undefined ? compactQuoteRefs(normalizeComposerLists(value), quotes) : { text: picked, quotes: NO_QUOTES }
+    const quoted = picked === undefined ? compactQuoteRefs(normalizeComposerLists(value), quotes) : { text: picked, quotes: NO_QUOTES }
+    const named = picked === undefined ? compactSessionRefs(quoted.text, sessions) : { text: picked, sessions: NO_SESSIONS }
+    const placed = { text: named.text, quotes: quoted.quotes, sessions: named.sessions }
     const text = placed.text.trim()
     if ((text === '' && images.length === 0 && textFiles.length === 0 && documents.length === 0 && pageContexts.length === 0) || !canSend || reading > 0) return
     // Refused here, so the draft stays and the reason stands right under it.
@@ -743,7 +773,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
       setCommandNote(refusal)
       return
     }
-    if (!onSend(text, { images: wireImages(images), files: textFiles, documents }, pageContexts.slice(0, MAX_PAGE_CONTEXT_ATTACHMENTS), replyTo, placed.quotes)) return
+    if (!onSend(text, { images: wireImages(images), files: textFiles, documents }, pageContexts.slice(0, MAX_PAGE_CONTEXT_ATTACHMENTS), replyTo, placed.quotes, placed.sessions)) return
     // Before the clear, so the editor applies it without taking the focus back.
     if (focusMode) putAway()
     setValue('')
@@ -753,6 +783,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
     setTextFiles([])
     setDocuments([])
     setQuotes(NO_QUOTES)
+    setSessions(NO_SESSIONS)
     setAnnotating(null)
     staged.current = 0
     era.current += 1
@@ -1476,6 +1507,29 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
             )
           }
 
+          if (row.kind === 'session') {
+            const { session } = row
+            return (
+              <li key={`session:${session.chatId}`}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className={`${shell} items-center`}
+                  title={session.title}
+                  onMouseDown={grab}
+                  onMouseEnter={() => setActiveIndex(position)}
+                >
+                  <span className="grid h-5 w-5 flex-none place-items-center">
+                    <Icon icon={CellsIcon} size={14} className="text-muted" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{session.title}</span>
+                  <span className={`flex-none text-meta ${secondary}`}>{session.settled ? 'Settled' : 'Open'}</span>
+                </button>
+              </li>
+            )
+          }
+
           if (row.kind === 'image') {
             const image = images[row.number - 1]
             return (
@@ -1688,7 +1742,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
             placeholder={shownPlaceholder}
             aria-label={shownPlaceholder}
             onChange={(event) => {
-              const snapped = snapRefDeletion(value, event.target.value, [...imageRefSpans(value, images.length), ...quoteRefSpans(value, quotes.length)], touchSelection.current)
+              const snapped = snapRefDeletion(value, event.target.value, [...imageRefSpans(value, images.length), ...quoteRefSpans(value, quotes.length), ...sessionRefSpans(value, sessions.length)], touchSelection.current)
               if (snapped !== null) {
                 pendingSelection.current = { start: snapped.caret, end: snapped.caret }
                 setValue(snapped.text)
@@ -1725,6 +1779,7 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
             allowComputer={canMentionComputer}
             allowWork={allowWorkDestination}
             quotes={quotes}
+            sessions={sessions}
             imageCount={allowAttachments ? images.length : 0}
             placeholder={shownPlaceholder}
             autoFocus={autoFocus}

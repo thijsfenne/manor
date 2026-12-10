@@ -2,6 +2,7 @@ import ArrowUp02Icon from '@hugeicons/core-free-icons/ArrowUp02Icon'
 import Attachment01Icon from '@hugeicons/core-free-icons/Attachment01Icon'
 import BotIcon from '@hugeicons/core-free-icons/BotIcon'
 import BoxIcon from '@hugeicons/core-free-icons/BoxIcon'
+import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import Camera01Icon from '@hugeicons/core-free-icons/Camera01Icon'
 import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon'
 import File01Icon from '@hugeicons/core-free-icons/File01Icon'
@@ -11,7 +12,8 @@ import LeftToRightListBulletIcon from '@hugeicons/core-free-icons/LeftToRightLis
 import MessageMultiple01Icon from '@hugeicons/core-free-icons/MessageMultiple01Icon'
 import PlusSignIcon from '@hugeicons/core-free-icons/PlusSignIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { DocumentUploadSchema, ImageAttachmentSchema, FileAttachmentSchema, MAX_DOCUMENT_BYTES, MAX_MESSAGE_ATTACHMENTS, MAX_TEXT_FILE_BYTES, imageRefSpans, renumberImageRefs, snapRefDeletion, type AgentConfig, type ChatCommandContext, type DriverName, type ImageAttachment, type MessageQuote, type MessageReply, type SkillConfig } from '@manor/contracts'
+import { DocumentUploadSchema, ImageAttachmentSchema, FileAttachmentSchema, MAX_DOCUMENT_BYTES, MAX_MESSAGE_ATTACHMENTS, MAX_TEXT_FILE_BYTES, imageRefSpans, renumberImageRefs, snapRefDeletion, type AgentConfig, type ChatCommandContext, type DriverName, type ImageAttachment, type MessageQuote, type MessageReply, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { activeSessionMention, applySessionTitle, matchSessions, sessionDraftSpans, sessionDraftToWire, type SessionMentionRow } from '@manor/client-runtime/session-mentions'
 import { base64Bytes, describeBytes, documentMime, documentTooLarge, isDocumentUpload, textFileMime, utf8Size, type StagedFile } from '@manor/client-runtime/attachments'
 import { editComposerText, normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
 import {
@@ -60,6 +62,7 @@ import { addImagePasteListener, setImagePasteEnabled } from '../../modules/manor
  * what is already staged rather than each keeping its own tally.
  */
 const MAX_ATTACHMENTS = MAX_MESSAGE_ATTACHMENTS
+const NO_SESSION_ROWS: readonly SessionMentionRow[] = []
 
 /**
  * How tall a menu may grow before it scrolls. Four two-line rows, and deliberately
@@ -116,6 +119,7 @@ type MentionRow =
   | { kind: 'file'; path: string }
   | { kind: 'skill'; skill: SkillConfig }
   | { kind: 'image'; number: number; image: ImageAttachment }
+  | { kind: 'session'; session: SessionMentionRow }
   | { kind: 'command'; command: ChatCommandRow }
 
 export interface ComposerProps {
@@ -144,9 +148,10 @@ export interface ComposerProps {
   /**
    * The draft as it should leave, with the composer's typographic bullets turned
    * back into portable Markdown. Handed over rather than read from state, because
-   * the parent's copy is one render behind that normalisation.
+   * the parent's copy is one render behind that normalisation. In a project thread,
+   * each `@<Session title>` has become `[Session #n]` and `sessions` says which.
    */
-  onSend: (text: string) => void
+  onSend: (text: string, sessions?: SessionMention[]) => void
   onStop?: () => void
   /** Who a `@` can address. Empty leaves `@` pointing at files alone. */
   mentionable?: AgentConfig[]
@@ -174,6 +179,8 @@ export interface ComposerProps {
   filesTruncated?: boolean
   /** Imported skills. Agent attachment decides which ones the `$` menu offers. */
   skills?: SkillConfig[]
+  /** A project thread's own Sessions, which its `@` names by title. Absent everywhere else. */
+  sessionMentions?: readonly SessionMentionRow[]
   allSkillsAvailable?: boolean
   /**
    * Who an un-mentioned draft goes to, so the `$` menu offers that persona's skills.
@@ -247,6 +254,7 @@ export function Composer({
   files = [],
   filesTruncated = false,
   skills = [],
+  sessionMentions = NO_SESSION_ROWS,
   allSkillsAvailable = false,
   fallbackTargets,
   recipients,
@@ -327,6 +335,13 @@ export function Composer({
   }, [])
 
   const mention = activeMention(draft, caret)
+  // The Sessions picked from this menu, first in line when two share a title; any other
+  // `@<title>` still names a Session, since the native field keeps no chip to remember it by.
+  const [pickedSessions, setPickedSessions] = useState<readonly SessionMention[]>(NO_SESSION_ROWS)
+  const namedSessions = pickedSessions.length === 0 ? sessionMentions : [...pickedSessions, ...sessionMentions.filter((row) => !pickedSessions.some((entry) => entry.chatId === row.chatId))]
+  // A Session title may hold spaces, so its query reads past where a persona's would stop.
+  const sessionQuery = sessionMentions.length === 0 ? null : activeSessionMention(draft, caret)
+  const sessionRows = sessionQuery === null || (mention !== null && mention.start !== sessionQuery.start) ? NO_SESSION_ROWS : matchSessions(sessionMentions, sessionQuery.query)
   const visibleRoster = roster ?? mentionable
   // A `$` that opens nothing is left as the character it is, so a price typed into a
   // composer with no skills behind it stays plain text.
@@ -336,6 +351,8 @@ export function Composer({
   const commandQuery = commandContext === undefined || images.length + textFiles.length > 0 ? null : commandDraft(draft)
   const completion = mention !== null
     ? { kind: 'mention' as const, ...mention }
+    : sessionQuery !== null && sessionRows.length > 0
+    ? { kind: 'mention' as const, ...sessionQuery }
     : skillQuery !== null
       ? { kind: 'skill' as const, ...skillQuery }
       : imageQuery !== null
@@ -365,6 +382,7 @@ export function Composer({
           ...matchAgents(mentionable, completion.query)
             .filter((agent) => memberIds === undefined || memberIds.includes(agent.id))
             .map((agent): MentionRow => ({ kind: 'agent', agent })),
+          ...sessionRows.map((session): MentionRow => ({ kind: 'session', session })),
           ...(matchesBrowserMention(completion.query) ? [{ kind: 'browser' as const }] : []),
           ...(allowWorkDestination && matchesWorkMention(completion.query) ? [{ kind: 'work' } as const] : []),
           ...fileRows.map((path): MentionRow => ({ kind: 'file', path })),
@@ -398,8 +416,8 @@ export function Composer({
   const type = (next: string) => {
     // Only a collapsed caret is handed over. With a range selected, `start` is where
     // the replacement began and says nothing about how much of it survived.
-    // A backspace into `[Image #n]` takes the whole reference, as the Mac's chip goes.
-    const snapped = snapRefDeletion(draft, next, imageRefSpans(draft, images.length), selection)
+    // A backspace into `[Image #n]` or a picked `@<Session title>` takes the whole reference, as the Mac's chip goes.
+    const snapped = snapRefDeletion(draft, next, [...imageRefSpans(draft, images.length), ...sessionDraftSpans(draft, pickedSessions)], selection)
     if (snapped !== null) {
       write(snapped.text, snapped.caret)
       return
@@ -423,6 +441,12 @@ export function Composer({
       if (row.command.refusal !== undefined) return
       if (row.command.runs) submit(row.command.command)
       else write(`${row.command.command} `, row.command.command.length + 1)
+      return
+    }
+    if (row.kind === 'session') {
+      const placed = applySessionTitle(draft, pickedSessions, row.session, caret, completion.start)
+      setPickedSessions(placed.staged)
+      write(placed.text, placed.caret)
       return
     }
     const next = row.kind === 'skill'
@@ -472,7 +496,11 @@ export function Composer({
       return
     }
     setForced(null)
-    onSend(text)
+    if (picked === undefined && namedSessions.length > 0) {
+      const named = sessionDraftToWire(text, namedSessions)
+      onSend(named.text, named.sessions)
+    } else onSend(text)
+    setPickedSessions(NO_SESSION_ROWS)
   }
 
   const pickImages = async () => {
@@ -865,6 +893,7 @@ function rowKey(row: MentionRow) {
   if (row.kind === 'browser') return 'browser'
   if (row.kind === 'command') return `command:${row.command.command}`
   if (row.kind === 'image') return `image:${row.number}`
+  if (row.kind === 'session') return `session:${row.session.chatId}`
   if (row.kind === 'work') return 'destination:work'
   return row.kind === 'agent' ? `agent:${row.agent.id}` : row.kind === 'skill' ? `skill:${row.skill.id}` : `file:${row.path}`
 }
@@ -924,6 +953,17 @@ function SuggestionRow({ row, onPick }: { row: MentionRow; onPick: () => void })
         <View style={styles.rowIcon}><Image contentFit="cover" source={{ uri: row.image.dataUrl }} style={styles.rowImage} /></View>
         <RowBody description={row.image.name} title={`Image #${row.number}`} />
         <Text style={styles.rowKind}>#{row.number}</Text>
+      </Pressable>
+    )
+  }
+
+  if (row.kind === 'session') {
+    const { session } = row
+    return (
+      <Pressable accessibilityLabel={`Name the Session ${session.title}`} accessibilityRole="button" onPress={onPick} style={shell}>
+        <View style={styles.rowIcon}><HugeiconsIcon color={colors.muted} icon={CellsIcon} size={18} strokeWidth={1.7} /></View>
+        <RowBody description="" title={session.title} />
+        <Text style={styles.rowKind}>{session.settled ? 'Settled' : 'Open'}</Text>
       </Pressable>
     )
   }

@@ -2729,6 +2729,31 @@ describe('Orchestrator', () => {
     expect(seen[0]?.catchUp).toContainEqual(expect.objectContaining({ type: 'user_message', text: '@Sage is [Quote #1] better than [Quote #2]?', quotes: expect.any(Array) }))
   })
 
+  it('stores the Sessions a project thread message names with their own titles, and refuses any outside it', async () => {
+    const seen: TurnInput[] = []
+    const { orchestrator, store, chatId, projectId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
+    const thread = await store.createChat({ kind: 'project', projectId, title: 'Manor', mode: 'single' })
+    await store.setProjectThread(projectId, thread.id)
+    const { handoff } = await store.reserveWorkHandoff({
+      sourceChatId: thread.id, sourceTurnId: 'proposal', projectId, projectName: 'Manor',
+      title: 'Export button', task: 'Add an export button.', authorAgentId: sage.id,
+      leadAgentId: sage.id, leadAgentName: sage.name, supportingAgentIds: [], supportingAgentNames: [],
+    })
+    const session = (await store.materializeWorkHandoff(handoff.id)).workChatId!
+    await store.acceptWorkHandoff(session)
+    // The client's title is not trusted; the Session's own is stored.
+    await orchestrator.submitUserMessage(thread.id, 'Where does [Session #1] stand?', [], undefined, [], [], undefined, [], [], undefined, [{ chatId: session, title: 'Something else' }])
+    const message = (await store.loadEvents(thread.id)).find((event) => event.type === 'user_message')
+    expect(message).toMatchObject({ text: 'Where does [Session #1] stand?', sessions: [{ chatId: session, title: (await store.getChat(session))!.title }] })
+    // Not a project thread, or a Session the thread did not start: refused before anything is written.
+    const before = await store.loadEvents(chatId)
+    await expect(orchestrator.submitUserMessage(chatId, '@Sage [Session #1]', [], undefined, [], [], undefined, [], [], undefined, [{ chatId: session, title: 'Export button' }]))
+      .rejects.toThrow('Only a project thread can name its Sessions.')
+    expect(await store.loadEvents(chatId)).toEqual(before)
+    await expect(orchestrator.submitUserMessage(thread.id, 'And [Session #1]', [], undefined, [], [], undefined, [], [], undefined, [{ chatId, title: 'Loose' }]))
+      .rejects.toThrow('no longer part of this project')
+  })
+
   it('refuses a quote from another chat before writing or starting a turn', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))

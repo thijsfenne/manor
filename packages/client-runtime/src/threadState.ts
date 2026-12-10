@@ -8,6 +8,7 @@ import type {
   LiveContext,
   MessageReply,
   InlineQuote,
+  SessionMention,
   PageContextAttachment,
   ServerMessage,
   SubagentSummary,
@@ -69,6 +70,7 @@ export interface PendingMessage {
   pageContexts: PageContextAttachment[]
   replyTo?: MessageReply
   quotes?: InlineQuote[]
+  sessions?: SessionMention[]
 }
 
 export interface ThreadState {

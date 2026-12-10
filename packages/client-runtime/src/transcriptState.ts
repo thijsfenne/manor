@@ -19,6 +19,7 @@ import type {
   MemoryTrace,
   MessageReply,
   InlineQuote,
+  SessionMention,
   OutboundChannel,
   OutboundMailAccount,
   OutboundDraftThread,
@@ -665,6 +666,7 @@ export type Row =
       pageContexts: PageContextAttachment[]
       replyTo?: MessageReply
       quotes?: InlineQuote[]
+      sessions?: SessionMention[]
     }
   | TurnRow
   | ThreadBundleRow
@@ -3507,6 +3509,7 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
       pageContexts: pending.pageContexts,
       ...(pending.replyTo === undefined ? {} : { replyTo: pending.replyTo }),
       ...(pending.quotes === undefined ? {} : { quotes: pending.quotes }),
+      ...(pending.sessions === undefined ? {} : { sessions: pending.sessions }),
     })))
   }
 

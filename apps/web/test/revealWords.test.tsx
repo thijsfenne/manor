@@ -58,8 +58,7 @@ describe('the word reveal on a live reply', () => {
 
   it('leaves a mention whole, so it still becomes a chip', () => {
     const html = live('@Smith kijk hier even naar')
-    // The chip's own padding, the one thing nothing else in a bubble wears.
-    expect(html).toContain('pr-[7px] pl-[4px]')
+    expect(html).toContain('data-agent-chip')
     expect(html).not.toContain('@Smith')
   })
 

@@ -7,6 +7,7 @@ import {
   BROWSER_HOME_SESSION_ID,
   type Chat,
   type InlineQuote,
+  type SessionMention,
   type MessageReply,
   type PageContextAttachment,
 } from '@manor/contracts'
@@ -501,8 +502,9 @@ function Workspace({
     pageContexts?: PageContextAttachment[],
     replyTo?: MessageReply,
     quotes?: InlineQuote[],
+    sessions?: SessionMention[],
   ): boolean => {
-    const sent = sendChatMessage(chatId, text, attachments, pageContexts, replyTo, quotes)
+    const sent = sendChatMessage(chatId, text, attachments, pageContexts, replyTo, quotes, sessions)
     if (sent) {
       consumePageContexts(chatId)
       clearReply(chatId)

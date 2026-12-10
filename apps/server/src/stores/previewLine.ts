@@ -1,4 +1,4 @@
-import { isModelOnlyMessage, splitUserMessage, withQuoteExcerpts, type ThreadEvent } from '@manor/contracts'
+import { isModelOnlyMessage, splitUserMessage, withQuoteExcerpts, withSessionTitles, type ThreadEvent } from '@manor/contracts'
 import { previewOf } from '../store.js'
 
 /**
@@ -10,5 +10,5 @@ import { previewOf } from '../store.js'
 export function previewLine(event: ThreadEvent): string | null | undefined {
   if (event.type === 'agent_message') return event.interrupted === true ? undefined : previewOf(event.text) || null
   if (event.type !== 'user_message' || event.source === 'background_wake' || isModelOnlyMessage(event)) return undefined
-  return previewOf(withQuoteExcerpts(splitUserMessage(event).visible, event.quotes)) || null
+  return previewOf(withSessionTitles(withQuoteExcerpts(splitUserMessage(event).visible, event.quotes), event.sessions)) || null
 }

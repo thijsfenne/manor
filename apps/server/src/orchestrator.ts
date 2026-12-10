@@ -33,6 +33,8 @@ import {
   type MessageReply,
   type InlineQuote,
   InlineQuotesSchema,
+  SessionMentionsSchema,
+  type SessionMention,
   type Chat,
   type PageContextAttachment,
   type ServerMessage,
@@ -90,7 +92,7 @@ import type { DocumentOriginal, DraftEvent, Store } from './store.js'
 import { readDocuments } from './documentExtract.js'
 import { parseSkillInvocations } from './skills/invocation.js'
 import type { WorkOrigin } from './workModule.js'
-import type { GuardedTurn, ProjectThreadOrigin, ThreadWakeMessage } from './projectThreads.js'
+import { threadSessions, type GuardedTurn, type ProjectThreadOrigin, type ThreadWakeMessage } from './projectThreads.js'
 import { AgentRelay, type RelayTurnContext } from './agentRelay.js'
 import { Subagents, type EndedChild } from './subagents.js'
 import type { UserInputContext } from './interactionCapability.js'
@@ -109,7 +111,7 @@ import { announcesNextStep, stallNudgeLine } from './stalledTurn.js'
 export { PROVIDER_RECOVERY_NUDGE, REPORT_BACK_NUDGE, usageFrom, withOverride }
 
 type UserMessageEvent = Extract<ThreadEvent, { type: 'user_message' }>
-type MessageContent = Pick<UserMessageEvent, 'text' | 'instruction' | 'images' | 'files' | 'pageContexts' | 'replyTo' | 'quotes' | 'skillIds' | 'forwardedFrom' | 'reactionTo'> & {
+type MessageContent = Pick<UserMessageEvent, 'text' | 'instruction' | 'images' | 'files' | 'pageContexts' | 'replyTo' | 'quotes' | 'sessions' | 'skillIds' | 'forwardedFrom' | 'reactionTo'> & {
   /** The stored event's id, when the message was stored before it is routed. */
   id?: string
   mentions?: string[]
@@ -696,9 +698,11 @@ export class Orchestrator {
     uploads: DocumentUpload[] = [],
     /** A model-only line in front of the text; a message that carries one is never a composer command. */
     instruction?: string,
+    /** Sessions a project thread message names as `[Session #n]`. */
+    sessions: SessionMention[] = [],
   ): Promise<void> {
     const chat = this.runtimeFor(chatId)
-    const message = { text, images, pageContexts, files, replyTo, quotes, uploads, ...(instruction === undefined ? {} : { instruction }) }
+    const message = { text, images, pageContexts, files, replyTo, quotes, sessions, uploads, ...(instruction === undefined ? {} : { instruction }) }
     const command = origin === undefined && instruction === undefined ? chatCommandOf(message) : undefined
     // Reserve arrival order before asynchronous quote/routing validation.
     chat.inflight += 1
@@ -954,9 +958,30 @@ export class Orchestrator {
     })
   }
 
+  /**
+   * The Sessions a message may name: only in a project thread, and only Sessions that
+   * thread started and still lists, so a mention can never point outside its project.
+   * The title comes from the Session, not the client.
+   */
+  private async placedSessions(chatId: string, sessions: readonly SessionMention[]): Promise<SessionMention[]> {
+    const named = SessionMentionsSchema.parse(sessions)
+    if (named.length === 0) return []
+    const { store } = this.options
+    const room = await store.getChat(chatId)
+    const project = room?.projectId == null ? undefined : await store.getProject(room.projectId)
+    if (project?.threadChatId !== chatId) throw new Error('Only a project thread can name its Sessions.')
+    const listed = await threadSessions(store, chatId)
+    return named.map(({ chatId: sessionChatId }) => {
+      const found = listed.find(({ chat }) => chat.id === sessionChatId)
+      if (found === undefined) throw new Error('A Session this message names is no longer part of this project.')
+      return { chatId: sessionChatId, title: (found.chat.title || found.handoff.title).slice(0, 200) }
+    })
+  }
+
   private async acceptUserMessage(chat: ChatRuntime, chatId: string, message: MessageContent, origin?: MessageOrigin): Promise<{ stored?: Promise<ThreadEvent | undefined>; finished: Promise<void> } | undefined> {
     const { text, images = [], files = [], pageContexts = [], replyTo, uploads = [], forwardedFrom, reactionTo } = message
     const quotes = await this.placedQuotes(chatId, message.quotes ?? [])
+    const sessions = await this.placedSessions(chatId, message.sessions ?? [])
     const { documents: sent = [], ...attachments } = MessageAttachmentsSchema.parse({ images, files, documents: uploads })
     const room = origin === undefined ? await this.options.store.getChat(chatId) : undefined
     if (sent.length > 0 && room === undefined) throw new Error('This chat no longer exists.')
@@ -1007,6 +1032,7 @@ export class Orchestrator {
           ...(pageContexts.length === 0 ? {} : { pageContexts }),
           ...(replyTo === undefined ? {} : { replyTo }),
           ...(quotes.length === 0 ? {} : { quotes }),
+          ...(sessions.length === 0 ? {} : { sessions }),
         }, originals)
         told(event)
         if (event?.type === 'user_message' && text !== '') this.options.onUserMessageStored?.(chatId, text)
@@ -1078,6 +1104,7 @@ export class Orchestrator {
         ...(pageContexts.length ? { pageContexts } : {}),
         ...(replyTo === undefined ? {} : { replyTo }),
         ...(quotes.length === 0 ? {} : { quotes }),
+        ...(sessions.length === 0 ? {} : { sessions }),
       }, originals)
       if (event?.type !== 'user_message') return
       told(event)

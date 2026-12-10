@@ -244,6 +244,7 @@ export class ChatModule {
             placed.quotes,
             message.documents ?? [],
             guestInstruction,
+            message.sessions ?? [],
           ),
         )
         return

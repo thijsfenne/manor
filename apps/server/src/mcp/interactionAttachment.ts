@@ -7,7 +7,7 @@ export const INTERACTION_TOOL_NAMES = [
   'ask_user', 'request_secret', 'prepare_outbound_draft', 'message_agent',
   'delegate_task', 'task_result', 'task_cancel', 'subagent_capabilities',
   'deliver_file', 'react', 'goal_reached', 'review_passed',
-  'update_project_file', 'update_notes', 'answer_session_question', 'report_to_project', 'send_to_session', 'set_session_status',
+  'update_project_file', 'update_notes', 'answer_session_question', 'report_to_project', 'send_to_session', 'read_session', 'set_session_status',
   'write_instructions', 'offer_instructions_line', 'update_mail_filter',
 ] as const
 export const SUBAGENT_TOOLS = ['delegate_task', 'task_result', 'task_cancel', 'subagent_capabilities'] as const
@@ -107,7 +107,7 @@ export function interactionMcpAttachment(
     ...(runtime.allowProjectFiles === true ? ['update_project_file'] : []),
     ...(runtime.allowNotes === true ? ['update_notes'] : []),
     ...(runtime.allowSessionAnswer === true ? ['answer_session_question'] : []),
-    ...(runtime.allowSessionForward === true ? ['send_to_session'] : []),
+    ...(runtime.allowSessionForward === true ? ['send_to_session', 'read_session'] : []),
     ...(runtime.allowProjectReport === true ? ['report_to_project'] : []),
     ...(runtime.allowSessionStatus === true ? ['set_session_status'] : []),
     ...(runtime.allowInstructions === true ? ['write_instructions'] : []),
@@ -159,7 +159,7 @@ export function interactionMcpAttachment(
         ...(runtime.allowProjectFiles === true ? ['Write this project\'s preferences.md and notes.md with update_project_file.'] : []),
         ...(runtime.allowNotes === true ? ['Keep your own standing notes with update_notes.'] : []),
         ...(runtime.allowSessionAnswer === true ? ['Answer a waiting session question from preferences with answer_session_question.'] : []),
-        ...(runtime.allowSessionForward === true ? ['Send the user\'s follow-up on to the Session it is about with send_to_session.'] : []),
+        ...(runtime.allowSessionForward === true ? ['Send the user\'s follow-up on to the Session it is about with send_to_session, and read one of this project\'s Sessions with read_session.'] : []),
         ...(runtime.allowProjectReport === true ? ['Report a preference to its project thread with report_to_project.'] : []),
         ...(runtime.allowSessionStatus === true ? ['Keep this Session\'s status line in notes.md with set_session_status.'] : []),
         ...(runtime.allowInstructions === true ? ['Write your own instructions once, after the interview, with write_instructions.'] : []),
@@ -169,7 +169,7 @@ export function interactionMcpAttachment(
       writes: false,
       effectPolicy: 'trusted',
       tools: enabledTools,
-      readOnlyTools: [],
+      readOnlyTools: runtime.allowSessionForward === true ? ['read_session'] : [],
       schemaChars: 0,
     },
     // The Manor-owned server advertises and accepts only this turn's enabled tools.

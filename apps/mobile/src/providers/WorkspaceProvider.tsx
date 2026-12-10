@@ -6,6 +6,7 @@ import {
   type ClientMessage,
   type ImageAttachment,
   type InlineQuote,
+  type SessionMention,
   type MessageReply,
   type Project,
   type ProjectRepoIcon,
@@ -154,7 +155,7 @@ export interface WorkspaceActions {
   retryWorkResult: (handoffId: string) => Promise<void>
   /** The user approves the conflict fix Manor holds before it merges a confirmed Session. */
   approveMergeFix: (handoffId: string, tip: string) => Promise<void>
-  sendMessage: (chatId: string, text: string, images?: ImageAttachment[], staged?: StagedFile[], replyTo?: MessageReply, quotes?: InlineQuote[]) => boolean
+  sendMessage: (chatId: string, text: string, images?: ImageAttachment[], staged?: StagedFile[], replyTo?: MessageReply, quotes?: InlineQuote[], sessions?: SessionMention[]) => boolean
   stopTurn: (turnId: string) => void
   /** Stops the background work a chat waits on after its turns ended, and any pending wake. */
   stopBackground: (chatId: string) => void
@@ -801,7 +802,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     send,
   }), [send])
 
-  const sendMessage = useCallback((chatId: string, text: string, images: ImageAttachment[] = [], staged: StagedFile[] = [], replyTo?: MessageReply, quotes: InlineQuote[] = []) => {
+  const sendMessage = useCallback((chatId: string, text: string, images: ImageAttachment[] = [], staged: StagedFile[] = [], replyTo?: MessageReply, quotes: InlineQuote[] = [], sessions: SessionMention[] = []) => {
     const normalized = text.trim()
     if (normalized === '' && images.length === 0 && staged.length === 0) return false
     const { files, documents } = splitStagedFiles(staged)
@@ -814,6 +815,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       ...(documents.length === 0 ? {} : { documents }),
       ...(replyTo === undefined ? {} : { replyTo }),
       ...(quotes.length === 0 ? {} : { quotes }),
+      ...(sessions.length === 0 ? {} : { sessions }),
     })
     if (sent) setWorkspace((current) => sendingUserMessage(current, chatId, normalized, {
       images,
@@ -821,6 +823,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       documents,
       ...(replyTo === undefined ? {} : { replyTo }),
       ...(quotes.length === 0 ? {} : { quotes }),
+      ...(sessions.length === 0 ? {} : { sessions }),
     }))
     return sent
   }, [send, setWorkspace])
