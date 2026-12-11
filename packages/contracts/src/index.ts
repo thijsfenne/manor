@@ -2729,6 +2729,10 @@ export const SESSION_STATUS_MAX = 200
 export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'agentId'>): string =>
   write.agentId === undefined ? write.file : 'its notes'
 
+const STALL_NUDGE_TAIL = ' stopped after announcing a next step, so Manor continued.'
+export const stallNudgeLine = (name: string): string => `${name}${STALL_NUDGE_TAIL}`
+export const isStallNudgeLine = (text: string): boolean => text.endsWith(STALL_NUDGE_TAIL)
+
 const LOST_CONNECTION_TAIL = "'s turn lost its connection to the server, most likely a restart. Whatever it was doing may still have landed, so check the result rather than assume it did not run."
 
 /** The note a restart leaves on a turn, or on an accepted request, it cut off mid-flight. */

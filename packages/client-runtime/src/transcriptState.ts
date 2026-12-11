@@ -1,4 +1,4 @@
-import { CODE_REVIEWER_ID, DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, GOAL_CHOICES_SHOWN, MAX_GOAL_POINTS, SINGLE_CHAT_VOICE, isCommandGoal, isProjectThreadFile, isProseFile, projectFileWriteDetail, projectFileWriteLabel, splitUserMessage, writtenFileName } from '@manor/contracts'
+import { CODE_REVIEWER_ID, DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, GOAL_CHOICES_SHOWN, MAX_GOAL_POINTS, SINGLE_CHAT_VOICE, isCommandGoal, isProjectThreadFile, isProseFile, isStallNudgeLine, projectFileWriteDetail, projectFileWriteLabel, splitUserMessage, writtenFileName } from '@manor/contracts'
 import type {
   MessageReaction,
   ConnectCardKind,
@@ -3318,6 +3318,8 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         break
       }
       case 'system_note': {
+        // Keep the continuation in history, but leave it out of DM transcripts.
+        if (dmBeats && event.kind === 'info' && event.agentId !== undefined && isStallNudgeLine(event.text)) break
         // A thread's own write joins the turn that made it. One without a turn is a
         // Session's status line (or predates turn ids) and a restore is Manor undoing
         // someone else: those keep their own row, which the thread's bundle holds.

@@ -10,6 +10,7 @@ import {
   contextEvents,
   hasConversation,
   sessionFallbackAgent,
+  stallNudgeLine,
   type ChatCommand,
   type GoalClaim,
   type GoalReport,
@@ -107,7 +108,7 @@ import { liveSessionFiles } from './sessionGit.js'
 import { effectiveRepoPaths } from './worktree.js'
 import type { RuntimeDiagnostics } from './runtimeDiagnostics.js'
 import { ReactionRefusal, Reactions, type ReactionNotice } from './reactions.js'
-import { announcesNextStep, stallNudgeLine } from './stalledTurn.js'
+import { announcesNextStep } from './stalledTurn.js'
 
 export { PROVIDER_RECOVERY_NUDGE, REPORT_BACK_NUDGE, usageFrom, withOverride }
 

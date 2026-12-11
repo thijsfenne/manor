@@ -318,6 +318,16 @@ const changed = (turn: TurnRow | undefined): string[][] =>
 const shape = (turn: TurnRow | undefined): string[] => (turn?.segments ?? []).map((segment) => segment.kind)
 
 describe('rowsOf reply bubbling', () => {
+  it('hides stored continuation notes only in DMs and keeps other notices', () => {
+    const events: ThreadEvent[] = [
+      { type: 'system_note', id: 'a', ts: 1, kind: 'info', agentId: 'smith', text: 'Smith stopped after announcing a next step, so Manor continued.' },
+      { type: 'system_note', id: 'b', ts: 2, kind: 'info', agentId: 'smith', text: 'Context cleared.' },
+    ]
+    const thread = { ...emptyThread, events }
+    expect(rowsOf(thread, 'dm').map((row) => row.key)).toEqual(['b'])
+    expect(rowsOf(thread, 'project').map((row) => row.key)).toEqual(['a', 'b'])
+  })
+
   it('restores consecutive Work messages as one output', () => {
     const [turn] = workTurnsOf([message('t1', 'First half.'), message('t1', 'Second half.'), turnResult('t1')])
 

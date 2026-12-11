@@ -17,17 +17,17 @@
 export const STALL_CONTINUE_NUDGE =
   'Your last message said what you would do next, but the turn ended before you did it. Do that step now, unless the user has said otherwise since or it needs their approval first; then, or if you cannot do it, say why in one or two sentences. Do not repeat work you already finished.'
 
-/** The quiet line the transcript keeps where Manor continued the turn. */
-export const stallNudgeLine = (name: string): string => `${name} stopped after announcing a next step, so Manor continued.`
+// Check both the full reply and the last sentence after stripping emphasis.
+const LET_ME_KNOW = /\b(?:let|laat)\s+me\s+(?:\p{L}+\s+){0,2}(?:know|weten)\b/iu
 
 /** Anything here in the reply hands the next move to the user, or to later. */
 const HANDS_OVER = new RegExp([
   // A choice, an approval or the user's answer.
-  String.raw`let me know`, String.raw`shall i\b`, String.raw`should i\b`, String.raw`do you want`, String.raw`would you like`,
+  LET_ME_KNOW.source, String.raw`shall i\b`, String.raw`should i\b`, String.raw`do you want`, String.raw`would you like`,
   String.raw`if you(?:'d)? (?:like|want|prefer|agree)`, String.raw`your (?:call|choice|answer|reply|input|go|ok|okay|approval|confirmation)`,
   String.raw`up to you`, String.raw`approv`, String.raw`permission`, String.raw`\b(?:reply|answer|say)\b.{0,20}\b(?:yes|no|go|ok)\b`, String.raw`go[- ]ahead`, String.raw`green light`, String.raw`(?<!\bto )\bconfirm\b`, String.raw`tell me`, String.raw`\bchoose\b`,
   String.raw`(?:once|when|after|until|unless|before) you\b`, String.raw`wait(?:ing)? (?:for|on)\b`, String.raw`which (?:option|one)`,
-  String.raw`laat (?:me |het )?(?:even )?weten`, String.raw`zal ik\b`, String.raw`wil je\b`, String.raw`wilt u\b`, String.raw`\bzeg\b`, String.raw`\bkies\b`,
+  String.raw`laat (?:het )?(?:even )?weten`, String.raw`zal ik\b`, String.raw`wil je\b`, String.raw`wilt u\b`, String.raw`\bzeg\b`, String.raw`\bkies\b`,
   String.raw`(?:jouw|je|uw) (?:keuze|antwoord|reactie|akkoord|ok[eé]?|go)\b`, String.raw`akkoord`, String.raw`goedkeur`, String.raw`(?<!\bte )\bbevestig`,
   String.raw`(?:zodra|als|wanneer|nadat|tot|voordat) (?:je|jij|u)\b`, String.raw`\bna (?:je|jouw|uw)\b`, String.raw`wacht(?:en)? op\b`, String.raw`welke optie`, String.raw`toestemming`, String.raw`\b(?:antwoord|zeg)\b.{0,20}\b(?:ja|nee)\b`,
   // A later moment, or work that runs on without this turn.
@@ -35,7 +35,7 @@ const HANDS_OVER = new RegExp([
   String.raw`morgen`, String.raw`vanavond`, String.raw`volgende (?:week|keer|sessie)`, String.raw`\bstraks\b`, String.raw`binnenkort`, String.raw`voor nu\b`, String.raw`voorlopig`,
   String.raw`(?:a|een) (?:quiet|rustig|later|good|goed|ander) (?:moment|time)`, String.raw`another time`, String.raw`een andere keer`,
   String.raw`in the background`, String.raw`op de achtergrond`,
-].join('|'), 'i')
+].join('|'), 'iu')
 
 /** Verbs after the promise that say the agent stops rather than acts. */
 const STANDS_STILL = String.raw`(?:stop|leave|wait|pause|hold|keep|stay|park|stoppen|laten|wachten|pauzeren)`
@@ -63,7 +63,7 @@ function promisesNow(sentence: string): boolean {
 const ANNOUNCES: readonly ((sentence: string) => boolean)[] = [
   promisesNow,
   // "Let me check the logs." / "Laat me even kijken."
-  (s) => /^(?:(?:now|next|first|then|so|ok(?:ay)?|alright|nu|eerst|dan|oké)[,:]? )?(?:let me|laat me) (?!know\b|weten\b)/.test(s),
+  (s) => /^(?:(?:now|next|first|then|so|ok(?:ay)?|alright|nu|eerst|dan|oké)[,:]? )?(?:let me|laat me) /.test(s) && !LET_ME_KNOW.test(s),
   (s) => /\b(?:i'm|i am) (?:now )?about to\b/.test(s),
   // "I'm running a control check." A turn that ended is running nothing.
   (s) => /^(?:\w+: )?(?:now,? )?(?:i'm|i am) (?:now )?(?:running|checking|reading|looking|starting|building|testing|rebuilding|restarting|verifying|opening|installing)\b/.test(s),
@@ -97,7 +97,7 @@ export function announcesNextStep(text: string): boolean {
   if (trimmed.length === 0 || trimmed.endsWith('```') || trimmed.endsWith('|')) return false
   // A question anywhere in the prose waits on the user; code and links may carry a "?" of their own.
   const prose = trimmed.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '').replace(/https?:\/\/[^\s)>]+/g, '')
-  if (prose.includes('?') || HANDS_OVER.test(trimmed)) return false
+  if (prose.includes('?') || HANDS_OVER.test(trimmed.replace(/[*_`]+/g, ''))) return false
   const paragraph = lastParagraph(trimmed)
   const sentence = lastSentence(paragraph).toLowerCase().replace(/[’‘]/g, "'")
   if (sentence.length === 0 || sentence.length > 300) return false

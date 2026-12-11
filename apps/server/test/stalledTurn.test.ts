@@ -1,7 +1,7 @@
-import type { RuntimeEvent, TurnInput } from '@manor/contracts'
+import { stallNudgeLine, type RuntimeEvent, type TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { Orchestrator } from '../src/orchestrator.js'
-import { STALL_CONTINUE_NUDGE, announcesNextStep, stallNudgeLine } from '../src/stalledTurn.js'
+import { STALL_CONTINUE_NUDGE, announcesNextStep } from '../src/stalledTurn.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { roster, scratchFor, scripted } from './helpers.js'
 
@@ -13,6 +13,8 @@ describe('announcesNextStep', () => {
     'Nu ga ik de migratie toepassen:',
     'Found it in `turnRunner.ts`. Next, I\'ll patch the guard.',
     'Even de logs checken.',
+    'Laat me even de logs bekijken.',
+    'Let me also check the logs.',
     'The spec is at https://example.com/spec?v=2 and matches. Now I\'ll run the tests.',
     'Nu draai ik de tests opnieuw.',
     'I\'m about to restart the server.',
@@ -31,6 +33,10 @@ describe('announcesNextStep', () => {
     'Two options: patch the guard or rewrite the queue. Let me know which one you prefer.',
     'Plan:\n1. Patch the guard\n2. Add tests\n\nZodra je akkoord geeft, ga ik nu meteen aan de slag.',
     'I\'ll start on the rewrite once you approve the plan.',
+    'Laat me dan even weten of het lukt. Ik ga nu de logs bekijken.',
+    'Let me then know what changed. Now I will check the logs.',
+    'Laat me **nog even** weten of het lukt.',
+    'Laat me **nog even** weten of het lukt. Ik ga nu de logs bekijken.',
     // A finished report.
     'Done. The tests pass and the guard now refuses an empty id.',
     'Klaar: de build is groen en de logs zijn schoon.',
@@ -97,6 +103,16 @@ describe('stall continuation', () => {
     expect(events.filter((event) => event.type === 'system_note')).toEqual([
       expect.objectContaining({ kind: 'info', agentId: 'smith', text: stallNudgeLine('Smith') }),
     ])
+  })
+
+  it.each([
+    'Laat me daarna weten hoeveel ze drink en hoe laat ze ligt.',
+    'Laat me nog weten hoeveel ze ongeveer dronk.',
+    'Let me also know roughly how much she drank.',
+  ])('does not continue a handover: %s', async (reply) => {
+    const { orchestrator, seen, chatId } = await dmWith([reply])
+    await orchestrator.submitUserMessage(chatId, 'What should I track?')
+    expect(seen).toHaveLength(1)
   })
 
   it('leaves a question to the user alone', async () => {
