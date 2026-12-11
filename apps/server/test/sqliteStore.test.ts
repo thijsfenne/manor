@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
 import { createChatMedia } from '../src/chatMedia.js'
 import { readDeliverable } from '../src/fileDelivery.js'
+import { guestMessage } from '../src/deviceScope.js'
 import { claimDatabaseOwner, SqliteRecords, SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { sage, recording, scratchFor, until } from './helpers.js'
 import { Orchestrator } from '../src/orchestrator.js'
@@ -231,6 +232,21 @@ describe('persistent SQLite store', () => {
     }
     expect(agents.find((row) => row.id === 'nova')).toMatchObject({ name: 'Nova', character: sage.character, mentionAllowlist: ['sage'] })
     expect((await migrated.getChat(dm.id))?.memberIds).toEqual(['post'])
+  })
+
+  it('names the sender of messages a limited phone wrote before they carried one, and no other message', async () => {
+    const { store, filename } = fixture()
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const { instruction } = guestMessage({ personName: 'Guest Person' })
+    await store.appendEvent(dm.id, { type: 'user_message', text: 'Mine', mentions: [] })
+    await store.appendEvent(dm.id, { type: 'user_message', text: 'Theirs', instruction, mentions: [] })
+    await store.appendEvent(dm.id, { type: 'user_message', text: 'Quoting "paired to this chat only"', mentions: [], instruction: '[Manor] A phone is paired to this chat only.' })
+    store.db.exec('PRAGMA user_version = 24')
+    store.close()
+    const migrated = createSqliteStore({ filename })
+    opened.push(migrated)
+    const senders = (await migrated.loadEvents(dm.id)).map((event) => event.type === 'user_message' ? [event.text, event.sender] : [])
+    expect(senders).toEqual([['Mine', undefined], ['Theirs', { name: 'Guest Person', guest: true }], ['Quoting "paired to this chat only"', undefined]])
   })
 
   it('gives a project hidden before the link was kept its old thread back, only where one chat is the clear thread', async () => {

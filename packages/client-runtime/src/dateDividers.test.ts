@@ -85,6 +85,22 @@ describe('bubbles that join the one above', () => {
     expect(joinsBubbleAbove(reply('t2', t), reacted, undefined, true)).toBe(false)
   })
 
+  it('keeps two people in one DM apart, and a message on its way with whoever holds the device', () => {
+    const from = (key: string, sender: { name: string; guest?: true }): Row => ({
+      kind: 'event', key, event: { id: key, ts: t, type: 'user_message', text: 'Hi', mentions: [], sender },
+    })
+    const owner = from('o', { name: 'Owner' })
+    const guest = from('g', { name: 'Guest', guest: true })
+    const pending: Row = { kind: 'pending', key: 'p', text: 'Hi', images: [], files: [], pageContexts: [] }
+    expect(joinsBubbleAbove(guest, owner, undefined, true)).toBe(false)
+    expect(joinsBubbleAbove(owner, guest, undefined, true)).toBe(false)
+    expect(joinsBubbleAbove(from('g2', { name: 'Guest', guest: true }), guest, undefined, true)).toBe(true)
+    // The owner's messages from before the DM was shared carry no name.
+    expect(joinsBubbleAbove(owner, user('u1', t), undefined, true)).toBe(true)
+    expect([joinsBubbleAbove(pending, owner, undefined, true), joinsBubbleAbove(pending, guest, undefined, true)]).toEqual([true, false])
+    expect([joinsBubbleAbove(pending, owner, undefined, true, true), joinsBubbleAbove(pending, guest, undefined, true, true)]).toEqual([false, true])
+  })
+
   it('does not join a turn that shows nothing whole yet', () => {
     expect(joinsBubbleAbove(reply('t2', t, { tail: [] }), reply('t1', t), undefined, true)).toBe(false)
   })

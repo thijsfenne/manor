@@ -1415,7 +1415,7 @@ function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
     broadcast({ type: 'event', chatId, event: message })
   }
   at(40, () => {
-    message = { id: `${id}-u`, ts: Date.now(), type: 'user_message', text, mentions: [], dispatchState: 'pending', ...(images.length > 0 ? { images } : {}), ...(quotes.length > 0 ? { quotes } : {}), ...(sessions.length > 0 ? { sessions } : {}) }
+    message = { id: `${id}-u`, ts: Date.now(), type: 'user_message', text, mentions: [], dispatchState: 'pending', ...(DATA_VARIANT === 'limited' ? { sender: LIMITED_GUEST } : {}), ...(images.length > 0 ? { images } : {}), ...(quotes.length > 0 ? { quotes } : {}), ...(sessions.length > 0 ? { sessions } : {}) }
     record(message)
   })
   at(100, () => dispatch('started'))
@@ -1813,6 +1813,8 @@ function applyEmptyData() {
   plugins.suggestions.suggestions.length = 0
 }
 
+const LIMITED_OWNER = { name: 'Robin' }
+const LIMITED_GUEST = { name: 'Kim', guest: true }
 const LIMITED_SCOPE = { type: 'device_scope', agentId: 'agent-marlow', chatId: 'chat-dm-marlow' }
 
 function applyLimitedData() {
@@ -1832,6 +1834,22 @@ function applyLimitedData() {
     event.pairChatId = ''
     delete event.preview
   }
+  // Two people write in this DM, so each message says who; the last exchange is on screen when it opens.
+  for (const event of snapshots[LIMITED_SCOPE.chatId]) if (event.type === 'user_message') event.sender = LIMITED_OWNER
+  const at = (secondsAgo) => Date.now() - secondsAgo * 1_000
+  const says = (id, secondsAgo, text, sender, more = {}) => ({ id, ts: at(secondsAgo), type: 'user_message', text, mentions: [], sender, ...more })
+  const answers = (id, secondsAgo, text) => [
+    { id, ts: at(secondsAgo), type: 'agent_message', agentId: LIMITED_SCOPE.agentId, turnId: `turn-${id}`, messageId: `${id}-m`, text },
+    { id: `${id}-result`, ts: at(secondsAgo), type: 'turn_result', agentId: LIMITED_SCOPE.agentId, turnId: `turn-${id}` },
+  ]
+  snapshots[LIMITED_SCOPE.chatId].push(
+    says('two-1', 8, 'Wil je de planning van zaterdag maken?', LIMITED_OWNER),
+    says('two-2', 7, 'Met de boodschappen erbij.', LIMITED_OWNER),
+    says('two-3', 6, 'En zet de markt er ook op.', LIMITED_GUEST),
+    ...answers('two-4', 5, 'Staat erin. Eerst de markt, daarna de boodschappen.'),
+    says('two-5', 4, 'Fijn, dank je!', LIMITED_GUEST, { reaction: { emoji: '👍', at: at(3), agentId: LIMITED_SCOPE.agentId } }),
+    says('two-6', 2, 'Top', LIMITED_OWNER),
+  )
 }
 
 function applyWorstData() {

@@ -105,14 +105,28 @@ export function dateDividers(rows: readonly Row[], mode: DateDividerMode, now = 
 
 const isIncomingRelay = (row: Row): boolean => row.kind === 'event' && row.event.type === 'agent_relay' && row.event.phase === 'received'
 
+/** Whose side of a shared DM a user bubble is on: a guest's name, or undefined for the user. A pending one is whoever holds this device. */
+const guestOf = (row: Row, guestDevice: boolean): string | undefined => {
+  if (row.kind === 'pending') return guestDevice ? '' : undefined
+  const sender = row.kind === 'event' && row.event.type === 'user_message' ? row.event.sender : undefined
+  return sender?.guest === true ? sender.name : undefined
+}
+
+function sameSender(row: Row, previous: Row, guestDevice: boolean): boolean {
+  const [a, b] = [guestOf(row, guestDevice), guestOf(previous, guestDevice)]
+  // A message still on its way has no name yet, only a side.
+  return a === b || (a !== undefined && b !== undefined && (a === '' || b === ''))
+}
+
 /**
  * Whether a row sits at the bubble gap under the row above instead of the feed gap: the
  * same speaker again with no time line between, the user anywhere and an agent in a DM.
  * A DM reply that ends on a reaction keeps the feed gap, because its badge hangs into it.
+ * In a DM two people write in, each keeps their own run. `guestDevice` is a phone limited to that DM.
  */
-export function joinsBubbleAbove(row: Row, previous: Row | undefined, dateLabel: string | undefined, dm: boolean): boolean {
+export function joinsBubbleAbove(row: Row, previous: Row | undefined, dateLabel: string | undefined, dm: boolean, guestDevice = false): boolean {
   if (dateLabel !== undefined || previous === undefined) return false
-  if (isUserBubble(row)) return isUserBubble(previous)
+  if (isUserBubble(row)) return isUserBubble(previous) && sameSender(row, previous, guestDevice)
   if (!dm || row.kind !== 'turn' || previous.kind !== 'turn' || row.agentId !== previous.agentId) return false
   const closing = previous.tail.filter(standsInDm).at(-1)
   return messageTime(row, 'gaps', 0) !== undefined && messageTime(previous, 'gaps', 0) !== undefined

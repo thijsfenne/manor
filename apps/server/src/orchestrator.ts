@@ -31,6 +31,7 @@ import {
   type ImageAttachment,
   type McpServerConfig,
   type MessageReply,
+  type MessageSender,
   type InlineQuote,
   InlineQuotesSchema,
   SessionMentionsSchema,
@@ -111,7 +112,7 @@ import { announcesNextStep, stallNudgeLine } from './stalledTurn.js'
 export { PROVIDER_RECOVERY_NUDGE, REPORT_BACK_NUDGE, usageFrom, withOverride }
 
 type UserMessageEvent = Extract<ThreadEvent, { type: 'user_message' }>
-type MessageContent = Pick<UserMessageEvent, 'text' | 'instruction' | 'images' | 'files' | 'pageContexts' | 'replyTo' | 'quotes' | 'sessions' | 'skillIds' | 'forwardedFrom' | 'reactionTo'> & {
+type MessageContent = Pick<UserMessageEvent, 'text' | 'instruction' | 'images' | 'files' | 'pageContexts' | 'replyTo' | 'quotes' | 'sessions' | 'skillIds' | 'forwardedFrom' | 'reactionTo' | 'sender'> & {
   /** The stored event's id, when the message was stored before it is routed. */
   id?: string
   mentions?: string[]
@@ -700,9 +701,11 @@ export class Orchestrator {
     instruction?: string,
     /** Sessions a project thread message names as `[Session #n]`. */
     sessions: SessionMention[] = [],
+    /** Who typed it, in a DM two people write in. */
+    sender?: MessageSender,
   ): Promise<void> {
     const chat = this.runtimeFor(chatId)
-    const message = { text, images, pageContexts, files, replyTo, quotes, sessions, uploads, ...(instruction === undefined ? {} : { instruction }) }
+    const message = { text, images, pageContexts, files, replyTo, quotes, sessions, uploads, ...(instruction === undefined ? {} : { instruction }), ...(sender === undefined ? {} : { sender }) }
     const command = origin === undefined && instruction === undefined ? chatCommandOf(message) : undefined
     // Reserve arrival order before asynchronous quote/routing validation.
     chat.inflight += 1
@@ -979,7 +982,7 @@ export class Orchestrator {
   }
 
   private async acceptUserMessage(chat: ChatRuntime, chatId: string, message: MessageContent, origin?: MessageOrigin): Promise<{ stored?: Promise<ThreadEvent | undefined>; finished: Promise<void> } | undefined> {
-    const { text, images = [], files = [], pageContexts = [], replyTo, uploads = [], forwardedFrom, reactionTo } = message
+    const { text, images = [], files = [], pageContexts = [], replyTo, uploads = [], forwardedFrom, reactionTo, sender } = message
     const quotes = await this.placedQuotes(chatId, message.quotes ?? [])
     const sessions = await this.placedSessions(chatId, message.sessions ?? [])
     const { documents: sent = [], ...attachments } = MessageAttachmentsSchema.parse({ images, files, documents: uploads })
@@ -1020,6 +1023,7 @@ export class Orchestrator {
           type: 'user_message',
           text,
           ...(instruction === undefined ? {} : { instruction }),
+          ...(sender === undefined ? {} : { sender }),
           ...(reactionTo === undefined ? {} : { reactionTo }),
           mentions: [],
           steersTurnId: active.turnId,
@@ -1095,6 +1099,7 @@ export class Orchestrator {
       const event = await this.appendEvent(chat, chatId, {
         type: 'user_message', text, dispatchState: 'pending',
         ...(instruction === undefined ? {} : { instruction }),
+        ...(sender === undefined ? {} : { sender }),
         ...(reactionTo === undefined ? {} : { reactionTo }),
         ...this.queuedFields(room, text),
         ...(forwardedFrom === undefined ? {} : { forwardedFrom }),

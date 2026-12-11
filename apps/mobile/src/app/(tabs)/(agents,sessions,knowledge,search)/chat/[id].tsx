@@ -1521,6 +1521,8 @@ function LiveTranscript({
   const singleChat = chat?.mode === 'single'
   const project = roomOf(workspace, chat?.projectId)
   const agents = workspace.agents
+  // On a phone limited to this DM, a message still on its way is the guest's.
+  const guestDevice = workspace.deviceScope !== null
   const { rows, consultationMarkers, exchanges, visibleRows } = useTranscriptRows(thread, workspace, chatId, projectThread, sessionLive)
   const lastEventId = thread.events.at(-1)?.id
   useEffect(() => {
@@ -1620,7 +1622,7 @@ function LiveTranscript({
    */
   const [aroundMemory] = useState(() => createValueMemory<{
     /** By row key, so an equal map means every row keeps its own values, wherever it moved. */
-    places: Map<string, { dateLabel: string | undefined; switched: ProviderSwitch | undefined; joinsAbove: boolean; relayOffset: number | undefined; threadOffset: number | undefined }>
+    places: Map<string, { dateLabel: string | undefined; switched: ProviderSwitch | undefined; joinsAbove: boolean; joinsBelow: boolean; relayOffset: number | undefined; threadOffset: number | undefined }>
     waitingOnByTurn: Map<string, string>
     consultationMarkers: ReturnType<typeof stackedConsultationMarkers>
     exchanges: ReturnType<typeof relayExchanges>
@@ -1631,11 +1633,13 @@ function LiveTranscript({
     places: new Map(pageRows.map((item, index) => {
       const dateLabel = dateLabels[index]
       const previous = pageRows[index - 1]
+      const next = pageRows[index + 1]
       const switched = switches.get(item.key)
       return [item.key, {
         dateLabel,
         switched,
-        joinsAbove: joinsBubbleAbove(item, previous, dateLabel, chatKind === 'dm'),
+        joinsAbove: joinsBubbleAbove(item, previous, dateLabel, chatKind === 'dm', guestDevice),
+        joinsBelow: next !== undefined && joinsBubbleAbove(next, item, dateLabels[index + 1], chatKind === 'dm', guestDevice),
         relayOffset: dateLabel === undefined && switched === undefined ? relayOffset(item, previous) : undefined,
         threadOffset: projectThread && dateLabel === undefined && switched === undefined ? threadOffset(item, previous) : undefined,
       }]
@@ -1645,7 +1649,7 @@ function LiveTranscript({
     exchanges,
     memoryMarks,
     stretch,
-  }), [aroundMemory, chatKind, consultationMarkers, dateLabels, exchanges, memoryMarks, pageRows, projectThread, stretch, switches, waitingOnByTurn])
+  }), [aroundMemory, chatKind, consultationMarkers, dateLabels, exchanges, guestDevice, memoryMarks, pageRows, projectThread, stretch, switches, waitingOnByTurn])
   // An isolated Session names its branch above its opening brief, which a later `/goal` brief is not.
   const isolatedBranch = chat?.kind === 'project' && chat.checkout.mode === 'worktree' ? chat.checkout.branch ?? undefined : undefined
   const opening = isolatedBranch === undefined ? undefined : rows.find((row) => row.kind === 'event' && row.event.type === 'user_message')
@@ -1677,6 +1681,7 @@ function LiveTranscript({
       pinPlan={chatKind === 'project' && !projectThread}
       {...(isolatedBranch === undefined || item.key !== kickoffKey ? {} : { isolatedBranch })}
       joinsAbove={around.places.get(item.key)?.joinsAbove === true}
+      joinsBelow={around.places.get(item.key)?.joinsBelow === true}
       latest={item.key === latestTurnKey}
       links={links}
       draftActions={draftActions}
@@ -1816,6 +1821,8 @@ interface TranscriptRowProps {
   skills: readonly SkillConfig[]
   threadProject?: NonNullable<ReturnType<typeof useWorkspace>['workspace']['projects'][number]>
   joinsAbove: boolean
+  /** The next bubble is the same person's, so it carries the name for both. */
+  joinsBelow: boolean
   onReply?: (reply: MessageReply) => void
   onReact?: (eventId: string, emoji: string | null) => void
   onQuoteSource?: (source: QuoteSelectionSource) => void
@@ -1869,6 +1876,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     skills,
     threadProject,
     joinsAbove,
+    joinsBelow,
     onReply,
     onReact,
     onQuoteSource,
@@ -1932,6 +1940,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
           quoteAuthors={quoteAuthors}
           skills={skills}
           {...(userBubbleTint === undefined ? {} : { tint: userBubbleTint })}
+          {...(eventRow.event.sender === undefined || joinsBelow || hints.length > 0 ? {} : { sender: eventRow.event.sender.name })}
           dm={bubbleReplies}
           files={eventRow.event.files ?? []}
           documents={eventRow.event.documents ?? []}
@@ -1988,6 +1997,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
             row={item}
             latest={false}
             joinsAbove={false}
+            joinsBelow={false}
             dateLabel={undefined}
             relayOffset={undefined}
             threadOffset={undefined}
@@ -2156,12 +2166,14 @@ function FoldedMessage({ clamp, lineHeight, children }: { clamp: boolean; lineHe
 }
 
 /** `tint` fills a DM bubble with the face he is talking to; its chips read the same tint. A dimmed (pending) bubble stays grey so its fade cannot pull the tinted ink below AA. `dm` sets the words at the DM bubble size and lets a taller bubble soften its corner. */
-function Bubble({ text, images: sent, agents, files = [], documents = [], replyTo, quote, noteQuote, quotes = NO_INLINE_QUOTES, sessions, onOpenSession, sourceEventId, onQuoteSource, onOpenQuoteSource, dim = false, tint, dm = false, quoteAuthors = false, skills, repo, reaction, reactionColor }: { text: string; images: readonly EventImage[]; agents: readonly AgentConfig[]; files?: readonly FileAttachment[]; documents?: readonly (EventDocument | PendingDocument)[]; replyTo?: MessageReply; quote?: MessageQuote; noteQuote?: NoteQuote; quotes?: readonly InlineQuote[]; sessions?: readonly SessionMention[]; onOpenSession?: (chatId: string) => void; sourceEventId?: string; onQuoteSource?: (source: QuoteSelectionSource) => void; onOpenQuoteSource?: (eventId: string) => void; dim?: boolean; tint?: BubbleTint; dm?: boolean; quoteAuthors?: boolean; skills: readonly SkillConfig[]
+function Bubble({ text, images: sent, agents, files = [], documents = [], replyTo, quote, noteQuote, quotes = NO_INLINE_QUOTES, sessions, onOpenSession, sourceEventId, onQuoteSource, onOpenQuoteSource, dim = false, tint, dm = false, quoteAuthors = false, skills, repo, reaction, reactionColor, sender }: { text: string; images: readonly EventImage[]; agents: readonly AgentConfig[]; files?: readonly FileAttachment[]; documents?: readonly (EventDocument | PendingDocument)[]; replyTo?: MessageReply; quote?: MessageQuote; noteQuote?: NoteQuote; quotes?: readonly InlineQuote[]; sessions?: readonly SessionMention[]; onOpenSession?: (chatId: string) => void; sourceEventId?: string; onQuoteSource?: (source: QuoteSelectionSource) => void; onOpenQuoteSource?: (eventId: string) => void; dim?: boolean; tint?: BubbleTint; dm?: boolean; quoteAuthors?: boolean; skills: readonly SkillConfig[]
   /** The chat's repo listing, so a file path he wrote opens in Files. */
   repo?: RepoLinks
   /** The agent's reaction, a badge in its accent on the bubble's bottom right edge. */
   reaction?: MessageReaction
-  reactionColor?: string }) {
+  reactionColor?: string
+  /** In a DM two people write in: who wrote this, small under the last bubble of their run. */
+  sender?: string }) {
   // A marked picture's unmarked original rides at the end for the persona; the bubble shows only the marked one.
   const originals = originalImageIndexes(sent)
   const images = originals.size === 0 ? sent : sent.filter((_, index) => !originals.has(index))
@@ -2223,6 +2235,8 @@ function Bubble({ text, images: sent, agents, files = [], documents = [], replyT
           {...(onOpenQuoteSource === undefined ? {} : { onOpenSource: onOpenQuoteSource })}
         />
       )}
+      {/* Hung in the gap below, so a name never moves a row. */}
+      {sender === undefined ? null : <Text numberOfLines={1} style={styles.sender}>{sender}</Text>}
     </View>
     </BubbleTintContext.Provider>
   )
@@ -2252,6 +2266,7 @@ const styles = StyleSheet.create({
   userBubble: { maxWidth: '100%', gap: spacing.sm, ...squircle, backgroundColor: colors.userBubble, paddingHorizontal: SENT_BUBBLE_PAD.x, paddingVertical: SENT_BUBBLE_PAD.y },
   userBubbleWash: squircle,
   userBubbleReacted: { marginBottom: spacing.md },
+  sender: { position: 'absolute', top: '100%', right: SENT_BUBBLE_PAD.x, marginTop: 2, color: colors.dim, fontFamily: fonts.sans, fontSize: 12, lineHeight: 16 },
   pending: { opacity: 0.55 },
   note: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   // The branch chip sits 10 above its brief, the room a helper's chips leave.

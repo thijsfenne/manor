@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ServerMessage } from '@manor/contracts'
-import { SCOPE_REFUSAL, guestInstruction, scopeOutbound, scopeRefusal, type ScopedSocket } from '../src/deviceScope.js'
+import { SCOPE_REFUSAL, guestMessage, scopeOutbound, scopeRefusal, senderFromInstruction, type ScopedSocket } from '../src/deviceScope.js'
 
 const scoped = (): ScopedSocket => ({ agentId: 'agent-1', chatId: 'dm-1', personName: 'Guest', turns: new Set() })
 
@@ -58,8 +58,21 @@ describe('a limited device', () => {
     expect(scopeOutbound(scope, status('dm-2'), false)).toBeUndefined()
   })
 
-  it('names who wrote, for the model only', () => {
-    expect(guestInstruction({ personName: 'Guest\nPerson' })).toContain('Guest Person wrote this message')
-    expect(guestInstruction({})).toContain('Someone other than the user wrote this message')
+  it('names who wrote, to the model in a line and to the transcript as the sender', () => {
+    const named = guestMessage({ personName: 'Guest\nPerson' })
+    expect(named.instruction).toContain('Guest Person wrote this message')
+    expect(named.sender).toEqual({ name: 'Guest Person', guest: true })
+    const unnamed = guestMessage({})
+    expect(unnamed.instruction).toContain('Someone other than the user wrote this message')
+    expect(unnamed.sender).toEqual({ name: 'Guest', guest: true })
+  })
+
+  it('reads the sender back from a message stored before it carried one', () => {
+    for (const scope of [{ personName: 'Guest Person' }, {}]) {
+      const { instruction, sender } = guestMessage(scope)
+      // A reaction told with the message stands in front of the line.
+      expect(senderFromInstruction(`[Manor] Sam reacted 👍 to your message.\n\n${instruction}`)).toEqual(sender)
+    }
+    expect(senderFromInstruction('[Manor] Sam reacted 👍 to your message.')).toBeUndefined()
   })
 })

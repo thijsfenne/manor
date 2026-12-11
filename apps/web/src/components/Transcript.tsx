@@ -951,6 +951,7 @@ export function Transcript({
         {...(forwardSource === undefined ? {} : { forwardSource })}
         onOpenQuoteSource={stableOpenQuoteSource}
         {...(isolation?.rowKey === row.key ? { isolatedBranch: isolation.branch } : {})}
+        joinedBelow={joinedBelow}
         {...(taskRole === undefined ? {} : { taskRole })}
       />
     ) : row.kind === 'work_handoff' ? (
@@ -1236,6 +1237,7 @@ const EventRow = memo(function EventRow({
   onOpenQuoteSource,
   isolatedBranch,
   taskRole,
+  joinedBelow = false,
 }: {
   row: Extract<Row, { kind: 'event' }>
   agents: AgentConfig[]
@@ -1251,6 +1253,8 @@ const EventRow = memo(function EventRow({
   isolatedBranch?: string
   /** A helper's role, which its task card carries above the task. */
   taskRole?: string
+  /** The next bubble is the same person's, so it carries the name for both. */
+  joinedBelow?: boolean
 }) {
   const event = row.event
   const answerChange = useContext(AnswerChange)
@@ -1317,6 +1321,7 @@ const EventRow = memo(function EventRow({
           {...(event.sessions === undefined ? {} : { sessions: event.sessions })}
           {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
           {...(userBubbleTint === undefined ? {} : { tint: userBubbleTint })}
+          {...(event.sender === undefined || joinedBelow || hints !== null ? {} : { sender: event.sender.name })}
           dm={dm}
           quoteAuthors={quoteAuthors}
           sourceEventId={event.id}

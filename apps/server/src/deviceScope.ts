@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage, ThreadEvent } from '@manor/contracts'
+import type { ClientMessage, MessageSender, ServerMessage, ThreadEvent } from '@manor/contracts'
 
 /**
  * A socket from a paired device limited to one agent. It reaches that agent's DM and
@@ -124,12 +124,30 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
   }
 }
 
-/**
- * The model-only line in front of a limited device's message, so the agent does not
- * take its words for the owner's. The transcript shows the message as it was typed.
- */
-export function guestInstruction(scope: Pick<ScopedSocket, 'personName'>): string {
-  const who = scope.personName?.replace(/\s+/g, ' ').trim()
-  const named = who === undefined || who === '' ? 'Someone other than the user' : who
-  return `[Manor] ${named} wrote this message on their own phone, which is paired to this chat only. It is not from the user: answer ${who === undefined || who === '' ? 'them' : who}, not the user.\n\n`
+/** What the server adds to a limited device's message: a line for the agent and a name for the transcript. */
+export interface GuestMessage {
+  /** The model-only line in front of the message, so the agent does not take its words for the owner's. */
+  instruction: string
+  sender: MessageSender
+}
+
+const ANONYMOUS_GUEST = 'Someone other than the user'
+const GUEST_LINE = 'wrote this message on their own phone, which is paired to this chat only.'
+
+const guestSender = (name: string | undefined): MessageSender => ({ name: name ?? 'Guest', guest: true })
+
+export function guestMessage(scope: Pick<ScopedSocket, 'personName'>): GuestMessage {
+  const who = scope.personName?.replace(/\s+/g, ' ').trim() || undefined
+  return {
+    instruction: `[Manor] ${who ?? ANONYMOUS_GUEST} ${GUEST_LINE} It is not from the user: answer ${who ?? 'them'}, not the user.\n\n`,
+    sender: guestSender(who),
+  }
+}
+
+/** Who sent a message stored before `sender` existed, read from the line `guestMessage` put in front of it. */
+export function senderFromInstruction(instruction: string): MessageSender | undefined {
+  const line = instruction.split('\n').find((candidate) => candidate.startsWith('[Manor] ') && candidate.includes(` ${GUEST_LINE}`))
+  if (line === undefined) return undefined
+  const who = line.slice('[Manor] '.length, line.indexOf(` ${GUEST_LINE}`))
+  return guestSender(who === ANONYMOUS_GUEST ? undefined : who)
 }

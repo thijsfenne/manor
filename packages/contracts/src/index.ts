@@ -1425,6 +1425,13 @@ export const ConfirmRequestSchema = z.object({
 })
 export type ConfirmRequest = z.infer<typeof ConfirmRequestSchema>
 
+/**
+ * Who typed a message in a DM that a phone limited to its agent shares with the user.
+ * The name is as it stood when the message was sent. `guest` is the other person.
+ */
+export const MessageSenderSchema = z.object({ name: z.string().min(1), guest: z.literal(true).optional() })
+export type MessageSender = z.infer<typeof MessageSenderSchema>
+
 const UserMessageEventWireSchema = z.object({
   ...eventBase,
   type: z.literal('user_message'),
@@ -1433,6 +1440,8 @@ const UserMessageEventWireSchema = z.object({
   // Wording Manor wrote for the model alone, read before `text`. No surface shows it:
   // not the transcript, a preview, a title, a search hit or a notification.
   instruction: z.string().optional(),
+  // Set only in a DM two people write in; anywhere else a user message is the user's own.
+  sender: MessageSenderSchema.optional(),
   // Agent ids mentioned via @name, in order of appearance.
   mentions: z.array(z.string()),
   // Imported skills selected for this originating message. Optional for transcripts

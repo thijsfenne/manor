@@ -158,6 +158,7 @@ export function UserBubble({
   tint,
   dm = false,
   badge,
+  sender,
 }: {
   text: string
   /** The roster the mentions are resolved against; an unknown handle stays prose. */
@@ -196,6 +197,8 @@ export function UserBubble({
   dm?: boolean
   /** The agent's reaction badge on the bubble's bottom right edge, in a DM. */
   badge?: ReactNode
+  /** In a DM two people write in: who wrote this, small under the last bubble of their run. */
+  sender?: string
 }) {
   const hasFiles = files.length > 0 || documents.length > 0
   const author = quote === undefined ? undefined : quoteAuthorName(quote, agents, quoteAuthors)
@@ -219,7 +222,7 @@ export function UserBubble({
     : { style: { '--bubble-ink': tint.ink, '--bubble-chip': tint.chip } as CSSProperties }
   const chipClass = tint === undefined ? '' : ' bubble-chips'
   return (
-    <div className={`flex min-w-0 flex-col items-end gap-1.5${pending ? ' opacity-60' : ''}`}>
+    <div className={`flex min-w-0 flex-col items-end gap-1.5${pending ? ' opacity-60' : ''}${sender === undefined ? '' : ' relative'}`}>
       {/* Sent pictures sit above the bubble as a row of fixed squares, so a message
           keeps the same rhythm whatever their size; a press opens the full picture. */}
       {images.length > 0 ? (
@@ -296,6 +299,8 @@ export function UserBubble({
         ) : null}
         {badge}
       </div> : null}
+      {/* Hung in the gap below, so a name never moves a row. */}
+      {sender === undefined ? null : <span className="pointer-events-none absolute top-full right-3.5 mt-0.5 max-w-[50%] truncate text-meta leading-4 text-dim">{sender}</span>}
     </div>
   )
 }

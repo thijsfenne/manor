@@ -175,9 +175,23 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
     (frame.event as { type: string; text?: string }).type === 'user_message' && (frame.event as { text?: string }).text === 'Hello from the guest', 'guest message on the owner socket')
   await expect.poll(() => owner.frames.filter(agentReply(limitedDm)).length).toBeGreaterThan(repliesBefore)
 
+  // Both people see who wrote what: each message in the shared DM names its sender, by
+  // first name for the owner. The owner's DM with another agent stays without names.
+  const sent = (chatId: string, text: string) => (frame: Frame) => frame.type === 'event' && frame.chatId === chatId &&
+    (frame.event as { type: string; text?: string }).type === 'user_message' && (frame.event as { text?: string }).text === text
+  const guestMessage = await owner.next(sent(limitedDm, 'Hello from the guest'), 'guest message')
+  expect((guestMessage.event as { sender?: unknown }).sender).toEqual({ name: 'Guest Person', guest: true })
+  owner.send({ type: 'save_profile', requestId: 'profile', profile: { name: 'Owner Example' } })
+  await owner.next((frame) => frame.type === 'profile' && (frame.profile as { name: string }).name === 'Owner Example', 'saved profile')
+  owner.send({ type: 'send_message', chatId: limitedDm, text: 'Hello from the owner' })
+  const ownerMessage = await guest.next(sent(limitedDm, 'Hello from the owner'), 'owner message on the guest socket')
+  expect((ownerMessage.event as { sender?: unknown }).sender).toEqual({ name: 'Owner' })
+
   // The live stream: the owner talks to the other agent while the guest is connected.
   owner.send({ type: 'send_message', chatId: otherDm, text: 'Second secret for the other agent' })
   await owner.next((frame) => agentReply(otherDm)(frame) && JSON.stringify(frame).includes('Second secret'), 'other reply on the owner socket')
+  const unshared = await owner.next(sent(otherDm, 'Second secret for the other agent'), 'owner message in the other DM')
+  expect(unshared.event).not.toHaveProperty('sender')
   // One more heartbeat-free round trip, so anything broadcast meanwhile has reached the guest.
   guest.send({ type: 'ping', requestId: 'flush' })
   await guest.next((frame) => frame.type === 'ack' && frame.requestId === 'flush', 'ping ack')

@@ -1,8 +1,9 @@
-import type { AgentConfig, ClientMessage, EventSync, SecretLoginAnswer, ServerMessage, ThreadEvent } from '@manor/contracts'
+import type { AgentConfig, ClientMessage, EventSync, MessageSender, SecretLoginAnswer, ServerMessage, ThreadEvent } from '@manor/contracts'
 import { SINGLE_CHAT_VOICE, isModelOnlyMessage, placeQuotesAfterText, splitUserMessage, summaryInContext } from '@manor/contracts'
 import { NEW_CHAT_TITLE, type GenerateChatTitle } from './chatTitle.js'
 import { composeAgentNotesBundle } from './agentNotes.js'
 import type { AdvanceChatSummary } from './chatSummary.js'
+import type { GuestMessage } from './deviceScope.js'
 import { listDmFiles } from './dmFiles.js'
 import type { MemoryTarget } from './memoryTarget.js'
 import { usageFrom, type Orchestrator } from './orchestrator.js'
@@ -41,6 +42,8 @@ interface ChatModuleOptions {
   orchestrator: ChatRuntime
   broadcast: (message: ServerMessage) => void
   broadcastDirectory: () => Promise<void>
+  /** The user's name under a message in a DM they share with a limited phone; nothing in any other DM. */
+  ownerSender?: (agentId: string) => MessageSender | undefined
   answerUserInput?: (
     chatId: string,
     requestId: string,
@@ -143,7 +146,7 @@ export class ChatModule {
     message: ChatMessage,
     reply: (message: ServerMessage) => void,
     ack: () => void,
-    guestInstruction?: string,
+    guest?: GuestMessage,
   ): Promise<void> {
     switch (message.type) {
       case 'get_chat_summary': {
@@ -232,6 +235,8 @@ export class ChatModule {
           return
         }
         const placed = placeQuotesAfterText(message)
+        const dmAgentId = room?.kind === 'dm' ? room.memberIds[0] : undefined
+        const sender = guest?.sender ?? (dmAgentId === undefined ? undefined : this.options.ownerSender?.(dmAgentId))
         await this.runNotifyingExchange(message.chatId, () =>
           this.options.orchestrator.submitUserMessage(
             message.chatId,
@@ -243,8 +248,9 @@ export class ChatModule {
             message.replyTo,
             placed.quotes,
             message.documents ?? [],
-            guestInstruction,
+            guest?.instruction,
             message.sessions ?? [],
+            sender,
           ),
         )
         return

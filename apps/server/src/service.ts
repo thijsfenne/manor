@@ -43,6 +43,7 @@ import { AgentModule } from './agentModule.js'
 import { AgentNotesWriter, type AgentNotesInput } from './agentNotes.js'
 import { interviewInstruction } from './agentInterview.js'
 import { ChatModule } from './chatModule.js'
+import type { GuestMessage } from './deviceScope.js'
 import type { GenerateChatTitle } from './chatTitle.js'
 import type { AdvanceChatSummary } from './chatSummary.js'
 import { ConnectionModule } from './connectionModule.js'
@@ -116,6 +117,8 @@ export interface ManorServiceOptions {
    * read this same cell, so a saved persona is live on the next turn.
    */
   agents: () => readonly AgentConfig[]
+  /** True while a phone limited to this agent is paired, so someone else writes in its DM too. */
+  sharesDm?: (agentId: string) => boolean
   /** Installs a reloaded roster into that cell. Called after every agent write. */
   setAgents: (agents: readonly AgentConfig[]) => void
   /** The MCP registry as it stands right now; same live-cell pattern as the roster. */
@@ -490,6 +493,12 @@ export class ManorService {
       orchestrator: this.orchestrator,
       broadcast: options.broadcast,
       broadcastDirectory: () => this.projectModule.broadcast(),
+      ownerSender: (agentId) => {
+        if (options.sharesDm?.(agentId) !== true) return undefined
+        // A first name is all a bubble has room for.
+        const name = this.knownUserName()?.trim().split(/\s+/)[0]
+        return name === undefined || name === '' ? undefined : { name }
+      },
       ...(options.answerUserInput === undefined ? {} : { answerUserInput: options.answerUserInput }),
       ...(options.answerSecretRequest === undefined ? {} : { answerSecretRequest: options.answerSecretRequest }),
       ...(options.outboundDrafts === undefined ? {} : { outboundDrafts: options.outboundDrafts }),
@@ -1166,8 +1175,8 @@ export class ManorService {
    * snapshot, its directory listing, or the notice saying its request went nowhere);
    * everything durable goes out to all of them.
    */
-  /** `guestInstruction` comes only from the server: the model-only line for a limited device's message. */
-  async handle(message: ClientMessage, sendReply: (message: ServerMessage) => void, guestInstruction?: string): Promise<void> {
+  /** `guest` comes only from the server: what it adds to a limited device's message. */
+  async handle(message: ClientMessage, sendReply: (message: ServerMessage) => void, guest?: GuestMessage): Promise<void> {
     const { store, autoRules = createAutoRulesFile() } = this.options
     const requestId = 'requestId' in message ? message.requestId : undefined
     const reply = (response: ServerMessage) => {
@@ -1407,7 +1416,7 @@ export class ManorService {
       case 'restore_outbound_draft':
       case 'outbound_thread_read':
       case 'set_chat_override':
-        await this.chatModule.handle(message, reply, ack, guestInstruction)
+        await this.chatModule.handle(message, reply, ack, guest)
         return
       case 'list_composio_apps':
       case 'connect_composio_app':

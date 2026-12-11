@@ -5,6 +5,7 @@ import type { DatabaseSync as SqliteDatabase, StatementSync } from 'node:sqlite'
 import { saidByUser, splitUserMessage, type ThreadEvent } from '@manor/contracts'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { snapshotBeforeMigration } from '../backupSqlite.js'
+import { senderFromInstruction } from '../deviceScope.js'
 import { previewLine } from './previewLine.js'
 
 // Vite 5's builtin list predates node:sqlite; Node owns loading this native module.
@@ -46,6 +47,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '022_canvas_designs.sql' },
   { file: '023_trigger_events.sql' },
   { file: '024_device_scope.sql', before: addDeviceScope },
+  { file: '025_message_sender.sql', after: nameGuestMessages },
 ]
 
 /** The `user_version` the last migration sets. */
@@ -125,6 +127,19 @@ function addDeviceScope(db: SqliteDatabase): void {
   const columns = new Set(db.prepare('PRAGMA table_info(paired_devices)').all().map((row) => String(row.name)))
   for (const column of ['agent_id', 'person_name'])
     if (!columns.has(column)) db.exec(`ALTER TABLE paired_devices ADD COLUMN ${column} TEXT`)
+}
+
+/** Names who sent each message a limited phone wrote before messages carried a `sender`. */
+function nameGuestMessages(db: SqliteDatabase): void {
+  const rows = db.prepare(`SELECT seq, payload FROM events
+    WHERE json_extract(payload, '$.type') = 'user_message' AND json_extract(payload, '$.sender') IS NULL
+      AND json_extract(payload, '$.instruction') LIKE '%paired to this chat only%'`).all()
+  const save = db.prepare('UPDATE events SET payload = ? WHERE seq = ?')
+  for (const row of rows) {
+    const event = JSON.parse(String(row.payload)) as Extract<ThreadEvent, { type: 'user_message' }>
+    const sender = senderFromInstruction(event.instruction ?? '')
+    if (sender !== undefined) save.run(JSON.stringify({ ...event, sender }), Number(row.seq))
+  }
 }
 
 /** Placement cannot be decided for a persona that still sits in a group or owns a routine. */

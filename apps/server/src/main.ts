@@ -46,7 +46,7 @@ import { stopAllCliChildren } from './drivers/childTermination.js'
 import { RuntimeDiagnostics, handleDiagnostics } from './runtimeDiagnostics.js'
 import { PairedDevices, handlePairingRequest, handlesPairingRequest, type DeviceScope } from './pairedDevices.js'
 import { createPhoneAccess, refusesForwarded } from './phoneAccess.js'
-import { guestInstruction, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
+import { guestMessage, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
 import { createTailscaleRunner, createTailscaleServe } from './tailscale.js'
 import { ensureLocalAccessToken, isLocalAccessToken } from './localAccess.js'
 import { createGate, createUpgradeGuard, rejectUpgrade } from './auth.js'
@@ -1026,6 +1026,7 @@ async function main(): Promise<void> {
   const mailFilterAgent = (agentId: string, permissions?: { allowReact?: boolean }) =>
     permissions?.allowReact === true && service.mailFilter.agentId() === agentId
   service = new ManorService({
+    sharesDm: (agentId) => devices.list().some((device) => device.agentId === agentId),
     diagnostics,
     store,
     agents,
@@ -1815,7 +1816,7 @@ async function main(): Promise<void> {
         return
       }
       if (data.type === 'register_push_token') phone.notePushToken(socket, data.token)
-      void service.handle(data, reply, data.type === 'send_message' ? guestInstruction(scope) : undefined).catch(failed(data))
+      void service.handle(data, reply, data.type === 'send_message' ? guestMessage(scope) : undefined).catch(failed(data))
     }
 
     if (limit !== undefined) {

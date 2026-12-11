@@ -54,6 +54,26 @@ const render = (
 const NOW = Date.now()
 const sent = event({ type: 'user_message', text: 'Look into it', mentions: [] }, NOW - 10_000)
 
+describe('a DM two people write in', () => {
+  const from = (text: string, sender: { name: string; guest?: true } | undefined, at: number) =>
+    event({ type: 'user_message', text, mentions: [], ...(sender === undefined ? {} : { sender }) }, at)
+
+  it('names each person once under the last bubble of their run', () => {
+    const html = render([
+      from('First', { name: 'Owner' }, NOW - 5_000),
+      from('Second', { name: 'Owner' }, NOW - 4_000),
+      from('Third', { name: 'Guest', guest: true }, NOW - 3_000),
+    ])
+    expect(html.match(/>Owner</g)).toHaveLength(1)
+    expect(html.indexOf('>Owner<')).toBeGreaterThan(html.indexOf('Second'))
+    expect(html.indexOf('>Guest<')).toBeGreaterThan(html.indexOf('Third'))
+  })
+
+  it('names nobody in a DM only the user writes in', () => {
+    expect(render([from('Alone', undefined, NOW - 5_000)])).not.toContain('top-full right-3.5')
+  })
+})
+
 describe('a stopped or broken DM turn', () => {
   it('leaves out the half sentence a stop cut off, which a Session keeps', () => {
     const events = [
