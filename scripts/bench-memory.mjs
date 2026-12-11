@@ -23,6 +23,7 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { toMb } from './lib/memoryRecorder.mjs'
 
 const REPO = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const { values: args } = parseArgs({
@@ -177,9 +178,6 @@ function roleOf(row, mainRendererPid, serverPid) {
   }
   return row.command.includes('--type=') ? 'other' : 'main'
 }
-
-const MB = 1024 * 1024
-const toMb = (bytes) => Number((bytes / MB).toFixed(1))
 
 function runFootprint(pids) {
   if (pids.length === 0) return { byPid: new Map(), totalBytes: 0 }
@@ -682,6 +680,17 @@ function topCategories(cats, limit) {
     .map(([name, v]) => ({ name, dirtyMb: v.dirtyMb, swappedMb: v.swappedMb, reclaimableMb: v.reclaimableMb }))
 }
 
+async function configureWindow(pageCdp, mainRpc) {
+  await pageCdp.send('Performance.enable', { timeDomain: 'timeTicks' })
+  await pageCdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await evalNode(mainRpc, `(() => {
+    const { BrowserWindow } = require('electron')
+    const w = BrowserWindow.getAllWindows()[0]
+    w.setBounds({ x: 40, y: 40, width: 1280, height: 820 })
+    w.showInactive()
+  })()`)
+}
+
 async function runIdleScenario() {
   const runDir = join(BENCH, 'idle-run')
   rmSync(runDir, { recursive: true, force: true })
@@ -694,14 +703,7 @@ async function runIdleScenario() {
     const desktop = startDesktopProcess(runDir)
     mainRpc = await connectInspector(MAIN_INSPECT)
     pageCdp = await connectInspector(CDP_PORT, (item) => item.type === 'page' && String(item.url).startsWith(`${ORIGIN}/`))
-    await pageCdp.send('Performance.enable', { timeDomain: 'timeTicks' })
-    await pageCdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    await evalNode(mainRpc, `(() => {
-      const { BrowserWindow } = require('electron')
-      const w = BrowserWindow.getAllWindows()[0]
-      w.setBounds({ x: 40, y: 40, width: 1280, height: 820 })
-      w.showInactive()
-    })()`)
+    await configureWindow(pageCdp, mainRpc)
     await waitForPage(pageCdp, `document.body && document.body.innerText.trim().length > 20`, 30_000, 'initial paint')
     await sleep(SETTLE_MS)
 
@@ -742,21 +744,12 @@ async function runHeavyScenario() {
     const desktop = startDesktopProcess(runDir)
     mainRpc = await connectInspector(MAIN_INSPECT)
     pageCdp = await connectInspector(CDP_PORT, (item) => item.type === 'page' && String(item.url).startsWith(`${ORIGIN}/`))
-    await pageCdp.send('Performance.enable', { timeDomain: 'timeTicks' })
-    await pageCdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
-    await evalNode(mainRpc, `(() => {
-      const { BrowserWindow } = require('electron')
-      const w = BrowserWindow.getAllWindows()[0]
-      w.setBounds({ x: 40, y: 40, width: 1280, height: 820 })
-      w.showInactive()
-    })()`)
+    await configureWindow(pageCdp, mainRpc)
     await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Destinations"]')`, 30_000, 'Destinations nav')
     await sleep(2000)
 
-    // Measure idle-seeded (1 window on seeded workspace before heavy clicks/tabs)
     const idleSeeded = await sampleMemory('idle-seeded', desktop.pid, server.pid, mainRpc, serverRpc, pageCdp, false)
 
-    // Click Sessions nav
     await evalPage(pageCdp, `
       const nav = document.querySelector('nav[aria-label="Destinations"]');
       const btn = [...nav.querySelectorAll('button')].find(b => /^Sessions/i.test(b.getAttribute('aria-label') || b.textContent || ''));
