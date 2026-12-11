@@ -18,12 +18,12 @@ import {
 import { askChildThread, leaveChat, selectChat, setRetainedChats, setViewedChats } from './workspaceActions'
 import { chatIsViewed, emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
 
-const userEvent = (id: string, text: string, ts = 1): ThreadEvent => ({
+const userEvent = (id: string, text: string): ThreadEvent => ({
   id,
   type: 'user_message',
   text,
   mentions: [],
-  ts,
+  ts: 1,
 })
 
 const snapshot = (chatId: string, events: ThreadEvent[], extra: Partial<Extract<ServerMessage, { type: 'snapshot' }>> = {}): ServerMessage => ({
@@ -33,6 +33,32 @@ const snapshot = (chatId: string, events: ThreadEvent[], extra: Partial<Extract<
   usage: {},
   ...extra,
 })
+
+function connectedWorkspace() {
+  const sent: string[] = []
+  const socket: SocketAdapter = {
+    readyState: 1,
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    send(payload) { sent.push(payload) },
+    close() {},
+  }
+  const store = createWorkspaceStore(emptyWorkspace)
+  const connection = createWorkspaceConnection({
+    url: 'ws://127.0.0.1:43199/ws',
+    sockets: { openState: 1, create: () => socket },
+    onStatus() {},
+    onMessage(msg) { store.update((s) => reduce(s, msg)) },
+  })
+  const unbind = bindWorkspaceConnection(store, connection)
+  socket.onopen?.()
+  return {
+    store, connection, unbind,
+    receive: (message: ServerMessage) => socket.onmessage?.({ data: JSON.stringify(message) }),
+    olderRequests: () => sent.map((raw) => JSON.parse(raw)).filter((msg) => msg.type === 'load_older'),
+  }
+}
 
 describe('thread eviction and client cache bounds', () => {
   it('evicts the least recently visited dormant threads past the count cap', () => {
@@ -78,7 +104,7 @@ describe('thread eviction and client cache bounds', () => {
     expect(MAX_SINGLE_DORMANT_BYTES).toBeGreaterThan(MAX_DORMANT_BYTES)
   })
 
-  it('never evicts viewed, running, awaiting-input, pending, or side-paired threads', () => {
+  it('keeps viewed and running threads pinned until the turn ends', () => {
     const huge = 'y'.repeat(Math.ceil(MAX_DORMANT_BYTES / 2) + 200_000)
     let state: WorkspaceState = emptyWorkspace
 
@@ -147,51 +173,24 @@ describe('thread eviction and client cache bounds', () => {
   it('forgets evicted threads on the connection and pauses background load_older fills', () => {
     vi.useFakeTimers()
     try {
-      const sent: string[] = []
-      let socket: SocketAdapter | null = null
-      const store = createWorkspaceStore(emptyWorkspace)
-      const connection = createWorkspaceConnection({
-        url: 'ws://127.0.0.1:43199/ws',
-        sockets: {
-          openState: 1,
-          create() {
-            socket = {
-              readyState: 1,
-              onopen: null,
-              onmessage: null,
-              onclose: null,
-              send(payload) { sent.push(payload) },
-              close() {},
-            }
-            return socket
-          },
-        },
-        onStatus() {},
-        onMessage(msg) { store.update((s) => reduce(s, msg)) },
-      })
-      const unbind = bindWorkspaceConnection(store, connection)
-      socket!.onopen?.()
+      const { store, connection, receive, olderRequests, unbind } = connectedWorkspace()
 
       // Open chat A with partial newest stretch (older: true).
       store.update((s) => selectChat(s, 'a'))
       connection.send(openChatRequest('a', undefined, false))
-      socket!.onmessage?.({
-        data: JSON.stringify(snapshot('a', [userEvent('evt_2', 'latest')], { older: true, sync: { epoch: 'e1', rev: 0 } })),
-      })
+      receive(snapshot('a', [userEvent('evt_2', 'latest')], { older: true, sync: { epoch: 'e1', rev: 0 } }))
       expect(connection.holds('a')).toBe(true)
 
       // Switch away to chat B before the 500ms load_older timer fires.
       store.update((s) => selectChat(s, 'b'))
-      socket!.onmessage?.({
-        data: JSON.stringify(snapshot('b', [userEvent('evt_3', 'chat b')])),
-      })
+      receive(snapshot('b', [userEvent('evt_3', 'chat b')]))
       vi.advanceTimersByTime(1_000)
-      expect(sent.filter((raw) => JSON.parse(raw).type === 'load_older')).toHaveLength(0)
+      expect(olderRequests()).toHaveLength(0)
 
       // Returning to chat A resumes its paused load_older fill even without re-sending open_chat.
       store.update((s) => selectChat(s, 'a'))
       vi.advanceTimersByTime(1_000)
-      expect(sent.filter((raw) => JSON.parse(raw).type === 'load_older' && JSON.parse(raw).chatId === 'a')).toHaveLength(1)
+      expect(olderRequests().filter((msg) => msg.chatId === 'a')).toHaveLength(1)
 
       // Switch back to B, then force eviction of chat A; connection must forget its held & sync state.
       store.update((s) => selectChat(s, 'b'))
@@ -210,33 +209,10 @@ describe('thread eviction and client cache bounds', () => {
   it('fills older stretches for a viewed subagent even when its parent blurs, and evicts it once closed', () => {
     vi.useFakeTimers()
     try {
-      const sent: string[] = []
-      let socket: SocketAdapter | null = null
-      const store = createWorkspaceStore(emptyWorkspace)
-      const connection = createWorkspaceConnection({
-        url: 'ws://127.0.0.1:43199/ws',
-        sockets: {
-          openState: 1,
-          create() {
-            socket = {
-              readyState: 1,
-              onopen: null,
-              onmessage: null,
-              onclose: null,
-              send(payload) { sent.push(payload) },
-              close() {},
-            }
-            return socket
-          },
-        },
-        onStatus() {},
-        onMessage(msg) { store.update((s) => reduce(s, msg)) },
-      })
-      const unbind = bindWorkspaceConnection(store, connection)
-      socket!.onopen?.()
+      const { store, connection, receive, olderRequests, unbind } = connectedWorkspace()
 
       store.update((s) => selectChat(s, 'parent'))
-      socket!.onmessage?.({ data: JSON.stringify(snapshot('parent', [userEvent('evt_1', 'root')])) })
+      receive(snapshot('parent', [userEvent('evt_1', 'root')]))
 
       // Mobile navigation blurs the parent (`leaveChat`) while retaining the subagent chain without marking parent read.
       store.update((s) => leaveChat(s, 'parent'))
@@ -244,9 +220,7 @@ describe('thread eviction and client cache bounds', () => {
       expect(chatIsViewed(store.get(), 'parent')).toBe(false)
       store.update((s) => askChildThread(s, 'child', 'parent'))
       connection.send(openChatRequest('child', undefined, false))
-      socket!.onmessage?.({
-        data: JSON.stringify(snapshot('child', [userEvent('evt_200', 'child newest')], { older: true, sync: { epoch: 'e1', rev: 0 } })),
-      })
+      receive(snapshot('child', [userEvent('evt_200', 'child newest')], { older: true, sync: { epoch: 'e1', rev: 0 } }))
 
       // A turn finishing in the parent while viewing the subagent marks the parent unread,
       // and updating retention afterwards must keep that unread flag intact.
@@ -257,13 +231,13 @@ describe('thread eviction and client cache bounds', () => {
         turnId: 't_parent',
         state: 'done',
       }
-      socket!.onmessage?.({ data: JSON.stringify(parentDone) })
+      receive(parentDone)
       expect(store.get().activity.parent?.unread).toBe(true)
       store.update((s) => setRetainedChats(s, ['child', 'parent']))
       expect(store.get().activity.parent?.unread).toBe(true)
 
       vi.advanceTimersByTime(1_000)
-      const olderCalls = sent.map((raw) => JSON.parse(raw)).filter((msg) => msg.type === 'load_older' && msg.chatId === 'child')
+      const olderCalls = olderRequests().filter((msg) => msg.chatId === 'child')
       expect(olderCalls).toHaveLength(1)
       expect(olderCalls[0]?.before).toBe('evt_200')
 

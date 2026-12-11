@@ -142,10 +142,8 @@ export function pinnedThreadIds(state: WorkspaceState): Set<string> {
   return pinned
 }
 
-function orderOfThreads(threads: WorkspaceState['threads']): string[] {
-  const held = threadOrderCache.get(threads)
-  if (held !== undefined) return [...held]
-  return Object.keys(threads)
+function orderOfThreads(threads: WorkspaceState['threads']): readonly string[] {
+  return threadOrderCache.get(threads) ?? Object.keys(threads)
 }
 
 /** Records MRU order onto a threads map without altering its own keys or shape. */
@@ -157,10 +155,7 @@ export function recordThreadAccess(
   const order = orderOfThreads(previous).filter((id) => next[id] !== undefined)
   const present = new Set(order)
   for (const id of Object.keys(next)) {
-    if (!present.has(id)) {
-      order.push(id)
-      present.add(id)
-    }
+    if (!present.has(id)) order.push(id)
   }
   for (const id of touched) {
     if (id == null || next[id] === undefined) continue
@@ -182,7 +177,11 @@ export function evictDormantThreads(
 ): WorkspaceState {
   const maxCount = limits.maxCount ?? defaultDormantLimits.maxCount
   const maxBytes = limits.maxBytes ?? defaultDormantLimits.maxBytes
-  const maxSingleBytes = limits.maxSingleBytes ?? (limits.maxBytes !== undefined ? Math.max(limits.maxBytes, defaultDormantLimits.maxSingleBytes) : defaultDormantLimits.maxSingleBytes)
+  const maxSingleBytes = limits.maxSingleBytes ?? (
+    limits.maxBytes === undefined
+      ? defaultDormantLimits.maxSingleBytes
+      : Math.max(limits.maxBytes, defaultDormantLimits.maxSingleBytes)
+  )
   recordThreadAccess(state.threads, state.threads, touched)
   const order = orderOfThreads(state.threads)
   if (order.length <= 1) return state
@@ -192,9 +191,7 @@ export function evictDormantThreads(
   let keptBytes = 0
   const drop = new Set<string>()
 
-  // Walk newest-first so the most recently visited dormant threads stay warm.
-  // The single most-recently-left dormant thread gets the higher single-thread ceiling so
-  // switching away from a large active project thread does not immediately discard it.
+  // Give the newest dormant thread extra room so a large chat survives a quick switch.
   for (let index = order.length - 1; index >= 0; index -= 1) {
     const chatId = order[index]!
     if (pinned.has(chatId)) continue
