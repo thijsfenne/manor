@@ -20,6 +20,7 @@ export const MODELS: Record<AgentConfig['driver'], Option<string>[]> = {
     { value: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
     { value: 'gpt-6.2-astra', label: 'GPT-6.2 Astra' },
     { value: 'gpt-6.2-sol', label: 'GPT-6.2 Sol' },
+    { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' },
   ],
   grok: [
     { value: 'grok-4.5', label: 'Grok 4.5' },
