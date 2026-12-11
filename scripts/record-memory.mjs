@@ -35,7 +35,6 @@ const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const LABEL = 'com.thijsfenne.manor-memory'
 const DEFAULT_OUT = path.join(os.homedir(), '.manor', 'logs', 'memory-footprint.jsonl')
 const DEFAULT_PLIST = path.join(os.homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`)
-const DEFAULT_DESKTOP_MATCH = '/Applications/Manor.app/Contents/MacOS/Manor'
 
 const { values: args } = parseArgs({
   options: {
@@ -50,7 +49,7 @@ const { values: args } = parseArgs({
     'no-desktop': { type: 'boolean', default: false },
     port: { type: 'string', default: '43179' },
     'desktop-pid': { type: 'string' },
-    'desktop-match': { type: 'string', default: DEFAULT_DESKTOP_MATCH },
+    'desktop-match': { type: 'string' },
     interval: { type: 'string', default: '300' },
     samples: { type: 'string' },
     duration: { type: 'string' },
@@ -102,6 +101,15 @@ function findServerPid(port) {
   }
 }
 
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function measureFootprints(pids) {
   if (pids.length === 0) return new Map()
 
@@ -125,14 +133,7 @@ function measureFootprints(pids) {
   let procs = run(pids)
   if (procs === null) {
     // Retry once against still-alive PIDs if a process exited right before footprint opened it.
-    const alive = pids.filter((pid) => {
-      try {
-        process.kill(pid, 0)
-        return true
-      } catch {
-        return false
-      }
-    })
+    const alive = pids.filter(isAlive)
     if (alive.length === 0) return new Map()
     procs = run(alive)
   }
@@ -146,18 +147,8 @@ function measureFootprints(pids) {
       bytesByPid.set(proc.pid, rawBytes)
     }
   }
-  if (bytesByPid.size === 0) {
-    // Distinguish genuinely exited PIDs from a failed footprint run that returned empty/incomplete JSON.
-    const anyAlive = pids.some((pid) => {
-      try {
-        process.kill(pid, 0)
-        return true
-      } catch {
-        return false
-      }
-    })
-    if (anyAlive) return null
-  }
+  // An empty result is valid only if every target exited during the measurement.
+  if (bytesByPid.size === 0 && pids.some(isAlive)) return null
   return bytesByPid
 }
 
