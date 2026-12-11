@@ -145,15 +145,9 @@ describe('server memory, DB, and latency optimizations', () => {
     const dir = makeTempDir('manor-opt-bcast-')
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
-      let loadCount = 0
-      const origListChats = store.listChats.bind(store)
-      vi.spyOn(store, 'listChats').mockImplementation(async () => {
-        loadCount += 1
-        await new Promise((r) => setTimeout(r, 15))
-        return origListChats()
-      })
+      const listChats = vi.spyOn(store, 'listChats')
       const sent: ServerMessage[] = []
-      const mod = new ProjectModule({
+      const projects = new ProjectModule({
         store,
         agents: () => [],
         orchestrator: {
@@ -179,8 +173,8 @@ describe('server memory, DB, and latency optimizations', () => {
         removeProjectThread: async () => {},
       })
 
-      await Promise.all([mod.broadcast(), mod.broadcast(), mod.broadcast(), mod.broadcast(), mod.broadcast()])
-      expect(loadCount).toBe(1)
+      await Promise.all(Array.from({ length: 5 }, () => projects.broadcast()))
+      expect(listChats).toHaveBeenCalledTimes(1)
       expect(sent).toHaveLength(1)
     } finally {
       store.close()
@@ -193,21 +187,24 @@ describe('server memory, DB, and latency optimizations', () => {
     mkdirSync(vaultDir, { recursive: true })
     writeFileSync(path.join(vaultDir, 'alpha.md'), '# Alpha\n\nunique-token-xyz\n')
     const opened = await openVault(vaultDir)
-    expect(opened.ok).toBe(true)
+    if (!opened.ok) throw new Error('Could not open test vault')
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    vi.useFakeTimers()
     try {
-      const search = new SearchModule({ store, vault: opened.ok ? opened.vault : undefined, bodyIdleMs: 25 })
+      const search = new SearchModule({ store, vault: opened.vault, bodyIdleMs: 25 })
       const replies: ServerMessage[] = []
       await search.handle({ type: 'search', requestId: 'r1', query: 'unique-token-xyz' }, (m) => replies.push(m))
-      expect(replies[0]?.type).toBe('search_results')
-      // After idle window, cached bodies are cleared and a subsequent search still works cleanly.
-      await new Promise((r) => setTimeout(r, 60))
+      expect(replies[0]).toMatchObject({ type: 'search_results', notes: [{ path: 'alpha.md' }] })
+      // A new file is invisible to the cached corpus until idle eviction.
+      writeFileSync(path.join(vaultDir, 'beta.md'), '# Beta\n\nunique-token-xyz\n')
+      vi.advanceTimersByTime(25)
       await search.handle({ type: 'search', requestId: 'r2', query: 'unique-token-xyz' }, (m) => replies.push(m))
-      expect(replies[1]?.type).toBe('search_results')
-      if (replies[1]?.type === 'search_results') {
-        expect(replies[1].notes).toHaveLength(1)
-      }
+      expect(replies[1]).toMatchObject({
+        type: 'search_results',
+        notes: expect.arrayContaining([expect.objectContaining({ path: 'beta.md' }), expect.objectContaining({ path: 'alpha.md' })]),
+      })
     } finally {
+      vi.useRealTimers()
       store.close()
     }
   })

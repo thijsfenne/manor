@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { planProgress, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent, type Usage } from '@manor/contracts'
 import type { SkillBundleFile, TurnSweepMark, UnresolvedOutboundSubmission } from '../store.js'
+import { setLru } from '../setLru.js'
 import { previewLine } from './previewLine.js'
 import { sumUsage } from '../turnRunner.js'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
@@ -46,15 +47,6 @@ function sameUsage(left: Usage | undefined, right: Usage | undefined): boolean {
     && left.outputTokens === right.outputTokens
     && left.costUsd === right.costUsd
     && JSON.stringify(left.breakdown) === JSON.stringify(right.breakdown)
-}
-
-function setLru<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
-  map.delete(key)
-  map.set(key, value)
-  if (map.size > limit) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
 }
 
 export class SqliteTranscript {

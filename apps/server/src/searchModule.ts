@@ -59,11 +59,7 @@ export class SearchModule {
   private scheduleBodyEviction(): void {
     clearTimeout(this.bodyEvictTimer)
     const idleMs = this.options.bodyIdleMs ?? BODY_CACHE_IDLE_MS
-    this.bodyEvictTimer = setTimeout(() => {
-      this.bodyEvictTimer = undefined
-      this.notes = null
-      this.bodies.clear()
-    }, idleMs)
+    this.bodyEvictTimer = setTimeout(() => this.clearCache(), idleMs)
     this.bodyEvictTimer.unref?.()
   }
 

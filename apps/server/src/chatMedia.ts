@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { setLru } from './setLru.js'
 import { materialisedImageStem } from './scratch.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { PDF_MIME, type DeliveredFile, type EventDocument, type EventImage, type GoalEvidence, type ServerMessage, type ThreadEvent, type WorkHandoff } from '@manor/contracts'
@@ -142,25 +143,14 @@ export function createChatMedia(options: {
   const linkFile = (chatId: string, eventId: string, file: DeliveredFile): DeliveredFile =>
     ({ ...file, src: signed(mediaPath(chatId, eventId, 'f0')) })
 
-  const setUserImages = (chatId: string, stems: Set<string>) => {
-    userImages.delete(chatId)
-    userImages.set(chatId, stems)
-    if (userImages.size > MAX_USER_IMAGE_CHATS) {
-      const oldest = userImages.keys().next().value
-      if (oldest !== undefined) userImages.delete(oldest)
-    }
-  }
-
   // A snapshot with `after` or `older`, or an older stretch, holds only part of a chat, so
   // it can add to the stems but never start them.
   const noteUserImages = (chatId: string, events: readonly ThreadEvent[], whole: boolean) => {
     const stems = userImages.get(chatId)
-    if (whole) setUserImages(chatId, userImageStems(events))
+    if (whole) setLru(userImages, chatId, userImageStems(events), MAX_USER_IMAGE_CHATS)
     else if (stems !== undefined) {
       for (const event of events) addUserImages(stems, event)
-      // Touch for LRU recency.
-      userImages.delete(chatId)
-      userImages.set(chatId, stems)
+      setLru(userImages, chatId, stems, MAX_USER_IMAGE_CHATS)
     }
   }
 
@@ -228,7 +218,7 @@ export function createChatMedia(options: {
       for (const { eventId, count } of refs) {
         for (let index = 0; index < count; index += 1) stems.add(materialisedImageStem(eventId, index))
       }
-      setUserImages(chatId, stems)
+      setLru(userImages, chatId, stems, MAX_USER_IMAGE_CHATS)
     },
     handle(request, response) {
       if (request.url?.startsWith(CHAT_MEDIA_PREFIX) !== true) return false

@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { ChatWorktree } from './store.js'
+import { setLru } from './setLru.js'
 import { gitBinary } from './gitBinary.js'
 
 const run = promisify(execFile)
@@ -97,15 +98,6 @@ async function samePath(left: string, right: string): Promise<boolean> {
 const MAX_GIT_CACHE = 256
 const gitRootCache = new Map<string, { stamp: string; isRoot: Promise<boolean> }>()
 
-function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
-  map.delete(key)
-  map.set(key, value)
-  if (map.size > MAX_GIT_CACHE) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
-}
-
 /** True when `dir` itself is a git work-tree root, not a folder inside one. */
 export async function isGitRoot(dir: string): Promise<boolean> {
   // A git work-tree root always holds a `.git` directory or file directly inside it.
@@ -123,7 +115,7 @@ export async function isGitRoot(dir: string): Promise<boolean> {
   const isRoot = git(dir, ['rev-parse', '--show-toplevel']).then((result) =>
     result.ok ? samePath(result.stdout, dir) : false,
   )
-  setBounded(gitRootCache, dir, { stamp, isRoot })
+  setLru(gitRootCache, dir, { stamp, isRoot }, MAX_GIT_CACHE)
   return isRoot
 }
 
@@ -170,7 +162,7 @@ export async function cachedCurrentBranch(dir: string): Promise<string | null> {
     const cached = directoryBranches.get(head)
     if (cached?.mtime === mtimeNs) return cached.branch
     const branch = branchFromHeadFile(head, dir)
-    setBounded(directoryBranches, head, { mtime: mtimeNs, branch })
+    setLru(directoryBranches, head, { mtime: mtimeNs, branch }, MAX_GIT_CACHE)
     return branch
   } catch {
     return currentBranch(dir)
