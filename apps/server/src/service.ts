@@ -843,12 +843,16 @@ export class ManorService {
   /** Checks and stores a file from `deliver_file`; the returned note goes back to the persona. */
   async deliverFile(context: UserInputContext, filePath: string, name?: string, viewport?: DeliveredViewport): Promise<string> {
     const { file, bytes } = await readDeliverable(filePath, name, undefined, viewport)
-    if (!await this.orchestrator.recordFileDelivery(context, file, bytes)) {
+    const delivery = await this.orchestrator.recordFileDelivery(context, file, bytes, filePath)
+    if (delivery === 'ended') {
       throw new FileDeliveryError('This turn has already ended, so the file was not added.')
     }
     const shown = file.mime === 'text/html' ? 'drawn live in the chat' : 'with Open and Save'
     const note = await this.replyLanguage(context)
-    return `Delivered ${file.name}. It appears under your reply ${shown}; do not repeat its path.${note === undefined ? '' : `\n${note}`}`
+    const said = delivery === 'held'
+      ? `Manor holds ${file.name} until this routine ends. It then appears under your reply ${shown} when the outcome is publish or incomplete; in a DM a quiet outcome discards it. Do not deliver it again and do not repeat its path.`
+      : `Delivered ${file.name}. It appears under your reply ${shown}; do not repeat its path.`
+    return note === undefined ? said : `${said}\n${note}`
   }
 
   /**

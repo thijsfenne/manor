@@ -3518,7 +3518,7 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
   if (chatKind === 'dm') rows = projectDmRoutineFailures(rows)
 
   // A continuing routine shares its DM with useful conversation. When a successful
-  // fire produced no standing reply, its execution already lives in routine history;
+  // fire produced no standing reply or file, its execution already lives in routine history;
   // keeping the injected marker and an empty work block here only adds feed noise.
   // Disposable run threads deliberately keep the same shape visible because that
   // thread is their sole record. Failures stay as one bubble; raw dumps do not.
@@ -3536,7 +3536,7 @@ export function rowsOf(state: ThreadShape, chatKind?: Chat['kind']): Row[] {
       turn.live === undefined &&
       (
         turn.routineOutcome === 'quiet' ||
-        (turn.tail.length === 0 && (turn.note === undefined || turn.note.kind === 'info'))
+        (turn.tail.length === 0 && !deliveredFiles(turn) && (turn.note === undefined || turn.note.kind === 'info'))
       )
     ) {
       hidden.add(index)

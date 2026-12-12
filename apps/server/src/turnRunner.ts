@@ -18,6 +18,7 @@ import {
   type AttachedMcpServer,
   type AgentStatus,
   type BackgroundWait,
+  type DeliveredFile,
   type LiveContext,
   type Chat,
   type ChatOverride,
@@ -115,7 +116,7 @@ import {
   LIVE_COMPACT_STOPPED,
   ROLLOVER_COMPACT_DONE,
 } from './drivers/sessionCompact.js'
-import type { ChatWorktree, DraftEvent } from './store.js'
+import type { ChatWorktree, DocumentOriginal, DraftEvent } from './store.js'
 import { materializeSkills } from './skills/materialize.js'
 import { estimateContext } from './contextEstimate.js'
 import { offeredPrefix, prefixChanges, type PrefixParts } from './promptFingerprint.js'
@@ -330,6 +331,8 @@ export interface ActiveTurn {
   ranWritingShell?: true
   /** Set by `deliver_file`: a handed-over file is a visible result, so the turn is not silent. */
   deliveredFile?: boolean
+  /** Set on a quiet routine only: files `deliver_file` took in, waiting with its messages for the outcome. */
+  heldFiles?: HeldFile[]
   /** The designs `recordDesignChange` has already noted for this turn. */
   changedDesigns?: Set<string>
   /** See `TurnRequest.reactTarget`. */
@@ -356,6 +359,14 @@ export interface ActiveTurn {
   userAnswer?: 'open' | 'confirmed'
   /** The questions of each `ask_user` call this turn, by request id, to read answers against. */
   askedQuestions?: Map<string, readonly UserInputQuestion[]>
+}
+
+/** A delivered file whose bytes are safe but which the thread does not show yet. */
+export interface HeldFile {
+  /** Where the agent read it from, so a retry that hands the same file over again replaces it. */
+  path: string
+  file: DeliveredFile
+  bytes: Uint8Array
 }
 
 /** The record of a turn that has not started anything yet. */
@@ -893,6 +904,7 @@ export class TurnRunner {
       chat: ChatRuntime,
       chatId: string,
       draft: DraftEvent,
+      originals?: readonly DocumentOriginal[],
     ) => Promise<ThreadEvent | undefined>,
   ) {}
 
@@ -934,6 +946,7 @@ export class TurnRunner {
       ...(turn.goal?.owner.id === agent.id && room?.mode === 'single' ? { singleGoal: true as const } : {}),
       ...(turn.goal?.owner.id === agent.id ? { goalOpen: true as const } : {}),
       ...(turn.reactTarget === undefined ? {} : { reactTarget: turn.reactTarget }),
+      ...(quietRoutine ? { heldFiles: [] } : {}),
     }
     const threadGuarded = turn.projectThread === undefined && room?.kind !== 'side' && this.options.projectThreadTurns !== undefined
     let goalReached = false
@@ -1031,6 +1044,7 @@ export class TurnRunner {
       if (chat.discarded) return { kind: 'discarded' }
       const message = error instanceof Error ? error.message : String(error)
       await stream.persistInterrupted().catch(() => undefined)
+      if (!state.aborted) await this.publishHeldFiles(chat, chatId, state).catch(() => undefined)
       // The note may itself be what failed (a store that cannot write), so the
       // terminal state below never depends on it landing.
       await this.persistProviderFailure(
@@ -1366,10 +1380,9 @@ export class TurnRunner {
       allowDraft: room?.kind !== 'pair',
       allowRelay,
       allowSubagents,
-      // A delivered file is written straight into the thread, so it is withheld where
-      // the user would not see it or where it would bypass a quiet routine's publish rule.
-      // Side chats are sealed from files, so they do not get it either.
-      allowDeliver: !quietRoutine && !aside && room?.kind !== 'pair',
+      // Withheld where the user would not see the file, and from side chats, which are
+      // sealed from files. A quiet routine's file waits for its outcome (`heldFiles`).
+      allowDeliver: !aside && room?.kind !== 'pair',
       // Offered on every DM turn so the prompt prefix holds; the call refuses a turn the user's message did not start.
       allowReact: room?.kind === 'dm',
       // Only the user's own message: never a reaction notice, a wake, a nudge or a routine.
@@ -2400,6 +2413,7 @@ export class TurnRunner {
             await this.append(chat, chatId, { ...message, text })
             published = true
           }
+          if (await this.publishHeldFiles(chat, chatId, state)) published = true
           if (!published && routineOutcome === 'publish') {
             await this.persistProviderFailure(
               chat, chatId, agent, turnId, room?.kind === 'dm',
@@ -2468,6 +2482,8 @@ export class TurnRunner {
       }
 
       await stream.persistInterrupted()
+      // A failed run is never a quiet one, and the file was finished before it failed.
+      await this.publishHeldFiles(chat, chatId, state)
       await this.persistProviderFailure(
         chat, chatId, agent, turnId, quietRoutine && room?.kind === 'dm',
         `${agent.name} could not answer: ${outcome.message}`,
@@ -2799,6 +2815,20 @@ export class TurnRunner {
     this.liveCompactedSessions.delete(`${chatId}:${sessionId}`)
     this.frozenPreferences.delete(sessionKey(driver, sessionId))
     this.frozenMemoryIndexes.delete(sessionKey(driver, sessionId))
+  }
+
+  /** Adds the files a quiet routine delivered as its turn ends, each once. True when there were any. */
+  private async publishHeldFiles(chat: ChatRuntime, chatId: string, state: ActiveTurn): Promise<boolean> {
+    const held = state.heldFiles ?? []
+    const any = held.length > 0
+    for (let next = held[0]; next !== undefined; next = held[0]) {
+      await this.append(chat, chatId, {
+        type: 'file_delivery', agentId: state.agentId, turnId: state.turnId, file: next.file,
+      }, [{ id: next.file.id, bytes: next.bytes }])
+      // Only once it landed, so a failure halfway leaves the rest for the turn's error end.
+      held.shift()
+    }
+    return any
   }
 
   /**

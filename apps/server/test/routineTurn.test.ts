@@ -1,15 +1,18 @@
 import type {
   AgentConfig,
   AttachedMcpServer,
+  Chat,
   Driver,
+  RuntimeEvent,
   ServerMessage,
   SkillConfig,
   TurnInput,
 } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { DM_ROUTINE_OUTCOME_HEADING, DM_ROUTINE_QUIET_MARKER, RUN_ROUTINE_OUTCOME_HEADING } from '../src/composer.js'
+import { DM_ROUTINE_OUTCOME_HEADING, DM_ROUTINE_PUBLISH_MARKER, DM_ROUTINE_QUIET_MARKER, RUN_ROUTINE_OUTCOME_HEADING } from '../src/composer.js'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
-import { Orchestrator, type RoutineOrigin } from '../src/orchestrator.js'
+import { Orchestrator, type OrchestratorOptions, type RoutineOrigin } from '../src/orchestrator.js'
+import { interactionMcpAttachment } from '../src/mcp/interactionAttachment.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { runRoutineNow } from '../src/routineScheduler.js'
 import { cosRoster, recording, roster, scratchFor, scripted, seededChat } from './helpers.js'
@@ -24,6 +27,7 @@ interface Options {
   agents?: readonly AgentConfig[]
   skills?: readonly SkillConfig[]
   routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
+  interactionMcp?: OrchestratorOptions['interactionMcp']
 }
 
 async function harness(driver: Driver, options: Options = {}) {
@@ -37,6 +41,7 @@ async function harness(driver: Driver, options: Options = {}) {
     mcpServers: () => [],
     skills: () => options.skills ?? [],
     ...(options.routineMcp === undefined ? {} : { routineMcp: options.routineMcp }),
+    ...(options.interactionMcp === undefined ? {} : { interactionMcp: options.interactionMcp }),
     resolveDriver: () => driver,
     ensureScratchDir: scratchFor,
     emit: (message) => sent.push(message),
@@ -395,5 +400,146 @@ describe('a routine whose target is unreachable', () => {
 
     expect(seen).toEqual([])
     expect((await store.loadEvents(chatId)).at(-1)).toMatchObject({ type: 'system_note', kind: 'error' })
+  })
+})
+
+describe('a file a routine delivers', () => {
+  async function runThread(store: Awaited<ReturnType<typeof harness>>['store']): Promise<Chat> {
+    const projectId = (await store.listProjects())[0]!.id
+    const routine = await store.saveRoutine({
+      projectId, chatId: null, agentId: 'sage', name: 'Morning brief', prompt: 'Make the chart.',
+      cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: true, model: null, effort: null,
+    })
+    return store.createChat({ projectId, kind: 'run', routineId: routine.id, title: 'Morning brief' })
+  }
+
+  const reply = (text: string): RuntimeEvent[] => [
+    ...(text === '' ? [] : [{ type: 'message' as const, messageId: 'reply', text }]),
+    { type: 'result', text, sessionId: 'session-1' },
+  ]
+
+  /**
+   * Runs one fire. Each attempt names the files it delivers, by path, and how it ends;
+   * a file's bytes say which attempt made it. An attempt beyond the list fails to start.
+   */
+  async function fire(
+    kind: 'dm' | 'run',
+    attempts: { deliver?: string[]; events: RuntimeEvent[] }[],
+  ) {
+    const seen: TurnInput[] = []
+    const answers: string[] = []
+    let shownWhileRunning = false
+    let room: Chat | undefined
+    const driver = scripted(async (_input, attempt) => {
+      const step = attempts[attempt - 1]!
+      const running = sent.find((message) => message.type === 'turn_state' && message.state === 'running')
+      const turnId = running?.type === 'turn_state' ? running.turnId : ''
+      for (const path of step.deliver ?? []) {
+        const name = path.split('/').at(-1)!
+        answers.push(await orchestrator.recordFileDelivery(
+          { chatId: room!.id, agentId: 'sage', turnId },
+          { id: `file_${attempt}_${path}`, name, mime: 'text/html', size: 1 }, Buffer.from(String(attempt)), path,
+        ))
+      }
+      shownWhileRunning ||= (await store.loadEvents(room!.id)).some((event) => event.type === 'file_delivery')
+      return step.events
+    }, seen)
+    const { orchestrator, store, sent } = await harness({
+      startTurn(input) {
+        if (seen.length === attempts.length) throw new Error('the CLI would not start')
+        return driver.startTurn(input)
+      },
+    })
+    room = kind === 'dm' ? await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' }) : await runThread(store)
+    await orchestrator.submitUserMessage(room.id, 'Make the chart.', [], origin())
+    const events = await store.loadEvents(room.id)
+    const files = await Promise.all(events.flatMap((event) => event.type === 'file_delivery' ? [event.file] : [])
+      .map(async (file) => [file.name, Buffer.from((await store.loadDocument(room!.id, file.id))!).toString()]))
+    return {
+      seen, answers, shownWhileRunning, files,
+      shown: events.flatMap((event) => event.type === 'agent_message' ? [event.text]
+        : event.type === 'file_delivery' ? [`file:${event.file.name}`]
+        : event.type === 'system_note' ? [`${event.kind}:${event.text}`] : []),
+      result: events.find((event) => event.type === 'turn_result'),
+    }
+  }
+
+  it.each(['dm', 'run'] as const)('holds it in a %s and adds it under the published text', async (kind) => {
+    const run = await fire(kind, [{ deliver: ['/tmp/log.html'], events: reply(`Here is the chart.\n${DM_ROUTINE_PUBLISH_MARKER}`) }])
+
+    expect(run.answers).toEqual(['held'])
+    expect(run.shownWhileRunning).toBe(false)
+    expect(run.shown).toEqual(['Here is the chart.', 'file:log.html'])
+    expect(run.files).toEqual([['log.html', '1']])
+    expect(run.result).toMatchObject({ routineOutcome: 'publish' })
+  })
+
+  it('drops it with the text of a quiet DM run, and keeps both in a run thread', async () => {
+    const quiet = [{ deliver: ['/tmp/log.html'], events: reply(`Nothing new.\n${DM_ROUTINE_QUIET_MARKER}`) }]
+
+    const dm = await fire('dm', quiet)
+    expect(dm.shown).toEqual([])
+    expect(dm.result).toMatchObject({ routineOutcome: 'quiet' })
+
+    const thread = await fire('run', quiet)
+    expect(thread.shown).toEqual(['Nothing new.', 'file:log.html'])
+    expect(thread.result).toMatchObject({ routineOutcome: 'quiet' })
+  })
+
+  it.each(['dm', 'run'] as const)('counts as the visible result of a %s fire without text', async (kind) => {
+    const run = await fire(kind, [{ deliver: ['/tmp/log.html'], events: reply(DM_ROUTINE_PUBLISH_MARKER) }])
+
+    expect(run.shown).toEqual(['file:log.html'])
+    expect(run.result).toMatchObject({ routineOutcome: 'publish' })
+  })
+
+  it('survives the outcome nudge once, whatever the second answer says', async () => {
+    const first = { deliver: ['/tmp/log.html'], events: reply('Chart made.') }
+
+    const published = await fire('dm', [first, { events: reply(`Chart ready.\n${DM_ROUTINE_PUBLISH_MARKER}`) }])
+    expect(published.seen).toHaveLength(2)
+    expect(published.shown).toEqual(['Chart ready.', 'file:log.html'])
+
+    const unmarked = await fire('dm', [{ ...first, events: reply('') }, { events: reply('') }])
+    expect(unmarked.shown).toEqual(['file:log.html'])
+
+    expect((await fire('dm', [first, { events: reply(DM_ROUTINE_QUIET_MARKER) }])).shown).toEqual([])
+  })
+
+  it('shows the newest copy when a retry delivers the same file again, and keeps a different one', async () => {
+    const run = await fire('dm', [
+      { deliver: ['/tmp/a/log.html', '/tmp/b/log.html'], events: [{ type: 'error', message: 'reset', retryable: true, sessionId: 'session-1' }] },
+      { deliver: ['/tmp/a/log.html'], events: reply(`Two charts.\n${DM_ROUTINE_PUBLISH_MARKER}`) },
+    ])
+
+    expect(run.seen).toHaveLength(2)
+    expect(run.files).toEqual([['log.html', '2'], ['log.html', '1']])
+  })
+
+  it('keeps it beside the failure line when the run breaks after the delivery', async () => {
+    const run = await fire('dm', [{ deliver: ['/tmp/log.html'], events: [{ type: 'error', message: 'Connection dropped' }] }])
+
+    expect(run.shown).toEqual(['file:log.html', "Morning brief didn't finish."])
+    // The nudge asks for the missing marker, and that attempt throws.
+    const thrown = await fire('dm', [{ deliver: ['/tmp/log.html'], events: reply('Chart made.') }])
+    expect(thrown.shown).toEqual(['file:log.html', "Morning brief didn't finish."])
+  })
+
+  it('offers the tool to a routine and an ordinary DM turn, never to a conversation between agents', async () => {
+    const offered: [string, boolean][] = []
+    const { orchestrator, store } = await harness(scripted(() => reply(DM_ROUTINE_QUIET_MARKER), []), {
+      interactionMcp: (chatId, _agent, _turnId, _allowAsk, permissions) => {
+        offered.push([chatId, permissions?.allowDeliver ?? false])
+        return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk: false })
+      },
+    })
+    const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const run = await runThread(store)
+    const pair = await store.createChat({ kind: 'pair', memberIds: ['sage', 'smith'], title: 'Pair' })
+
+    await orchestrator.submitUserMessage(dm.id, 'Hello.')
+    for (const room of [dm, run, pair]) await orchestrator.submitUserMessage(room.id, 'Make the chart.', [], origin())
+
+    expect(offered).toEqual([[dm.id, true], [dm.id, true], [run.id, true], [pair.id, false]])
   })
 })

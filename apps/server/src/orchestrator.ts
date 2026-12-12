@@ -564,7 +564,7 @@ export class Orchestrator {
     this.turnRunner = new TurnRunner(
       options,
       this.turnContext,
-      (chat, chatId, draft) => this.append(chat, chatId, draft),
+      (chat, chatId, draft, originals) => this.append(chat, chatId, draft, originals),
     )
   }
 
@@ -1701,19 +1701,28 @@ export class Orchestrator {
     await this.appendEvent(this.runtimeFor(chatId), chatId, event)
   }
 
-  async recordFileDelivery(context: UserInputContext, file: DeliveredFile, bytes: Uint8Array): Promise<boolean> {
+  /** Adds a file to its own running turn, or holds it for a quiet routine's outcome; `ended` when that turn is over. */
+  async recordFileDelivery(
+    context: UserInputContext, file: DeliveredFile, bytes: Uint8Array, filePath: string,
+  ): Promise<'delivered' | 'held' | 'ended'> {
     const chat = this.chats.get(context.chatId)
     const active = chat?.active
-    if (chat === undefined || active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) return false
+    if (chat === undefined || active?.turnId !== context.turnId || active.agentId !== context.agentId || active.aborted) return 'ended'
+    const held = active.heldFiles
+    if (held !== undefined) {
+      const earlier = held.findIndex((entry) => entry.path === filePath && entry.file.name === file.name)
+      held.splice(earlier === -1 ? held.length : earlier, 1, { path: filePath, file, bytes })
+      return 'held'
+    }
     const event = await this.appendEvent(chat, context.chatId, {
       type: 'file_delivery',
       agentId: context.agentId,
       turnId: context.turnId,
       file,
     }, [{ id: file.id, bytes }])
-    if (event === undefined) return false
+    if (event === undefined) return 'ended'
     active.deliveredFile = true
-    return true
+    return 'delivered'
   }
 
   /**
@@ -2880,8 +2889,10 @@ export class Orchestrator {
    * straight back into the model as if it were whole, so a hole in it is a lie the
    * persona gets told next turn. A loud failed turn beats a quiet incomplete one.
    */
-  private async append(chat: ChatRuntime, chatId: string, draft: DraftEvent): Promise<ThreadEvent | undefined> {
-    return this.appendEvent(chat, chatId, this.subagents.noteNative(chatId, draft, chat.active?.runtime?.driver))
+  private async append(
+    chat: ChatRuntime, chatId: string, draft: DraftEvent, originals?: readonly DocumentOriginal[],
+  ): Promise<ThreadEvent | undefined> {
+    return this.appendEvent(chat, chatId, this.subagents.noteNative(chatId, draft, chat.active?.runtime?.driver), originals)
   }
 
   private async appendEvent(

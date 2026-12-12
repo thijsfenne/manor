@@ -619,7 +619,7 @@ const routineOutcomeRules = (quietText: string) => [
 /** Per-run copy: resumed provider sessions do not receive a changed character prompt. */
 export const DM_ROUTINE_OUTCOME_BLOCK = [
   DM_ROUTINE_OUTCOME_HEADING,
-  ...routineOutcomeRules('Manor will discard all response text for a quiet outcome.'),
+  ...routineOutcomeRules('Manor will discard all response text and delivered files for a quiet outcome.'),
 ].join('\n')
 
 export const RUN_ROUTINE_OUTCOME_HEADING = '[Manor] This is an unattended routine in its own run thread:'

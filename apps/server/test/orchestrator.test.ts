@@ -2551,11 +2551,11 @@ describe('Orchestrator', () => {
     const turnId = await waitForRunning(sent, chatId)
     const file = { id: 'file_1', name: 'report.pdf', mime: 'application/pdf', size: 4 }
 
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'))).resolves.toBe(true)
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'smith', turnId }, file, Buffer.from('%PDF'))).resolves.toBe(false)
+    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('delivered')
+    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'smith', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('ended')
     forChat(chatId)[0]?.finish()
     await running
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'))).resolves.toBe(false)
+    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('ended')
 
     const events = await store.loadEvents(chatId)
     expect(events.filter((event) => event.type === 'file_delivery')).toEqual([
@@ -2580,7 +2580,7 @@ describe('Orchestrator', () => {
     const file = { id: 'file_1', name: 'report.pdf', mime: 'application/pdf', size: 4 }
 
     queues[0]!.push({ type: 'tool_use', toolCallId: 'deliver-1', tool: 'deliver_file', detail: 'report.pdf' })
-    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'))).resolves.toBe(true)
+    await expect(orchestrator.recordFileDelivery({ chatId, agentId: 'sage', turnId }, file, Buffer.from('%PDF'), '/tmp/report.pdf')).resolves.toBe('delivered')
     queues[0]!.push({ type: 'result', text: '', sessionId: 'session-1' })
     queues[0]!.close()
     await running

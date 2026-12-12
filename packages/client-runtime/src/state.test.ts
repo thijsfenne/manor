@@ -532,6 +532,17 @@ describe('durable transcript projection', () => {
     expect(rowsOf({ ...emptyThread, events: events.filter((event) => event.id !== 'old-fallback') }, 'dm')).toEqual([])
   })
 
+  it('shows a DM routine that delivered only a file', () => {
+    const file = { id: 'f', name: 'log.html', mime: 'text/html', size: 4 }
+    const rows = rowsOf({ ...emptyThread, events: [
+      { id: 'p', ts: 1, type: 'user_message', text: 'Chart it.', mentions: [], source: 'routine', routineId: 'r', routineName: 'Daily chart' },
+      { id: 'd', ts: 2, type: 'file_delivery', turnId: 't', agentId: 'sage', file },
+      { id: 'e', ts: 3, type: 'turn_result', turnId: 't', agentId: 'sage', routineOutcome: 'publish' },
+    ] }, 'dm')
+
+    expect(rows).toMatchObject([{ kind: 'turn', files: [file], routineTrigger: { name: 'Daily chart' } }])
+  })
+
   it('hides a historical DM routine reply after its result is marked quiet', () => {
     const events: ThreadEvent[] = [
       {
