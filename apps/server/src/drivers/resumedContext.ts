@@ -42,7 +42,7 @@ export interface PreparedContext {
  * forgets the session so the next turn resends them all.
  *
  * `retainsCharacter` is for CLIs that keep their startup instructions across a resume
- * (Cursor, Grok): a changed persona goes out whole as an update in the message. Claude
+ * (Grok): a changed persona goes out whole as an update in the message. Claude
  * and Codex receive the persona natively every turn, so only the blocks travel.
  */
 export function createResumedContext(options: { retainsCharacter: boolean }) {

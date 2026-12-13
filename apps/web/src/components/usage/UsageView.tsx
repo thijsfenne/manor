@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import { DashboardSpeed02Icon, RefreshIcon } from '@hugeicons/core-free-icons'
-import { USAGE_WINDOW_DAYS, type ProviderUsage, type UsageReport, type UsageWindowDays } from '@manor/contracts'
+import { USAGE_WINDOW_DAYS, type ProviderConnection, type ProviderUsage, type UsageReport, type UsageWindowDays } from '@manor/contracts'
+import { connectedUsage } from '@manor/client-runtime/usage'
 import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -40,6 +41,8 @@ interface UsageViewProps {
   title: string
   report: UsageReport | null
   providerUsage: readonly ProviderUsage[]
+  /** The provider sign-in rows; Limits leaves out a provider that is not connected, Cost keeps its past turns. */
+  connections: readonly ProviderConnection[]
   /**
    * Whether a request can have left at all. Without it the empty state is a lying
    * spinner: `send` drops the message while the socket is shut.
@@ -57,6 +60,7 @@ export function UsageView({
   title,
   report,
   providerUsage,
+  connections,
   status,
   onLoadReport,
   onRefreshLimits,
@@ -155,7 +159,7 @@ export function UsageView({
         <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`} className="flex flex-1 flex-col">
           {tab === 'limits' ? (
             offline && providerUsage.length === 0 ? offlineState : (
-              <UsageLimits providerUsage={providerUsage} now={at} />
+              <UsageLimits providerUsage={connectedUsage(providerUsage, connections)} now={at} />
             )
           ) : summary === null || report === null ? (
             offline ? offlineState : <p className="m-0 text-[14px] text-muted">Reading usage…</p>

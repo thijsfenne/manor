@@ -3,7 +3,7 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Svg, { Circle, Defs, G, Mask, Rect } from 'react-native-svg'
 
-import type { ProviderUsage, UsageWindow } from '@manor/contracts'
+import { PROVIDER_NAME, type ProviderUsage, type UsageWindow } from '@manor/contracts'
 import {
   STALE_AFTER_MS,
   WINDOW_DETAILS,
@@ -31,8 +31,6 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
 const heatColor = (heat: Heat) =>
   heat === 'critical' ? colors.danger : heat === 'warn' ? colors.warning : colors.muted
 
-const capitalised = (provider: string) => `${provider.charAt(0).toUpperCase()}${provider.slice(1)}`
-
 const sameUsageSources = (
   a: { providerUsage: ProviderUsage[]; providerConnections: readonly unknown[] },
   b: { providerUsage: ProviderUsage[]; providerConnections: readonly unknown[] },
@@ -59,7 +57,7 @@ export function UsageButton() {
     [providerUsage, providerConnections],
   )
   const reading = [
-    ...rings.map((ring) => `${capitalised(ring.provider)} ${String(ring.left)}% left`),
+    ...rings.map((ring) => `${PROVIDER_NAME[ring.provider]} ${String(ring.left)}% left`),
     ...(more > 0 ? [`${String(more)} more`] : []),
   ].join(', ')
 
@@ -197,7 +195,7 @@ function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
     <View style={styles.card}>
       <View style={styles.cardHead}>
         <ProviderMark driver={usage.provider} size={15} />
-        <Text style={styles.cardTitle}>{usage.provider}</Text>
+        <Text style={styles.cardTitle}>{PROVIDER_NAME[usage.provider]}</Text>
         <Text numberOfLines={1} style={styles.cardMeta}>{usage.plan?.replace(/\b\w/g, (letter) => letter.toUpperCase()) ?? ''}</Text>
         {note === undefined ? null : <Text style={styles.cardNote}>at {note}</Text>}
       </View>
@@ -253,7 +251,7 @@ const styles = StyleSheet.create({
   list: { padding: spacing.lg, paddingTop: spacing.xs, paddingBottom: 48, gap: spacing.sm },
   card: { borderRadius: radius.md, ...squircle, backgroundColor: colors.sheetSurface, padding: spacing.lg },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  cardTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500', textTransform: 'capitalize' },
+  cardTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
   cardMeta: { flex: 1, color: colors.dim, fontFamily: fonts.sans, fontSize: 12, textAlign: 'right' },
   cardNote: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12 },
   unavailable: { color: colors.dim, fontFamily: fonts.sans, fontSize: 14, paddingTop: spacing.md },

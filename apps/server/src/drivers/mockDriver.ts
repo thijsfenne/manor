@@ -62,12 +62,11 @@ function nativeBackgroundFor(input: TurnInput): { seconds: number; title: string
 /**
  * The context reading each real provider gives, so the composer's context card has
  * something to show on the spike: Claude reports a fill and the compaction point Manor
- * passed in, Codex reports a fill and its own window, Cursor a fill alone, Grok nothing.
+ * passed in, Codex reports a fill and its own window, Grok nothing.
  */
 function mockContextReading(driver: AgentConfig['driver']): Pick<Extract<RuntimeEvent, { type: 'result' }>, 'contextTokens' | 'contextWindow' | 'autoCompactTokens'> {
   if (driver === 'claude') return { contextTokens: 138_000, autoCompactTokens: 300_000 }
   if (driver === 'codex') return { contextTokens: 44_000, contextWindow: 258_000 }
-  if (driver === 'cursor') return { contextTokens: 61_000 }
   return {}
 }
 
@@ -864,7 +863,7 @@ function injectedPreferences(input: TurnInput): string[] {
  * Spike-only secret card script. "mock secret command" asks through the real broker for
  * a value that a real command echoes, so a run shows Manor hiding it from the output;
  * "mock secret browser" fills the open page, "mock secret login" puts up a sign-in card
- * for it, and a trailing "posted" asks the way Codex and Cursor do.
+ * for it, and a trailing "posted" asks the way Codex does.
  */
 function secretScriptFor(input: TurnInput, request: typeof fetch): MockWorkStep | undefined {
   const match = /\bmock secret (command|browser|login)( posted)?/i.exec(lastUserLine(input))

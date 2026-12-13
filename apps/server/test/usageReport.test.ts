@@ -86,6 +86,9 @@ describe('usage report', () => {
     expect(providerOf({ driver: 'codex', reportedModel: 'claude-opus-5-5', costUsd: null })).toBe('codex')
     expect(providerOf({ reportedModel: 'gpt-5.6-sol', costUsd: null })).toBe('codex')
     expect(providerOf({ reportedModel: 'claude-opus-5-5[1m]', costUsd: null })).toBe('claude')
+    // A run from before Cursor became Grok Build, whichever model family it named.
+    expect(providerOf({ reportedModel: 'cursor-claude-opus-5-5', costUsd: 0.4 })).toBe('grok')
+    expect(providerOf({ reportedModel: 'composer-2.5', costUsd: null })).toBe('grok')
     expect(providerOf({ reportedModel: undefined, costUsd: 0.4 })).toBe('claude')
     expect(providerOf({ reportedModel: undefined, costUsd: null })).toBe('unknown')
   })
@@ -108,6 +111,19 @@ describe('usage report', () => {
 
   // An input total that may be mostly cache reads, priced as fresh input, would
   // overstate the cost several times over.
+  it('counts Grok through Cursor with Grok, and prices another brand by its own name', () => {
+    const tokens = { inputTokens: 1_000, outputTokens: 100, breakdown: split(200, 0, 800) }
+    const { rows } = report({
+      c1: [
+        result('t1', 'sage', NOW, tokens, { driver: 'grok', reportedModel: 'cursor-grok-4.7' }),
+        result('t2', 'sage', NOW, tokens, { driver: 'grok', reportedModel: 'grok-4.7' }),
+        result('t3', 'sage', NOW, tokens, { driver: 'grok', reportedModel: 'grok:claude-opus-5-5' }),
+      ],
+    }, prices)
+    expect(rows.map((row) => [row.model, row.responses])).toEqual([['grok-4.7', 2], ['grok:claude-opus-5-5', 1]])
+    expect(rows[1]?.costUsd).toBeCloseTo(200 * 5e-6 + 800 * 0.5e-6 + 100 * 25e-6, 12)
+  })
+
   it('leaves a turn without a cache split unpriced rather than guessing', () => {
     const { rows } = report({
       c1: [result('t1', 'smith', NOW, { inputTokens: 1_000, outputTokens: 100 }, { driver: 'codex', reportedModel: 'gpt-5.6-sol' })],

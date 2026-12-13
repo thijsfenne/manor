@@ -247,7 +247,6 @@
   --color-series-claude: #d97757;
   --color-series-codex: var(--color-text);
   --color-series-grok: color-mix(in oklab, var(--color-text) 55%, var(--color-bg));
-  --color-series-cursor: #5b9bbd;
   --color-series-antigravity: #9b72cb;
   --color-series-unknown: var(--color-dim);
 
@@ -882,19 +881,6 @@ pre,
   .ask-card-actions button {
     min-height: 44px;
   }
-}
-
-/* xAI supplies separate untouched marks for dark and light surfaces. */
-.provider-mark-grok-dark {
-  display: none;
-}
-
-:root[data-theme='light'] .provider-mark-grok-light {
-  display: none;
-}
-
-:root[data-theme='light'] .provider-mark-grok-dark {
-  display: block;
 }
 
 /*

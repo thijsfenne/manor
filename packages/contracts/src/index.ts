@@ -1,7 +1,8 @@
-export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, readAntigravityModels, setAntigravityModels, type AntigravityModel } from './runtimeCatalog.js'
-import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
+export { MODELS, EFFORTS, CATALOG_DRIVERS, PROVIDER_NAME, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, GROK_MODEL_PREFIX, isListedModel, readAntigravityModels, readGrokModels, setAntigravityModels, setGrokModels, type AntigravityModel, type ListedModel } from './runtimeCatalog.js'
+import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, GROK_MODEL_PREFIX, MODELS, defaultModel, effortsFor, isListedModel, landingModel, listedContextTokens, mayLandOn } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
+export * from './retiredCursor.js'
 import { DevicePersonNameSchema, PairingLinkSchema, PhoneAccessSchema } from './pairing.js'
 export * from './slackRichText.js'
 export * from './searchText.js'
@@ -56,7 +57,7 @@ export type Effort = z.infer<typeof EffortSchema>
  * value and a chat's pin have to name the same set: a provider a chat can pin but a
  * persona cannot hold (or the other way round) is a pin that resolves to nothing.
  */
-export const DriverSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity', 'mock'])
+export const DriverSchema = z.enum(['claude', 'codex', 'grok', 'antigravity', 'mock'])
 /** The name of one, not the interface: `Driver` below is what a driver *is*. */
 export type DriverName = z.infer<typeof DriverSchema>
 
@@ -82,7 +83,7 @@ export const isAttendedOnly = (driver: DriverName | undefined): boolean => drive
  *
  * A row is either a spawned stdio process (`command`) or a streamable HTTP
  * endpoint (`url`). Exactly one of those is set; the drivers render the matching
- * shape (Claude/Cursor `type: "http"`, Codex `url`, Grok `url` plus
+ * shape (Claude `type: "http"`, Codex `url`, Grok `url` plus
  * `transport = "http"`).
  *
  * `envKeys` names the environment variables a stdio server needs, never their values.
@@ -314,8 +315,8 @@ export type WorkflowSuggestion = z.infer<typeof WorkflowSuggestionSchema>
 /**
  * Every persona's built-in tools since tool groups went (2026-11-13). The Claude Code
  * set, each name read off the installed CLI because one it does not resolve is
- * silently dropped. Grok maps the names to its own built-ins; Codex and Cursor cannot
- * pick per tool, and a non-empty list puts them in their acting mode. Connections stay
+ * silently dropped. Grok maps the names to its own built-ins; Codex cannot
+ * pick per tool, and a non-empty list puts it in its acting mode. Connections stay
  * per persona, and the effect broker still asks before an outside write.
  */
 export const PERSONA_TOOLS: readonly string[] = [
@@ -445,26 +446,6 @@ const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   'grok-4.5': 500_000,
   'grok-4.6': 500_000,
   'grok-4.7': 500_000,
-  'cursor-grok-4.6': 256_000,
-  // Cursor's docs/models pages and `cursor-agent models` labels, for the ids Manor
-  // sends. Grok 4.7 runs 256k by default but bills up to 500k as long context on
-  // usage plans (Plus alone is held at 256k); Kimi K3 and Gemini 3.8 Flash reach 1M
-  // only as Max context, which the ids Manor sends are not.
-  'cursor-grok-4.7': 500_000,
-  'cursor-composer-2.5': 200_000,
-  'cursor-claude-opus-5': 1_000_000,
-  'cursor-claude-opus-5-5': 1_000_000,
-  'cursor-claude-sonnet-5-5': 200_000,
-  'cursor-gpt-5.6-luna': 1_000_000,
-  'cursor-gpt-5.6-sol': 1_000_000,
-  'cursor-claude-fable-5-1': 1_000_000,
-  'cursor-claude-fable-5-2': 1_000_000,
-  'cursor-gemini-3.8-flash': 200_000,
-  'cursor-kimi-k3': 200_000,
-  'cursor-glm-5.2': 200_000,
-  'cursor-muse-spark-1.3': 1_000_000,
-  // 300k standard; 1M only in Max Mode, which the ids Manor sends are not.
-  'cursor-muse-wonder-1.0': 300_000,
 }
 
 /**
@@ -496,26 +477,11 @@ const MODEL_DRIVERS: Record<string, DriverName> = {
   'grok-4.5': 'grok',
   'grok-4.6': 'grok',
   'grok-4.7': 'grok',
-  'cursor-grok-4.6': 'cursor',
-  'cursor-grok-4.7': 'cursor',
-  'cursor-composer-2.5': 'cursor',
-  'cursor-claude-opus-5': 'cursor',
-  'cursor-claude-opus-5-5': 'cursor',
-  'cursor-claude-sonnet-5-5': 'cursor',
-  'cursor-gpt-5.6-luna': 'cursor',
-  'cursor-gpt-5.6-sol': 'cursor',
-  'cursor-claude-fable-5-1': 'cursor',
-  'cursor-claude-fable-5-2': 'cursor',
-  'cursor-gemini-3.8-flash': 'cursor',
-  'cursor-kimi-k3': 'cursor',
-  'cursor-glm-5.2': 'cursor',
-  'cursor-muse-spark-1.3': 'cursor',
-  'cursor-muse-wonder-1.0': 'cursor',
 }
 
 /** The provider for a model id, or nothing for one no installed CLI offers. */
 export const driverForModel = (model: string): DriverName | undefined =>
-  MODEL_DRIVERS[model] ?? (model.startsWith(ANTIGRAVITY_MODEL_PREFIX) ? 'antigravity' : undefined)
+  MODEL_DRIVERS[model] ?? (model.startsWith(ANTIGRAVITY_MODEL_PREFIX) ? 'antigravity' : model.startsWith(GROK_MODEL_PREFIX) ? 'grok' : undefined)
 
 /** Every model the house can name, for a picker that is not keyed by persona. */
 export const KNOWN_MODELS: readonly string[] = Object.keys(MODEL_DRIVERS)
@@ -524,14 +490,13 @@ const DEFAULT_CONTEXT_WINDOWS: Record<AgentConfig['driver'], number> = {
   claude: 1_000_000,
   codex: 258_000,
   grok: 500_000,
-  cursor: 200_000,
   // Only until the runtime reports its own window with the first usage update.
   antigravity: 1_000_000,
   mock: 1_000_000,
 }
 
 export const contextWindowFor = (driver: AgentConfig['driver'], model: string | undefined): number =>
-  MODEL_CONTEXT_WINDOWS[model ?? ''] ?? DEFAULT_CONTEXT_WINDOWS[driver]
+  MODEL_CONTEXT_WINDOWS[model ?? ''] ?? listedContextTokens(model ?? '') ?? DEFAULT_CONTEXT_WINDOWS[driver]
 
 /**
  * Share of the session's reported window at which Single Work asks the live
@@ -559,28 +524,14 @@ export const LIVE_COMPACT_CONTEXT_FRACTION = 0.9
  */
 export const ANTIGRAVITY_COMPACT_TOKENS = 300_000
 
-/** Fast variants verified in the installed subscription-authenticated CLIs. */
-const CURSOR_FAST_MODELS = new Set([
-  'cursor-grok-4.6',
-  'cursor-grok-4.7',
-  'cursor-composer-2.5',
-  'cursor-claude-opus-5',
-  'cursor-claude-opus-5-5',
-  'cursor-gpt-5.6-luna',
-  'cursor-gpt-5.6-sol',
-])
-
-/** Fast is protocol-shaped on Codex and model-shaped on Cursor. */
-export function supportsFastMode(driver: DriverName, model: string | undefined): boolean {
-  if (driver === 'codex') return true
-  return driver === 'cursor' && model !== undefined && CURSOR_FAST_MODELS.has(model)
-}
+/** Only Codex has a Fast mode. */
+export const supportsFastMode = (driver: DriverName): boolean => driver === 'codex'
 
 /**
  * One Auto mode task category: what the classifier matches on, and the complete
  * runtime it pins. Owned by `apps/server/auto-runtime.json` and edited from the
  * composer's Auto settings dialog, so server and web validate with this one schema.
- * `mock` and Antigravity are never a destination and `speed` only exists where the CLI has a fast mode.
+ * `mock`, Antigravity and a model only an account lists are never a destination, and `speed` only exists where the CLI has a fast mode.
  */
 export const AutoRuleSchema = z.object({
   description: z.string().trim().min(1, 'a rule needs a description'),
@@ -594,9 +545,11 @@ export const AutoRuleSchema = z.object({
   if (driver === 'mock') return issue('mock is not a runtime Auto can pick', 'driver')
   // Its models come and go with the Google account, and a rule file is checked without one.
   if (driver === 'antigravity') return issue('Antigravity is not a runtime Auto can pick', 'driver')
+  // The same for the other brands in Grok Build, which may also spend paid credit.
+  if (isListedModel(model)) return issue('Auto only picks the Grok models of Grok Build', 'model')
   if (!MODELS[driver].some((option) => option.value === model)) return issue(`${model} is not a ${driver} model`, 'model')
   if (!effortsFor(driver, model).some((option) => option.value === effort)) issue(`${model} does not support ${effort} effort`, 'effort')
-  if (speed !== undefined && !supportsFastMode(driver, model)) issue(`${model} has no fast mode`, 'speed')
+  if (speed !== undefined && !supportsFastMode(driver)) issue(`${model} has no fast mode`, 'speed')
 })
 export type AutoRule = z.infer<typeof AutoRuleSchema>
 
@@ -676,9 +629,8 @@ export type ChatOverride = z.infer<typeof ChatOverrideSchema>
 /** Resolve speed once for clients and the runner, including unsupported model switches. */
 export function effectiveSpeed(agent: AgentConfig, override: ChatOverride = {}): 'fast' | undefined {
   const driver = override.driver ?? agent.driver
-  const model = override.model ?? (driver === agent.driver ? agent.model : undefined) ?? defaultModel(driver)
   const speed = override.speed ?? (override.autoResolved ? undefined : agent.speed)
-  return speed === 'fast' && supportsFastMode(driver, model) ? 'fast' : undefined
+  return speed === 'fast' && supportsFastMode(driver) ? 'fast' : undefined
 }
 
 /**
@@ -702,7 +654,7 @@ export const autoRequested = (override: ChatOverride | undefined): boolean | und
 
 /** A single session uses the existing pin store under a non-persona speaker id. */
 export const SINGLE_CHAT_VOICE = { id: '__single__', name: 'Assistant' } as const
-export const SINGLE_DRIVERS = ['claude', 'codex', 'grok', 'cursor', 'antigravity'] as const
+export const SINGLE_DRIVERS = ['claude', 'codex', 'grok', 'antigravity'] as const
 export const SingleRuntimeSchema = ChatOverrideSchema.extend({
   driver: z.enum(SINGLE_DRIVERS),
   model: z.string().min(1),
@@ -745,7 +697,7 @@ export function workSingleDefault(agents: readonly AgentConfig[], off: readonly 
 export function runtimeOn(runtime: SingleRuntime, off: readonly string[]): SingleRuntime {
   if (!off.includes(runtime.model)) return runtime
   const driver = [runtime.driver, ...SINGLE_DRIVERS].find((candidate) =>
-    MODELS[candidate].some((option) => !off.includes(option.value)))
+    MODELS[candidate].some((option) => mayLandOn(option.value, off)))
   const model = driver === undefined ? undefined : landingModel(driver, off)
   if (driver === undefined || model === undefined) return runtime
   const efforts = effortsFor(driver, model).map((option) => option.value)
@@ -889,11 +841,16 @@ export const UsageWindowSchema = z.object({
 export type UsageWindow = z.infer<typeof UsageWindowSchema>
 
 export const ProviderUsageSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
+  provider: z.enum(['claude', 'codex', 'grok', 'antigravity']),
   /** `unavailable` is a real answer and the only alternative to a real number. */
   status: z.enum(['ok', 'unavailable']),
   /** The provider's own plan label, verbatim ("max", "plus"). */
   plan: z.string().optional(),
+  /**
+   * Set only when the provider said it outright: `ended` is a signed-in account it
+   * refuses for want of a subscription. Absent means it did not say, such as offline.
+   */
+  subscription: z.enum(['active', 'ended']).optional(),
   /** Epoch ms on the server clock, so the client can say how old this reading is. */
   fetchedAt: z.number(),
   /** Empty when unavailable. The panel renders these and only these. */
@@ -903,11 +860,11 @@ export type ProviderUsage = z.infer<typeof ProviderUsageSchema>
 
 /**
  * One provider CLI that is behind its newest release, or is being brought up to it.
- * A provider that is current, or whose newest release Manor cannot know (Cursor
- * updates itself and publishes no version feed), has no entry at all.
+ * A provider that is current, or whose newest release Manor cannot know,
+ * has no entry at all.
  */
 export const ProviderUpdateSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
+  provider: z.enum(['claude', 'codex', 'grok', 'antigravity']),
   /** Empty while Manor installs a runtime it had none of, such as Codex on a fresh start. */
   currentVersion: z.string(),
   latestVersion: z.string(),
@@ -928,7 +885,7 @@ export type ProviderUpdate = z.infer<typeof ProviderUpdateSchema>
  * show it. The server derives `state`, so every client draws the same row.
  */
 export const ProviderConnectionSchema = z.object({
-  provider: z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity']),
+  provider: z.enum(['claude', 'codex', 'grok', 'antigravity']),
   installed: z.boolean(),
   version: z.string().nullable(),
   /** Null when the CLI could not say, which is not the same as signed out. */
@@ -939,6 +896,8 @@ export const ProviderConnectionSchema = z.object({
   plan: z.string().optional(),
   /** `limit` and `restricted` are signed in, and the provider refuses work on the account for now. */
   state: z.enum(['install', 'installing', 'sign_in', 'signing_in', 'ready', 'limit', 'restricted', 'attention']),
+  /** On `restricted`: the account is refused because its subscription ended. */
+  planEnded: z.boolean().optional(),
   /** Plain words for `limit`, `restricted` or `attention`, or for an action that did not finish. */
   message: z.string().optional(),
   /** False when this provider has no sign-in command Manor can start. */
@@ -950,11 +909,14 @@ export const ProviderConnectionSchema = z.object({
 })
 export type ProviderConnection = z.infer<typeof ProviderConnectionSchema>
 
-export const AntigravityModelSchema = z.object({
-  value: z.string().startsWith(ANTIGRAVITY_MODEL_PREFIX),
+const listedModelSchema = (prefix: string) => z.object({
+  value: z.string().startsWith(prefix),
   label: z.string().min(1),
   efforts: z.array(EffortSchema).min(1),
+  contextTokens: z.number().int().positive().optional(),
 })
+export const AntigravityModelSchema = listedModelSchema(ANTIGRAVITY_MODEL_PREFIX)
+export const GrokModelSchema = listedModelSchema(GROK_MODEL_PREFIX)
 
 /** What a provider CLI says about its own login. */
 export interface ProviderAccount {
@@ -997,7 +959,7 @@ export interface ProviderVersionCheck {
 // ---------------------------------------------------------------------------
 
 /** The providers a usage row can be credited to. `unknown` is a turn that named neither driver nor model. */
-export const UsageReportProviderSchema = z.enum(['claude', 'codex', 'grok', 'cursor', 'antigravity', 'unknown'])
+export const UsageReportProviderSchema = z.enum(['claude', 'codex', 'grok', 'antigravity', 'unknown'])
 export type UsageReportProvider = z.infer<typeof UsageReportProviderSchema>
 
 /** The windows the Usage view offers, in days ending today. */
@@ -1080,7 +1042,7 @@ export const MAX_MESSAGE_ATTACHMENTS = 8
 /**
  * Pictures one message carries on the wire. A marked picture also sends its unmarked
  * original, which takes no attachment slot, so eight marked pictures make sixteen.
- * Measured 2026-11-25: Claude Code, Codex, Grok and Cursor each read sixteen pictures
+ * Measured 2026-11-25: Claude Code, Codex and Grok each read sixteen pictures
  * at the 2 MB limit in one turn.
  */
 export const MAX_MESSAGE_IMAGES = MAX_MESSAGE_ATTACHMENTS * 2
@@ -2425,7 +2387,7 @@ export type ContextFigure = z.infer<typeof ContextFigureSchema>
  * reconstruction of the CLI request and never were. The
  * three figures below carry provenance, because the same field is a provider reading
  * on one driver and a catalog constant on another: Codex names a real
- * `model_context_window`, Claude and Cursor report fill but no window, and Grok
+ * `model_context_window`, Claude reports fill but no window, and Grok
  * reports neither. Absent on turns written before this existed.
  */
 export const ContextEstimateSchema = z.object({
@@ -2434,7 +2396,7 @@ export const ContextEstimateSchema = z.object({
   skills: z.number().int().nonnegative(),
   /**
    * What attached MCP tools occupy in the window, as the driver loads them: listed
-   * names on Claude, Grok and Cursor, plus Manor's own inline schemas on Claude and
+   * names on Claude and Grok, plus Manor's own inline schemas on Claude and
    * Grok's search gateway, and zero on Codex, whose code mode lists nothing. Never the
    * full schema size. Fetched schemas count as conversation.
    */
@@ -2515,7 +2477,7 @@ export const TurnResultEventSchema = z.object({
   /**
    * The CLI's own context window for that reading. Codex takes
    * `model_context_window` from the same rollout `token_count` as `contextTokens`.
-   * Absent on Claude print CLI, Cursor, Grok, and older events; readers then use
+   * Absent on Claude print CLI, Grok, and older events; readers then use
    * `contextWindowFor`.
    */
   contextWindow: z.number().optional(),
@@ -2536,7 +2498,6 @@ export const TurnResultEventSchema = z.object({
   reportedModel: z.string().optional(),
   /**
    * Provider evidence that this turn used Fast rather than merely requesting it.
-   * Cursor proves it by completing a catalogue-advertised `-fast` model invocation.
    * Absent means unobserved, not Standard, so callers must never infer the reverse
    * state from this field.
    */
@@ -3252,11 +3213,14 @@ export const SUBAGENT_MAX_REVIEWERS = 8
  */
 export const reviewerDrivers = (): DriverName[] => CATALOG_DRIVERS.filter((driver) => !isAttendedOnly(driver))
 
-/** A catalog model of a provider that reviews, run at a level it accepts. */
+/**
+ * A catalog model of a provider that reviews, run at a level it accepts. One from an
+ * account's own list stands while that list is gone, or the whole saved policy would fail.
+ */
 const runsReview = (model: string, effort: string): boolean => {
   const driver = driverForModel(model)
-  return driver !== undefined && reviewerDrivers().includes(driver)
-    && MODELS[driver].some((option) => option.value === model)
+  if (driver === undefined || !reviewerDrivers().includes(driver)) return false
+  return isListedModel(model) || MODELS[driver].some((option) => option.value === model)
     && effortsFor(driver, model).some((option) => option.value === effort)
 }
 
@@ -3276,14 +3240,13 @@ const newest = (driver: DriverName, match: (model: string) => boolean): string |
 /** Before 2026-12-10 a reviewer was a family, read as that family's newest model. */
 const LEGACY_FAMILIES: Record<string, () => string | undefined> = {
   sol: () => newest('codex', (model) => model.endsWith('-sol')),
-  grok: () => newest('grok', () => true),
-  'cursor-grok': () => newest('cursor', (model) => model.startsWith('cursor-grok-')),
+  grok: () => newest('grok', (model) => !isListedModel(model)),
+  'cursor-grok': () => newest('grok', (model) => !isListedModel(model)),
   terra: () => newest('codex', (model) => model.endsWith('-terra')),
   luna: () => newest('codex', (model) => model.endsWith('-luna')),
-  muse: () => newest('cursor', (model) => model.startsWith('cursor-muse-')),
 }
 
-export const DEFAULT_REVIEWERS: Reviewer[] = ['sol', 'grok', 'cursor-grok']
+export const DEFAULT_REVIEWERS: Reviewer[] = ['sol', 'grok']
   .map((family) => LEGACY_FAMILIES[family]!())
   .filter((model): model is string => model !== undefined)
   .map((model) => ({ model, effort: reviewerEffort(model) }))
@@ -3333,8 +3296,8 @@ export const SubagentPolicySchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, message: `${unrun.model} does not review at ${unrun.effort} effort`, path: ['reviewers'] })
   }
   const unknown = [...policy.models, ...Object.values(policy.personas).flatMap((entry) => entry.models ?? [])]
-    // An Antigravity choice stands while the account's list is not read yet; starting a child still checks it.
-    .find((model) => !isCatalogModel(model) && !model.startsWith(ANTIGRAVITY_MODEL_PREFIX))
+    // A choice from an account's own list stands while that list is not read yet; starting a child still checks it.
+    .find((model) => !isCatalogModel(model) && !isListedModel(model))
   if (unknown !== undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: `${unknown} is not a model Manor runs`, path: ['models'] })
   }
@@ -3639,6 +3602,7 @@ export function reviewerAvailability(
   { model, effort }: Reviewer,
   off: readonly string[] = [],
 ): { available: true } | { available: false; reason: string } {
+  if (!isCatalogModel(model)) return { available: false, reason: 'Your account does not offer this model now.' }
   if (off.includes(model)) return { available: false, reason: 'Turned off in Settings, Models.' }
   if (!policy.models.includes(model)) return { available: false, reason: 'Not allowed for subagents above.' }
   const label = EFFORTS.find((option) => option.value === effort)?.label ?? effort
@@ -3713,7 +3677,7 @@ export type SubagentSummary = z.infer<typeof SubagentSummarySchema>
 
 /**
  * A helper a provider runs inside its own turn: Claude's Task, Codex's spawn_agent,
- * Cursor's and Grok's own. It has no thread, model or effort Manor chose, so it is not
+ * Grok's own. It has no thread, model or effort Manor chose, so it is not
  * a `SubagentSummary`; its record is the launch row in the transcript of the chat
  * whose turn started it, and the sidebar lists it only while it runs.
  */
@@ -5596,6 +5560,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   // The models the signed-in Google account offers, its default first. Sent on connect before
   // anything that names a model, and on every change. Empty while there is no such account.
   z.object({ type: z.literal('antigravity_models'), models: z.array(AntigravityModelSchema) }),
+  // The same for the other brands the Grok Build account offers beside Grok, such as Muse.
+  z.object({ type: z.literal('grok_models'), models: z.array(GrokModelSchema) }),
   // The simulator view, broadcast after every change; see `SimulatorStateSchema`.
   z.object({ type: z.literal('simulator_state'), state: SimulatorStateSchema }),
   // Reply to get_usage_report, to the asking socket only. Not a broadcast: it is a

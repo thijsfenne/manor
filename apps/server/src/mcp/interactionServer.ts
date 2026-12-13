@@ -36,7 +36,7 @@ const ASK_USE =
 
 /**
  * Where the answer comes back. A driver whose tool calls time out before the user
- * answers (Codex, Cursor) posts the question and ends its turn; the answer then
+ * answers (Codex, Antigravity) posts the question and ends its turn; the answer then
  * starts the next attempt of the same Manor turn.
  */
 export type AskMode = 'blocking' | 'deferred'

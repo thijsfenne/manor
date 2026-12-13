@@ -6,6 +6,7 @@ import {
   AUTO_RULE_DEFER_KEY,
   AutoRuleKeySchema,
   AutoRuleSchema,
+  isListedModel,
   supportsFastMode,
   type AutoRule,
   type AutoRules,
@@ -92,7 +93,7 @@ export const settled = (rule: AutoRule): AutoRule => ruleWithFastMode(
     ...rule,
     effort: effortsFor(rule.driver, rule.model).some((option) => option.value === rule.effort) ? rule.effort : 'high',
   },
-  rule.speed === 'fast' && supportsFastMode(rule.driver, rule.model),
+  rule.speed === 'fast' && supportsFastMode(rule.driver),
 )
 
 const payloadFrom = (rows: RuleRow[]): AutoRulesDraft =>
@@ -320,8 +321,8 @@ function RuleFields({
   // A rule may still name a model turned off in Settings, Models; Auto then falls
   // through, and the field shows it as off until another model is picked.
   const off = useOffModels()
-  const models = modelOptionsFor(rule.driver, off, rule.model)
-  const fastCapable = supportsFastMode(rule.driver, rule.model)
+  const models = modelOptionsFor(rule.driver, off, rule.model).filter((option) => !isListedModel(option.value))
+  const fastCapable = supportsFastMode(rule.driver)
 
   return (
     <div className={`flex flex-col gap-3 ${first ? '' : 'mt-5 border-t border-line pt-5'}`}>

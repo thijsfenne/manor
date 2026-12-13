@@ -110,6 +110,22 @@ describe('boot snapshot', () => {
     expect(huge.exists).toBe(false)
   })
 
+  it('drops a copy from before Cursor became Grok Build, so the Mac sends the moved chats whole', async () => {
+    const before = (driver: string) => memoryFile(JSON.stringify({
+      format: 3, origin: ORIGIN,
+      messages: [directory('boot.1'), { type: 'snapshot', chatId: 'chat-1', events: [], usage: {}, overrides: { a1: { driver, model: 'grok-4.6' } } }],
+    }))
+    const taken = async (file: SnapshotFile) => {
+      const store = createBootSnapshotStore(file)
+      await store.prefetch()
+      return store.take(ORIGIN)
+    }
+    const old = before('cursor')
+    expect(await taken(old)).toBeNull()
+    expect(old.exists).toBe(false)
+    expect((await taken(before('grok')))?.messages).toHaveLength(2)
+  })
+
   it('hands nothing over when the read had not finished by the time it was asked for', async () => {
     const file = memoryFile()
     createBootSnapshotStore(file).write([directory('boot.1')], ORIGIN)

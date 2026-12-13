@@ -67,6 +67,19 @@ describe('ProviderUsageService', () => {
     expect(await read()).toEqual([])
   })
 
+  it('passes on what a provider says about the subscription, and nothing when it says nothing', async () => {
+    const readings = [ok('grok', 40, 100), { ...down('grok', 100), subscription: 'ended' as const }, down('grok', 100), { ...ok('grok', 1, 100), subscription: 'active' as const }]
+    const told: string[] = []
+    const service = new ProviderUsageService({
+      drivers: { grok: { readProviderUsage: () => Promise.resolve(readings.shift()!) } },
+      broadcast: () => undefined,
+      now: () => 100,
+      onSubscription: (provider, subscription) => told.push(`${provider} ${subscription}`),
+    })
+    for (let round = 0; round < 4; round += 1) { service.refresh('grok'); await settle() }
+    expect(told).toEqual(['grok ended', 'grok active'])
+  })
+
   it('probes on the zero-to-one client edge and broadcasts the reading', async () => {
     const { driver, state } = stubDriver([async () => ok('codex', 41, 100)])
     const sent: ServerMessage[] = []

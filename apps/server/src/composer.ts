@@ -130,8 +130,8 @@ export const SESSION_CEILING_CHARS = 120_000
  * Share of the model's context window a session may report as used before a
  * rollover room reseeds. Canon undercounts what a session really holds, because
  * tool output never enters the transcript. Single Work waits longer and uses
- * `LIVE_COMPACT_CONTEXT_FRACTION` instead, which beats the CLI on Codex, Grok and
- * Cursor. On Claude the CLI now compacts first, at `AUTOCOMPACT_TOKENS`.
+ * `LIVE_COMPACT_CONTEXT_FRACTION` instead, which beats the CLI on Codex and Grok.
+ * On Claude the CLI now compacts first, at `AUTOCOMPACT_TOKENS`.
  */
 export const SESSION_CONTEXT_FRACTION = 0.7
 
@@ -1002,7 +1002,7 @@ export function withProjectThreadRule(agent: AgentConfig, projectName: string): 
 export const PROJECT_THREAD_RUNTIME_RULE = [
   'Each start_work card opens as a Single Session on the runtime you propose: set provider, model, effort and runtimeReason (one short clause, such as "small UI change" or "Claude 5h window at 18%"). The user can still change it at Accept. A card for a forwarded brief (assignmentKey brief-…) is the exception: pass no runtime, since Manor starts it at once with what the user chose in the DM.',
   'Claude is the default provider. Front-end and UI work stays on Claude nearly always: claude-sonnet-5-5 for small, well-specified changes (labels, spacing, colours, one component), claude-opus-5-5 for large or cross-cutting work, unclear specs and deep debugging. Effort follows difficulty: medium for trivial, high by default, xhigh only for hard reasoning.',
-  'Backend, tooling and research work may go to another provider when that fits the task: codex with gpt-6.1-sol or gpt-6-luna, cursor, or grok.',
+  'Backend, tooling and research work may go to another provider when that fits the task: codex with gpt-6.1-sol or gpt-6-luna, or grok.',
   'Check the remaining limits Manor gives you this turn. When the Claude 5-hour window is low (under about 25% left) or the weekly window is near its cap, prefer another provider for non-front-end work; for front-end work step Opus down to Sonnet before leaving Claude.',
 ].join(' ')
 

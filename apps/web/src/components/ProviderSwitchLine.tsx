@@ -22,7 +22,7 @@ export function ProviderSwitchLine({ from, to }: ProviderSwitch) {
 function ModelName({ driver, label }: SwitchEnd) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <ProviderMark driver={driver} size={14} centred />
+      <ProviderMark driver={driver} size={14} />
       <span className="truncate">{label}</span>
     </span>
   )

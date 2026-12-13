@@ -1,9 +1,8 @@
 import type { AgentConfig, Driver, LiveSessionEvent, LiveSessionInfo, LiveSessionItem, ProviderUsage } from '@manor/contracts'
 import { createClaudeDriver } from './claudeDriver.js'
 import { createCodexDriver } from './codexDriver.js'
-import { createCursorDriver } from './cursorDriver.js'
 import { createAntigravityDriver, type AntigravityDriverOptions } from './antigravityDriver.js'
-import { createGrokDriver } from './grokDriver.js'
+import { createGrokDriver, type GrokDriverOptions } from './grokDriver.js'
 import { createMockDriver, type MockDriverOptions } from './mockDriver.js'
 import type { TurnIdleGate } from './turnTimers.js'
 import type { RekeyResult } from '../capabilityRekey.js'
@@ -25,6 +24,8 @@ export interface DriverResolverOptions {
   rekeyCapability?: (from: string, to: string) => RekeyResult
   /** The Google account's models; without it they are not kept. */
   antigravityModels?: AntigravityDriverOptions['models']
+  /** The other brands the Grok Build account offers; without it they are not kept. */
+  grokModels?: GrokDriverOptions['models']
   /** An Antigravity turn ran into the account's standing, or past it. */
   onAntigravityAccount?: () => void
   /** An Antigravity reply was spent on the account, mid-turn too. */
@@ -78,8 +79,10 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
     ...(options.onLiveSession === undefined ? {} : { onLiveSession: options.onLiveSession }),
     ...(options.rekeyCapability === undefined ? {} : { rekeyCapability: options.rekeyCapability }),
   })
-  const grok = createGrokDriver({ agents: options.agents, idleGate: options.idleGate })
-  const cursor = createCursorDriver({ agents: options.agents, idleGate: options.idleGate })
+  const grok = createGrokDriver({
+    agents: options.agents, idleGate: options.idleGate,
+    ...(options.grokModels === undefined ? {} : { models: options.grokModels }),
+  })
   const antigravity = createAntigravityDriver({
     agents: options.agents, idleGate: options.idleGate,
     models: options.antigravityModels ?? { read: () => [], write: () => undefined },
@@ -97,8 +100,6 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
           return codex
         case 'grok':
           return grok
-        case 'cursor':
-          return cursor
         case 'antigravity':
           return antigravity
         default:
@@ -107,7 +108,7 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
     },
     // Mock runs are for UI work on a copy of real data at zero cap; reporting a real
     // subscription there would be the one number on screen that is not mocked.
-    byProvider: options.forceMock === true ? {} : { claude, codex, grok, cursor, antigravity },
+    byProvider: options.forceMock === true ? {} : { claude, codex, grok, antigravity },
     liveSessions: {
       info: (threadId, agentId) => {
         for (const driver of [claude, codex, mock]) {

@@ -11,12 +11,15 @@ import type { Driver, ProviderAccount, ProviderConnection, ProviderSignIn, Provi
 type Provider = ProviderConnection['provider']
 
 /** Reading order of the rows, everywhere they show. */
-const ORDER: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor', 'antigravity']
-const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok', cursor: 'Cursor', antigravity: 'Antigravity' }
+const ORDER: readonly Provider[] = ['claude', 'codex', 'grok', 'antigravity']
+const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', grok: 'Grok Build', antigravity: 'Antigravity' }
 /** Asking these takes a whole program start, so only the user asks, and they never hold up the others. */
 const SLOW: readonly Provider[] = ['antigravity']
 /** A browser sign-in somebody walked away from is given up on after this long. */
 const SIGN_IN_TIMEOUT_MS = 10 * 60_000
+
+/** How often the logins are looked at again while somebody is watching, so a sign-out in a terminal shows up. */
+const RECHECK_MS = 15 * 60_000
 
 /** An install downloads a few hundred megabytes; past this it is stuck, not slow. */
 const INSTALL_TIMEOUT_MS = 15 * 60_000
@@ -71,7 +74,10 @@ export class ProviderConnectionService {
   private readonly installing = new Map<Provider, { process: SignInProcess; timer: NodeJS.Timeout }>()
   /** Why the last sign-in did not finish; shown until the next attempt or a signed-in check. */
   private readonly failures = new Map<Provider, string>()
+  /** Signed-in accounts whose provider said the subscription ended, until it says otherwise. */
+  private readonly ended = new Set<Provider>()
   private readonly providers: Provider[]
+  private timer?: NodeJS.Timeout
   private clients = 0
   private asked = new Map<Provider, number>()
   private checking?: Promise<void>
@@ -89,6 +95,21 @@ export class ProviderConnectionService {
     const had = this.clients
     this.clients = count
     if (count > 0 && had === 0) void this.checkQuick()
+  }
+
+  /** Regular check, only while somebody is connected. */
+  start(): void {
+    if (this.timer !== undefined) return
+    this.timer = setInterval(() => { if (this.clients > 0) void this.checkQuick() }, RECHECK_MS)
+    this.timer.unref?.()
+  }
+
+  /** What the provider said about the subscription. The login stays as it is; only the row changes. */
+  noteSubscription(provider: Provider, subscription: 'active' | 'ended'): void {
+    if (this.ended.has(provider) === (subscription === 'ended')) return
+    if (subscription === 'ended') this.ended.add(provider)
+    else this.ended.delete(provider)
+    void this.refresh(provider)
   }
 
   /** For a user who looks: asks every provider again and tells every client. A slow provider reports on its own. */
@@ -128,9 +149,14 @@ export class ProviderConnectionService {
     const installed = runtime?.version != null
     const account: ProviderAccount = installed ? await driver?.describeAccount?.().catch(() => undefined) ?? { signedIn: null } : { signedIn: null }
     if (account.signedIn === true) this.failures.delete(provider)
-    const state = connectionState({ installed, signedIn: account.signedIn, signingIn: this.signingIn.has(provider), installing: this.installing.has(provider), problem: account.problem })
-    const message = account.problem !== undefined && state === account.problem.kind
-      ? account.problem.message
+    if (account.signedIn === false) this.ended.delete(provider)
+    const planEnded = account.signedIn === true && this.ended.has(provider)
+    const problem: ProviderAccount['problem'] = planEnded
+      ? { kind: 'restricted', message: `${NAMES[provider]} says this account has no active subscription. Its usage shows again once there is one.` }
+      : account.problem
+    const state = connectionState({ installed, signedIn: account.signedIn, signingIn: this.signingIn.has(provider), installing: this.installing.has(provider), problem })
+    const message = problem !== undefined && state === problem.kind
+      ? problem.message
       : state === 'attention' ? `${NAMES[provider]} is installed, but it did not say whether it is signed in.`
       : state === 'sign_in' || state === 'install' ? this.failures.get(provider) : undefined
     const row: ProviderConnection = {
@@ -141,6 +167,7 @@ export class ProviderConnectionService {
       ...(account.account === undefined ? {} : { account: account.account }),
       ...(account.plan === undefined ? {} : { plan: account.plan }),
       state,
+      ...(planEnded && state === 'restricted' ? { planEnded } : {}),
       ...(message === undefined ? {} : { message }),
       canSignIn: installed && (driver?.signInCommand ?? driver?.startSignIn) !== undefined,
       canInstall: !installed && driver?.installCommand !== undefined,
@@ -248,6 +275,7 @@ export class ProviderConnectionService {
   }
 
   stop(): void {
+    clearInterval(this.timer)
     for (const { process, timer } of [...this.signingIn.values(), ...this.installing.values()]) {
       clearTimeout(timer)
       process.stop()

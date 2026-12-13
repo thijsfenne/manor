@@ -1,8 +1,8 @@
-import type { AgentConfig, ChatOverride } from '@manor/contracts'
+import { setAntigravityModels, type AgentConfig, type ChatOverride } from '@manor/contracts'
 import type { ComponentProps, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AutoRulesConfigProvider } from '../src/components/settings/AutoRulesPage'
 import { MenuRow, RuntimeMenu, RuntimeSections } from '../src/components/RuntimeMenu'
 import { RuntimeControls } from '../src/components/RuntimeControls'
@@ -146,7 +146,7 @@ describe('runtime sections', () => {
   it('uses the Fast icon in the compact DM composer control', () => {
     const html = renderToStaticMarkup(
       <RuntimeMenu
-        agent={agent('cursor', 'cursor-gpt-5.6-sol')}
+        agent={agent('codex', 'gpt-5.6-sol')}
         override={{ speed: 'fast' }}
         disabled={false}
         onChange={() => {}}
@@ -169,19 +169,19 @@ describe('runtime sections', () => {
     )
 
     expect(html).toContain('Auto')
-    expect(html).not.toContain('provider-mark-grok')
+    expect(html).not.toContain('data-provider-mark')
   })
 
-  it('uses compact logo-only provider tabs and offers Fast mode for Cursor', () => {
+  it('uses compact logo-only provider tabs and offers Fast mode for Codex', () => {
     const html = renderToStaticMarkup(
-      <RuntimeSections agent={agent('cursor', 'cursor-grok-4.7')} override={{}} onChange={() => {}} />,
+      <RuntimeSections agent={agent('codex', 'gpt-6.1-sol')} override={{}} onChange={() => {}} />,
     )
 
     expect(html).toContain('role="radiogroup"')
     expect(html).toContain('aria-label="Claude Code"')
-    expect(html).toContain('aria-label="Cursor, Default"')
+    expect(html).toContain('aria-label="Codex, Default"')
     expect(html).toContain('class="inline-flex items-center w-full gap-1"')
-    expect(html.match(/h-10 min-w-0 flex-1/g)).toHaveLength(4)
+    expect(html.match(/h-10 min-w-0 flex-1/g)).toHaveLength(3)
     expect(html).not.toContain('>Provider<')
     expect(html).not.toContain('>Claude Code<')
     expect(html).not.toContain('rounded-full bg-surface-2')
@@ -194,7 +194,7 @@ describe('runtime sections', () => {
     let tree!: ReactTestRenderer
     act(() => { tree = create(<RuntimeSections agent={agent('grok', 'grok-4.6')} override={{}} onChange={() => {}} />) })
     const sizer = tree.root.find((node) => node.props['aria-hidden'] === 'true' && String(node.props.className).includes('invisible'))
-    const longest = Math.max(...(['claude', 'codex', 'grok', 'cursor'] as const).map((driver) => MODELS[driver].length))
+    const longest = Math.max(...(['claude', 'codex', 'grok'] as const).map((driver) => MODELS[driver].length))
     expect(longest).toBeGreaterThan(MODELS.grok.length)
     expect(sizer.findAllByType(MenuRow)).toHaveLength(longest)
     act(() => tree.unmount())
@@ -226,19 +226,24 @@ describe('runtime sections', () => {
   })
 
   it('maps sparse model capabilities to consecutive stops and updates them on a model change', () => {
+    setAntigravityModels([
+      { value: 'antigravity:sparse', label: 'Sparse', efforts: ['low', 'high', 'max'] },
+      { value: 'antigravity:single', label: 'Single', efforts: ['high'] },
+    ])
+    onTestFinished(() => setAntigravityModels([]))
     const changed = vi.fn()
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<RuntimeSections agent={agent('cursor', 'cursor-kimi-k3')} override={{}} onChange={changed} />) })
+    act(() => { tree = create(<RuntimeSections agent={agent('antigravity', 'antigravity:sparse')} override={{}} onChange={changed} />) })
     expect(tree.root.findByType(SteppedSlider).props.options.map((option: { value: string }) => option.value)).toEqual(['low', 'high', 'max'])
     act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '2' } }))
     expect(changed).toHaveBeenLastCalledWith({ effort: 'max' })
-    act(() => tree.update(<RuntimeSections agent={agent('cursor', 'cursor-composer-2.5')} override={{ effort: 'max' }} onChange={changed} />))
+    act(() => tree.update(<RuntimeSections agent={agent('antigravity', 'antigravity:single')} override={{ effort: 'max' }} onChange={changed} />))
     expect(tree.root.findByProps({ type: 'range' }).props.disabled).toBe(true)
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('High')
     act(() => tree.unmount())
   })
 
-  it.each(['claude', 'codex', 'grok', 'cursor', 'mock'] as const)('uses the shared effort ladder for %s', (driver) => {
+  it.each(['claude', 'codex', 'grok', 'antigravity', 'mock'] as const)('uses the shared effort ladder for %s', (driver) => {
     let tree!: ReactTestRenderer
     act(() => { tree = create(<RuntimeSections agent={agent(driver, '')} override={{}} onChange={() => {}} />) })
     expect(tree.root.findByType(SteppedSlider).props.options).toEqual(effortsFor(driver, ''))
@@ -312,7 +317,7 @@ describe('runtime sections', () => {
 
   it('toggles Fast mode from the reasoning header without closing', () => {
     const changed = vi.fn()
-    const voice = agent('cursor', 'cursor-gpt-5.6-sol')
+    const voice = agent('codex', 'gpt-5.6-sol')
     const fastButton = (tree: ReactTestRenderer) =>
       tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Fast mode')
     let tree!: ReactTestRenderer

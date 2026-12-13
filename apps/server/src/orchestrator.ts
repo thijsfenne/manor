@@ -1009,8 +1009,8 @@ export class Orchestrator {
       .filter((id) => room?.mode === 'single' || heldSkills.includes(id))
     const needsNewCapabilities = room?.kind !== 'side' && (hasBrowserMention(text) || hasComputerMention(text) ||
       skillIds.some((id) => !active?.selectedSkillIds.includes(id)))
-    // Restarting a turn that only waits on its background work would kill that work
-    // (Cursor holds its answer until the work ends), so the addition waits its turn.
+    // Restarting a turn that only waits on its background work would kill that work,
+    // so the addition waits its turn.
     const restartsWork = (turn: NonNullable<typeof active>) =>
       turn.background !== undefined && (turn.handle?.steer === undefined || needsNewCapabilities)
     // Manual additions belong to the running answer. Only addressing and runtime

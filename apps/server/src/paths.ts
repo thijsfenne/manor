@@ -50,6 +50,8 @@ export function dataPaths(
     usageRates: path.join(sharedRoot, 'usage-rates.json'),
     // The models the signed-in Google account last offered. Safe to delete.
     antigravityModels: path.join(sharedRoot, 'antigravity-models.json'),
+    // The models beside Grok the Grok Build account last offered. Safe to delete.
+    grokModels: path.join(sharedRoot, 'grok-models.json'),
     // What Paper last listed, so its tools show while the app is closed. Safe to delete.
     paperListing: path.join(sharedRoot, 'paper-tools.json'),
     // The key the desktop shell on this Mac presents instead of a password.

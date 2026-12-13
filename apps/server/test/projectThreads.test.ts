@@ -2244,7 +2244,7 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.thread.id, 'Tweak the label.')
     expect(t.seen[0]?.contextBlock).toContain('[Manor] Remaining subscription limits now')
     expect(t.seen[0]?.contextBlock).toMatch(/- Claude: 5-hour limit 38% left, resets in 2h 13m; Weekly 69% left, resets in 3d 4h/)
-    expect(t.seen[0]?.contextBlock).toContain('- Grok: unavailable')
+    expect(t.seen[0]?.contextBlock).toContain('- Grok Build: unavailable')
     expect(t.seen[0]?.agent.character).toContain('Claude is the default provider.')
     // A question wake holds no start_work, so it gets no limits either.
     await t.orchestrator.submitUserMessage(t.thread.id, '[Manor] A question.', [], { source: 'project_thread', reason: 'question' })

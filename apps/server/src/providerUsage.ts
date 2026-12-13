@@ -1,4 +1,4 @@
-import type { Driver, ProviderUsage, ServerMessage } from '@manor/contracts'
+import { PROVIDER_NAME, type Driver, type ProviderUsage, type ServerMessage } from '@manor/contracts'
 import type { ProviderUsageHistory } from './providerUsageHistory.js'
 
 /**
@@ -34,6 +34,8 @@ export interface ProviderUsageOptions {
   refreshMs?: number
   failureLimit?: number
   history?: ProviderUsageHistory
+  /** The provider said whether this account still has a subscription. */
+  onSubscription?: (provider: UsageProvider, subscription: 'active' | 'ended') => void
 }
 
 interface ProviderState {
@@ -52,8 +54,8 @@ interface ProviderState {
 }
 
 export class ProviderUsageService {
-  private readonly options: Required<Omit<ProviderUsageOptions, 'drivers' | 'broadcast' | 'history'>> &
-    Pick<ProviderUsageOptions, 'drivers' | 'broadcast' | 'history'>
+  private readonly options: Required<Omit<ProviderUsageOptions, 'drivers' | 'broadcast' | 'history' | 'onSubscription'>> &
+    Pick<ProviderUsageOptions, 'drivers' | 'broadcast' | 'history' | 'onSubscription'>
   private readonly states = new Map<UsageProvider, ProviderState>()
   /** Providers with no account here, left out of the panel. */
   private readonly absent = new Set<UsageProvider>(['antigravity'])
@@ -220,6 +222,7 @@ export class ProviderUsageService {
     const state = this.states.get(provider)
     if (state === undefined) return
     state.probing = false
+    if (usage?.subscription !== undefined) this.options.onSubscription?.(provider, usage.subscription)
     if (usage === null) this.absent.add(provider)
     else this.absent.delete(provider)
 
@@ -257,7 +260,6 @@ export class ProviderUsageService {
   }
 }
 
-const PROVIDER_NAMES: Record<UsageProvider, string> = { claude: 'Claude', codex: 'Codex', grok: 'Grok', cursor: 'Cursor', antigravity: 'Antigravity' }
 
 function untilText(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000))
@@ -275,7 +277,7 @@ function untilText(ms: number): string {
 export function headroomNote(perProvider: readonly ProviderUsage[], now: number): string {
   if (perProvider.length === 0) return ''
   const lines = perProvider.map((usage) => {
-    const name = PROVIDER_NAMES[usage.provider]
+    const name = PROVIDER_NAME[usage.provider]
     if (usage.status !== 'ok' || usage.windows.length === 0) return `- ${name}: unavailable`
     const windows = usage.windows.map((window) => {
       const left = Math.max(0, Math.min(100, Math.round(100 - window.usedPercent)))

@@ -8,7 +8,6 @@ import { MAIL_INBOX_WINDOW, mailNewRecipients, type AgentConfig, type Driver, ty
 import { mockComposio } from '../src/composioMarketplacePorts.js'
 import { buildArgs as buildClaudeArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexAppServerArgs, buildCodexThreadRequest } from '../src/drivers/codexDriver.js'
-import { buildCursorArgs } from '../src/drivers/cursorDriver.js'
 import { buildGrokArgs } from '../src/drivers/grokDriver.js'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
 import { FIXTURE_THREAD, MailFixtureSource } from '../src/mailFixtureSource.js'
@@ -223,9 +222,6 @@ describe('the draft turn', () => {
     expect(buildCodexThreadRequest(input!, '/tmp/x').params).toMatchObject({ sandbox: 'read-only', approvalPolicy: 'never' })
     const grok = buildGrokArgs(input!)
     expect(grok).toEqual(expect.arrayContaining(['--tools', 'read_file', '--disable-web-search', '--disallowed-tools', 'read_file,search_tool,use_tool']))
-    const cursor = buildCursorArgs(input!, '/tmp/x')
-    expect(cursor).toEqual(expect.arrayContaining(['--mode', 'ask', '--sandbox', 'enabled']))
-    expect(cursor).not.toContain('--force')
   })
 
   it('streams to the asker only and ends in one done', async () => {
@@ -462,7 +458,6 @@ describe('the triage run', () => {
     const codex = buildCodexAppServerArgs(input!).join(' ')
     expect(codex).toContain(`enabled_tools=["${MAIL_TRIAGE_TOOL}"]`)
     expect(codex).toContain(`tools={${MAIL_TRIAGE_TOOL}={approval_mode="approve"}}`)
-    expect(buildCursorArgs(input!, '/tmp/x')).toEqual(expect.arrayContaining(['--mode', 'ask']))
   })
 
   it('labels the fixture threads with reasons, leaves a user label alone, and leaves the mailbox untouched', async () => {

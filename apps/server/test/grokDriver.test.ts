@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { mkdtempSync } from 'node:fs'
-import { appendFile, lstat, mkdir, readFile, readlink, symlink, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, lstat, mkdir, readFile, readlink, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import type { AgentConfig, AttachedMcpServer, RuntimeEvent, TurnInput } from '@manor/contracts'
+import { setGrokModels, type AgentConfig, type AttachedMcpServer, type RuntimeEvent, type TurnInput } from '@manor/contracts'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { withoutInputKeys } from './helpers.js'
 import { HOUSE_STYLE_HEADING, REPLY_LANGUAGE_LINE } from '../src/composer.js'
@@ -23,6 +23,7 @@ import {
   grokEventLineEndedTurn,
   grokSessionEventsPath,
   pullGrokEventLines,
+  readGrokAccount,
   resolveGrokHome,
   type GrokSpawnFn,
 } from '../src/drivers/grokDriver.js'
@@ -111,7 +112,7 @@ describe('buildGrokArgs', () => {
     const args = buildGrokArgs(turnInput(agent, { singleSession: true }))
     expect(args).not.toContain('--no-subagents')
     expect(args).toContain('--no-memory')
-    expect(valueAfter(args, '--tools')?.split(',')).toContain('spawn_subagent')
+    expect(valueAfter(args, '--tools')?.split(',')).toContain('task')
     expect(valueAfter(args, '--tools')?.split(',')).not.toContain('Agent')
     expect(buildGrokArgs(turnInput(agent))).toContain('--no-subagents')
   })
@@ -147,12 +148,27 @@ describe('buildGrokArgs', () => {
 
     expect(valueAfter(args, '--tools')?.split(',')).toEqual([
       'read_file',
-      'run_terminal_command',
-      'get_command_or_subagent_output',
-      'kill_command_or_subagent',
+      'run_terminal_cmd',
+      'get_task_output',
+      'kill_task',
     ])
     expect(valueAfter(args, '--reasoning-effort')).toBe('high')
     expect(valueAfter(args, '--disallowed-tools')?.split(',')).toEqual(['search_tool', 'use_tool'])
+  })
+
+  it('runs another brand by the CLI\'s own id, at the strongest level it has up to the chosen one', () => {
+    setGrokModels([{ value: 'grok:claude-opus-5-5', label: 'Claude Opus 5.5', efforts: ['low', 'high', 'max'] }, { value: 'grok:muse-wonder-1.0', label: 'Muse Wonder', efforts: ['high'] }])
+    try {
+      const on = (model: string, effort: AgentConfig['effort']) => {
+        const args = buildGrokArgs(turnInput({ ...sage, model, effort }))
+        return [valueAfter(args, '--model'), valueAfter(args, '--reasoning-effort')]
+      }
+      expect(on('grok:claude-opus-5-5', 'max')).toEqual(['claude-opus-5-5', 'max'])
+      expect(on('grok:claude-opus-5-5', 'xhigh')).toEqual(['claude-opus-5-5', 'high'])
+      expect(on('grok:muse-wonder-1.0', 'low')).toEqual(['muse-wonder-1.0', 'high'])
+    } finally {
+      setGrokModels([])
+    }
   })
 
   it.each(['grok-4.6', 'grok-4.7'])('passes Extra to %s but caps it for 4.5', (model) => {
@@ -205,14 +221,13 @@ describe('buildGrokArgs', () => {
     expect(valueAfter(args, '--disallowed-tools')?.split(',')).toEqual(['search_tool', 'use_tool'])
   })
 
-  it('keeps the MCP gateway available and removes excluded tools by Grok namespace', () => {
+  it('keeps the MCP gateway available and denies excluded connector tools by rule', () => {
     const args = buildGrokArgs(turnInput(sage, { mcpServers: [attachment] }))
 
     expect(valueAfter(args, '--tools')?.split(',')).toEqual(['read_file', 'search_tool', 'use_tool'])
-    expect(valueAfter(args, '--disallowed-tools')?.split(',')).toEqual([
-      'manor-browser__browser_click',
-      'read_file',
-    ])
+    // `--disallowed-tools` ignores connector tools, so the exclusion has to be a rule.
+    expect(valueAfter(args, '--deny')).toBe('MCPTool(manor-browser__browser_click)')
+    expect(valueAfter(args, '--disallowed-tools')).toBe('read_file')
     expect(args).toContain('--disable-web-search')
   })
 })
@@ -392,6 +407,68 @@ describe('linkGrokLoginFiles', () => {
     expect(await linkGrokLoginFiles(manor, real)).toEqual({ keptNewerCopies: [], failed: [] })
     expect((await lstat(linkPath)).isFile()).toBe(true)
     expect(await lstat(path.join(manor, 'mcp_credentials.json')).catch(() => undefined)).toBeUndefined()
+  })
+})
+
+describe('the Grok login', () => {
+  const login = JSON.stringify({ 'https://auth.example::client': { key: 'made-up' } })
+
+  it('reads a file with an account as signed in, and one without as signed out', async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'manor-grok-login-'))
+    const file = path.join(home, 'auth.json')
+    expect(await readGrokAccount(home)).toEqual({ signedIn: false })
+    for (const empty of ['{}', ' {}\n', '', JSON.stringify({ 'https://auth.example::client': {} })]) {
+      await writeFile(file, empty)
+      expect(await readGrokAccount(home)).toEqual({ signedIn: false })
+    }
+    await writeFile(file, login)
+    expect(await readGrokAccount(home)).toEqual({ signedIn: true, canSignOut: true })
+    await writeFile(file, login.slice(0, 20))
+    expect(await readGrokAccount(home)).toEqual({ signedIn: null })
+  })
+
+  /** A home with a login and a `grok` that stands in for the real one; `script` is its logout. */
+  const house = async (script: string) => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'manor-grok-signout-'))
+    vi.stubEnv('HOME', home)
+    vi.stubEnv('MANOR_GROK_HOME', path.join(home, 'manor-grok'))
+    await mkdir(path.join(home, '.grok'))
+    await mkdir(path.join(home, 'manor-grok'))
+    await writeFile(path.join(home, '.grok', 'auth.json'), login)
+    const command = path.join(home, 'grok')
+    await writeFile(command, `#!/bin/sh\n[ "$*" = logout ] || exit 2\n${script}\n`)
+    await chmod(command, 0o755)
+    return { home, command, driver: createGrokDriver({ agents: () => [], command }) }
+  }
+
+  it('signs out through the CLI\'s own logout and leaves no copy of the login behind', async () => {
+    const { home, driver } = await house('printf "{}" > "$HOME/.grok/auth.json"')
+    const copy = path.join(home, 'manor-grok', 'auth.json')
+    await writeFile(copy, login)
+    expect(await driver.describeAccount?.()).toEqual({ signedIn: true, canSignOut: true })
+    expect(await driver.signOut?.()).toEqual({ ok: true })
+    expect(await driver.describeAccount?.()).toEqual({ signedIn: false })
+    await expect(lstat(copy)).rejects.toThrow()
+    expect(await driver.signInCommand?.()).toMatchObject({ args: ['login'] })
+  })
+
+  it('drops the other brands with the account, also after a logout in Terminal', async () => {
+    const { home, command } = await house('exit 0')
+    const write = vi.fn()
+    const driver = createGrokDriver({ agents: () => [], command, models: { write } })
+    await driver.describeAccount?.()
+    expect(write).not.toHaveBeenCalled()
+    await writeFile(path.join(home, '.grok', 'auth.json'), '{}')
+    await driver.describeAccount?.()
+    expect(write.mock.calls).toEqual([[[]]])
+  })
+
+  it('does not believe a logout that left the login in place', async () => {
+    const { home, driver } = await house('echo "No cached session to log out of."')
+    await writeFile(path.join(home, 'manor-grok', 'auth.json'), login)
+    expect(await driver.signOut?.()).toEqual({ ok: false, reason: expect.stringContaining('grok logout') })
+    expect(await driver.describeAccount?.()).toEqual({ signedIn: true, canSignOut: true })
+    expect(await readFile(path.join(home, 'manor-grok', 'auth.json'), 'utf8')).toBe(login)
   })
 })
 
@@ -581,6 +658,17 @@ it('reports each response’s prompt size mid-turn and the drop after an auto co
 })
 
 describe('createGrokDriver', () => {
+  it('names another brand\'s turn by Manor\'s id, and a turn Grok took over as Grok', async () => {
+    const served = (model: string) => [
+      JSON.stringify({ type: 'system', subtype: 'init', session_id: 'grok-session', model }),
+      JSON.stringify({ type: 'assistant', message: { id: 'msg_0', model, content: [{ type: 'text', text: 'Hello' }] } }),
+      JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Hello', session_id: 'grok-session' }),
+    ]
+    const ran = async (model: string) => (await run({ input: { agent: { ...sage, model: 'grok:claude-opus-5-5' } }, stdoutLines: served(model) })).events.at(-1)
+    expect(await ran('claude-opus-5-5')).toMatchObject({ type: 'result', reportedModel: 'grok:claude-opus-5-5' })
+    expect(await ran('grok-4.7')).toMatchObject({ type: 'result', reportedModel: 'grok-4.7' })
+  })
+
   it('delivers 4.5 context through its file and refreshes only changed resumes', async () => {
     let nextSpawn: GrokSpawnFn | undefined
     const sharedDriver = createGrokDriver({
@@ -847,9 +935,11 @@ describe('createGrokDriver', () => {
     expect(events).toEqual([{ type: 'error', message: `${RESUME_FAILURE_PREFIX}session not found` }])
   })
 
-  it('classifies a session missing remotely, announced by an unnamed init, as a failed resume', async () => {
+  it.each([
+    'No saved copy of session missing was found remotely.',
+    "No session found with ID: missing. Sessions saved to the session registry weren't searched.",
+  ])('classifies a missing session, announced by an unnamed init, as a failed resume: %s', async (missing) => {
     // Shape from the grok CLI for `--resume` of an id it no longer has.
-    const missing = 'No saved copy of session missing was found remotely.'
     const { events } = await run({
       input: { sessionId: 'missing' },
       stdoutLines: [

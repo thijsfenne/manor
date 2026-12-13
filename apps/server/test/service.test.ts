@@ -155,7 +155,6 @@ describe('ManorService', () => {
     { driver: 'claude', model: 'claude-opus-5', effort: 'medium' },
     { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' },
     { driver: 'grok', model: 'grok-4.6', effort: 'medium' },
-    { driver: 'cursor', model: 'cursor-composer-2.5', effort: 'medium' },
   ] as const)('accepts Single Work on $driver without starting the proposed personas', async (runtime) => {
     const store = createMemoryStore({ agents: [...roster, { ...sage, id: 'marlow', name: 'Jeeves' }] })
     const { projectId } = await seededChat(store)
@@ -209,7 +208,6 @@ describe('ManorService', () => {
     { driver: 'claude', model: 'claude-opus-5', effort: 'medium' },
     { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' },
     { driver: 'grok', model: 'grok-4.6', effort: 'medium' },
-    { driver: 'cursor', model: 'cursor-composer-2.5', effort: 'medium' },
   ] as const)('creates a single $driver session with its runtime before sending the opening message', async (runtime) => {
     const store = createMemoryStore({ agents: [] })
     const project = (await store.listProjects())[0]!
@@ -229,11 +227,11 @@ describe('ManorService', () => {
     expect(seen[0]!.agent).toMatchObject(runtime)
     await manor.handle({ type: 'set_chat_override', chatId: created.chatId, agentId: '__single__', override: { ...runtime, effort: 'high' } }, reply)
     expect(await store.loadChatOverrides(created.chatId)).toEqual({ __single__: { ...runtime, effort: 'high' } })
-    const switched = { driver: 'cursor', model: 'cursor-composer-2.5', effort: 'medium' } as const
+    const switched = { driver: runtime.driver === 'grok' ? 'codex' : 'grok', model: runtime.driver === 'grok' ? 'gpt-6.1-sol' : 'grok-4.7', effort: 'medium' } as const
     await manor.handle({ type: 'set_chat_override', chatId: created.chatId, agentId: '__single__', override: switched }, reply)
-    expect(lastDirectory(broadcast)?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe('cursor')
+    expect(lastDirectory(broadcast)?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe(switched.driver)
     const reconnected = ServerMessageSchema.parse(await manor.directory())
-    expect(lastDirectory([reconnected])?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe('cursor')
+    expect(lastDirectory([reconnected])?.chats.find((chat) => chat.id === created.chatId)?.singleDriver).toBe(switched.driver)
     await manor.handle({ type: 'set_chat_override', chatId: created.chatId, agentId: '__single__', override: {} }, reply)
     expect(await store.loadChatOverrides(created.chatId)).toEqual({})
   })

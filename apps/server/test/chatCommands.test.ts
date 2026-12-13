@@ -164,7 +164,6 @@ describe('commands in the orchestrator', () => {
     expect(compacted).toBe(0)
   })
 
-  // Cursor is the real case of the first: its driver holds no `compactSession`.
   it('rolls over when the driver has no compact path or the compact failed', async () => {
     for (const compact of [undefined, (): RuntimeEvent => ({ type: 'error', message: 'nope' })]) {
       const seen: TurnInput[] = []

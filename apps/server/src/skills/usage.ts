@@ -73,8 +73,8 @@ const entryFrom = (value: unknown, usedAt: string): UsageEntry => {
     by_driver: {
       claude: safeCount(rawDrivers['claude']),
       codex: safeCount(rawDrivers['codex']),
-      grok: safeCount(rawDrivers['grok']),
-      cursor: safeCount(rawDrivers['cursor']),
+      // Cursor became Grok Build, so a count from before adds into it.
+      grok: safeCount(rawDrivers['grok']) + safeCount(rawDrivers['cursor']),
       antigravity: safeCount(rawDrivers['antigravity']),
     },
   }

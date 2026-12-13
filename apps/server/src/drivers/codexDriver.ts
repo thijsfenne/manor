@@ -401,8 +401,8 @@ const ENGINEERING_ROLE = /\b(engineer|reviewer)\b/i
  * Engineering personas, Single Sessions and Manor's own jobs keep the coding base. Before
  * this the choice went by tool access, so every persona with Bash ran on the coding base.
  * Per driver: Claude and Grok replace the system prompt with the persona, so no base
- * remains to choose; grok-4.5 (persona via AGENTS.md) and Cursor have no base override,
- * so they stay on the provider's own base, a known limit.
+ * remains to choose; grok-4.5 (persona via AGENTS.md) has no base override, so it stays
+ * on the provider's own base, a known limit.
  */
 const knowledgeWorkTurn = (input: Pick<TurnInput, 'agent' | 'singleSession' | 'infrastructure'>): boolean =>
   input.singleSession !== true && input.infrastructure !== true && !ENGINEERING_ROLE.test(input.agent.role)

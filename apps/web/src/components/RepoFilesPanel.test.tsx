@@ -404,10 +404,10 @@ describe('repository files panel', () => {
     const toolbar = panel!.root.findByProps({ 'aria-label': 'File actions' })
     expect(toolbar.findByProps({ 'aria-label': 'Hide file tree' })).toBeDefined()
     expect(toolbar.findByProps({ 'aria-label': 'Save file' })).toBeDefined()
-    expect(toolbar.findByProps({ 'aria-label': 'Open in Cursor' })).toBeDefined()
+    expect(toolbar.findByProps({ 'aria-label': 'Open in Grok Build' })).toBeDefined()
     expect(toolbar.findByProps({ 'aria-label': 'Expand files panel' })).toBeDefined()
     expect(toolbar.findByProps({ 'aria-label': 'Close files' })).toBeDefined()
-    const openButton = toolbar.findByProps({ 'aria-label': 'Open in Cursor' })
+    const openButton = toolbar.findByProps({ 'aria-label': 'Open in Grok Build' })
     expect(openButton.props.className).toContain('text-[14px]')
     expect(openButton.props.className).not.toContain('[font:inherit]')
     expect(toolbar.findAllByProps({ 'aria-label': 'Search files' })).toHaveLength(0)
@@ -444,7 +444,7 @@ describe('repository files panel', () => {
       )
     })
 
-    expect(panel!.root.findAllByProps({ 'aria-label': 'Open in Cursor' })).toHaveLength(0)
+    expect(panel!.root.findAllByProps({ 'aria-label': 'Open in Grok Build' })).toHaveLength(0)
     act(() => panel!.root.findByProps({ 'aria-label': 'Open file in application' }).props.onClick())
     act(() => panel!.root.findAllByProps({ role: 'menuitemradio' })[1]!.props.onClick())
     expect(onOpenInApp).toHaveBeenCalledWith('note.md', 'finder')
@@ -640,7 +640,7 @@ describe('repository files panel', () => {
         target: { value: 'export const ready = true' },
       })
     })
-    act(() => panel!.root.findByProps({ title: 'Open in Cursor' }).props.onClick())
+    act(() => panel!.root.findByProps({ title: 'Open in Grok Build' }).props.onClick())
     expect(onSave).toHaveBeenCalledWith('Manor/src/App.tsx', 'export const ready = true', 'base')
     expect(onOpenInApp).not.toHaveBeenCalled()
 
@@ -740,7 +740,7 @@ describe('repository files panel', () => {
         target: { value: 'export const ready = true' },
       })
     })
-    act(() => panel!.root.findByProps({ title: 'Open in Cursor' }).props.onClick())
+    act(() => panel!.root.findByProps({ title: 'Open in Grok Build' }).props.onClick())
     act(() => {
       panel!.update(
         <RepoFilesPanel

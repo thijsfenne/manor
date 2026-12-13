@@ -197,7 +197,7 @@ function describeToolInput(tool: string, input: unknown): ToolActivity {
     const limit = args['limit']
     const start = typeof offset === 'number' && Number.isSafeInteger(offset) && offset > 0 ? offset : undefined
     const count = typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0 ? limit : undefined
-    // Claude/Cursor Read and Grok read_file use lines; skill offsets use characters.
+    // Claude Read and Grok read_file use lines; skill offsets use characters.
     const range = /^(Read|read_file)$/i.test(tool) && start !== undefined
       ? `, ${count === undefined ? `from line ${start}` : `lines ${start}–${start + count - 1}`}`
       : undefined

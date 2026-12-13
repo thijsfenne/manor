@@ -1682,6 +1682,7 @@ export function reduce(
 
     // The connection layer puts these in the shared catalogue, as it does the models that are off.
     case 'antigravity_models':
+    case 'grok_models':
       return state
 
     case 'house_settings':

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { HouseSettings, ProviderConnection } from '@manor/contracts'
+import { PROVIDER_NAME, type HouseSettings, type ProviderConnection } from '@manor/contracts'
 import { CATALOG_DRIVERS, MODELS, everyModelOff } from '../../runtimes'
 import type { Notice } from '../../state'
 import { useOffModels } from '../../useOffModels'
@@ -7,14 +7,6 @@ import { ProviderMark } from '../ProviderMark'
 import { RequestNotice } from '../ui/RequestNotice'
 import { Switch } from '../ui/Switch'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
-
-const GROUP_NAME: Record<(typeof CATALOG_DRIVERS)[number], string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  grok: 'Grok',
-  cursor: 'Cursor',
-  antigravity: 'Antigravity',
-}
 
 /** Why a provider's models cannot answer right now, or nothing when they can. */
 function unavailableReason(connection: ProviderConnection | undefined): string | undefined {
@@ -32,7 +24,7 @@ function unavailableReason(connection: ProviderConnection | undefined): string |
     case 'limit':
       return 'Limit reached'
     case 'restricted':
-      return 'Account restricted'
+      return connection.planEnded ? 'No active subscription' : 'Account restricted'
     case 'attention':
       return connection.message ?? 'Needs attention'
   }
@@ -106,7 +98,7 @@ export function ModelsPage({ settings, connections, notice, onCheck, onSave, onD
       {CATALOG_DRIVERS.filter((driver) => MODELS[driver].length > 0).map((driver) => {
         const reason = unavailableReason(connections.find((entry) => entry.provider === driver))
         return (
-          <SettingsGroup key={driver} title={GROUP_NAME[driver]} {...(reason === undefined ? {} : { note: reason })}>
+          <SettingsGroup key={driver} title={PROVIDER_NAME[driver]} {...(reason === undefined ? {} : { note: reason })}>
             {MODELS[driver].map((option) => {
               const on = !draft.includes(option.value)
               const last = on && everyModelOff([...draft, option.value])

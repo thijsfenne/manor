@@ -6,8 +6,9 @@ import { promisify } from 'node:util'
 import type { RepoFileApp } from '@manor/contracts'
 
 const execFileAsync = promisify(execFile)
-const APPLICATIONS: Record<RepoFileApp, string> = {
-  cursor: 'Cursor.app',
+/** `cursor` is the stored id of Grok Build's editor, which many Macs still have under its old name. */
+const APPLICATIONS: Record<RepoFileApp, string | readonly string[]> = {
+  cursor: ['Grok Build.app', 'Cursor.app'],
   vscode: 'Visual Studio Code.app',
   windsurf: 'Windsurf.app',
   terminal: 'Utilities/Terminal.app',
@@ -37,8 +38,8 @@ export function createExternalFileOpener(host: {
   const roots = ['/Applications', path.join(host.home ?? homedir(), 'Applications'), '/System/Applications']
   const installed = new Map<RepoFileApp, string>()
   for (const app of Object.keys(APPLICATIONS) as RepoFileApp[]) {
-    const name = APPLICATIONS[app]
-    const candidates = path.isAbsolute(name) ? [name] : roots.map((root) => path.join(root, name))
+    const names = [APPLICATIONS[app]].flat()
+    const candidates = names.flatMap((name) => path.isAbsolute(name) ? [name] : roots.map((root) => path.join(root, name)))
     const location = candidates.find(exists)
     if (location !== undefined) installed.set(app, location)
   }

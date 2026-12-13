@@ -99,7 +99,6 @@ import { climbsParent, shellWriteDestinations } from './drivers/shellWrites.js'
 import { folderLabels, isPreviewablePath } from './repoFiles.js'
 import { sideAgentFor } from './sideChat.js'
 import { singleAgentFor } from './singleChat.js'
-import { startsDelegates } from './subagents.js'
 import {
   createTurnStream,
   mergeMemoryReads,
@@ -1272,7 +1271,7 @@ export class TurnRunner {
           : this.options.offModels?.().includes(selected.runtime.model) === true ? 'model_off' : undefined
         if (reason === undefined && selected !== undefined && 'runtime' in selected) {
           const next = { ...locked, ...selected.runtime }
-          if (!supportsFastMode(next.driver, next.model)) delete next.speed
+          if (!supportsFastMode(next.driver)) delete next.speed
           await this.options.store.setChatOverride(chatId, agent.id, next)
         }
         // Only diagnostic codes and validated classification metadata, never task text or provider errors.
@@ -1360,8 +1359,7 @@ export class TurnRunner {
       // The reply would come back in a turn of its own, which such a provider does not run.
       !isAttendedOnly(runningOn) &&
       resolvedRelay.depth < (this.options.relayDepth ?? DEFAULT_RELAY_DEPTH)
-    const allowSubagents = startsDelegates(acting.driver) &&
-      !unattended && !aside && relayContext === undefined
+    const allowSubagents = !unattended && !aside && relayContext === undefined
     const reportTargets = !single && (room?.kind === 'dm' || room?.kind === 'group')
       ? (await Promise.all((await projectsPromise).map((entry) => liveProjectThread(this.options.store, entry)))).some((thread) => thread !== undefined)
       : false
@@ -2584,7 +2582,7 @@ export class TurnRunner {
         // The same last-run reading the fields above carry, with its provenance, so a
         // driver that reported nothing surfaces as unknown rather than as this estimate.
         reported: {
-          // The model that answered, so an unpinned Cursor turn is counted at its rate.
+          // The model that answered, so an unpinned turn is counted at its rate.
           model: outcome.reportedModel ?? acting.model,
           ...(outcome.contextTokens === undefined ? {} : { contextTokens: outcome.contextTokens }),
           ...(outcome.contextWindow === undefined ? {} : { contextWindow: outcome.contextWindow }),

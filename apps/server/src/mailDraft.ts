@@ -263,8 +263,7 @@ export class MailDrafts {
  * skills or memory scope. The prompt is the only thing it is handed; it may carry the
  * user's calendar and standing files as text. `agent` may already run on the house's
  * draft model. What is left is the driver's floor: none on Claude and Grok, a read-only
- * shell without network on Codex, read-only file tools on Cursor. Nothing on any driver
- * can send, write or reach out.
+ * shell without network on Codex. Nothing on any driver can send, write or reach out.
  */
 export function mailDraftTurnInput(agent: AgentConfig, threadId: string, cwd: string, prompt: string): TurnInput {
   return {

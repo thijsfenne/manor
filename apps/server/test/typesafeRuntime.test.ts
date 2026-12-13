@@ -32,7 +32,7 @@ describe('TypeSafe runtime selection', () => {
     const request = vi.fn<typeof fetch>().mockImplementation(async () => answer(choice))
     vi.stubGlobal('fetch', request)
     const select = createTypesafeRuntimeSelector('test-key')
-    for (const current of ['claude', 'codex', 'grok', 'cursor'] as const) {
+    for (const current of ['claude', 'codex', 'grok', 'antigravity'] as const) {
       await expect(select({ ...sage, driver: current }, 'Task')).resolves.toEqual({
         runtime, category: choice, confidence: 0.9,
       })

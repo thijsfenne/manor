@@ -9,7 +9,7 @@ const info: SystemInfo = {
     { driver: 'claude', command: 'claude', version: '2.1.0' },
     { driver: 'codex', command: 'codex', version: '0.167.0' },
     { driver: 'grok', command: 'grok', version: null },
-    { driver: 'cursor', command: 'cursor-agent', version: '2026.11.05' },
+    { driver: 'antigravity', command: 'agy', version: '1.0.0' },
   ],
   memory: { path: null, pinned: false, pending: null }, vault: { path: null, pinned: false, pending: null }, logs: [],
   canKeepAwake: false,
@@ -33,7 +33,7 @@ it('words each provider state and offers the one action that fits it', async () 
           row('claude', { state: 'ready', signedIn: true, plan: 'max', account: 'someone@example.invalid' }),
           row('codex', { state: 'sign_in', signedIn: false, message: 'Sign in did not finish. Try again.' }),
           row('grok', { state: 'install', installed: false, version: null, canSignIn: false }),
-          row('cursor', { state: 'signing_in', signedIn: false }),
+          row('antigravity', { state: 'signing_in', signedIn: false }),
         ]}
         onRequest={() => undefined}
         onUpdate={() => true}
@@ -59,7 +59,7 @@ it('words each provider state and offers the one action that fits it', async () 
   act(() => button('Sign in')?.props.onClick())
   expect(onSignIn).toHaveBeenCalledWith('codex')
   act(() => button('Cancel')?.props.onClick())
-  expect(onCancelSignIn).toHaveBeenCalledWith('cursor')
+  expect(onCancelSignIn).toHaveBeenCalledWith('antigravity')
   expect(() => act(() => page.unmount())).not.toThrow()
 })
 
@@ -121,6 +121,10 @@ it('says what keeps a signed-in account from working, and signs it out', () => {
   const restricted = render(row('antigravity', { state: 'restricted', signedIn: true }))
   expect(JSON.stringify(restricted.toJSON())).toContain('Account restricted')
   expect(JSON.stringify(restricted.toJSON())).not.toContain('Sign out')
+
+  const ended = render(row('antigravity', { state: 'restricted', planEnded: true, signedIn: true, canSignOut: true }))
+  expect(JSON.stringify(ended.toJSON())).toContain('No active subscription')
+  expect(JSON.stringify(ended.toJSON())).toContain('Sign out')
 })
 
 it('says where the keys are kept from the path the server reported', async () => {

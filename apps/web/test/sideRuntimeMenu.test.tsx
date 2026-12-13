@@ -65,7 +65,6 @@ describe('the menu in the composer', () => {
       'Claude Code, Default',
       'Codex',
       'Grok Build',
-      'Cursor',
     ])
     expect(tree.root.find((node) => typeof node.props.className === 'string' && node.props.className.includes('w-[min(360px,calc(var(--side-width,396px)-36px),calc(100vw-48px))]'))).toBeDefined()
     expect(tree.root.findByProps({ type: 'range' }).props['aria-label']).toBe('Reasoning effort')

@@ -10,7 +10,7 @@ import { CursorMark } from './ProviderMark'
  * macOS "Open in" menu does; that is why this file is on the check-colors exempt list.
  * VS Code, GitHub, GitLab and Windsurf use the official paths. Apple publishes no vector
  * Xcode, Terminal or Finder icon, so those are drawn after the macOS app icons, and iTerm
- * after its own. Monochrome brands (GitHub, Cursor, Windsurf) take the text colour, which
+ * after its own. Monochrome brands (GitHub, Grok Build, Windsurf) take the text colour, which
  * is their black on light and white on dark.
  */
 export function AppMark({ app, size = 16 }: { app: RepoFileApp; size?: number }) {

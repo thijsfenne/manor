@@ -1,4 +1,4 @@
-import type { ProviderUsage, UsageDay, UsageReport } from '@manor/contracts'
+import type { ProviderConnection, ProviderUsage, UsageDay, UsageReport } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
@@ -64,11 +64,13 @@ const render = ({
   tab = 'limits',
   value = null,
   providerUsage = [],
+  connections = [],
   status = 'live',
 }: {
   tab?: UsageTab
   value?: UsageReport | null
   providerUsage?: readonly ProviderUsage[]
+  connections?: readonly ProviderConnection[]
   status?: 'connecting' | 'live' | 'offline'
 }) => {
   usagePreferencesStore.set({ tab, windowDays: 7 })
@@ -77,6 +79,7 @@ const render = ({
       title="Usage"
       report={value}
       providerUsage={providerUsage}
+      connections={connections}
       status={status}
       onLoadReport={() => true}
       onRefreshLimits={() => true}
@@ -93,6 +96,20 @@ describe('UsageView limits', () => {
     // 70% spent with half the window gone is ahead of pace.
     expect(html).toContain('aria-label="Using quota faster than time passes. This window may run out before it resets."')
     expect(html).toContain('Session: 30% left, 50% of the window left, resets in 1h 40m')
+  })
+
+  it('leaves out a provider that is signed out or whose plan ended, whatever it last reported', () => {
+    const grok: ProviderUsage = { ...limits, provider: 'grok' }
+    const row = (state: ProviderConnection['state']): ProviderConnection =>
+      ({ provider: 'grok', installed: true, version: '1', signedIn: state !== 'sign_in', state, canSignIn: true, canInstall: false })
+    for (const state of ['sign_in', 'restricted', 'install'] as const) {
+      const html = render({ providerUsage: [limits, grok], connections: [row(state)] })
+      expect(html).toContain('Claude')
+      expect(html).not.toContain('Grok')
+    }
+    for (const state of ['ready', 'limit', 'attention'] as const) {
+      expect(render({ providerUsage: [limits, grok], connections: [row(state)] })).toContain('Grok')
+    }
   })
 
   it('says a provider is unavailable rather than drawing an empty bar', () => {
@@ -113,6 +130,11 @@ describe('UsageView cost', () => {
     expect(html).toContain('Not what you were billed.')
     expect(html).toContain('85.0% of cost, 1M tokens')
     expect(html).toContain('Oct 2 to Oct 8')
+  })
+
+  it('keeps the past turns of a provider that signed out', () => {
+    const signedOut: ProviderConnection = { provider: 'codex', installed: true, version: '1', signedIn: false, state: 'sign_in', canSignIn: true, canInstall: false }
+    expect(render({ tab: 'cost', value: report, connections: [signedOut] })).toBe(render({ tab: 'cost', value: report }))
   })
 
   it('drops the cost share when one provider holds it all', () => {
@@ -167,7 +189,7 @@ describe('UsageView refresh', () => {
     let tree: ReactTestRenderer | undefined
     act(() => {
       tree = create(
-        <UsageView title="Usage" report={null} providerUsage={[]} status={status}
+        <UsageView title="Usage" report={null} providerUsage={[]} connections={[]} status={status}
           onLoadReport={() => true} onRefreshLimits={onRefreshLimits} now={() => 100 * minute} />,
       )
     })

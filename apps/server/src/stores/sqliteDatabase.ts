@@ -2,7 +2,7 @@ import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, realpathSync }
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import type { DatabaseSync as SqliteDatabase, StatementSync } from 'node:sqlite'
-import { saidByUser, splitUserMessage, type ThreadEvent } from '@manor/contracts'
+import { isCursorModel, moveCursorRuntime, movedCursorEffort, movedCursorModel, normalizeReviewers, saidByUser, splitUserMessage, type ThreadEvent } from '@manor/contracts'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { snapshotBeforeMigration } from '../backupSqlite.js'
 import { senderFromInstruction } from '../deviceScope.js'
@@ -48,6 +48,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '023_trigger_events.sql' },
   { file: '024_device_scope.sql', before: addDeviceScope },
   { file: '025_message_sender.sql', after: nameGuestMessages },
+  { file: '026_grok_build.sql', after: moveCursorToGrok },
 ]
 
 /** The `user_version` the last migration sets. */
@@ -140,6 +141,119 @@ function nameGuestMessages(db: SqliteDatabase): void {
     const sender = senderFromInstruction(event.instruction ?? '')
     if (sender !== undefined) save.run(JSON.stringify({ ...event, sender }), Number(row.seq))
   }
+}
+
+type Json = Record<string, any>
+
+/** Rewrites the records of one collection that name Cursor. `move` answers the same object to leave a row as it is. */
+function moveRecords(db: SqliteDatabase, collection: string, move: (value: Json) => Json): void {
+  const rows = db.prepare(`SELECT key, value FROM records WHERE collection = ? AND instr(value, 'cursor') > 0`).all(collection)
+  const save = db.prepare('UPDATE records SET value = ? WHERE collection = ? AND key = ?')
+  for (const row of rows) {
+    const value = JSON.parse(String(row.value)) as Json
+    const moved = move(value)
+    if (moved !== value) save.run(JSON.stringify(moved), collection, String(row.key))
+  }
+}
+
+/** Names the provider of something that already ran. Its model and effort stay what they were. */
+const ranOnGrok = <T extends Json | undefined>(ran: T): T => ran?.driver === 'cursor' ? { ...ran, driver: 'grok' } : ran
+
+/** One model and effort pair under its own field names, for the settings that keep one. */
+function moveChoice(value: Json, model: string, effort: string): Json {
+  if (!isCursorModel(value[model])) return value
+  const moved = movedCursorModel(value[model])
+  return { ...value, [model]: moved, ...(typeof value[effort] === 'string' ? { [effort]: movedCursorEffort(moved, value[effort]) } : {}) }
+}
+
+/**
+ * Cursor became Grok Build, and Manor runs both as `grok`. What can still run moves to a
+ * Grok model; what records a finished run keeps its model and changes provider only. A
+ * row that does not name Cursor is never written, so a second run changes nothing.
+ */
+function moveCursorToGrok(db: SqliteDatabase): void {
+  moveRecords(db, 'agents', moveCursorRuntime)
+  moveRecords(db, 'routines', moveCursorRuntime)
+  moveRecords(db, 'pins', (pin) => {
+    const moved = moveCursorRuntime(pin)
+    // A model alone named its provider by its id, which a Grok model under another provider's agent does not.
+    return isCursorModel(pin.model) ? { ...moved, driver: 'grok' } : moved
+  })
+  moveRecords(db, 'chats', (chat) => {
+    const moved = moveChoice(chat, 'sideModel', 'sideEffort')
+    return moved.subagent?.driver === 'cursor' ? { ...moved, subagent: ranOnGrok(moved.subagent) } : moved
+  })
+  moveRecords(db, 'usageRuns', ranOnGrok)
+  moveRecords(db, 'workHandoffs', (handoff) => {
+    // Accepted or settled, the proposal is only the record of what its Session started on.
+    const open = handoff.state === 'active' && (handoff.acceptedAt ?? null) === null
+    const proposed = handoff.proposedRuntime?.runtime
+    const proposal = proposed === undefined ? proposed : open ? moveCursorRuntime(proposed) : ranOnGrok(proposed)
+    const forwarded = handoff.forwardAccept?.runtime
+    const forward = forwarded === undefined ? forwarded : moveCursorRuntime(forwarded)
+    if (proposal === proposed && forward === forwarded) return handoff
+    return {
+      ...handoff,
+      ...(proposal === proposed ? {} : { proposedRuntime: { ...handoff.proposedRuntime, runtime: proposal } }),
+      ...(forward === forwarded ? {} : { forwardAccept: { ...handoff.forwardAccept, runtime: forward } }),
+    }
+  })
+
+  // The allowed lists first, because they read which Cursor models the user had turned off.
+  const house = db.prepare(`SELECT value FROM records WHERE collection = 'settings' AND key = 'house'`).get()
+  const off = new Set<string>(house === undefined ? [] : (JSON.parse(String(house.value)) as Json).disabledModels ?? [])
+  moveRecords(db, 'subagentPolicy', (policy) => {
+    // Never wider than it was: only a Grok model the user allowed on Cursor, and had on, passes to its twin.
+    const allowed = (models: string[]): string[] => models.some(isCursorModel)
+      ? [...new Set(models.flatMap((model) => !isCursorModel(model) ? [model]
+        : model.startsWith('cursor-grok-') && !off.has(model) ? [movedCursorModel(model)] : []))]
+      : models
+    return {
+      ...policy,
+      models: allowed(policy.models),
+      personas: Object.fromEntries(Object.entries(policy.personas as Json).map(([id, rules]) =>
+        [id, rules.models === undefined ? rules : { ...rules, models: allowed(rules.models) }])),
+      ...(policy.reviewers === undefined ? {} : {
+        reviewers: normalizeReviewers((policy.reviewers as Json[]).map((reviewer) =>
+          typeof reviewer.model === 'string' && reviewer.model.startsWith('cursor-grok-') ? moveCursorRuntime(reviewer) : reviewer)),
+      }),
+    }
+  })
+  moveRecords(db, 'settings', (settings) => {
+    const moved = moveChoice(moveChoice(settings, 'noteAiModel', 'noteAiEffort'), 'mailDraftModel', 'mailDraftEffort')
+    return moved.disabledModels?.some(isCursorModel)
+      ? { ...moved, disabledModels: moved.disabledModels.filter((model: string) => !isCursorModel(model)) }
+      : moved
+  })
+
+  // The last turn each agent ran on Cursor in each chat, by its place in the transcript.
+  const lastTurn = new Map<string, { chatId: string; agentId: string; seq: number }>()
+  const rows = db.prepare(`SELECT seq, chat_id, payload FROM events WHERE instr(payload, '"driver":"cursor"') > 0 ORDER BY seq`).all()
+  const save = db.prepare('UPDATE events SET payload = ? WHERE seq = ?')
+  for (const row of rows) {
+    const event = JSON.parse(String(row.payload)) as Json
+    let moved = event
+    if (event.type === 'turn_result') {
+      moved = ranOnGrok(event)
+      if (moved !== event && event.routineOutcome === undefined) {
+        const turn = { chatId: String(row.chat_id), agentId: String(event.agentId), seq: Number(row.seq) }
+        lastTurn.set(`${turn.chatId}::${turn.agentId}`, turn)
+      }
+    } else if (event.type === 'tool_use') moved = { ...event, subagent: ranOnGrok(event.subagent) }
+    else if (event.type === 'user_message') moved = { ...event, wakeItems: event.wakeItems?.map(ranOnGrok) }
+    else if (event.type === 'system_note') moved = { ...event, runtime: ranOnGrok(event.runtime) }
+    const payload = JSON.stringify(moved)
+    if (payload !== String(row.payload)) save.run(payload, Number(row.seq))
+  }
+
+  // A Grok session the chat left for Cursor never saw those later turns. They now read as
+  // Grok's own, so the next turn would not be told of them: it starts fresh instead.
+  const since = db.prepare(`SELECT 1 FROM events WHERE chat_id = ? AND seq > ? AND json_extract(payload, '$.type') = 'turn_result'
+    AND json_extract(payload, '$.agentId') = ? AND json_extract(payload, '$.driver') = 'grok'
+    AND json_extract(payload, '$.routineOutcome') IS NULL LIMIT 1`)
+  const drop = db.prepare(`DELETE FROM records WHERE collection = 'sessions' AND key = ?`)
+  for (const [key, turn] of lastTurn)
+    if (since.get(turn.chatId, turn.seq, turn.agentId) === undefined) drop.run(`${key}::grok`)
 }
 
 /** Placement cannot be decided for a persona that still sits in a group or owns a routine. */

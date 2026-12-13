@@ -1040,7 +1040,8 @@ export class StreamParser {
               ...(this.autoCompactTokens === undefined ? {} : { autoCompactTokens: this.autoCompactTokens }),
             })
           }
-          this.lastPromptTokens = tokens
+          // A frame without a reading says zero (grok 2.0 does); that is unknown, not an empty context.
+          if (tokens > 0) this.lastPromptTokens = tokens
         }
         // Every assistant line names the model that produced it. Taken from the last
         // one rather than the first, so a turn the CLI moved to another model reports

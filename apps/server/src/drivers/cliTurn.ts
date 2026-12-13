@@ -6,7 +6,7 @@ import { cliShutdownStarted } from './childTermination.js'
 import { redactToolActivity } from './toolActivity.js'
 
 // The spawned-process shapes every CLI driver uses, and the turn plumbing shared by
-// the one-process-per-turn CLI drivers (Grok, Cursor).
+// the one-process-per-turn CLI drivers (Grok).
 
 /** The bits of a spawned process this driver touches; narrow so tests can fake it. */
 export interface ChildLike {

@@ -137,11 +137,10 @@ export const WINDOW_DETAILS: Partial<Record<ProviderUsage['provider'], Record<st
 
 /**
  * The cards' reading order, a house choice rather than the server's probe order.
- * Claude and Cursor report the most windows, so their taller cards take the top
- * row and the single-window providers close it. Anything not listed lands at the
+ * Claude reports the most windows, so its taller card opens the top row. Anything not listed lands at the
  * end, in the order it arrived.
  */
-const CARD_ORDER: readonly ProviderUsage['provider'][] = ['claude', 'cursor', 'grok', 'codex', 'antigravity']
+const CARD_ORDER: readonly ProviderUsage['provider'][] = ['claude', 'grok', 'codex', 'antigravity']
 
 export const byCardOrder = (a: ProviderUsage, b: ProviderUsage): number => {
   const rank = (provider: ProviderUsage['provider']) => {

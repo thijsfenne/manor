@@ -53,7 +53,7 @@ const joined = (text: string) => /^[A-Z][a-z]+(?:\s|$)/.test(text) ? text[0]!.to
 
 /**
  * What a tasks card's header calls a plan. No plan tool Manor drives carries a title
- * (Claude's and Grok's todos, Codex's update_plan, Cursor's updateTodos), and the
+ * (Claude's and Grok's todos, Codex's update_plan), and the
  * Session's own title already stands above the card, so the plan is named by what it
  * does: its first step that does the work, joined by the next when both fit one line.
  * A plan of only groundwork and wrap-up is named by its own first steps the same way.

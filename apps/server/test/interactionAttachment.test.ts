@@ -4,7 +4,6 @@ import { createServer } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import { buildMcpArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexMcpArgs } from '../src/drivers/codexDriver.js'
-import { buildCursorMcpConfig } from '../src/drivers/cursorDriver.js'
 import { askModeFor, interactionMcpAttachment } from '../src/mcp/interactionAttachment.js'
 import { interactionMcpServer } from '../src/mcp/interactionServer.js'
 import { toolServerRpc, type JsonRecord } from '../src/mcp/stdio.js'
@@ -42,7 +41,6 @@ describe('the built-in Manor interaction MCP attachment', () => {
     expect(attachment.runtimeEnv).toEqual({ MANOR_USER_INPUT_CAPABILITY: 'secret-turn-capability' })
     expect(buildMcpArgs([attachment]).join(' ')).not.toContain('secret-turn-capability')
     expect(buildCodexMcpArgs([attachment]).join(' ')).not.toContain('secret-turn-capability')
-    expect(buildCursorMcpConfig([attachment])).not.toContain('secret-turn-capability')
   })
 
   it('keeps draft preparation but removes blocking questions from unattended routines', () => {
@@ -57,9 +55,9 @@ describe('the built-in Manor interaction MCP attachment', () => {
     expect(attachment.server.args.slice(-2)).toEqual(['--tool', 'prepare_outbound_draft'])
   })
 
-  // Codex cells yield after ~30 s and Cursor's MCP client times out at 60 s.
-  it('posts questions on Codex and Cursor and holds them on Claude and Grok', () => {
-    expect(['claude', 'codex', 'grok', 'cursor'].map(askModeFor)).toEqual(['blocking', 'deferred', 'blocking', 'deferred'])
+  // Codex cells yield after ~30 s and Antigravity's MCP client times out at 180 s.
+  it('posts questions on Codex and Antigravity and holds them on Claude and Grok', () => {
+    expect(['claude', 'codex', 'grok', 'antigravity'].map(askModeFor)).toEqual(['blocking', 'deferred', 'blocking', 'deferred'])
     const url = 'http://127.0.0.1:8787/internal/user-input'
     expect(interactionMcpAttachment(url, 'c', { askMode: 'deferred' }).server.args).toContain('--ask-mode')
     expect(interactionMcpAttachment(url, 'c', { askMode: 'blocking' }).server.args).not.toContain('--ask-mode')

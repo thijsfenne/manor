@@ -6,7 +6,6 @@ import { compareVersions } from './drivers/providerUpdate.js'
  * connected and pushed to every client. Knows no CLI: it asks whichever drivers
  * offer `checkForUpdate`, and runs `installUpdate` only on an explicit request.
  * The one unasked install is `prepareRuntime`, for a runtime that is missing.
- * Cursor offers neither on purpose, it updates itself and publishes no version feed.
  */
 
 type Provider = ProviderUpdate['provider']

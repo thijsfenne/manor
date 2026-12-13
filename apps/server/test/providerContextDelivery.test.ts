@@ -5,7 +5,6 @@ import { driverForModel, KNOWN_MODELS, type AgentConfig, type TurnInput } from '
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexAppServerArgs, buildCodexThreadRequest, ensureAgentDir } from '../src/drivers/codexDriver.js'
-import { buildCursorArgs, ensureCursorAgentDir } from '../src/drivers/cursorDriver.js'
 import { buildGrokArgs, ensureGrokAgentDir } from '../src/drivers/grokDriver.js'
 
 // The old Codex byte limit cuts this inside the body, before the memory facts.
@@ -16,7 +15,7 @@ let scratch: string
 beforeAll(async () => { scratch = await mkdtemp(path.join(os.tmpdir(), 'manor-context-delivery-')) })
 afterAll(async () => { await rm(scratch, { recursive: true, force: true }) })
 
-const providers = ['claude', 'codex', 'grok', 'cursor'] as const
+const providers = ['claude', 'codex', 'grok'] as const
 
 describe.each(providers)('%s context delivery', (driver) => {
   const models = [undefined, ...KNOWN_MODELS.filter((model) => driverForModel(model) === driver), 'future-model']
@@ -47,10 +46,6 @@ describe.each(providers)('%s context delivery', (driver) => {
         expect(budget).toBeGreaterThanOrEqual(file.byteLength)
         delivered = file.subarray(0, budget).toString('utf8')
         expect(buildCodexThreadRequest(input, dir).method).toBe(input.sessionId ? 'thread/resume' : 'thread/start')
-      } else if (driver === 'cursor') {
-        const dir = await ensureCursorAgentDir(input.cwd, input.agent, [])
-        delivered = await readFile(path.join(dir, 'AGENTS.md'), 'utf8')
-        args = buildCursorArgs(input, dir)
       } else if (driver === 'grok' && model === 'grok-4.5') {
         const dir = await ensureGrokAgentDir(input.cwd, input.agent, [])
         delivered = await readFile(path.join(dir, 'AGENTS.md'), 'utf8')
@@ -80,7 +75,6 @@ it('keeps two personas in one room isolated when their context is replaced', asy
   }
   for (const prepare of [
     ensureAgentDir,
-    (cwd: string, persona: AgentConfig) => ensureCursorAgentDir(cwd, persona, []),
     (cwd: string, persona: AgentConfig) => ensureGrokAgentDir(cwd, { ...persona, model: 'grok-4.5' }, []),
   ]) {
     const first = await prepare(scratch, agent)

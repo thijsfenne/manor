@@ -5,7 +5,7 @@ Every tab root (Agents, Sessions, Knowledge at the vault root, Search) carries a
 ## Sub-features
 
 - `usage-pill` shows the rings in the order Claude, Codex, then `+N`. A provider that is signed out or has no window does not count. Before any provider reports, the gauge glyph holds the place.
-- `usage-sheet` lists the provider cards in the Mac's card order (Claude, Cursor, Grok, Codex), with Grok as `Unavailable`.
+- `usage-sheet` lists the provider cards in the Mac's card order (Claude, Grok Build, Codex, Antigravity), with Antigravity as `Unavailable`.
 - `usage-pace` draws a thin text-coloured tick on each bar that has window timing (`usage-pace-mark` in the hierarchy).
 - `usage-close` closes the sheet with `Close` or a swipe down.
 
@@ -23,7 +23,7 @@ Preconditions:
 
 - **Pill.** Run `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs snapshot | grep "Usage, "`. The fixture reads `Usage, Claude 38% left, Codex 29% left, 1 more`.
 - **Every tab root.** Tap each tab by point from a hand-written Maestro flow (see the handle table in `SKILL.md`) and check the same label. On Knowledge it is gone once a folder is open.
-- **Sheet.** Run `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs tap --name "Usage, .*"`. The sheet title `Usage` and the cards `Claude`, `Cursor`, `Grok` (`Unavailable`) and `Codex` are listed in that order; the snapshot holds one `usage-pace-mark` per bar.
+- **Sheet.** Run `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs tap --name "Usage, .*"`. The sheet title `Usage` and the cards `Claude`, `Grok Build`, `Codex` and `Antigravity` (`Unavailable`) are listed in that order; the snapshot holds one `usage-pace-mark` per bar.
 - **Close.** Tap `Close`; the pill is visible again. A hand-written Maestro flow with `swipe: { start: "50%, 10%", end: "50%, 95%", duration: 250 }` also dismisses the page sheet, since it goes by distance.
 - **Proof.** Screenshot a tab root and the open sheet under `evidence/usage/`.
 

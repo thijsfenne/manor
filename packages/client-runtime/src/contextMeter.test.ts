@@ -329,7 +329,7 @@ describe('prompt cache', () => {
 
   it('shows nothing without provider cache data', () => {
     expect(latestPromptCache([])).toBeUndefined()
-    // No split at all (Cursor, Grok, older turns).
+    // No split at all (Grok, older turns).
     expect(latestPromptCache([asked(0), turn(1)])).toBeUndefined()
     // Reads without writes name no lifetime (Codex), so an earlier Claude write does not carry over.
     expect(latestPromptCache([asked(0), turn(1, oneHour), asked(2), turn(3, { cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, cacheReadTokens: 900 })])).toBeUndefined()

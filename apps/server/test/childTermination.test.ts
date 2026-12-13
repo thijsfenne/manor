@@ -181,7 +181,7 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
     allowedTools: [], mcpServers: [], memoryScope: false, role: '', description: '', isCos: false,
   })
 
-  for (const name of ['claude', 'codex', 'cursor', 'grok'] as const) {
+  for (const name of ['claude', 'codex', 'grok'] as const) {
     it(`${name}: ends the turn at once and KILLs the CLI and its grandchild after the grace`, async () => {
       // A fresh module graph: the shutdown test above leaves the shared one refusing spawns.
       vi.resetModules()
@@ -202,8 +202,7 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
       const agents = () => [sage(name)]
       const driver = name === 'claude' ? (await import('../src/drivers/claudeDriver.js')).createClaudeDriver({ agents, command: 'fake', spawnFn })
         : name === 'codex' ? (await import('../src/drivers/codexDriver.js')).createCodexDriver({ agents, command: 'fake', personalSkillManifests: async () => [], spawnFn })
-          : name === 'cursor' ? (await import('../src/drivers/cursorDriver.js')).createCursorDriver({ agents, command: 'fake', spawnFn })
-            : (await import('../src/drivers/grokDriver.js')).createGrokDriver({ agents, command: 'fake', spawnFn })
+          : (await import('../src/drivers/grokDriver.js')).createGrokDriver({ agents, command: 'fake', spawnFn })
       const handle = driver.startTurn({
         agent: sage(name), threadId: 'main', cwd: scratch, repoPaths: [], isFullCatchUp: true,
         catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'Hi', mentions: ['sage'] }],

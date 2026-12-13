@@ -10,7 +10,7 @@ import type { RuntimeEvent, ThreadEvent } from '@manor/contracts'
  * - Claude Code, Codex and Antigravity take it mid-turn through `TurnHandle.steer`, the
  *   same native path a user's addition uses (stream-json input on Claude, `turn/steer` on
  *   Codex, a second prompt on Antigravity).
- * - Grok, Cursor and the mock have no mid-turn input. Manor stops the attempt at the
+ * - Grok and the mock have no mid-turn input. Manor stops the attempt at the
  *   repeated call's result and resumes the same session with the nudge, inside the same
  *   Manor turn, like their fallback for a user's addition. A refused steer does the same.
  */

@@ -67,7 +67,7 @@ describe('new-chat mode switches', () => {
     const draft = {
       ...emptyNewChatDraft({ kind: 'project', projectId: 'project_1', mode: 'single' as const }),
       overrides: {
-        __single__: { driver: 'cursor' as const, model: 'grok-4.6', effort: 'medium' as const },
+        __single__: { driver: 'grok' as const, model: 'grok-4.6', effort: 'medium' as const },
         smith: { model: 'claude-opus-4-1' },
       },
     }

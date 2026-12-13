@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Settings02Icon } from '@hugeicons/core-free-icons'
-import type { ProviderUsage } from '@manor/contracts'
-import { byCardOrder, displayPercent, heatOf, providerPeak } from '@manor/client-runtime/usage'
+import { PROVIDER_NAME, type ProviderConnection, type ProviderUsage } from '@manor/contracts'
+import { byCardOrder, connectedUsage, displayPercent, heatOf, providerPeak } from '@manor/client-runtime/usage'
 import type { ThemeChoice as Choice } from '../useTheme'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
@@ -12,17 +12,9 @@ import { useDismiss } from './ui/useDismiss'
 /** The bundled photo, until a profile picture replaces it. */
 export const DEFAULT_PROFILE_PHOTO = './images/profile.svg'
 
-const PROVIDER_NAME: Record<ProviderUsage['provider'], string> = {
-  claude: 'Claude',
-  codex: 'Codex',
-  grok: 'Grok',
-  cursor: 'Cursor',
-  antigravity: 'Antigravity',
-}
-
 /** What is left of each plan, at its fullest window, the same reading the rail's rings draw. */
-export function usageLeft(perProvider: readonly ProviderUsage[]) {
-  return [...perProvider].sort(byCardOrder).flatMap((usage) => {
+export function usageLeft(perProvider: readonly ProviderUsage[], connections: readonly ProviderConnection[]) {
+  return connectedUsage(perProvider, connections).sort(byCardOrder).flatMap((usage) => {
     const peak = providerPeak(usage)
     if (peak === undefined) return []
     const left = Math.max(0, 100 - displayPercent(peak.usedPercent))
@@ -34,6 +26,8 @@ interface AccountPopoverProps {
   name: string
   photo: string
   providerUsage: readonly ProviderUsage[]
+  /** The provider sign-in rows; a provider that is not connected shows no usage. */
+  connections: readonly ProviderConnection[]
   theme: Choice
   /** Inside the phone drawer, where the face needs a touch-sized target. */
   size: number
@@ -47,7 +41,7 @@ interface AccountPopoverProps {
  * much of each plan is left, the theme, and the way into Settings. There is no Log
  * out or Profile row; Manor has one local user and Profile lives in Settings › General.
  */
-export function AccountPopover({ name, photo, providerUsage, theme, size, onTheme, onOpenUsage, onOpenSettings }: AccountPopoverProps) {
+export function AccountPopover({ name, photo, providerUsage, connections, theme, size, onTheme, onOpenUsage, onOpenSettings }: AccountPopoverProps) {
   const [open, setOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -62,7 +56,7 @@ export function AccountPopover({ name, photo, providerUsage, theme, size, onThem
     if (open) sheet.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
   }, [open])
 
-  const left = usageLeft(providerUsage)
+  const left = usageLeft(providerUsage, connections)
   const usageReading = left.map((entry) => `${PROVIDER_NAME[entry.provider]} ${String(entry.left)}% left`).join(', ')
   const go = (act: () => void) => {
     setOpen(false)

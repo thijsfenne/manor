@@ -1,4 +1,5 @@
 import {
+  GROK_MODEL_PREFIX,
   driverForModel,
   type DriverName,
   type ThreadEvent,
@@ -111,7 +112,7 @@ export function providerOf(run: Pick<UsageRun, 'driver' | 'reportedModel' | 'cos
   if (model !== undefined) {
     const known = driverForModel(model)
     if (known !== undefined && known !== 'mock') return known
-    if (model.startsWith('cursor-') || model.startsWith('composer')) return 'cursor'
+    if (model.startsWith('cursor-') || model.startsWith('composer')) return 'grok'
     if (model.startsWith('claude')) return 'claude'
     if (model.startsWith('gpt') || /^o\d/.test(model) || model.startsWith('codex')) return 'codex'
     if (model.startsWith('grok')) return 'grok'
@@ -177,11 +178,14 @@ export function usageReportFromRuns(records: Iterable<UsageRun>, options: UsageR
     if (day < since || day > until) continue
     const provider = providerOf(run)
     const model = run.reportedModel ?? null
-    const key = JSON.stringify([day, provider, model])
-    const row = rows.get(key) ?? emptyRow(day, provider, model)
+    // Grok through Cursor and Grok are one provider's one model now, so they share a row.
+    const rowModel = model !== null && /^cursor-grok-/.test(model) ? model.slice('cursor-'.length) : model
+    const key = JSON.stringify([day, provider, rowModel])
+    const row = rows.get(key) ?? emptyRow(day, provider, rowModel)
     const split = run.split ?? null
     const priced = priceRun(rates.table, {
-      model,
+      // The list knows another brand's model by its own name.
+      model: model?.startsWith(GROK_MODEL_PREFIX) ? model.slice(GROK_MODEL_PREFIX.length) : model,
       inputTokens: run.inputTokens,
       outputTokens: run.outputTokens,
       split,

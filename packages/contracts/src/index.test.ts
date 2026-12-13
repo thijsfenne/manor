@@ -10,10 +10,11 @@ test('single mode preserves the wire choice and closes household routing', () =>
   assert.equal(command.type === 'create_chat' && command.mode, 'single')
   assert.deepEqual(SingleRuntimeSchema.parse(runtime), runtime)
   assert.equal(SingleRuntimeSchema.safeParse({}).success, false)
-  for (const driver of ['claude', 'codex', 'grok', 'cursor']) {
+  for (const driver of ['claude', 'codex', 'grok']) {
     assert.equal(SingleRuntimeSchema.safeParse({ ...runtime, driver }).success, true)
   }
   assert.equal(SingleRuntimeSchema.safeParse({ ...runtime, driver: 'mock' }).success, false)
+  assert.equal(SingleRuntimeSchema.safeParse({ ...runtime, driver: 'cursor' }).success, false)
   assert.equal(isOpenRoom({ kind: 'project' }), true)
   assert.equal(isOpenRoom({ kind: 'project', mode: 'single' }), false)
   assert.equal(isSoloRoom({ kind: 'project', mode: 'single' }), true)
@@ -25,8 +26,8 @@ test('a bare Single session follows the chief of staff when that provider suppor
     name: 'Jeeves',
     color: '#000',
     character: '',
-    driver: 'cursor' as const,
-    model: 'cursor-grok-4.6',
+    driver: 'grok' as const,
+    model: 'grok-4.6',
     effort: 'high' as const,
     allowedTools: [],
     mcpServers: [],
@@ -36,7 +37,7 @@ test('a bare Single session follows the chief of staff when that provider suppor
     isCos: true,
   }
   const other = { ...cos, id: 'first', name: 'Sage', isCos: false, driver: 'claude' as const, model: 'claude-sonnet-5' }
-  assert.deepEqual(defaultSingleRuntime([other, cos]), { driver: 'cursor', model: 'cursor-grok-4.6', effort: 'high' })
+  assert.deepEqual(defaultSingleRuntime([other, cos]), { driver: 'grok', model: 'grok-4.6', effort: 'high' })
   assert.deepEqual(defaultSingleRuntime([]), { driver: 'claude', model: 'claude-fable-5-2', effort: 'high' })
 })
 
@@ -333,7 +334,7 @@ test('the reviewers save any model that reviews, each once at an effort it runs,
   const { DEFAULT_SUBAGENT_POLICY, SubagentPolicySchema, normalizeReviewers } = await import('./index.js')
   const valid = (reviewers: unknown) => SubagentPolicySchema.safeParse({ ...DEFAULT_SUBAGENT_POLICY, reviewers }).success
   assert.deepEqual(DEFAULT_SUBAGENT_POLICY.reviewers, [
-    { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'grok-4.7', effort: 'high' }, { model: 'cursor-grok-4.7', effort: 'high' },
+    { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'grok-4.7', effort: 'high' },
   ])
   // Any provider that reviews, Claude included, at a level the model runs.
   assert.equal(valid([{ model: 'claude-opus-5-5', effort: 'max' }, { model: 'gpt-6.1-terra', effort: 'xhigh' }]), true)
@@ -346,10 +347,10 @@ test('the reviewers save any model that reviews, each once at an effort it runs,
   assert.deepEqual(normalizeReviewers(undefined), DEFAULT_SUBAGENT_POLICY.reviewers)
   // A family saved before 2026-12-10 reads as its newest model; a dropped model leaves.
   assert.deepEqual(normalizeReviewers([
-    { family: 'cursor-grok', effort: 'medium' }, { family: 'astra', effort: 'high' }, { model: 'cursor-grok-4.7', effort: 'low' },
-    { family: 'grok', effort: 'max' }, { model: 'gpt-9-imaginary', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'xhigh' },
+    { family: 'cursor-grok', effort: 'medium' }, { family: 'astra', effort: 'high' }, { family: 'muse', effort: 'high' },
+    { family: 'sol', effort: 'low' }, { family: 'grok', effort: 'max' }, { model: 'gpt-9-imaginary', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'xhigh' },
   ]), [
-    { model: 'cursor-grok-4.7', effort: 'medium' }, { model: 'grok-4.7', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'xhigh' },
+    { model: 'grok-4.7', effort: 'medium' }, { model: 'gpt-6.2-sol', effort: 'low' }, { model: 'claude-opus-5-5', effort: 'xhigh' },
   ])
   assert.deepEqual(normalizeReviewers([{ model: 'gpt-9-imaginary', effort: 'high' }]), DEFAULT_SUBAGENT_POLICY.reviewers)
 })
@@ -522,4 +523,34 @@ test('a project thread message names Sessions by number, and the id rides in its
   assert.equal(SessionMentionsSchema.safeParse(Array.from({ length: MAX_MESSAGE_SESSIONS + 1 }, () => one)).success, false)
   const event = ThreadEventSchema.parse({ id: 'e1', ts: 1, type: 'user_message', text: 'Read [Session #1]', mentions: [], sessions: [one] })
   assert.deepEqual(event.type === 'user_message' && event.sessions, [one])
+})
+
+test('another brand under Grok Build is the user\'s own choice, never one Manor makes', async () => {
+  const { AutoRuleSchema, DEFAULT_SUBAGENT_POLICY, SubagentPolicySchema, checkSubagentChoice, contextWindowFor, driverForModel, effortsFor, landingModel, modelLabel, normalizeReviewers, reviewerAvailability, runtimeOn, setGrokModels, subagentChoices } = await import('./index.js')
+  const muse = 'grok:muse-wonder-1.0'
+  const policy = { ...DEFAULT_SUBAGENT_POLICY, models: [...DEFAULT_SUBAGENT_POLICY.models, muse], reviewers: [{ model: muse, effort: 'high' as const }] }
+  setGrokModels([{ value: muse, label: 'Muse Wonder', efforts: ['high'], contextTokens: 400_000 }])
+  try {
+    assert.equal(driverForModel(muse), 'grok')
+    assert.equal(modelLabel('grok', muse), 'Muse Wonder')
+    assert.deepEqual(effortsFor('grok', muse).map((option) => option.value), ['high'])
+    assert.equal(contextWindowFor('grok', muse), 400_000)
+    assert.equal(AutoRuleSchema.safeParse({ description: 'Work', driver: 'grok', model: muse, effort: 'high' }).success, false)
+    assert.equal(normalizeReviewers([{ family: 'grok', effort: 'high' }])[0]?.model, 'grok-4.7')
+    assert.equal(subagentChoices(DEFAULT_SUBAGENT_POLICY, 'sage').some((choice) => choice.model === muse), false)
+    assert.equal(checkSubagentChoice(policy, 'sage', muse, 'high').ok, true)
+    // Every Grok model turned off: a new conversation goes to another provider, not to Muse.
+    const off = ['grok-4.5', 'grok-4.6', 'grok-4.7']
+    assert.equal(landingModel('grok', off), 'grok-4.7')
+    assert.equal(runtimeOn({ driver: 'grok', model: 'grok-4.7', effort: 'high' }, off).driver, 'claude')
+    assert.equal(runtimeOn({ driver: 'grok', model: muse, effort: 'high' }, off).model, muse)
+  } finally {
+    setGrokModels([])
+  }
+  // Gone from the account: the saved settings still load, and the model is refused where it would run.
+  assert.equal(SubagentPolicySchema.safeParse(policy).success, true)
+  assert.deepEqual(normalizeReviewers(policy.reviewers), policy.reviewers)
+  assert.equal(reviewerAvailability(policy, policy.reviewers[0]!).available, false)
+  assert.equal(checkSubagentChoice(policy, 'sage', muse, 'high').ok, false)
+  assert.equal(modelLabel('grok', muse), 'muse-wonder-1.0')
 })

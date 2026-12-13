@@ -11,7 +11,7 @@ import { roster, scratchFor } from './helpers.js'
 
 const valid = {
   routine: { description: 'Small mechanical edits', driver: 'codex', model: 'gpt-6-luna', effort: 'high' },
-  exploration: { description: 'Trace how something works', driver: 'cursor', model: 'cursor-grok-4.6', effort: 'xhigh', speed: 'fast' },
+  exploration: { description: 'Trace how something works', driver: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh', speed: 'fast' },
 } as const
 
 function tempRules(initial: unknown = valid) {
@@ -44,6 +44,21 @@ describe('Auto rule file', () => {
     const { manor, replies, reply } = service(rules)
     await manor.handle({ type: 'get_auto_rules', requestId: 'load' }, reply)
     expect(replies).toEqual([{ type: 'auto_rules', rules: valid, requestId: 'load' }])
+  })
+
+  it('reads a rule saved for Cursor as its Grok runtime, and leaves the file as it was', async () => {
+    const { rules, onDisk } = tempRules({
+      hardest: { description: 'Work for cursor-grok-4.7', driver: 'cursor', model: 'cursor-claude-opus-5-5', effort: 'max', speed: 'fast' },
+      exploration: { description: 'Trace', driver: 'cursor', model: 'cursor-grok-4.6', effort: 'high' },
+      routine: valid.routine,
+    })
+    const before = onDisk()
+    await expect(rules.read()).resolves.toEqual({
+      hardest: { description: 'Work for cursor-grok-4.7', driver: 'grok', model: 'grok-4.7', effort: 'xhigh' },
+      exploration: { description: 'Trace', driver: 'grok', model: 'grok-4.6', effort: 'high' },
+      routine: valid.routine,
+    })
+    expect(onDisk()).toBe(before)
   })
 
   it('saves a valid replacement atomically, acks the asker and broadcasts the new rules', async () => {

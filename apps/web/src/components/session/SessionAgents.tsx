@@ -77,7 +77,7 @@ export function SessionAgents({ subagents, summary, onOpen, onStop }: {
         <span aria-hidden="true" className="flex flex-none items-center">
           {drivers.map((driver, index) => (
             <span key={index} className="-ml-1.5 grid size-[18px] place-items-center rounded-full bg-sidebar text-text first:ml-0">
-              <ProviderMark driver={driver} size={13} centred />
+              <ProviderMark driver={driver} size={13} />
             </span>
           ))}
         </span>

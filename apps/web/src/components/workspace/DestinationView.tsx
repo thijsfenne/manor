@@ -649,6 +649,7 @@ function UsagePage({ manor, phone, escapeActive, sidebarCollapsed, sidebarToggle
         title="Usage"
         report={workspace.usageReport}
         providerUsage={workspace.providerUsage}
+        connections={workspace.providerConnections}
         status={status}
         onLoadReport={manor.loadUsageReport}
         onRefreshLimits={manor.refreshProviderUsage}

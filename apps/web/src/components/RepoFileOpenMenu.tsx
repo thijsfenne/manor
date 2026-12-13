@@ -7,7 +7,8 @@ import { Popover } from './ui/Popover'
 import { useDismiss } from './ui/useDismiss'
 
 export const APP_LABELS: Record<RepoFileApp, string> = {
-  cursor: 'Cursor',
+  // Grok Build's editor, which was Cursor; the id stays what older builds send.
+  cursor: 'Grok Build',
   vscode: 'VS Code',
   windsurf: 'Windsurf',
   terminal: 'Terminal',

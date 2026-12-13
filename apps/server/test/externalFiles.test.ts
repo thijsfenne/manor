@@ -15,13 +15,24 @@ describe('external file applications', () => {
     })?.apps).toEqual(['cursor', 'terminal', 'finder'])
   })
 
+  it('opens Grok Build under its new name or the one it had before, the new one first', async () => {
+    const opened = async (...apps: string[]) => {
+      const run = vi.fn(async () => undefined)
+      await createExternalFileOpener({ platform: 'darwin', home: '/Users/test', exists: (candidate) => apps.includes(candidate), run })!.open('cursor', '/tmp/a.ts')
+      return run.mock.calls
+    }
+    expect(await opened('/Applications/Cursor.app')).toEqual([['/usr/bin/open', ['-a', '/Applications/Cursor.app', '/tmp/a.ts']]])
+    expect(await opened('/Applications/Cursor.app', '/Users/test/Applications/Grok Build.app'))
+      .toEqual([['/usr/bin/open', ['-a', '/Users/test/Applications/Grok Build.app', '/tmp/a.ts']]])
+  })
+
   it('opens files in editors, containing folders in terminals and reveals files in Finder', async () => {
     const run = vi.fn(async () => undefined)
     const opener = createExternalFileOpener({ platform: 'darwin', exists: () => true, run })!
     const file = '/tmp/project with spaces/$(touch nope); file.ts'
     for (const app of opener.apps) await opener.open(app, file)
     expect(run.mock.calls).toEqual([
-      ['/usr/bin/open', ['-a', '/Applications/Cursor.app', file]],
+      ['/usr/bin/open', ['-a', '/Applications/Grok Build.app', file]],
       ['/usr/bin/open', ['-a', '/Applications/Visual Studio Code.app', file]],
       ['/usr/bin/open', ['-a', '/Applications/Windsurf.app', file]],
       ['/usr/bin/open', ['-a', '/Applications/Utilities/Terminal.app', '/tmp/project with spaces']],

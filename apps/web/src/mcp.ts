@@ -2,14 +2,14 @@ import type { AgentDraft, McpAttachment, McpServerConfig } from '@manor/contract
 
 /**
  * What a connector costs in the window. No provider loads its schemas up front any
- * more (measured 2026-10-18 on Claude, Codex, Grok and Cursor): at rest a turn carries
+ * more (measured 2026-10-18 on Claude, Codex and Grok): at rest a turn carries
  * at most one listed name per tool, Codex not even that, and a schema enters only
  * when a persona looks the tool up, as conversation from then on.
  */
 
 /**
  * A listed `mcp__<server>__<tool>` name. Measured at about ten tokens per tool on a
- * 56-tool server: 557 on Cursor, 497 on Grok.
+ * 56-tool server: 497 on Grok.
  */
 const LISTED_TOKENS_PER_TOOL = 10
 

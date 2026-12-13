@@ -16,7 +16,7 @@ import {
   readHostAuto,
   readOffModels,
   runtimeLabel,
-  applyAntigravityModels,
+  applyListedModels,
   setHostAuto,
   subscribeHostAuto,
   subscribeOffModels,
@@ -262,7 +262,7 @@ describe('models turned off in Settings', () => {
 
   it('drops a provider with every model off unless the chat runs on it, and hides an off model while looking at one', () => {
     const grokOff = MODELS.grok.map((option) => option.value)
-    expect(providerRowsFor(sage, {}, grokOff).map((row) => row.value)).toEqual(['claude', 'codex', 'cursor'])
+    expect(providerRowsFor(sage, {}, grokOff).map((row) => row.value)).toEqual(['claude', 'codex'])
     expect(providerRowsFor(sage, { driver: 'grok' }, grokOff).map((row) => row.value)).toContain('grok')
     expect(modelRowsFor(sage, {}, ['grok-4.7'], 'grok').map((row) => row.value)).toEqual(['grok-4.5', 'grok-4.6'])
   })
@@ -296,38 +296,21 @@ describe('optimistic override composition', () => {
 
 describe('fast mode', () => {
   const codex = agent('codex', 'gpt-5.6-sol')
-  const cursor = agent('cursor', 'cursor-grok-4.6')
 
-  it('offers Fast for all Codex models and verified Cursor variants', () => {
-    for (const model of [...MODELS.codex.map((row) => row.value), 'future-codex-model', undefined]) {
-      expect(supportsFastMode('codex', model)).toBe(true)
-    }
-    expect(supportsFastMode('cursor', 'cursor-grok-4.6')).toBe(true)
-    expect(supportsFastMode('cursor', 'cursor-composer-2.5')).toBe(true)
-    expect(supportsFastMode('cursor', 'cursor-gpt-5.6-luna')).toBe(true)
-    expect(supportsFastMode('cursor', 'cursor-claude-fable-5-2')).toBe(false)
-    expect(supportsFastMode('cursor', 'cursor-gemini-3.8-flash')).toBe(false)
-    expect(supportsFastMode('cursor', 'cursor-muse-spark-1.3')).toBe(false)
-    expect(supportsFastMode('grok', 'grok-4.6')).toBe(false)
+  it('offers Fast on Codex alone', () => {
+    expect((['claude', 'codex', 'grok', 'antigravity', 'mock'] as const).filter(supportsFastMode)).toEqual(['codex'])
   })
 
   it('stores Fast and represents Standard by removing that half of the pin', () => {
-    expect(withSpeed(cursor, {}, 'fast')).toEqual({ speed: 'fast' })
-    expect(activeSpeed(cursor, { speed: 'fast' })).toBe('fast')
-    expect(runtimeLabel(cursor, { speed: 'fast' }, true)).toBe('Cursor Grok 4.6, Medium, Fast')
-    expect(withSpeed(cursor, { speed: 'fast' }, 'standard')).toEqual({})
     expect(withSpeed(codex, {}, 'fast')).toEqual({ speed: 'fast' })
-    expect(withEffort(cursor, { speed: 'fast' }, 'high')).toEqual({ effort: 'high', speed: 'fast' })
+    expect(activeSpeed(codex, { speed: 'fast' })).toBe('fast')
+    expect(runtimeLabel(codex, { speed: 'fast' }, true)).toBe('GPT-5.6 Sol, Medium, Fast')
+    expect(withSpeed(codex, { speed: 'fast' }, 'standard')).toEqual({})
+    expect(withEffort(codex, { speed: 'fast' }, 'high')).toEqual({ effort: 'high', speed: 'fast' })
   })
 
-  it('keeps Fast across supported picks and drops it before an unsupported model runs', () => {
-    expect(withModel(cursor, { speed: 'fast' }, 'cursor-composer-2.5')).toEqual({
-      model: 'cursor-composer-2.5',
-      speed: 'fast',
-    })
-    expect(withModel(cursor, { speed: 'fast' }, 'cursor-claude-fable-5-2')).toEqual({
-      model: 'cursor-claude-fable-5-2',
-    })
+  it('keeps Fast across supported picks and drops it before a provider without it runs', () => {
+    expect(landsOn(codex, { speed: 'fast' }, 'grok-4.7', 'grok')).toEqual({ driver: 'grok', model: 'grok-4.7' })
     expect(withModel(codex, { speed: 'fast' }, 'gpt-6-astra')).toEqual({ model: 'gpt-6-astra', speed: 'fast' })
     expect(activeSpeed(agent('grok', 'grok-4.6'), { speed: 'fast' })).toBe('standard')
   })
@@ -344,36 +327,27 @@ describe('fast mode', () => {
     expect(isPinned(standard)).toBe(true)
     expect(withEffort(fast, standard, 'high')).toMatchObject({ speed: 'standard' })
     expect(withModel(fast, standard, 'gpt-6-astra')).toMatchObject({ speed: 'standard' })
-    expect(withModel(fast, standard, 'cursor-composer-2.5', 'cursor')).toMatchObject({ speed: 'standard' })
     expect(activeSpeed(fast, { driver: 'claude' })).toBe('standard')
     expect(withOptimisticOverrides({}, [{ requestId: 'standard', agentId: fast.id, override: standard }]))
       .toEqual({ [fast.id]: standard })
     expect(activeSpeed(fast, withSpeed(fast, standard, 'fast'))).toBe('fast')
   })
 
-  it('carries a persona Fast default through the edit form, and drops it on a model without Fast', () => {
+  it('carries a persona Fast default through the edit form, and drops it on a provider without Fast', () => {
     const fast = { ...agent('codex', 'gpt-6.1-sol'), speed: 'fast' as const }
     expect(cleanDraft(draftOf(fast)).speed).toBe('fast')
     expect(cleanDraft({ ...draftOf(fast), speed: undefined })).not.toHaveProperty('speed')
-    expect(fastFor('cursor', 'cursor-composer-2.5', 'fast')).toBe('fast')
-    expect(fastFor('claude', 'claude-opus-5', 'fast')).toBeUndefined()
-    expect(fastFor('cursor', 'cursor-muse-spark-1.3', 'fast')).toBeUndefined()
-    const afterProviderSwitch = fastFor('claude', 'claude-opus-5', 'fast')
-    expect(fastFor('codex', 'gpt-6.1-sol', afterProviderSwitch)).toBeUndefined()
-    const afterModelSwitch = fastFor('cursor', 'cursor-muse-spark-1.3', 'fast')
-    expect(fastFor('cursor', 'cursor-composer-2.5', afterModelSwitch)).toBeUndefined()
+    expect(fastFor('codex', 'fast')).toBe('fast')
+    const afterProviderSwitch = fastFor('claude', 'fast')
+    expect(afterProviderSwitch).toBeUndefined()
+    expect(fastFor('codex', afterProviderSwitch)).toBeUndefined()
   })
 
-  it('never revives a stale Fast pin when a later provider or model supports it', () => {
-    expect(landsOn(agent('claude', 'claude-opus-5'), { speed: 'fast' }, 'cursor-grok-4.6', 'cursor')).toEqual({
-      driver: 'cursor',
-      model: 'cursor-grok-4.6',
+  it('never revives a stale Fast pin when a later provider supports it', () => {
+    expect(landsOn(agent('claude', 'claude-opus-5'), { speed: 'fast' }, 'gpt-6.1-sol', 'codex')).toEqual({
+      driver: 'codex',
+      model: 'gpt-6.1-sol',
     })
-    expect(withModel(
-      cursor,
-      { model: 'cursor-claude-fable-5-2', speed: 'fast' },
-      'cursor-composer-2.5',
-    )).toEqual({ model: 'cursor-composer-2.5' })
   })
 })
 
@@ -473,7 +447,7 @@ describe('picking a model of another provider', () => {
   it('offers Persistent right of Max on GPT-6.3 Astra only, and drops it with the model', () => {
     expect(chatEffortsFor('codex', 'gpt-6.3-astra').map((option) => option.value).slice(-2)).toEqual(['max', 'persistent'])
     expect(effortsFor('codex', 'gpt-6.3-astra').map((option) => option.value)).not.toContain('persistent')
-    for (const driver of ['claude', 'codex', 'grok', 'cursor'] as const) {
+    for (const driver of ['claude', 'codex', 'grok'] as const) {
       for (const { value } of MODELS[driver]) {
         if (value !== 'gpt-6.3-astra') expect(chatEffortsFor(driver, value)).toEqual(effortsFor(driver, value))
       }
@@ -544,10 +518,32 @@ describe('the models of the Google account', () => {
       expect(activeEffort(sage, { ...onAntigravity, effort: 'high' })).toBe('low')
       expect(modelRowsFor(sage, onAntigravity)).toEqual([{ value: 'antigravity:pro', label: 'Gemini Pro' }])
     } finally {
-      applyAntigravityModels([])
+      applyListedModels('antigravity', [])
       stop()
     }
     expect(providerRowsFor(sage).map((row) => row.value)).not.toContain('antigravity')
     expect(heard).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the other brands of the Grok Build account', () => {
+  const sage = { id: 'sage', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } as unknown as AgentConfig
+
+  it('stand under Grok Build behind Grok\'s own models, and run there when picked', () => {
+    const own = modelRowsFor(sage, {}, [], 'grok')
+    const heard = vi.fn()
+    const stop = subscribeOffModels(heard)
+    try {
+      parseServerMessage(JSON.stringify({ type: 'grok_models', models: [{ value: 'grok:muse-wonder-1.0', label: 'Muse Wonder', efforts: ['high'] }] }))
+      expect(heard).toHaveBeenCalledOnce()
+      expect(modelRowsFor(sage, {}, [], 'grok')).toEqual([...own, { value: 'grok:muse-wonder-1.0', label: 'Muse Wonder' }])
+      const onMuse = withModel(sage, {}, 'grok:muse-wonder-1.0', 'grok')
+      expect(onMuse).toMatchObject({ driver: 'grok', model: 'grok:muse-wonder-1.0' })
+      expect(activeEffort(sage, { ...onMuse, effort: 'max' })).toBe('high')
+    } finally {
+      applyListedModels('grok', [])
+      stop()
+    }
+    expect(modelRowsFor(sage, {}, [], 'grok')).toEqual(own)
   })
 })

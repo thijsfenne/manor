@@ -92,9 +92,9 @@ describe('resetLabel', () => {
 describe('byCardOrder', () => {
   it('puts the multi-window providers first regardless of probe order', () => {
     const grok: ProviderUsage = { provider: 'grok', status: 'ok', fetchedAt: 1_000, windows: [] }
-    const cursor: ProviderUsage = { provider: 'cursor', status: 'ok', fetchedAt: 1_000, windows: [] }
-    const sorted = [codex, grok, cursor, claude].sort(byCardOrder).map((usage) => usage.provider)
-    expect(sorted).toEqual(['claude', 'cursor', 'grok', 'codex'])
+    const antigravity: ProviderUsage = { provider: 'antigravity', status: 'ok', fetchedAt: 1_000, windows: [] }
+    const sorted = [antigravity, codex, grok, claude].sort(byCardOrder).map((usage) => usage.provider)
+    expect(sorted).toEqual(['claude', 'grok', 'codex', 'antigravity'])
   })
 })
 
@@ -198,12 +198,12 @@ describe('limit pace', () => {
 
 describe('headerRings', () => {
   const grok: ProviderUsage = { provider: 'grok', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 8 }] }
-  const cursor: ProviderUsage = { provider: 'cursor', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 9 }] }
+  const antigravity: ProviderUsage = { provider: 'antigravity', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 9 }] }
   const row = (provider: ProviderConnection['provider'], state: ProviderConnection['state']): ProviderConnection =>
     ({ provider, state, installed: true, version: null, signedIn: state === 'ready', canSignIn: true, canInstall: false })
 
   it('names Claude, then Codex, and folds every other provider into the count', () => {
-    const { rings, more } = headerRings([grok, codex, cursor, claude], [])
+    const { rings, more } = headerRings([grok, codex, antigravity, claude], [])
     expect(rings.map((ring) => ring.provider)).toEqual(['claude', 'codex'])
     expect(rings[0]?.left).toBe(26)
     expect(more).toBe(2)
@@ -211,15 +211,22 @@ describe('headerRings', () => {
 
   it('leaves out a signed-out provider and one without a window', () => {
     const { rings, more } = headerRings(
-      [claude, codex, grok, { ...cursor, status: 'unavailable', windows: [] }],
+      [claude, codex, grok, { ...antigravity, status: 'unavailable', windows: [] }],
       [row('codex', 'sign_in'), row('claude', 'ready')],
     )
     expect(rings.map((ring) => ring.provider)).toEqual(['claude'])
     expect(more).toBe(1)
   })
 
+  it('does not count a provider whose plan ended, though a limit at 100% still counts', () => {
+    const spent: ProviderUsage = { ...grok, windows: [{ label: 'Weekly', usedPercent: 100 }] }
+    expect(headerRings([claude, spent], [{ ...row('grok', 'restricted'), signedIn: true, planEnded: true }]).more).toBe(0)
+    expect(headerRings([claude, spent], [row('grok', 'ready')]).more).toBe(1)
+    expect(headerRings([claude, spent], [row('grok', 'limit')]).more).toBe(1)
+  })
+
   it('gives the ring to another provider when neither Claude nor Codex reports', () => {
-    expect(headerRings([grok, cursor], [])).toEqual({ rings: [{ provider: 'cursor', left: 91, heat: 'normal' }], more: 1 })
+    expect(headerRings([antigravity, grok], [])).toEqual({ rings: [{ provider: 'grok', left: 92, heat: 'normal' }], more: 1 })
     expect(headerRings([], [])).toEqual({ rings: [], more: 0 })
   })
 })

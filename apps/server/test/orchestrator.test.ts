@@ -805,19 +805,19 @@ describe('Orchestrator', () => {
     expect(steer).not.toHaveBeenCalled()
   })
 
-  it('uses restart steering for a Cursor Session addition', async () => {
+  it('uses restart steering for a Grok Session addition', async () => {
     const gate = gated()
     const { orchestrator, store, projectId } = await harness(gate.driver)
     const room = await store.createChat({ projectId, mode: 'single' })
     await store.setChatOverride(room.id, SINGLE_CHAT_VOICE.id, {
-      driver: 'cursor', model: 'cursor-composer-2.5', effort: 'high', auto: false,
+      driver: 'grok', model: 'grok-4.7', effort: 'high', auto: false,
     })
     const first = orchestrator.submitUserMessage(room.id, 'Inspect the files.')
-    await until(() => gate.forChat(room.id).length === 1, 'the Cursor Session turn')
-    expect(gate.forChat(room.id)[0]?.input.agent.driver).toBe('cursor')
+    await until(() => gate.forChat(room.id).length === 1, 'the Grok Session turn')
+    expect(gate.forChat(room.id)[0]?.input.agent.driver).toBe('grok')
     const turnId = orchestrator.activeTurn(room.id)?.turnId
     const addition = orchestrator.submitUserMessage(room.id, 'Waar kijk je allemaal naar?')
-    await until(() => gate.forChat(room.id).length === 2, 'the Cursor steering restart')
+    await until(() => gate.forChat(room.id).length === 2, 'the Grok steering restart')
     expect(orchestrator.activeTurn(room.id)?.turnId).toBe(turnId)
     expect(gate.forChat(room.id)[1]?.input.catchUp).toContainEqual(expect.objectContaining({
       type: 'user_message', text: 'Waar kijk je allemaal naar?', steersTurnId: turnId,
@@ -2901,7 +2901,7 @@ describe('Orchestrator', () => {
     expect(paths).toHaveLength(16)
     expect(await readFile(paths[3]!, 'utf8')).toBe('marked 3')
     expect(await readFile(paths[11]!, 'utf8')).toBe('original 3')
-    // Claude Code, Grok and Cursor read the pictures from the paths their prompt lists.
+    // Claude Code and Grok read the pictures from the paths their prompt lists.
     const prompt = composeCatchUp({ events: input.catchUp, agents: [], isFullCatchUp: true, imagePaths: paths })
     for (const each of paths) expect(prompt).toContain(each)
     expect(prompt).toContain('[16 attached images supplied separately: Image #1')
@@ -4071,7 +4071,7 @@ const brainstormSkill: SkillConfig = {
 }
 
 describe('Orchestrator, turn-scoped skills', () => {
-  it.each(['claude', 'codex', 'grok', 'cursor'] as const)(
+  it.each(['claude', 'codex', 'grok'] as const)(
     'offers attached skills for implicit activation and counts a successful read on %s',
     async (driverName) => {
       const seen: TurnInput[] = []
@@ -4116,7 +4116,7 @@ describe('Orchestrator, turn-scoped skills', () => {
     },
   )
 
-  it.each(['claude', 'codex', 'grok', 'cursor'] as const)(
+  it.each(['claude', 'codex', 'grok'] as const)(
     'refreshes new, removed and reattached skills between turns on %s',
     async (driver) => {
       const seen: TurnInput[] = []
@@ -4284,7 +4284,7 @@ describe('Orchestrator, turn-scoped skills', () => {
   it('does not count a provider failure that produced no activity', async () => {
     const used: string[] = []
     const skilled = roster.map((agent) => agent.id === 'sage'
-      ? { ...agent, driver: 'cursor' as const, skillIds: ['brainstorm'] }
+      ? { ...agent, driver: 'grok' as const, skillIds: ['brainstorm'] }
       : agent)
     const { orchestrator, chatId } = await harness(
       scripted(() => [{ type: 'error', message: 'could not start agent' }], []),
@@ -4424,19 +4424,19 @@ describe('Orchestrator, MCP connection context', () => {
     expect(JSON.stringify(results)).not.toContain('GMAIL_TOKEN')
   })
 
-  // Cursor picks the model itself when none is pinned, and a Claude model reads the
+  // Antigravity picks the model itself when none is pinned, and a Claude model reads the
   // same text as about half again as many tokens as chars/4 would say.
   it('sizes supplied text at the rate of the model that answered, not only the pinned one', async () => {
     const instructionsFor = async (reportedModel: string | undefined) => {
       const { orchestrator, store, chatId } = await harness(scripted(() => [
         { type: 'result', text: 'Done.', ...(reportedModel === undefined ? {} : { reportedModel }) },
-      ], []), { agents: [{ ...sage, driver: 'cursor', model: undefined, character: 'x'.repeat(27_000) }] })
+      ], []), { agents: [{ ...sage, driver: 'antigravity', model: undefined, character: 'x'.repeat(27_000) }] })
       await orchestrator.submitUserMessage(chatId, '@Sage check this')
       const result = (await store.loadEvents(chatId)).find((event) => event.type === 'turn_result')
       return result?.type === 'turn_result' ? result.contextEstimate?.instructions ?? 0 : 0
     }
     const unknown = await instructionsFor(undefined)
-    expect(await instructionsFor('cursor-claude-opus-5-5')).toBeGreaterThan(unknown * 1.4)
+    expect(await instructionsFor('claude-opus-5-5')).toBeGreaterThan(unknown * 1.4)
   })
 
   it('hands an attached connection to the driver and names it in the persona prompt', async () => {
@@ -5866,7 +5866,7 @@ describe('Orchestrator, chat overrides', () => {
 
   it('keeps the house Single default when Auto cannot classify', async () => {
     const house = [
-      { ...marlow, driver: 'cursor' as const, model: 'cursor-grok-4.6', effort: 'high' as const },
+      { ...marlow, driver: 'grok' as const, model: 'grok-4.6', effort: 'high' as const },
       { ...sage, driver: 'claude' as const, model: 'claude-fable-5-2' },
     ]
     const select = vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>()
@@ -5875,11 +5875,11 @@ describe('Orchestrator, chat overrides', () => {
     const { orchestrator, store, projectId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen),
       { selectAutoRuntime: select, agents: house })
     const chat = await store.createChat({ projectId, mode: 'single' })
-    await orchestrator.submitUserMessage(chat.id, 'add luna to cursor')
+    await orchestrator.submitUserMessage(chat.id, 'add luna to the picker')
     expect(select).toHaveBeenCalledOnce()
-    expect(seen[0]?.agent).toMatchObject({ driver: 'cursor', model: 'cursor-grok-4.6', effort: 'high' })
+    expect(seen[0]?.agent).toMatchObject({ driver: 'grok', model: 'grok-4.6', effort: 'high' })
     expect((await orchestrator.overrides(chat.id)).__single__).toEqual({
-      driver: 'cursor', model: 'cursor-grok-4.6', effort: 'high', auto: true, autoResolved: true,
+      driver: 'grok', model: 'grok-4.6', effort: 'high', auto: true, autoResolved: true,
     })
   })
 
@@ -6055,18 +6055,18 @@ describe('Orchestrator, chat overrides', () => {
   it('selects independently for several personas and keeps both pins on subsequent turns', async () => {
     const select = vi.fn<NonNullable<OrchestratorOptions['selectAutoRuntime']>>()
       .mockResolvedValueOnce({ runtime: { driver: 'claude', model: 'claude-fable-5-2', effort: 'high' }, category: 'hardest', confidence: 0.9 })
-      .mockResolvedValueOnce({ runtime: { driver: 'cursor', model: 'cursor-grok-4.6', effort: 'xhigh', speed: 'fast' }, category: 'feature-refactoring', confidence: 0.9 })
+      .mockResolvedValueOnce({ runtime: { driver: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh', speed: 'fast' }, category: 'feature-refactoring', confidence: 0.9 })
     const seen: TurnInput[] = []
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { selectAutoRuntime: select })
     await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', auto: true })
-    await orchestrator.setOverride(chatId, 'smith', { driver: 'codex', auto: true })
+    await orchestrator.setOverride(chatId, 'smith', { driver: 'claude', auto: true })
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith assess this')
     expect(select.mock.calls.map(([agent]) => agent.id)).toEqual(['sage', 'smith'])
     await orchestrator.submitUserMessage(chatId, '@Sage @Smith continue')
     expect(select).toHaveBeenCalledTimes(2)
     expect(await orchestrator.overrides(chatId)).toMatchObject({
       sage: { driver: 'claude', model: 'claude-fable-5-2', autoResolved: true },
-      smith: { driver: 'cursor', model: 'cursor-grok-4.6', speed: 'fast', autoResolved: true },
+      smith: { driver: 'codex', model: 'gpt-6.1-sol', speed: 'fast', autoResolved: true },
     })
     const smithTurns = seen.filter((input) => input.agent.id === 'smith')
     expect(smithTurns).toHaveLength(2)
@@ -7131,7 +7131,7 @@ describe('Single review prompt composition', () => {
     expect(seen[1]?.agent.character).toContain(subagentRule({ reviewers: policy.reviewers, taskMap }))
   })
 
-  it('leaves Multiple guidance unchanged and withholds the Single rule from Cursor and empty Settings', async () => {
+  it('leaves Multiple guidance unchanged and withholds the Single rule on empty Settings', async () => {
     const seen: TurnInput[] = []
     const { orchestrator, store, chatId, projectId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
       interactionMcp: interaction,
@@ -7139,15 +7139,6 @@ describe('Single review prompt composition', () => {
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
     expect(seen[0]?.agent.character).toContain(SUBAGENT_RULE)
     expect(seen[0]?.agent.character).not.toContain('Review always in Single Sessions')
-
-    const cursor = await store.createChat({ projectId, mode: 'single' })
-    await store.setChatOverride(cursor.id, '__single__', {
-      driver: 'cursor', model: 'cursor-composer-2.5', effort: 'high', auto: false,
-    })
-    await orchestrator.submitUserMessage(cursor.id, 'Inspect the change.')
-    expect(seen[1]?.agent.character).not.toContain(SINGLE_SUBAGENT_RULE)
-    expect(seen[1]?.mcpServers?.find(({ server }) => server.id === 'builtin_manor')?.server.tools)
-      .not.toContain('delegate_task')
 
     const bare: TurnInput[] = []
     const empty = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), bare), {
@@ -7189,7 +7180,7 @@ describe('Orchestrator, Single goal Sessions', () => {
     return { chatId: work.workChatId, sourceChatId: source.id }
   }
 
-  async function singleHarness(script: (input: TurnInput) => RuntimeEvent[] | Promise<RuntimeEvent[]>) {
+  async function singleHarness(script: (input: TurnInput) => RuntimeEvent[] | Promise<RuntimeEvent[]>, allowed = models) {
     const seen: TurnInput[] = []
     let turn: { chatId: string; agentId: string; turnId: string } | undefined
     const built = await harness(scripted((input) => script(input), seen), {
@@ -7197,7 +7188,7 @@ describe('Orchestrator, Single goal Sessions', () => {
         turn = { chatId, agentId: agent.id, turnId }
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', {
           allowAsk, allowGoal: permissions?.allowGoal === true,
-          ...(permissions?.allowSubagents ? { subagents: { models, maxConcurrent: 3 } } : {}),
+          ...(permissions?.allowSubagents ? { subagents: { models: allowed, maxConcurrent: 3 } } : {}),
         })
       },
     })
@@ -7512,10 +7503,9 @@ describe('Orchestrator, Single goal Sessions', () => {
     expect((await h.store.loadEvents(sourceChatId)).at(-1)).toMatchObject({ workHandoffPhase: 'reopened', workChangedAfterReady: true })
   })
 
-  it('does not gate a Single runtime that cannot start a review child', async () => {
-    const h = await singleHarness(() => reached('Done.'))
+  it('does not gate a Single Session that has no model to review on', async () => {
+    const h = await singleHarness(() => reached('Done.'), [])
     const { chatId } = await acceptedSingle(h.store, h.projectId)
-    await h.store.setChatOverride(chatId, SINGLE_CHAT_VOICE.id, { driver: 'cursor', model: 'cursor-composer-2.5', effort: 'high', auto: false })
     await codeChange(h.store, chatId)
 
     await h.orchestrator.submitUserMessage(chatId, 'Fix the bug.')
@@ -8166,7 +8156,7 @@ describe('Orchestrator, background wakes', () => {
     const dm = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const first = orchestrator.submitUserMessage(dm.id, 'Build it in the background.')
     await until(() => turns.length === 1, "Sage's turn")
-    // Cursor's shape: the CLI answered and holds its result until the work ends.
+    // The CLI answered and holds its result until the work ends.
     turns[0]!.queue.push({ type: 'message', messageId: 'started', text: 'Building.' })
     turns[0]!.queue.push({ type: 'background_wait', agents: 0, commands: 1 })
     await eventually(async () => (await store.loadEvents(dm.id)).some((event) => event.type === 'agent_message'), 'the answer')
@@ -9069,7 +9059,7 @@ describe('questions that outlive a provider attempt', () => {
     vi.useRealTimers()
   }
 
-  // Codex and Cursor post and end their attempt; Claude or Grok may also end one while
+  // Codex and Antigravity post and end their attempt; Claude or Grok may also end one while
   // a held question is still open. Either way the answer starts the next attempt.
   it.each(['post', 'request'] as const)('resumes the session with an answer given after six minutes (%s)', async (mode) => {
     const { orchestrator, store, chatId, gate, broker, requests, running, context } = await asking()

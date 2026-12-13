@@ -10,6 +10,7 @@ import { z } from 'zod/v4'
 import {
   BrowserToolNameSchema,
   ClientMessageSchema,
+  moveCursorRuntimes,
   type ClientMessage,
   DELIVERED_VIEWPORTS,
   GOAL_COMMIT_BODY_MAX,
@@ -208,8 +209,9 @@ import { ProviderUsageService } from './providerUsage.js'
 import { createRateLoader } from './usageRates.js'
 import { mockProviderUsage } from './drivers/mockDriver.js'
 import { ProviderUpdateService } from './providerUpdates.js'
+import { connectedUsage } from '@manor/client-runtime/usage'
 import { ProviderConnectionService } from './providerConnections.js'
-import { createAntigravityModels } from './antigravityModels.js'
+import { createListedModels } from './listedModels.js'
 import { ProviderUsageHistory } from './providerUsageHistory.js'
 import { createDesktopPresence } from './desktopPresence.js'
 import { createPushNotifier } from './pushNotifications.js'
@@ -428,14 +430,14 @@ async function main(): Promise<void> {
   const autoRules = createAutoRulesFile()
   // Side jobs (titles, summaries, the daily log) keep the providers they prefer, as
   // long as those can answer, and fall through to any other signed-in provider. Claude
-  // and Codex have their own capped side runtimes; Grok and Cursor answer through the
-  // main driver on their default model. Read at job time, long after startup wired
+  // and Codex have their own capped side runtimes; Grok answers through the
+  // main driver on its default model. Read at job time, long after startup wired
   // the drivers and the connection service below.
   const side = (preferred: readonly SideAttempt[]): Iterable<SideAttempt> => liveAttempts(
     preferred,
     () => providerConnections.usable(),
     (provider) => {
-      if (provider !== 'grok' && provider !== 'cursor') return undefined
+      if (provider !== 'grok') return undefined
       const driver = drivers.byProvider[provider]
       const model = defaultModel(provider)
       return driver === undefined || model === undefined ? undefined : { driver, runtime: provider, model }
@@ -909,13 +911,15 @@ async function main(): Promise<void> {
     // before it reached a CLI, so no reading went anywhere and there is nothing to
     // refresh — a roster fallback there would be a guess dressed as a measurement.
     const ran = message.driver
-    if (ran === 'claude' || ran === 'codex' || ran === 'grok' || ran === 'cursor' || ran === 'antigravity') usage.noteTurnEnded(ran)
+    if (ran === 'claude' || ran === 'codex' || ran === 'grok' || ran === 'antigravity') usage.noteTurnEnded(ran)
   }
 
-  const antigravityModels = forceMock ? undefined : createAntigravityModels({ file: paths.antigravityModels, broadcast: send })
+  const antigravityModels = forceMock ? undefined : createListedModels('antigravity', { file: paths.antigravityModels, broadcast: send })
+  const grokModels = forceMock ? undefined : createListedModels('grok', { file: paths.grokModels, broadcast: send })
   const drivers = createDrivers({
     agents,
     ...(antigravityModels === undefined ? {} : { antigravityModels }),
+    ...(grokModels === undefined ? {} : { grokModels }),
     onAntigravityAccount: () => { void providerConnections.refresh('antigravity') },
     onAntigravitySpend: () => usage.noteSpending('antigravity'),
     forceMock,
@@ -965,6 +969,7 @@ async function main(): Promise<void> {
       : drivers.byProvider,
     broadcast: send,
     history: new ProviderUsageHistory(store.db),
+    onSubscription: (provider, subscription) => providerConnections.noteSubscription(provider, subscription),
   })
   const providerUpdates = new ProviderUpdateService({ drivers: drivers.byProvider, broadcast: send })
   const providerConnections = new ProviderConnectionService({
@@ -1037,7 +1042,7 @@ async function main(): Promise<void> {
     browserTargetContext: (chatId, agent, freshRequest) => browserTargetContext(browser, chatId, { id: agent.id, name: agent.name }, freshRequest),
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
     browserTabsNote: (sessionId, agent) => browserTabsNote(browser, sessionId, { id: agent.id, name: agent.name }),
-    providerUsage: () => usage.message().perProvider,
+    providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
     builtInMcp: (chatId, agent, turnId, canApprove, browserSession, canFillLogin) => serveBuiltIn(browserMcpAttachment(
       browserBrokerUrl,
       browserCapabilities.issue(
@@ -1727,6 +1732,7 @@ async function main(): Promise<void> {
   pulse.unref?.()
 
   usage.start()
+  providerConnections.start()
   providerUpdates.start()
 
   wss.on('close', () => {
@@ -1832,6 +1838,7 @@ async function main(): Promise<void> {
       // First, ahead of the directory: what a client draws for a chat depends on it.
       reply(service.hostCapabilities())
       if (antigravityModels !== undefined) reply(antigravityModels.message())
+      if (grokModels !== undefined) reply(grokModels.message())
       // The client picks a chat from this and asks for its snapshot.
       void service
         .directory()
@@ -1879,7 +1886,10 @@ async function main(): Promise<void> {
     socket.on('message', (raw) => {
       let parsed: unknown
       try {
-        parsed = JSON.parse(raw.toString())
+        const text = raw.toString()
+        parsed = JSON.parse(text)
+        // A phone that never updated still picks Cursor, and an unknown driver would drop its message unseen.
+        if (text.includes('"cursor')) parsed = moveCursorRuntimes(parsed)
       } catch {
         return
       }
@@ -1958,6 +1968,7 @@ async function main(): Promise<void> {
       }
       if (message.data.type === 'refresh_provider_usage') {
         usage.refreshNow()
+        void providerConnections.checkQuick()
         return
       }
       if (message.data.type === 'computer_stop_ack') {

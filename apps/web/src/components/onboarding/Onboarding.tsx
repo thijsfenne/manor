@@ -20,7 +20,6 @@ const SUBSCRIPTION: Record<Provider, string> = {
   claude: 'Your Claude subscription',
   codex: 'Your ChatGPT subscription',
   grok: 'Your Grok subscription',
-  cursor: 'Your Cursor subscription',
   antigravity: 'Your Google account, free or paid',
 }
 

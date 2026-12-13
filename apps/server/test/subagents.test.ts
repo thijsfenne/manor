@@ -10,21 +10,21 @@ import {
   type TurnInput,
   setAntigravityModels,
 } from '@manor/contracts'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
 import { subagentReviewRule } from '../src/composer.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
-import { Subagents, SubagentRefusal, childTools, startsDelegates, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
+import { Subagents, SubagentRefusal, childTools, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
 import { smith } from './helpers.js'
 
 const policy: SubagentPolicy = {
-  models: ['gpt-6.1-sol', 'claude-sonnet-5-5', 'cursor-grok-4.6'],
+  models: ['gpt-6.1-sol', 'claude-sonnet-5-5', 'grok-4.6'],
   efforts: ['low', 'medium', 'high'],
   maxConcurrent: 2,
   allowNested: false,
   personas: { sage: { models: ['claude-sonnet-5-5'], efforts: ['low'] } },
   // Not the default, so a nested child is seen to read the saved order.
-  reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'cursor-grok-4.7', effort: 'high' }],
+  reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'high' }],
 }
 
 describe('the subagent policy check', () => {
@@ -36,8 +36,8 @@ describe('the subagent policy check', () => {
     expect(checkSubagentChoice(policy, 'smith', 'claude-opus-5-5', 'high')).toEqual({ ok: false, reason: 'claude-opus-5-5 is not allowed for subagents in Settings.' })
     expect(checkSubagentChoice(policy, 'smith', 'gpt-9', 'high')).toEqual({ ok: false, reason: 'gpt-9 is not a model Manor runs.' })
     expect(checkSubagentChoice(policy, 'smith', 'gpt-6.1-sol', 'max')).toEqual({ ok: false, reason: 'max effort is not allowed for subagents in Settings.' })
-    // Cursor Grok stops at Extra: a level the model would quietly lower is refused, not clamped.
-    expect(checkSubagentChoice(policy, 'smith', 'cursor-grok-4.6', 'max')).toEqual({ ok: false, reason: 'cursor-grok-4.6 does not support max effort; it takes low, medium, high, xhigh.' })
+    // Grok stops at Extra: a level the model would quietly lower is refused, not clamped.
+    expect(checkSubagentChoice(policy, 'smith', 'grok-4.6', 'max')).toEqual({ ok: false, reason: 'grok-4.6 does not support max effort; it takes low, medium, high, xhigh.' })
     expect(checkSubagentChoice(policy, 'sage', 'gpt-6.1-sol', 'low')).toEqual({ ok: false, reason: "gpt-6.1-sol is not allowed for this agent's subagents." })
     expect(checkSubagentChoice(policy, 'sage', 'claude-sonnet-5-5', 'high')).toEqual({ ok: false, reason: "high effort is not allowed for this agent's subagents." })
     expect(checkSubagentChoice(policy, 'sage', 'claude-sonnet-5-5', 'low')).toMatchObject({ ok: true })
@@ -47,16 +47,16 @@ describe('the subagent policy check', () => {
     expect(subagentChoices(policy, 'smith').map(({ model, efforts }) => [model, efforts])).toEqual([
       ['claude-sonnet-5-5', ['low', 'medium', 'high']],
       ['gpt-6.1-sol', ['low', 'medium', 'high']],
-      ['cursor-grok-4.6', ['low', 'medium', 'high']],
+      ['grok-4.6', ['low', 'medium', 'high']],
     ])
     expect(subagentChoices(policy, 'sage')).toEqual([{ driver: 'claude', model: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: ['low'] }])
-    expect(subagentChoices({ ...policy, efforts: ['max'] }, 'smith').map((choice) => choice.model)).not.toContain('cursor-grok-4.6')
+    expect(subagentChoices({ ...policy, efforts: ['max'] }, 'smith').map((choice) => choice.model)).not.toContain('grok-4.6')
   })
 
   it('keeps a child within what its provider can hold it to', () => {
     expect(childTools(['Read', 'Edit', 'Task', 'Agent'], 'claude')).toEqual(['Read', 'Edit'])
     expect(childTools(['Read', 'Write'], 'codex')).toEqual([])
-    expect(childTools(['Read', 'Bash'], 'cursor')).toEqual(['Bash'])
+    expect(childTools(['Read', 'Bash'], 'antigravity')).toEqual(['Bash'])
   })
 })
 
@@ -182,7 +182,6 @@ describe('a delegated child', () => {
   })
 
   it('answers a parent on Antigravity before its call times out', async () => {
-    expect(startsDelegates('antigravity')).toBe(true)
     expect(waitsOnToolCalls('antigravity')).toBe(false)
     const { subagents, context, driver } = await setup({ parent: { ...smith, driver: 'antigravity', model: 'antigravity:pro' } })
     vi.useFakeTimers()
@@ -214,10 +213,10 @@ describe('a delegated child', () => {
     let off: string[] = ['gpt-6.1-sol']
     const { subagents, context, driver } = await setup({ offModels: () => off })
     await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'high' }))
-      .rejects.toThrow(/^gpt-6\.1-sol is turned off in Settings, Models\. Allowed: claude-sonnet-5-5 \(low, medium, high\); cursor-grok-4\.6/)
+      .rejects.toThrow(/^gpt-6\.1-sol is turned off in Settings, Models\. Allowed: claude-sonnet-5-5 \(low, medium, high\); grok-4\.6/)
     expect(driver.turns).toHaveLength(0)
     const listed = async () => ((await subagents.capabilities(context)).models as { model: string }[]).map((choice) => choice.model)
-    expect(await listed()).toEqual(['claude-sonnet-5-5', 'cursor-grok-4.6'])
+    expect(await listed()).toEqual(['claude-sonnet-5-5', 'grok-4.6'])
 
     off = []
     expect(await listed()).toContain('gpt-6.1-sol')
@@ -264,9 +263,11 @@ describe('a delegated child', () => {
       server: { id: 'builtin_manor', name: 'manor', command: 'node', args: [personaId], envKeys: [], description: '', writes: false, effectPolicy: 'trusted' as const, tools: [], readOnlyTools: [], schemaChars: 0 },
       disabledTools: [],
     }))
-    const { driver, subagents, context } = await setup({ policy: { ...policy, allowNested: true }, nestedMcp })
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    onTestFinished(() => setAntigravityModels([]))
+    const { driver, subagents, context } = await setup({ policy: { ...policy, models: [...policy.models, 'antigravity:pro'], allowNested: true }, nestedMcp })
     await subagents.delegate(context, { task: 'Codex work.', model: 'gpt-6.1-sol', effort: 'low', wait: false })
-    await subagents.delegate(context, { task: 'Cursor work.', model: 'cursor-grok-4.6', effort: 'high', wait: false })
+    await subagents.delegate(context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(2))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(nestedMcp.mock.calls[0]![3]).toBe('smith')
@@ -288,9 +289,11 @@ describe('a child that needs the user', () => {
 
   it('asks only on a provider that holds the call, and keeps delegating a separate grant', async () => {
     const nestedMcp = vi.fn(manorTools)
-    const { driver, subagents, context } = await setup({ nestedMcp })
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    onTestFinished(() => setAntigravityModels([]))
+    const { driver, subagents, context } = await setup({ policy: { ...policy, models: [...policy.models, 'antigravity:pro'] }, nestedMcp })
     await subagents.delegate(context, { task: 'Claude work.', model: 'claude-sonnet-5-5', effort: 'low', wait: false })
-    await subagents.delegate(context, { task: 'Cursor work.', model: 'cursor-grok-4.6', effort: 'high', wait: false })
+    await subagents.delegate(context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(2))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(nestedMcp.mock.calls[0]![4]).toEqual({ ask: true, delegate: false })

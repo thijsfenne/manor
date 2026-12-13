@@ -3,7 +3,7 @@ import { contextWindowFor, type AgentConfig, type AttachedMcpServer, type Contex
 /**
  * What the provider said about this turn's window, as the driver handed it over.
  * Every field is optional because every driver answers a different subset: Codex
- * names a window, Claude and Cursor only a fill, Grok and mock neither.
+ * names a window, Claude only a fill, Grok and mock neither.
  */
 export interface ReportedContext {
   model: string | undefined
@@ -20,15 +20,15 @@ export interface ReportedContext {
  * 2026-10-18 by sending one 74,149-character Manor system prompt on a one-request
  * turn with and without it: Claude Opus 5.5 took 27.7k tokens (2.68, matching the
  * CLI's own `/context`, which gives the same 27.9k on Sonnet and Haiku 5.5), Grok 4.7
- * 20.0k (3.70), GPT 6.1 Sol 17.4k (4.27) and Cursor's Composer 2.5 17.3k (4.28). The
- * model decides, not the driver, because Cursor also runs Claude and Grok models; an
- * unmeasured family keeps the plain four.
+ * 20.0k (3.70) and GPT 6.1 Sol 17.4k (4.27). The model decides, not only the driver,
+ * because Antigravity may run another provider's models; an unmeasured family keeps the
+ * plain four.
  */
 function charsPerToken(driver: AgentConfig['driver'], model: string | undefined): number {
-  const id = `${driver === 'cursor' ? '' : driver} ${model ?? ''}`
+  const id = `${driver} ${model ?? ''}`
   if (/claude|opus|sonnet|haiku|fable/.test(id)) return 2.7
   if (/grok/.test(id)) return 3.7
-  if (/codex|gpt|composer/.test(id)) return 4.25
+  if (/codex|gpt/.test(id)) return 4.25
   return 4
 }
 
@@ -53,8 +53,7 @@ const enabledTools = ({ server, disabledTools }: AttachedMcpServer): string[] =>
 
 /**
  * One listed name per enabled tool, in the `mcp__<server>__<tool>` form Claude prints.
- * Measured against 56 tools of one server: Cursor listed 557 tokens and Grok 497,
- * where this gives 552.
+ * Measured against 56 tools of one server: Grok listed 497 tokens, where this gives 552.
  */
 function listedNameTokens(servers: readonly AttachedMcpServer[]): number {
   const chars = servers.reduce((sum, attachment) =>
@@ -66,7 +65,7 @@ function listedNameTokens(servers: readonly AttachedMcpServer[]): number {
  * What attached MCP tools occupy in the window while nobody uses them, as each CLI
  * loads them (measured 2026-10-18). None loads a connector's schemas up front. Claude
  * lists the names behind tool search, except Manor's own server, whose schemas sit
- * inline. Grok and Cursor list the names too, and Grok adds its gateway tools. Codex
+ * inline. Grok lists the names too and adds its gateway tools. Codex
  * lists nothing: its code mode reaches MCP tools from inside one `exec` tool, and a
  * turn with a 56-tool server attached measured the same to the token as one without.
  * A schema fetched mid-turn is conversation by then, so it counts as Messages.
@@ -79,7 +78,7 @@ function mcpTokens(driver: AgentConfig['driver'], servers: readonly AttachedMcpS
     return listedNameTokens(deferred) + inline.reduce((sum, attachment) => sum + enabledTools(attachment).length * MANOR_TOOL_TOKENS, 0)
   }
   if (driver === 'grok') return GROK_MCP_GATEWAY_TOKENS + listedNameTokens(servers)
-  if (driver === 'cursor' || driver === 'antigravity') return listedNameTokens(servers)
+  if (driver === 'antigravity') return listedNameTokens(servers)
   return 0
 }
 

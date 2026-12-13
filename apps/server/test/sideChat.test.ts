@@ -195,7 +195,6 @@ describe('single project sessions', () => {
     { driver: 'claude', model: 'claude-opus-5' },
     { driver: 'codex', model: 'gpt-5.6-sol' },
     { driver: 'grok', model: 'grok-4.6' },
-    { driver: 'cursor', model: 'cursor-composer-2.5' },
   ] as const)('injects and traces memory folder notes without persona notes on $driver', async (runtime) => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-single-memory-'))
     try {

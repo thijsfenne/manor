@@ -1,8 +1,8 @@
-import type { AgentConfig, ChatOverride } from '@manor/contracts'
+import { setAntigravityModels, type AgentConfig, type ChatOverride } from '@manor/contracts'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
 import type { Row } from '../src/state'
 import {
@@ -85,7 +85,6 @@ describe('the single session runtime control', () => {
       'Claude Code, Default',
       'Codex',
       'Grok Build',
-      'Cursor',
     ])
     expect(tree.root.findByProps({ role: 'radiogroup' }).props['aria-orientation']).toBe('vertical')
     expect(tree.root.find((node) => typeof node.props.className === 'string' && node.props.className.includes('h-full min-h-0 overflow-y-auto'))).toBeDefined()
@@ -203,10 +202,7 @@ describe('the single session runtime control', () => {
     act(() => tree.unmount())
   })
 
-  it.each([
-    { driver: 'cursor' as const, model: 'cursor-grok-4.6' },
-    ...MODELS.codex.map(({ value }) => ({ driver: 'codex' as const, model: value })),
-  ])('shows and stores Fast for $model', ({ driver, model }) => {
+  it.each(MODELS.codex.map(({ value }) => ({ driver: 'codex' as const, model: value })))('shows and stores Fast for $model', ({ driver, model }) => {
     const onChange = vi.fn()
     let tree!: ReactTestRenderer
     act(() => {
@@ -287,8 +283,13 @@ describe('the single session runtime control', () => {
   })
 
   it('preserves the raw Max reset on Gemini Flash until a supporting model is selected', () => {
-    const fallback = { driver: 'cursor' as const, model: 'cursor-claude-opus-5-5', effort: 'max' as const }
-    let pin: ChatOverride = { ...fallback, model: 'cursor-gemini-3.8-flash', effort: 'low', auto: false }
+    setAntigravityModels([
+      { value: 'antigravity:opus', label: 'Opus', efforts: ['low', 'high', 'max'] },
+      { value: 'antigravity:flash', label: 'Gemini Flash', efforts: ['low', 'medium', 'high'] },
+    ])
+    onTestFinished(() => setAntigravityModels([]))
+    const fallback = { driver: 'antigravity' as const, model: 'antigravity:opus', effort: 'max' as const }
+    let pin: ChatOverride = { ...fallback, model: 'antigravity:flash', effort: 'low', auto: false }
     const onChange = (next: ChatOverride) => { pin = next }
     const render = () => <SingleRuntimeControl override={pin} fallback={fallback} allowAuto={false} disabled={false} onChange={onChange} />
     let tree!: ReactTestRenderer
@@ -297,12 +298,11 @@ describe('the single session runtime control', () => {
     const reset = () => tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Reset reasoning to default')
     expect(reset().props.disabled).toBe(false)
     act(() => reset().props.onClick())
-    expect(pin).toEqual({ driver: 'cursor', model: 'cursor-gemini-3.8-flash', effort: 'max', auto: false })
+    expect(pin).toEqual({ driver: 'antigravity', model: 'antigravity:flash', effort: 'max', auto: false })
     act(() => tree.update(render()))
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('High')
     expect(reset().props.disabled).toBe(true)
-    const modelLabel = MODELS.cursor.find((option) => option.value === fallback.model)!.label
-    act(() => tree.root.findAllByType(MenuRow).find((row) => row.props.label === modelLabel)!.props.onSelect())
+    act(() => tree.root.findAllByType(MenuRow).find((row) => row.props.label === 'Opus')!.props.onSelect())
     act(() => tree.update(render()))
     expect(pin.effort).toBe('max')
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('Max')

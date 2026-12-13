@@ -86,11 +86,11 @@ export function cleanDraft(draft: AgentDraft): AgentDraft {
 }
 
 /**
- * The Fast default a runtime can keep. A model without Fast drops it for good, so
+ * The Fast default a runtime can keep. A provider without Fast drops it for good, so
  * switching back never revives a checkbox nobody saw ticked.
  */
-export const fastFor = (driver: AgentConfig['driver'], model: string | undefined, speed: AgentDraft['speed']) =>
-  speed === 'fast' && supportsFastMode(driver, model) ? ('fast' as const) : undefined
+export const fastFor = (driver: AgentConfig['driver'], speed: AgentDraft['speed']) =>
+  speed === 'fast' && supportsFastMode(driver) ? ('fast' as const) : undefined
 
 /** Who holds the chief-of-staff flag, or nobody. At most one agent ever does. */
 export const cosOf = (agents: AgentConfig[]): AgentConfig | null =>

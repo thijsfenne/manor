@@ -2,7 +2,6 @@ import type { TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { buildArgs, buildMcpArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexMcpArgs } from '../src/drivers/codexDriver.js'
-import { buildCursorArgs } from '../src/drivers/cursorDriver.js'
 import { buildGrokArgs } from '../src/drivers/grokDriver.js'
 import { workMcpAttachment } from '../src/mcp/workAttachment.js'
 import { sage } from './helpers.js'
@@ -47,8 +46,5 @@ describe('the built-in Work MCP attachment', () => {
     expect(buildArgs(input)).toContain('--mcp-config')
     expect(buildCodexMcpArgs([attached]).join(' ')).toContain('enabled_tools=["start_work"]')
     expect(buildGrokArgs(input).join(' ')).toContain('search_tool,use_tool')
-    expect(buildCursorArgs(input, input.cwd)).toEqual(expect.arrayContaining([
-      '--force', '--sandbox', 'disabled',
-    ]))
   })
 })

@@ -282,7 +282,7 @@ export function RuntimeSections({
   const effortOptions = (allowPersistent ? chatEffortsFor : effortsFor)(driver, model)
   const defaultEffort = activeEffort(agent, { ...override, effort: defaults.effort })
   const speed = activeSpeed(agent, override)
-  const fastCapable = allowSpeed && supportsFastMode(driver, model)
+  const fastCapable = allowSpeed && supportsFastMode(driver)
   const autoControl = allowAuto && hostAuto && driver !== 'mock' ? (
     <RuntimeAutoToggle
       checked={isAutoOn(override, hostAuto)}

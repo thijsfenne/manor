@@ -14,8 +14,7 @@ import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 const PROVIDER_NAME: Record<SystemInfo['providers'][number]['driver'], string> = {
   claude: 'Claude Code',
   codex: 'Codex',
-  grok: 'Grok',
-  cursor: 'Cursor',
+  grok: 'Grok Build',
   antigravity: 'Antigravity',
   mock: 'Mock',
 }
@@ -62,7 +61,7 @@ export function ProviderConnectionStatus({ connection, onSignIn, onCancelSignIn,
       return (
         <>
           <span className={`text-label ${connection.state === 'limit' ? 'text-warn' : 'text-danger'}`}>
-            {connection.state === 'limit' ? 'Limit reached' : 'Account restricted'}
+            {connection.state === 'limit' ? 'Limit reached' : connection.planEnded ? 'No active subscription' : 'Account restricted'}
           </span>
           {signOut}
         </>

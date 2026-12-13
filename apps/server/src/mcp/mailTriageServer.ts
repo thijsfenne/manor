@@ -27,8 +27,7 @@ export function mailTriageAttachment(capability: string): AttachedMcpServer {
       args: [],
       envKeys: [],
       description: 'Sets a triage label on one mail of this run.',
-      // Writes only Manor's own label, never the mailbox. False keeps Cursor in Ask mode
-      // instead of the Agent mode that brings its shell along.
+      // Writes only Manor's own label, never the mailbox.
       writes: false,
       effectPolicy: 'trusted',
       tools: [MAIL_TRIAGE_TOOL],

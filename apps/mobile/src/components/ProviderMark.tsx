@@ -7,10 +7,8 @@ import { colors } from '@/theme'
 /**
  * The provider behind a persona, as a small mark beside her model. The same paths
  * the Mac's `ProviderMark` draws: Claude in its own coral, Antigravity as a picture because its colours blur
- * into each other, Codex, Grok and Cursor
- * in the text colour. Brand marks rather than glyphs from the icon set, which has
- * none of these, and the one place in the native app a brand colour is written
- * down. The mock driver gets no mark.
+ * into each other, and Codex and Grok Build's cube in the text colour. Brand marks rather than glyphs from the icon set, which has none of these, and the one place in the native app a brand
+ * colour is written down. The mock driver gets no mark.
  */
 export function ProviderMark({ driver, size = 14 }: { driver: DriverName; size?: number }) {
   if (driver === 'claude') {
@@ -29,14 +27,6 @@ export function ProviderMark({ driver, size = 14 }: { driver: DriverName; size?:
   }
   if (driver === 'grok') {
     return (
-      <Svg fill={colors.text} height={size} style={styles.grok} viewBox="0 0 1024 1024" width={size}>
-        <Path d="M395.479 633.828L735.91 381.105C752.599 368.715 776.454 373.548 784.406 392.792C826.26 494.285 807.561 616.253 724.288 699.996C641.016 783.739 525.151 802.104 419.247 760.277L303.556 814.143C469.49 928.202 670.987 899.995 796.901 773.282C896.776 672.843 927.708 535.937 898.785 412.476L899.047 412.739C857.105 231.37 909.358 158.874 1016.4 10.6326C1018.93 7.11771 1021.47 3.60279 1024 0L883.144 141.651V141.212L395.392 633.916" />
-        <Path d="M325.226 695.251C206.128 580.84 226.662 403.776 328.285 301.668C403.431 226.097 526.549 195.254 634.026 240.596L749.454 186.994C728.657 171.88 702.007 155.623 671.424 144.2C533.19 86.9942 367.693 115.465 255.323 228.382C147.234 337.081 113.244 504.215 171.613 646.833C215.216 753.423 143.739 828.818 71.7385 904.916C46.2237 931.893 20.6216 958.87 0 987.429L325.139 695.339" />
-      </Svg>
-    )
-  }
-  if (driver === 'cursor') {
-    return (
       <Svg fill={colors.text} height={size} viewBox="0 0 466.73 532.09" width={size}>
         <Path d="M457.4 125.9 244.4 3c-6.8-4-15.3-4-22.1 0L9.3 125.9C3.5 129.2 0 135.4 0 142v248c0 6.7 3.5 12.8 9.3 16.1l213 123c6.8 4 15.3 4 22.1 0l213-123c5.8-3.3 9.3-9.5 9.3-16.1V142c0-6.7-3.5-12.8-9.3-16.1ZM444.1 152 238.5 508.2c-1.4 2.4-5.1 1.4-5.1-1.4V273.6c0-4.7-2.5-9-6.5-11.3L24.9 145.7c-2.4-1.4-1.4-5.1 1.4-5.1h411.3c5.8 0 9.5 6.3 6.5 11.4Z" />
       </Svg>
@@ -47,7 +37,3 @@ export function ProviderMark({ driver, size = 14 }: { driver: DriverName; size?:
   }
   return null
 }
-
-const styles = {
-  grok: { transform: [{ translateX: 1 }] },
-} as const

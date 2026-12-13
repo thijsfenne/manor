@@ -1,6 +1,6 @@
 # Manor
 
-Manor is a desktop workspace where several AI agents, each with its own name, character and tools, share your chats and projects. It runs on the subscriptions you already have. Manor starts the provider's own command line tool (Claude Code, Codex, Grok or Cursor) and shows what it does, so there is no API key to buy and no meter running.
+Manor is a desktop workspace where several AI agents, each with its own name, character and tools, share your chats and projects. It runs on the subscriptions you already have. Manor starts the provider's own command line tool (Claude Code, Codex or Grok Build) and shows what it does, so there is no API key to buy and no meter running.
 
 It is a Mac app for Apple Silicon. Everything stays on your Mac: the chats, the settings and the memory.
 
@@ -30,10 +30,10 @@ It is a Mac app for Apple Silicon. Everything stays on your Mac: the chats, the 
 ## Requirements
 
 - macOS on Apple Silicon.
-- A subscription to at least one provider, and that provider's command line tool. Manor can install Claude Code for you and installs Codex itself. Grok and Cursor you install yourself.
+- A subscription to at least one provider, and that provider's command line tool. Manor can install Claude Code for you and installs Codex itself. Grok Build you install yourself.
 - To build from source you need Node 22 or newer and pnpm 10.
 
-Manor has no GitHub sign in of its own. An agent that works in a linked folder uses the git and `gh` sign in of your Mac user, the same one your Terminal uses. Manor stores and passes no token of its own. If you have never signed in, run `gh auth login` once first. A Grok agent is the exception: it runs with a home folder of its own and sees your ssh keys, but not your git settings or your `gh` sign in.
+Manor has no GitHub sign in of its own. An agent that works in a linked folder uses the git and `gh` sign in of your Mac user, the same one your Terminal uses. Manor stores and passes no token of its own. If you have never signed in, run `gh auth login` once first. A Grok Build agent is the exception: it runs with a home folder of its own and sees your ssh keys, but not your git settings or your `gh` sign in.
 
 ## Install
 
@@ -102,7 +102,7 @@ pnpm typecheck
 
 ## Subscriptions and provider terms
 
-Manor does not call a model API and does not send a sign in token anywhere. It starts the provider's own, unchanged command line tool on your Mac, with the sign in you did in that tool's own sign in flow. For Codex and Grok it links the tool's sign in file into a settings folder of its own under `~/.manor`. That file never leaves your Mac.
+Manor does not call a model API and does not send a sign in token anywhere. It starts the provider's own, unchanged command line tool on your Mac, with the sign in you did in that tool's own sign in flow. For Codex and Grok Build it links the tool's sign in file into a settings folder of its own under `~/.manor`. That file never leaves your Mac.
 
 What this means for you.
 
@@ -111,7 +111,7 @@ What this means for you.
 - For Claude, Manor gives the command line tool its own name in place of the name the tool uses for scripted runs. In our own measurements the same work then took less of the 5 hour limit. To keep the tool's default, put `MANOR_CLAUDE_ENTRYPOINT=` with no value in `~/.manor/.env`.
 - Manor is made for local, personal use. Do not host it for other people on your subscription.
 
-Manor is not affiliated with or endorsed by Anthropic, OpenAI, xAI or Cursor.
+Manor is not affiliated with or endorsed by Anthropic, OpenAI or xAI.
 
 ## Contributing
 

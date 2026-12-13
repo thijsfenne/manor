@@ -1603,10 +1603,10 @@ const providerUsage = {
       usageWindow('5-hour limit', 300, 8, 4 * 3_600_000 + 20 * 60_000),
       usageWindow('Weekly', 10_080, 71, 2 * 86_400_000 + 6 * 3_600_000),
     ] },
-    { provider: 'cursor', status: 'ok', plan: 'pro', fetchedAt: now, windows: [
+    { provider: 'grok', status: 'ok', plan: 'pro', fetchedAt: now, windows: [
       usageWindow('Weekly', 10_080, 9, 4 * 86_400_000 + 2 * 3_600_000),
     ] },
-    { provider: 'grok', status: 'unavailable', fetchedAt: now, windows: [] },
+    { provider: 'antigravity', status: 'unavailable', fetchedAt: now, windows: [] },
   ],
 }
 

@@ -4,7 +4,6 @@ import {
   buildEdit,
   editsFromApplyPatch,
   editsFromCodexFileChanges,
-  editsFromCursorToolCall,
   editsFromShellWrite,
   editsFromToolInput,
   isEditTool,
@@ -274,6 +273,20 @@ describe('editsFromCodexFileChanges', () => {
     ])
   })
 
+  it('reads both sides and the place of a landed hunk, and keeps an opaque diff as an update', () => {
+    const update = { type: 'update', move_path: null }
+    const hunk = ['--- a/notes.md', '+++ b/notes.md', '@@ -1,3 +1,3 @@', ' one', '-two', '+changed', ' three'].join('\n')
+    expect(editsFromCodexFileChanges([
+      { path: 'notes.md', kind: update, diff: hunk },
+      { path: 'new.md', kind: { type: 'add' }, diff: '--- /dev/null\n+++ b/new.md\n@@ -0,0 +1 @@\n+fresh' },
+      { path: 'opaque.md', kind: update, diff: 'changed the file without a unified diff' },
+    ])).toEqual([
+      { path: 'notes.md', kind: 'update', before: 'one\ntwo\nthree\n', after: 'one\nchanged\nthree\n', offset: { before: 0, after: 0 } },
+      { path: 'new.md', kind: 'add', after: 'fresh\n', created: true, offset: { before: 0, after: 0 } },
+      { path: 'opaque.md', kind: 'update' },
+    ])
+  })
+
   it('drops malformed changes and keeps the transcript caps', () => {
     const changes = Array.from({ length: 60 }, (_, index) => ({
       path: `f${index}.md`, kind: { type: 'update', move_path: null }, diff: '',
@@ -281,122 +294,6 @@ describe('editsFromCodexFileChanges', () => {
     changes.push({ path: 'not-a-change.md', kind: { type: 'move', move_path: null }, diff: '' })
     expect(editsFromCodexFileChanges(changes)).toHaveLength(MAX_EDITS_PER_CALL)
     expect(editsFromCodexFileChanges('not an array')).toBeUndefined()
-  })
-})
-
-describe('editsFromCursorToolCall', () => {
-  it('reads the landed hunk from Cursor\'s successful native edit result', () => {
-    expect(editsFromCursorToolCall({
-      editToolCall: {
-        args: { path: '/tmp/notes.md', streamContent: 'one\nchanged\nthree\n' },
-        result: {
-          success: {
-            path: '/tmp/notes.md',
-            linesAdded: 1,
-            linesRemoved: 1,
-            diffString: [
-              '--- a/notes.md',
-              '+++ b/notes.md',
-              '@@ -1,3 +1,3 @@',
-              ' one',
-              '-two',
-              '+changed',
-              ' three',
-            ].join('\n'),
-          },
-        },
-      },
-    })).toEqual([{
-      path: '/tmp/notes.md',
-      before: 'one\ntwo\nthree\n',
-      after: 'one\nchanged\nthree\n',
-      offset: { before: 0, after: 0 },
-    }])
-  })
-
-  it('marks a /dev/null diff as a creation and ignores a successful no-op', () => {
-    expect(editsFromCursorToolCall({
-      editToolCall: {
-        args: { path: '/tmp/new.md', streamContent: 'fresh\n' },
-        result: {
-          success: {
-            path: '/tmp/new.md',
-            linesAdded: 1,
-            linesRemoved: 0,
-            diffString: '--- /dev/null\n+++ b/new.md\n@@ -0,0 +1 @@\n+fresh',
-          },
-        },
-      },
-    })).toEqual([{ path: '/tmp/new.md', after: 'fresh\n', created: true, offset: { before: 0, after: 0 } }])
-
-    expect(editsFromCursorToolCall({
-      editToolCall: {
-        args: { path: '/tmp/same.md' },
-        result: { success: { path: '/tmp/same.md', linesAdded: 0, linesRemoved: 0, diffString: '' } },
-      },
-    })).toBeUndefined()
-  })
-
-  it('uses Cursor write contents and the pre-write existence check for a creation', () => {
-    const call = {
-      writeToolCall: {
-        args: { path: 'summary.txt', fileText: '# Summary\n\nFresh.\n' },
-        result: {
-          success: { path: '/tmp/summary.txt', linesCreated: 3, fileSize: 19 },
-        },
-      },
-    }
-
-    expect(editsFromCursorToolCall(call, false)).toEqual([{
-      path: '/tmp/summary.txt',
-      after: '# Summary\n\nFresh.\n',
-      created: true,
-      offset: { before: 0, after: 0 },
-    }])
-    expect(editsFromCursorToolCall(call, true)).toEqual([{
-      path: '/tmp/summary.txt',
-      after: '# Summary\n\nFresh.\n',
-      offset: { before: 0, after: 0 },
-    }])
-  })
-
-  it('uses Cursor delete contents and falls back to file metadata', () => {
-    expect(editsFromCursorToolCall({
-      deleteToolCall: {
-        args: { path: 'old.txt' },
-        result: { success: { path: '/tmp/old.txt', prevContent: 'old\n' } },
-      },
-    })).toEqual([{ path: '/tmp/old.txt', before: 'old\n' }])
-
-    expect(editsFromCursorToolCall({
-      deleteToolCall: {
-        args: { path: 'opaque.txt' },
-        result: { success: { path: '/tmp/opaque.txt' } },
-      },
-    })).toEqual([{ path: '/tmp/opaque.txt', kind: 'delete' }])
-  })
-
-  it('keeps an unparseable landed diff as an update instead of implying deletion', () => {
-    expect(editsFromCursorToolCall({
-      editToolCall: {
-        args: { path: '/tmp/opaque.md' },
-        result: {
-          success: {
-            path: '/tmp/opaque.md',
-            linesAdded: 1,
-            linesRemoved: 1,
-            diffString: 'provider changed the file without a unified diff',
-          },
-        },
-      },
-    })).toEqual([{ path: '/tmp/opaque.md', kind: 'update' }])
-
-    expect(editsFromCursorToolCall({
-      writeToolCall: {
-        args: { path: '/tmp/missing-diff.md' },
-        result: { success: { path: '/tmp/missing-diff.md', linesAdded: 2, linesRemoved: 1 } },
-      },
-    })).toEqual([{ path: '/tmp/missing-diff.md', kind: 'update' }])
   })
 })
 

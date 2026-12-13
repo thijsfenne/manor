@@ -4,7 +4,9 @@ import {
   autoRequested,
   contextWindowFor,
   readAntigravityModels,
+  readGrokModels,
   setAntigravityModels,
+  setGrokModels,
   effectiveSpeed,
   supportsFastMode,
   type AgentConfig,
@@ -12,7 +14,7 @@ import {
   type ChatOverride,
   type DriverName,
   type Effort,
-  type AntigravityModel,
+  type ListedModel,
   type SingleRuntime,
 } from '@manor/contracts'
 import { EFFORTS, MODELS, PROVIDERS, chatEffortsFor, defaultModel, modelLabel, type Option } from './runtimes'
@@ -106,12 +108,13 @@ export function setOffModels(next: readonly string[]): void {
 }
 
 /**
- * What the Google account offers, into the shared catalogue. Every picker that reads the
+ * What an account lists itself, into the shared catalogue. Every picker that reads the
  * catalogue also reads the models that are off, so a fresh array there redraws them all.
  */
-export function applyAntigravityModels(models: readonly AntigravityModel[]): void {
-  if (JSON.stringify(models) === JSON.stringify(readAntigravityModels())) return
-  setAntigravityModels(models)
+export function applyListedModels(provider: 'antigravity' | 'grok', models: readonly ListedModel[]): void {
+  const [read, set] = provider === 'grok' ? [readGrokModels, setGrokModels] : [readAntigravityModels, setAntigravityModels]
+  if (JSON.stringify(models) === JSON.stringify(read())) return
+  set(models)
   offModels = [...offModels]
   for (const listener of offModelListeners) listener()
 }
@@ -335,12 +338,12 @@ export function withModel(
   const remembered = switches ? override.lastOn?.[driver]?.effort : undefined
   const effort = remembered === undefined ? override.effort : remembered === agent.effort ? undefined : remembered
   const keepsEffort = effort !== undefined && chatEffortsFor(driver, value).some((option) => option.value === effort)
-  const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(driver, value)
+  const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(driver)
   return {
     ...(driver === agent.driver ? {} : { driver }),
     ...(value === ownModel || value === undefined ? {} : { model: value }),
     ...(keepsEffort ? { effort } : {}),
-    ...speedPin(agent, keepsSpeed, driver, value),
+    ...speedPin(agent, keepsSpeed, driver),
     ...carried(switches ? { ...override, lastOn: leaving(agent, override, driver) } : override),
   }
 }
@@ -353,7 +356,7 @@ export function withEffort(agent: AgentConfig, override: ChatOverride, value: Ef
     ...(pinned === undefined ? {} : { driver: pinned }),
     ...(override.model === undefined ? {} : { model: override.model }),
     ...(value === agent.effort ? {} : { effort: value }),
-    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override), activeModel(agent, override)),
+    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override)),
     ...carried(override),
   }
 }
@@ -375,8 +378,8 @@ function leaving(agent: AgentConfig, override: ChatOverride, next: DriverName): 
 }
 
 /** Standard needs an explicit pin only when the persona defaults to Fast. */
-function speedPin(agent: AgentConfig, fast: boolean, driver: DriverName, model: string | undefined): Pick<ChatOverride, 'speed'> {
-  if (!supportsFastMode(driver, model)) return {}
+function speedPin(agent: AgentConfig, fast: boolean, driver: DriverName): Pick<ChatOverride, 'speed'> {
+  if (!supportsFastMode(driver)) return {}
   if (fast) return { speed: 'fast' }
   return agent.speed === 'fast' ? { speed: 'standard' } : {}
 }
@@ -388,14 +391,12 @@ export function withSpeed(
   value: RuntimeSpeed,
 ): ChatOverride {
   const pinned = pinnedDriver(agent, override)
-  const keepsSpeed =
-    value === 'fast' &&
-    supportsFastMode(effectiveDriver(agent, override), activeModel(agent, override))
+  const keepsSpeed = value === 'fast' && supportsFastMode(effectiveDriver(agent, override))
   return {
     ...(pinned === undefined ? {} : { driver: pinned }),
     ...(override.model === undefined ? {} : { model: override.model }),
     ...(override.effort === undefined ? {} : { effort: override.effort }),
-    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override), activeModel(agent, override)),
+    ...speedPin(agent, keepsSpeed, effectiveDriver(agent, override)),
     ...carried(override),
   }
 }

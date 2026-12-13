@@ -132,12 +132,12 @@ describe('the inbox row menu', () => {
       chat({
         id: 'single',
         mode: 'single',
-        singleDriver: 'cursor',
+        singleDriver: 'grok',
         agentIds: ['__single__'],
       }),
     ])
 
-    expect(html).toContain('data-provider-mark="cursor"')
+    expect(html).toContain('data-provider-mark="grok"')
     expect(html).toContain('width="16" height="16"')
     expect(html).not.toContain('--accent:')
   })

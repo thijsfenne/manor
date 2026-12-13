@@ -294,7 +294,7 @@ function RuntimeSections({
   const model = activeModel(agent, override)
   const effort = activeEffort(agent, override)
   const speed = activeSpeed(agent, override)
-  const fastCapable = supportsFastMode(driver, model)
+  const fastCapable = supportsFastMode(driver)
   const [looking, setLooking] = useState<DriverName>()
   const providers = providerRowsFor(agent, override, off)
   const viewed = providers.find((option) => option.value === looking)?.value ?? driver

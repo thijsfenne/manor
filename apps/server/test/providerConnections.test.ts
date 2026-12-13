@@ -2,9 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Driver, ProviderAccount, ServerMessage } from '@manor/contracts'
-import { describe, expect, it } from 'vitest'
-import { resolveCursorCommand } from '../src/drivers/cursorDriver.js'
-import { parseClaudeAccount, parseCodexAccount, parseCursorAccount } from '../src/drivers/providerAccount.js'
+import { describe, expect, it, vi } from 'vitest'
+import { parseClaudeAccount, parseCodexAccount } from '../src/drivers/providerAccount.js'
 import { connectionState, ProviderConnectionService, type SignInProcess } from '../src/providerConnections.js'
 
 const turn = () => { throw new Error('no turns here') }
@@ -153,6 +152,71 @@ describe('an account with a problem of its own', () => {
   })
 })
 
+describe('a subscription that ended', () => {
+  const signedIn = { version: '2.1.0', account: { signedIn: true, canSignOut: true } }
+
+  it('keeps the login and its sign-out, says why, and comes back by itself', async () => {
+    const house = fixture(signedIn)
+    await house.service.check()
+    house.service.noteSubscription('claude', 'ended')
+    await house.settle()
+    expect(house.row()).toMatchObject({ state: 'restricted', planEnded: true, signedIn: true, canSignOut: true, message: expect.stringContaining('no active subscription') })
+    expect(house.sent.at(-1)).toEqual(house.service.message())
+    expect(house.service.usable()).toEqual([])
+
+    // A later check that says nothing about the plan leaves it as it was.
+    await house.service.check()
+    expect(house.row()?.planEnded).toBe(true)
+
+    house.service.noteSubscription('claude', 'active')
+    await house.settle()
+    expect(house.row()?.state).toBe('ready')
+    expect(house.row()).not.toHaveProperty('planEnded')
+    expect(house.row()?.message).toBeUndefined()
+  })
+
+  it('is forgotten when the account signs out', async () => {
+    const house = fixture(signedIn)
+    house.service.noteSubscription('claude', 'ended')
+    await house.settle()
+    house.cli.account = { signedIn: false, canSignOut: true }
+    await house.service.check()
+    expect(house.row()).toMatchObject({ state: 'sign_in' })
+    house.cli.account = signedIn.account
+    await house.service.check()
+    expect(house.row()?.state).toBe('ready')
+  })
+})
+
+describe('the regular check', () => {
+  it('sees a sign-out done in a terminal while a client stays connected, and rests when nobody is', async () => {
+    vi.useFakeTimers()
+    try {
+      const house = fixture({ version: '2.1.0', account: { signedIn: true } })
+      house.service.start()
+      house.service.setClientCount(1)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(house.row()?.state).toBe('ready')
+      house.cli.account = { signedIn: false }
+      await vi.advanceTimersByTimeAsync(15 * 60_000)
+      expect(house.row()?.state).toBe('sign_in')
+
+      house.service.setClientCount(0)
+      const sent = house.sent.length
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(house.sent).toHaveLength(sent)
+      house.service.setClientCount(1)
+      await vi.advanceTimersByTimeAsync(0)
+      house.service.stop()
+      const stopped = house.sent.length
+      await vi.advanceTimersByTimeAsync(60 * 60_000)
+      expect(house.sent).toHaveLength(stopped)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('a provider that signs in and out through its own program', () => {
   function own(start: ProviderAccount, signedOut: { ok: true } | { ok: false; reason: string } = { ok: true }) {
     const cli = { account: start }
@@ -280,32 +344,5 @@ describe('what each CLI says about its login', () => {
     expect(parseCodexAccount({ code: 0, text: 'Logged in using ChatGPT\n' })).toEqual({ signedIn: true, plan: 'ChatGPT' })
     expect(parseCodexAccount({ code: 1, text: 'Not logged in\n' })).toEqual({ signedIn: false })
     expect(parseCodexAccount({ code: 2, text: 'error: unexpected argument' })).toEqual({ signedIn: null })
-  })
-
-  it('reads Cursor through its colour codes', () => {
-    expect(parseCursorAccount({ code: 0, text: '\u001b[32m✓ Logged in as a@example.invalid\u001b[0m\n' })).toEqual({ signedIn: true, account: 'a@example.invalid' })
-    expect(parseCursorAccount({ code: 1, text: 'Not logged in' })).toEqual({ signedIn: false })
-    expect(parseCursorAccount(null)).toEqual({ signedIn: null })
-  })
-})
-
-describe('finding the Cursor CLI', () => {
-  it('prefers cursor-agent over an `agent` that another tool put first on PATH', () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), 'manor-cursor-path-'))
-    const put = (dir: string, name: string) => {
-      const file = path.join(root, dir, name)
-      mkdirSync(path.dirname(file), { recursive: true })
-      writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 })
-      return file
-    }
-    put('other', 'agent')
-    const cursorAgent = put('cursor', 'cursor-agent')
-    const cursorAlias = put('cursor', 'agent')
-    const env = (dirs: string[]) => ({ HOME: path.join(root, 'home'), PATH: dirs.map((dir) => path.join(root, dir)).join(path.delimiter) })
-
-    expect(resolveCursorCommand(env(['other', 'cursor']))).toBe(cursorAgent)
-    rmSync(cursorAgent)
-    expect(resolveCursorCommand(env(['cursor']))).toBe(cursorAlias)
-    rmSync(root, { recursive: true, force: true })
   })
 })

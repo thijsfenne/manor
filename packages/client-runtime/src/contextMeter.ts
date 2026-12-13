@@ -64,7 +64,7 @@ export interface PromptCacheReading {
  * The prompt cache behind the session's last turn, taken only from what the provider
  * reported: the turn's own cache writes say which lifetime it bought (Claude names 5m
  * and 1h writes apart). A turn that reported no writes, or no split at all (Codex reads
- * only, Cursor and Grok report none), gives no reading: Manor shows nothing rather than
+ * only, Grok reports none), gives no reading: Manor shows nothing rather than
  * a lifetime it would have to assume. So do a compaction after the turn (the old cache
  * no longer matches the prompt), a stopped or failed turn (it touched the cache at a
  * time nothing records) and a pinned `runtime` other than the one that answered (the

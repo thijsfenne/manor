@@ -2,7 +2,6 @@ import type { AgentConfig, TurnInput } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { buildArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexAppServerArgs, buildCodexTurnRequest } from '../src/drivers/codexDriver.js'
-import { buildCursorArgs, buildCursorMcpConfig } from '../src/drivers/cursorDriver.js'
 import { buildGrokArgs, buildGrokMcpConfig } from '../src/drivers/grokDriver.js'
 import { skillMcpAttachment } from '../src/mcp/skillAttachment.js'
 
@@ -67,13 +66,5 @@ describe('tool-less personas can use only the scoped skill reader', () => {
     expect(valueAfter(args, '--disallowed-tools')?.split(',')).toContain('read_file')
     expect(valueAfter(args, '--tools')?.split(',')).toEqual(expect.arrayContaining(['search_tool', 'use_tool']))
     expect(buildGrokMcpConfig([attachment])).toContain('[mcp_servers."skills"]')
-  })
-
-  it('keeps Cursor sandboxed while approving the scoped MCP', () => {
-    const args = buildCursorArgs(turn('cursor'), '/tmp/manor/chat')
-    expect(valueAfter(args, '--mode')).toBe('ask')
-    expect(valueAfter(args, '--sandbox')).toBe('enabled')
-    expect(args).toContain('--approve-mcps')
-    expect(buildCursorMcpConfig([attachment])).toContain('"skills"')
   })
 })

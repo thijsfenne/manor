@@ -733,25 +733,22 @@ export class Subagents {
 /**
  * Providers known to hold a long MCP call open, which a waiting delegate_task needs:
  * Claude, and Codex with the tool timeout its MCP config sets. These also delegate as
- * children. Cursor runs as a subagent but starts none until a live Cursor MCP call has
- * been measured.
+ * children.
  */
 export const waitsOnToolCalls = (driver: DriverName): boolean =>
   driver === 'claude' || driver === 'codex' || driver === 'mock'
 
 /**
- * Personas that may start delegate_task children. Grok joins as a parent: its own
- * background work stops with its turn, its MCP calls wait up to 6000 s by default
- * (well past the 240 s delegate wait), and a finished child wakes it like any parent.
- * Antigravity joins as a parent too, on waits short enough for its MCP calls.
+ * Every provider starts delegate_task children as a parent. Grok's own background work
+ * stops with its turn, its MCP calls wait up to 6000 s by default (well past the 240 s
+ * delegate wait), and a finished child wakes it like any parent. Antigravity waits short
+ * enough for its MCP calls.
  */
-export const startsDelegates = (driver: DriverName): boolean => waitsOnToolCalls(driver) || driver === 'grok' || driver === 'antigravity'
-
 const subagentWaitMs = (parent: DriverName): number => parent === 'antigravity' ? ANTIGRAVITY_SUBAGENT_WAIT_MS : SUBAGENT_WAIT_MS
 
 /**
  * A child keeps the parent's built-ins only where its provider can hold it to them.
- * Claude and Grok gate per tool; Codex and Cursor only know "acts or not", so there
+ * Claude and Grok gate per tool; Codex and Antigravity only know "acts or not", so there
  * a shell is the one built-in that maps without granting more. Native helper tools go,
  * so a child's own delegation only ever runs through Manor's cap.
  */

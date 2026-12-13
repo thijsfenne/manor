@@ -10,7 +10,7 @@ A persona can start helpers on other models. Each one shows as a full-width card
 - `sub-view` is the helper on the stage in place of its parent: two badges (a clock with its start time, the provider mark with model and effort), its task as a handoff card, its own conversation, and a bar with `Open parent` where the composer stood. Nothing of the parent (its Tasks card included) shows through. A helper's question waits in the parent.
 - `sub-agents` is the Agents section at the foot of the Session panel (its `Session` or `Agents` door in `Panels`, dotted while a helper runs; no separate top-bar button): one folded summary line (`button "Agents 1 running 1 done"`, `1 failed` in the danger colour) that unfolds to the rows, running first with Stop. A No project Session holds only this section and has no door without helpers.
 - `sub-nested` is a child that starts its own child.
-- `sub-native` is a helper the provider starts itself (Codex `spawn_agent`, Claude Task, Cursor task, Grok `spawn_subagent`), with the parent's provider and no model.
+- `sub-native` is a helper the provider starts itself (Codex `spawn_agent`, Claude Task, Grok `spawn_subagent`), with the parent's provider and no model.
 
 ## How to get to it (user POV)
 

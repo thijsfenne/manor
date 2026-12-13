@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AutoRules, AutoRulesDraft, ContextFile, ProviderUsage } from '@manor/contracts'
-import { AccountPopover } from '../src/components/AccountPopover'
+import type { AutoRules, AutoRulesDraft, ContextFile, ProviderConnection, ProviderUsage } from '@manor/contracts'
+import { AccountPopover, usageLeft } from '../src/components/AccountPopover'
 import { AutoRulesPage } from '../src/components/settings/AutoRulesPage'
 import { reconcileDrafts } from '../src/components/settings/ContextFilesPage'
 import { ModePicker, ThemeGrid } from '../src/components/settings/ThemePicker'
@@ -205,6 +205,7 @@ describe('account popover', () => {
           name="Sam Example"
           photo="./images/sam.webp"
           providerUsage={usage}
+          connections={[]}
           theme="dark"
           size={40}
           onTheme={onTheme}
@@ -225,6 +226,19 @@ describe('account popover', () => {
     expect(onTheme).toHaveBeenCalledWith('light')
     act(() => named('Settings').props.onClick())
     expect(onOpenSettings).toHaveBeenCalledOnce()
+  })
+})
+
+describe('usage left in the account popover', () => {
+  it('leaves out a signed-out provider whose last reading is still around', () => {
+    const reading = (provider: ProviderUsage['provider']): ProviderUsage => ({ provider, status: 'ok', fetchedAt: 0, windows: [{ label: 'Weekly', usedPercent: 18 }] })
+    const row = (provider: ProviderUsage['provider'], state: ProviderConnection['state']): ProviderConnection =>
+      ({ provider, installed: true, version: '1', signedIn: state === 'ready', state, canSignIn: true, canInstall: false })
+    const names = (state: ProviderConnection['state']) =>
+      usageLeft([reading('claude'), reading('grok')], [row('claude', 'ready'), row('grok', state)]).map((entry) => entry.provider)
+    expect(names('sign_in')).toEqual(['claude'])
+    expect(names('restricted')).toEqual(['claude'])
+    expect(names('ready')).toEqual(['claude', 'grok'])
   })
 })
 

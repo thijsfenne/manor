@@ -5,7 +5,7 @@ import { draftToCreate, newAgentDraft } from '../agents/newAgent'
 type Provider = ProviderConnection['provider']
 
 /** Which provider the first agent runs on when several are ready. */
-const PREFERENCE: readonly Provider[] = ['claude', 'codex', 'grok', 'cursor', 'antigravity']
+const PREFERENCE: readonly Provider[] = ['claude', 'codex', 'grok', 'antigravity']
 
 /** What routing reads for a first agent whose job the user left blank. */
 const CATCH_ALL = 'Takes anything not addressed to someone specific.'

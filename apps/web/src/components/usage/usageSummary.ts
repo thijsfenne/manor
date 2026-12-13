@@ -7,7 +7,7 @@ import { enumerateDays } from './usageFormat'
  */
 
 /** Reading order for every chart, summary and table. */
-export const PROVIDER_ORDER: readonly UsageReportProvider[] = ['codex', 'claude', 'grok', 'cursor', 'antigravity', 'unknown']
+export const PROVIDER_ORDER: readonly UsageReportProvider[] = ['codex', 'claude', 'grok', 'antigravity', 'unknown']
 
 export interface Totals {
   costUsd: number

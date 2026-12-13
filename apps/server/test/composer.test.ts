@@ -113,7 +113,7 @@ describe('Single subagent guidance', () => {
   })
 
   it.each([SUBAGENT_RULE, SINGLE_SUBAGENT_RULE])('keeps reviewer selection and the last-resort fallback in shared guidance', (rule) => {
-    expect(rule).toContain('use these reviewers in this order: gpt-6.2-sol at high, then grok-4.7 at high, then cursor-grok-4.7 at high. Skip one that is unavailable and take the next. Try reviewers from your own provider last')
+    expect(rule).toContain('use these reviewers in this order: gpt-6.2-sol at high, then grok-4.7 at high. Skip one that is unavailable and take the next. Try reviewers from your own provider last')
     expect(rule).toContain('A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit')
     expect(rule).toContain('Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews')
     expect(rule).toContain('when only your own provider is available, its strongest model reviews (Opus for a Claude lead)')
@@ -127,9 +127,9 @@ describe('Single subagent guidance', () => {
 
   it('builds the reviewers, their order and efforts from the subagent settings and keeps the fallback fixed', () => {
     const rule = subagentReviewRule([
-      { model: 'claude-opus-5-5', effort: 'max' }, { model: 'gpt-6.1-terra', effort: 'xhigh' }, { model: 'cursor-muse-wonder-1.0', effort: 'medium' },
+      { model: 'claude-opus-5-5', effort: 'max' }, { model: 'gpt-6.1-terra', effort: 'xhigh' }, { model: 'grok-4.6', effort: 'medium' },
     ])
-    expect(rule).toContain('use these reviewers in this order: claude-opus-5-5 at max, then gpt-6.1-terra at xhigh, then cursor-muse-wonder-1.0 at medium.')
+    expect(rule).toContain('use these reviewers in this order: claude-opus-5-5 at max, then gpt-6.1-terra at xhigh, then grok-4.6 at medium.')
     expect(rule).toContain('Only when none of these reviewers is available, fall back')
     expect(rule).not.toContain('never use a Claude model')
     const one = subagentReviewRule([{ model: 'grok-4.7', effort: 'xhigh' }])
@@ -181,7 +181,7 @@ describe('Single subagent guidance', () => {
     expect(SUBAGENT_RULE).not.toContain('Round cap')
   })
 
-  it.each(['claude', 'codex', 'grok', 'cursor', 'antigravity'] as const)('gives a %s lead the same review block', (driver) => {
+  it.each(['claude', 'codex', 'grok', 'antigravity'] as const)('gives a %s lead the same review block', (driver) => {
     const agent = { ...agents[0]!, driver }
     const character = withSubagentRule(agent, DEFAULT_ROUTING, true).character
     expect(character).toBe(`${agent.character}\n\n${SINGLE_SUBAGENT_RULE}`)

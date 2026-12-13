@@ -1,4 +1,4 @@
-import { defaultModel, supportsFastMode, type AgentConfig, type AgentDraft } from '@manor/contracts'
+import { supportsFastMode, type AgentConfig, type AgentDraft } from '@manor/contracts'
 
 const AGENT_COLOR = /^#[0-9a-fA-F]{6}$/
 const AVATAR_PREFIXES = ['data:image/png;base64,', 'data:image/jpeg;base64,', 'data:image/webp;base64,']
@@ -42,7 +42,7 @@ export function checkAgentDraft(draft: AgentDraft, roster: readonly AgentConfig[
   if (placement === 'session' && draft.isCos) {
     return { ok: false, message: 'A Session agent cannot be the default agent.' }
   }
-  if (draft.speed === 'fast' && !supportsFastMode(draft.driver, draft.model ?? defaultModel(draft.driver))) {
+  if (draft.speed === 'fast' && !supportsFastMode(draft.driver)) {
     return { ok: false, message: 'Fast mode is not available for this provider and model.' }
   }
   return { ok: true, draft: { ...draft, placement, name, character, role, avatar } }

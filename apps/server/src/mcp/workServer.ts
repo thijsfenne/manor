@@ -25,7 +25,7 @@ const tool = {
         type: 'array', items: { type: 'string' }, maxItems: 8,
         description: 'Optional stable persona ids or exact visible names on the lead\'s current mention allowlist (yours, unless you stay in chat and firstExecutor leads).',
       },
-      provider: { type: 'string', enum: ['claude', 'codex', 'grok', 'cursor', 'antigravity'], description: 'Project thread only: the provider of the Single runtime this card opens on. Give provider, model, effort and runtimeReason together, or none for the workspace default.' },
+      provider: { type: 'string', enum: ['claude', 'codex', 'grok', 'antigravity'], description: 'Project thread only: the provider of the Single runtime this card opens on. Give provider, model, effort and runtimeReason together, or none for the workspace default.' },
       model: { type: 'string', description: 'Project thread only: model id from that provider\'s catalog, e.g. claude-sonnet-5-5, claude-opus-5-5, gpt-6.1-sol, gpt-6-luna. An unknown id is refused with the valid list.' },
       effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Project thread only: reasoning effort for that model.' },
       runtimeReason: { type: 'string', minLength: 1, maxLength: 120, description: 'Project thread only: one short clause shown on the card after the runtime, e.g. "small UI change" or "Claude 5h window at 18%".' },

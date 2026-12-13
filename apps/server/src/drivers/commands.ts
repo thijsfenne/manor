@@ -457,8 +457,8 @@ function describeSearch(body: string): { detail: string; subject?: string; targe
  */
 export function describeCommand(command: string, exists?: (path: string) => boolean, description?: string): CommandActivity {
   const activity = classifyCommand(command, exists)
-  // A plain command keeps the caller's own one-line description (Claude's Bash, Cursor's
-  // shell) as its label; the command itself stays on the step for the row's detail. A
+  // A plain command keeps the caller's own one-line description (Claude's Bash)
+  // as its label; the command itself stays on the step for the row's detail. A
   // command that resolved into a read, search or edit keeps that deterministic label.
   // Kept as written: whitespace is collapsed for display only after redaction.
   return activity.tool === 'Shell' && description !== undefined && description.trim().length > 0

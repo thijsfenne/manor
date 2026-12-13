@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { ToolUseEventSchema, ToolResultEventSchema, type RuntimeEvent, type ThreadEvent } from '@manor/contracts'
 import { StreamParser } from '../src/drivers/claudeDriver.js'
 import { CodexStreamParser } from '../src/drivers/codexDriver.js'
-import { CursorStreamParser } from '../src/drivers/cursorDriver.js'
 import { SUBAGENT_TEXT_MAX } from '@manor/contracts'
 import { describeTool, describeMcpTool, errorLine, errorText, redactToolActivity, subagentOutput } from '../src/drivers/toolActivity.js'
 import { describeCommand } from '../src/drivers/commands.js'
@@ -32,12 +31,6 @@ const mcpFrames = (server: string, tool: string, args: object) => [
     provider: 'Codex',
     parser: new CodexStreamParser(),
     frame: { method: 'item/started', params: { item: { type: 'mcpToolCall', id: 'call', server, tool, arguments: args } } },
-  },
-  {
-    provider: 'Cursor',
-    parser: new CursorStreamParser('test'),
-    // McpArgs in the installed Cursor CLI uses protobuf JSON scalar values.
-    frame: { type: 'tool_call', subtype: 'started', call_id: 'call', tool_call: { mcpToolCall: { args: { serverIdentifier: server, toolName: tool, args } } } },
   },
 ]
 
@@ -120,12 +113,6 @@ describe('provider tool subjects', () => {
     expect(label(describeTool('spawn_subagent', { prompt: 'Check the lease path' }))).toBe('Check the lease path')
     expect(label(describeTool('Agent', { task: 'Review the fold rules' }))).toBe('Review the fold rules')
     expect(label(describeTool('Task', {}))).toBe('Used Task')
-    expect(new CursorStreamParser('test').handle(JSON.stringify({
-      type: 'tool_call', subtype: 'started', call_id: 'call',
-      tool_call: { taskToolCall: { args: { description: 'Find reportBackNudge', prompt: 'Search turnRunner' } } },
-    })).find((event) => event.type === 'tool_use')).toMatchObject({
-      tool: 'Task', subject: 'Find reportBackNudge',
-    })
   })
 
   it('keeps a subagent brief and only the model its launch named', () => {
@@ -286,14 +273,6 @@ describe('failed tool error excerpt', () => {
     expect(describeTool('use_tool', { tool_name: 'mail__mail_read' }).inputKey).toBeUndefined()
   })
 
-  it('keeps the reason a Cursor background command failed with', () => {
-    const cursor = new CursorStreamParser('test')
-    const shell = { args: { command: 'pnpm dev' }, result: { success: { isBackground: true, shellId: 7 } } }
-    cursor.handle(JSON.stringify({ type: 'tool_call', subtype: 'completed', call_id: 'bg', tool_call: { shellToolCall: shell } }))
-    expect(cursor.handle(JSON.stringify({ type: 'system', subtype: 'task_notification', task_id: '7', status: 'error', detail: 'exit_code=1' })))
-      .toMatchObject([{ type: 'tool_result', toolCallId: 'bg', outcome: 'error', error: 'exit_code=1' }])
-  })
-
   it('keeps the reason a Claude background command failed with', () => {
     const parser = new StreamParser(true, true)
     const line = (value: object) => JSON.stringify(value)
@@ -343,14 +322,6 @@ describe('failed tool error excerpt', () => {
     const subject = redactToolActivity({ tool: 'Shell', subject: `${'y'.repeat(496)} secret` }, redactSecret).subject!
     expect(subject).not.toContain('sec')
     expect(subject.length).toBeLessThanOrEqual(500)
-  })
-
-  it('reads a Cursor failure nested under the tool kind', () => {
-    const events = new CursorStreamParser('test').handle(JSON.stringify({
-      type: 'tool_call', subtype: 'completed', call_id: 'call',
-      tool_call: { shellToolCall: { args: { command: 'pnpm test' }, result: { error: { message: 'Error: 3 tests failed' } } } },
-    }))
-    expect(events.find((event) => event.type === 'tool_result')).toMatchObject({ outcome: 'error', error: 'Error: 3 tests failed' })
   })
 
   it.each([undefined, null, '', '  \n ', [], [{ type: 'image' }], {}, 42])('returns undefined for %j', (value) => {

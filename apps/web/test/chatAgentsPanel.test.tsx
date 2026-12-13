@@ -99,8 +99,8 @@ describe('the chat agents panel', () => {
   it('shows active Fast mode as an icon in the roster', () => {
     const smith = {
       ...agent('smith', 'Smith', '#f59e0b'),
-      driver: 'cursor' as const,
-      model: 'cursor-gpt-5.6-sol',
+      driver: 'codex' as const,
+      model: 'gpt-5.6-sol',
     }
     const html = renderToStaticMarkup(
       <ChatAgentsPanel

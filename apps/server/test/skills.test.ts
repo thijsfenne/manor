@@ -265,25 +265,27 @@ describe('skill usage telemetry', () => {
   it('serialises simultaneous provider increments without counting duplicate ids twice', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-skill-usage-'))
     const usagePath = path.join(root, 'skill-usage.json')
+    // Counted before Cursor became Grok Build, so it adds into Grok.
+    writeFileSync(usagePath, JSON.stringify({ brainstorm: { count: 3, first_used: '2026-08-23T09:00:00.000Z', by_driver: { grok: 1, cursor: 2 } } }))
 
     await Promise.all([
       recordSkillUsage(usagePath, ['brainstorm', 'brainstorm'], 'claude', '2026-08-24T09:00:00.000Z'),
       recordSkillUsage(usagePath, ['brainstorm'], 'codex', '2026-08-24T10:00:00.000Z'),
       recordSkillUsage(usagePath, ['brainstorm'], 'grok', '2026-08-24T11:00:00.000Z'),
-      recordSkillUsage(usagePath, ['brainstorm'], 'cursor', '2026-08-24T12:00:00.000Z'),
+      recordSkillUsage(usagePath, ['brainstorm'], 'antigravity', '2026-08-24T12:00:00.000Z'),
       recordSkillUsage(usagePath, ['brainstorm'], 'mock', '2026-08-24T13:00:00.000Z'),
     ])
 
     expect(JSON.parse(readFileSync(usagePath, 'utf8'))).toEqual({
       brainstorm: {
-        count: 4,
-        first_used: '2026-08-24T09:00:00.000Z',
+        count: 7,
+        first_used: '2026-08-23T09:00:00.000Z',
         last_used: '2026-08-24T12:00:00.000Z',
-        by_driver: { claude: 1, codex: 1, grok: 1, cursor: 1, antigravity: 0 },
+        by_driver: { claude: 1, codex: 1, grok: 4, antigravity: 1 },
       },
     })
     expect(await readSkillUsage(usagePath)).toEqual(new Map([
-      ['brainstorm', { count: 4, lastUsedAt: '2026-08-24T12:00:00.000Z' }],
+      ['brainstorm', { count: 7, lastUsedAt: '2026-08-24T12:00:00.000Z' }],
     ]))
   })
 

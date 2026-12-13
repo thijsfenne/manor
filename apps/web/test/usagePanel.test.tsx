@@ -23,6 +23,17 @@ const codex: ProviderUsage = {
   windows: [{ label: 'Weekly', usedPercent: 4, minutes: 10080 }],
 }
 
+const row = (provider: ProviderConnection['provider'], state: ProviderConnection['state']): ProviderConnection => ({
+  provider,
+  installed: state !== 'install',
+  version: state === 'install' ? null : '1.0.0',
+  signedIn: state === 'ready' ? true : state === 'sign_in' ? false : null,
+  state,
+  canSignIn: true,
+  canInstall: false,
+})
+const grok: ProviderUsage = { provider: 'grok', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 12 }] }
+
 // The pure reading behind this panel (providerPeak, displayPercent, heatOf,
 // resetLabel, card order) is shared with the mobile app and tested in
 // `packages/client-runtime/src/usage.test.ts`.
@@ -60,6 +71,17 @@ describe('the usage rings', () => {
     expect(html).toContain('stroke-muted')
   })
 
+  it('drops the ring of a provider that signed out or lost its plan, though its last reading is still there, and draws it again after', () => {
+    const rail = (state: ProviderConnection['state']) =>
+      renderToStaticMarkup(<UsagePanel perProvider={[claude, grok]} connections={[row('claude', 'ready'), row('grok', state)]} now={() => 1_000} onOpenDetails={() => {}} />)
+    for (const state of ['sign_in', 'install', 'restricted'] as const) {
+      expect(rail(state)).toContain('aria-label="Usage, Claude 26% left"')
+      expect(rail(state)).not.toContain('data-usage-ring="grok"')
+    }
+    for (const state of ['ready', 'limit', 'attention'] as const) expect(rail(state)).toContain('data-usage-ring="grok"')
+    expect(rail('ready')).toContain('Grok Build 88% left')
+  })
+
   it('holds the place with the gauge mark before the first reading lands', () => {
     for (const html of [closed([]), closed([{ provider: 'codex', status: 'unavailable', fetchedAt: 1_000, windows: [] }])]) {
       expect(html).toContain('aria-label="Usage"')
@@ -75,10 +97,10 @@ describe('the usage dialog', () => {
   it('renders every provider as a card with its plan and its windows', () => {
     const html = renderToStaticMarkup(<UsageDialogContent connections={[]} perProvider={[claude, codex]} now={1_000} onOpenDetails={noop} />)
 
-    expect(html).toContain('claude')
+    expect(html).toContain('>Claude<')
     expect(html).toContain('max')
     expect(html).toContain('Weekly Fable')
-    expect(html).toContain('codex')
+    expect(html).toContain('>Codex<')
     expect(html).toContain('plus')
     // The bar and its number are what is left, so a nearly fresh plan reads as a full bar.
     expect(html).toContain('96% left')
@@ -86,7 +108,7 @@ describe('the usage dialog', () => {
   })
 
   it('says unavailable rather than drawing an empty meter', () => {
-    const down: ProviderUsage = { provider: 'cursor', status: 'unavailable', fetchedAt: 1_000, windows: [] }
+    const down: ProviderUsage = { provider: 'grok', status: 'unavailable', fetchedAt: 1_000, windows: [] }
     const html = renderToStaticMarkup(<UsageDialogContent connections={[]} perProvider={[down]} now={1_000} onOpenDetails={noop} />)
 
     expect(html).toContain('Unavailable')
@@ -105,46 +127,19 @@ describe('the usage dialog', () => {
     expect(html).toContain('Usage details')
   })
 
-  it('puts the multi-window providers on the top row regardless of probe order', () => {
+  it('keeps the house card order regardless of probe order', () => {
     const grok: ProviderUsage = { provider: 'grok', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 12 }] }
-    const cursor: ProviderUsage = { provider: 'cursor', status: 'ok', plan: 'Ultra', fetchedAt: 1_000, windows: [{ label: 'Included', usedPercent: 1 }] }
+    const antigravity: ProviderUsage = { provider: 'antigravity', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 1 }] }
     const html = renderToStaticMarkup(
-      <UsageDialogContent connections={[]} perProvider={[codex, grok, cursor, claude]} now={1_000} onOpenDetails={noop} />,
+      <UsageDialogContent connections={[]} perProvider={[antigravity, codex, grok, claude]} now={1_000} onOpenDetails={noop} />,
     )
 
     const at = (name: string) => html.indexOf(`>${name}<`)
-    expect(at('claude')).toBeGreaterThanOrEqual(0)
-    expect(at('claude')).toBeLessThan(at('cursor'))
-    expect(at('cursor')).toBeLessThan(at('grok'))
-    expect(at('grok')).toBeLessThan(at('codex'))
+    expect(at('Claude')).toBeGreaterThanOrEqual(0)
+    expect(at('Claude')).toBeLessThan(at('Grok Build'))
+    expect(at('Grok Build')).toBeLessThan(at('Codex'))
+    expect(at('Codex')).toBeLessThan(at('Antigravity'))
   })
-
-  it('does not add a subtitle under Cursor Models', () => {
-    const cursor: ProviderUsage = {
-      provider: 'cursor',
-      status: 'ok',
-      plan: 'Ultra',
-      fetchedAt: 1_000,
-      windows: [
-        { label: 'Cursor Models', usedPercent: 1 },
-        { label: 'Other Models', usedPercent: 2 },
-      ],
-    }
-    const html = renderToStaticMarkup(<UsageDialogContent connections={[]} perProvider={[cursor]} now={1_000} onOpenDetails={noop} />)
-
-    expect(html).not.toContain('Composer 2.5')
-  })
-
-  const row = (provider: ProviderConnection['provider'], state: ProviderConnection['state']): ProviderConnection => ({
-    provider,
-    installed: state !== 'install',
-    version: state === 'install' ? null : '1.0.0',
-    signedIn: state === 'ready' ? true : state === 'sign_in' ? false : null,
-    state,
-    canSignIn: true,
-    canInstall: false,
-  })
-  const grok: ProviderUsage = { provider: 'grok', status: 'ok', fetchedAt: 1_000, windows: [{ label: 'Weekly', usedPercent: 12 }] }
 
   it('leaves out a provider that is not signed in or not installed', () => {
     const html = renderToStaticMarkup(
@@ -156,9 +151,9 @@ describe('the usage dialog', () => {
       />,
     )
 
-    expect(html).toContain('>claude<')
-    expect(html).not.toContain('>codex<')
-    expect(html).not.toContain('>grok<')
+    expect(html).toContain('>Claude<')
+    expect(html).not.toContain('>Codex<')
+    expect(html).not.toContain('>Grok Build<')
   })
 
   it('keeps a provider whose sign-in is unknown or not yet checked', () => {
@@ -166,8 +161,8 @@ describe('the usage dialog', () => {
       <UsageDialogContent perProvider={[claude, codex]} connections={[row('claude', 'attention')]} now={1_000} onOpenDetails={noop} />,
     )
 
-    expect(html).toContain('>claude<')
-    expect(html).toContain('>codex<')
+    expect(html).toContain('>Claude<')
+    expect(html).toContain('>Codex<')
   })
 
   it('says so in one line when no provider is connected', () => {

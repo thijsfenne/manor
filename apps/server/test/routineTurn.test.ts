@@ -68,7 +68,6 @@ describe('a routine turn', () => {
     { driver: 'claude', model: 'claude-opus-5', effort: 'medium' },
     { driver: 'codex', model: 'gpt-5.6-sol', effort: 'medium' },
     { driver: 'grok', model: 'grok-4.6', effort: 'medium' },
-    { driver: 'cursor', model: 'cursor-composer-2.5', effort: 'medium' },
   ] as const)('runs a single $driver routine without a persona roster', async (runtime) => {
     const seen: TurnInput[] = []
     const { store, orchestrator } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), { agents: [] })

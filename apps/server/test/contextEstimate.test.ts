@@ -28,10 +28,9 @@ describe('context estimates', () => {
     expect(instructions('claude', 'claude-opus-5-5')).toBeCloseTo(27_500, -3)
     expect(instructions('grok', 'grok-4.7')).toBeCloseTo(20_000, -3)
     expect(instructions('codex', 'gpt-6.1-sol')).toBeCloseTo(17_400, -3)
-    // Cursor reads with whichever model it runs.
-    expect(instructions('cursor', 'cursor-claude-opus-5-5')).toBe(instructions('claude', 'claude-opus-5-5'))
-    expect(instructions('cursor', 'composer-2.5')).toBe(instructions('codex', 'gpt-6.1-sol'))
-    expect(instructions('cursor', 'gemini-3.7-flash-high')).toBeCloseTo(18_500, -3)
+    // Antigravity reads with whichever model the account runs.
+    expect(instructions('antigravity', 'antigravity:claude-opus-5-5')).toBe(instructions('claude', 'claude-opus-5-5'))
+    expect(instructions('antigravity', 'antigravity:gemini-4-neon')).toBeCloseTo(18_500, -3)
     // A Claude turn with no model on record still reads as Claude.
     expect(estimateContext(prompt).instructions).toBe(instructions('claude', 'claude-opus-5-5'))
   })
@@ -68,9 +67,9 @@ describe('reported window figures', () => {
     expect(estimate.autoCompactAt).toEqual({ source: 'measured', tokens: 300_000 })
   })
 
-  // Cursor reports nothing on any turn that used a tool, and mock reports nothing at all.
+  // Grok names neither figure, and mock reports nothing at all.
   it('reports an unknown fill rather than a zero when a driver measures nothing', () => {
-    for (const driver of ['cursor', 'mock'] as const) {
+    for (const driver of ['grok', 'mock'] as const) {
       const estimate = estimateContext({ ...blocks, driver, reported: { model: undefined } })
       expect(estimate.used).toEqual({ source: 'unknown' })
       expect(estimate.autoCompactAt).toEqual({ source: 'unknown' })
@@ -106,7 +105,7 @@ describe('MCP tools in the window', () => {
     estimateContext({ ...blocks, driver, mcpServers }).mcpCatalog
 
   it('counts the listed names, never the registered schemas', () => {
-    for (const driver of ['claude', 'cursor'] as const) {
+    for (const driver of ['claude', 'antigravity'] as const) {
       // Four names of about 30 characters, a few dozen tokens against 750k chars of schemas.
       expect(mcp(driver, servers)).toBeGreaterThan(30)
       expect(mcp(driver, servers)).toBeLessThan(120)
@@ -115,10 +114,10 @@ describe('MCP tools in the window', () => {
 
   it("adds Manor's inline schemas on Claude and the search gateway on Grok", () => {
     expect(mcp('claude', [...servers, manor])).toBe(mcp('claude', servers) + 2 * 590)
-    expect(mcp('grok', servers)).toBe(mcp('cursor', servers) + 2_100)
+    expect(mcp('grok', servers)).toBe(mcp('antigravity', servers) + 2_100)
     // Elsewhere Manor's own tools are listed like any other.
-    expect(mcp('cursor', [...servers, manor])).toBeGreaterThan(mcp('cursor', servers))
-    expect(mcp('cursor', [...servers, manor])).toBeLessThan(mcp('cursor', servers) + 100)
+    expect(mcp('antigravity', [...servers, manor])).toBeGreaterThan(mcp('antigravity', servers))
+    expect(mcp('antigravity', [...servers, manor])).toBeLessThan(mcp('antigravity', servers) + 100)
   })
 
   // Codex code mode measured the same to the token with and without a 56-tool server.

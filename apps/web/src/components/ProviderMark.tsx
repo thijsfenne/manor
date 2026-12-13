@@ -1,29 +1,23 @@
 import type { AgentConfig } from '@manor/contracts'
 import antigravityLogomark from '../assets/antigravity-logomark.svg'
-import grokLogomarkDark from '../assets/grok-logomark-dark.svg'
-import grokLogomarkLight from '../assets/grok-logomark-light.svg'
 
 /**
  * The provider behind a persona, as a 14px-ish mark in the composer's runtime
  * menu. Claude and Codex use the official paths supplied on 2026-08-07;
- * Grok uses the official theme-specific SVGs from xAI's brand package, Cursor
- * its monochrome cube mark and Antigravity the mark of Google's own site. Brand marks, not UI glyphs — HugeIcons has none of
- * these — and Claude's coral is a brand colour rather than a design token, which is
+ * Grok Build wears the monochrome cube it shares with its editor, and Antigravity
+ * the mark of Google's own site. Brand marks, not UI glyphs (HugeIcons has none of
+ * these), and Claude's coral is a brand colour rather than a design token, which is
  * why this file is on the check-colors exempt list. The mock driver gets no mark.
  */
-/**
- * `centred` drops Grok's 1px optical nudge, which lines it up in a text row but
- * pushes it off centre inside a ring.
- */
-export function ProviderMark({ driver, size = 13, centred = false }: { driver: AgentConfig['driver']; size?: number; centred?: boolean }) {
+export function ProviderMark({ driver, size = 13 }: { driver: AgentConfig['driver']; size?: number }) {
   if (driver === 'claude') return <ClaudeMark size={size} />
   if (driver === 'codex') return <CodexMark size={size} />
-  if (driver === 'grok') return <GrokMark size={size} centred={centred} />
-  if (driver === 'cursor') return <CursorMark size={size} />
+  if (driver === 'grok') return <CursorMark size={size} />
   if (driver === 'antigravity') return <AntigravityMark size={size} />
   return null
 }
 
+/** The cube: Grok Build's editor in "Open in", and Grok Build as a provider. */
 export function CursorMark({ size }: { size: number }) {
   return (
     <svg
@@ -33,7 +27,7 @@ export function CursorMark({ size }: { size: number }) {
       viewBox="0 0 466.73 532.09"
       fill="currentColor"
       aria-hidden="true"
-      data-provider-mark="cursor"
+      data-provider-mark="grok"
     >
       <path d="M457.4 125.9 244.4 3c-6.8-4-15.3-4-22.1 0L9.3 125.9C3.5 129.2 0 135.4 0 142v248c0 6.7 3.5 12.8 9.3 16.1l213 123c6.8 4 15.3 4 22.1 0l213-123c5.8-3.3 9.3-9.5 9.3-16.1V142c0-6.7-3.5-12.8-9.3-16.1ZM444.1 152 238.5 508.2c-1.4 2.4-5.1 1.4-5.1-1.4V273.6c0-4.7-2.5-9-6.5-11.3L24.9 145.7c-2.4-1.4-1.4-5.1 1.4-5.1h411.3c5.8 0 9.5 6.3 6.5 11.4Z" />
     </svg>
@@ -42,19 +36,6 @@ export function CursorMark({ size }: { size: number }) {
 
 function AntigravityMark({ size }: { size: number }) {
   return <img className="flex-none" width={size} height={size} src={antigravityLogomark} alt="" data-provider-mark="antigravity" />
-}
-
-function GrokMark({ size, centred }: { size: number; centred: boolean }) {
-  return (
-    <span
-      className="inline-flex flex-none"
-      style={{ width: size, height: size, ...(centred ? {} : { transform: 'translateX(1px)' }) }}
-      aria-hidden="true"
-    >
-      <img className="provider-mark-grok-light size-full" src={grokLogomarkLight} alt="" />
-      <img className="provider-mark-grok-dark size-full" src={grokLogomarkDark} alt="" />
-    </span>
-  )
 }
 
 function ClaudeMark({ size }: { size: number }) {

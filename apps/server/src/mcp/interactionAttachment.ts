@@ -15,12 +15,12 @@ export const SUBAGENT_TOOLS = ['delegate_task', 'task_result', 'task_cancel', 's
 /**
  * How `ask_user` and `request_secret` return on each driver. Claude Code waits up to ~27.8 h on an MCP
  * call and Grok up to its configured `tool_timeouts`, so they hold the call. Codex
- * runs tools in code-mode cells that hand control back after ~30 s, and Cursor's MCP
- * client times a call out after 60 s, Antigravity's after 180 s. There the call returns at once and the answer
+ * runs tools in code-mode cells that hand control back after ~30 s, and Antigravity's MCP
+ * client times a call out after 180 s. There the call returns at once and the answer
  * starts the turn's next attempt.
  */
 export const askModeFor = (driver: string | undefined): 'blocking' | 'deferred' =>
-  driver === 'codex' || driver === 'cursor' || driver === 'antigravity' ? 'deferred' : 'blocking'
+  driver === 'codex' || driver === 'antigravity' ? 'deferred' : 'blocking'
 
 /**
  * The launch call Manor records itself, as a `spawn_subagent` row with its child

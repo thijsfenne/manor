@@ -18,8 +18,8 @@ const row = (provider: ProviderConnection['provider'], state: ProviderConnection
 
 describe('the first agent', () => {
   it('runs on the first provider that is ready, takes every unaddressed message, and has no name yet', () => {
-    const connections = [row('claude', 'sign_in'), row('cursor', 'ready'), row('codex', 'ready')]
-    expect(usableProviders(connections)).toEqual(['codex', 'cursor'])
+    const connections = [row('claude', 'sign_in'), row('grok', 'ready'), row('codex', 'ready')]
+    expect(usableProviders(connections)).toEqual(['codex', 'grok'])
     // Installed but silent about its login still counts, behind the ones that are signed in.
     expect(usableProviders([row('claude', 'attention'), row('grok', 'ready'), row('codex', 'install')])).toEqual(['grok', 'claude'])
     expect(firstAgentDraft([], 'codex')).toMatchObject({ name: '', role: '', driver: 'codex', isCos: true, memoryScope: true })

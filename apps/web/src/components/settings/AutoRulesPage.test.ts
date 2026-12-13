@@ -50,9 +50,9 @@ describe('the auto rule form', () => {
     expect(ruleWithFastMode(rule, true).speed).toBe('fast')
   })
 
-  it('drops Fast mode when the model changes to one without it, so Save stays open', () => {
-    const fast = row('a', 'bug-fix-performance', { driver: 'cursor', model: 'cursor-grok-4.7', speed: 'fast' }).rule
-    const switched = settled({ ...fast, model: 'cursor-claude-sonnet-5-5' })
+  it('drops Fast mode when the provider changes to one without it, so Save stays open', () => {
+    const fast = row('a', 'bug-fix-performance', { driver: 'codex', model: 'gpt-6.1-sol', speed: 'fast' }).rule
+    const switched = settled({ ...fast, driver: 'grok', model: 'grok-4.7' })
 
     expect(settled(fast).speed).toBe('fast')
     expect(switched).not.toHaveProperty('speed')

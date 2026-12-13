@@ -194,57 +194,6 @@ function editFromUnifiedDiff(path: string, diff: string): FileEdit {
   )
 }
 
-/**
- * Cursor reports a native file operation's durable truth only on the completed
- * tool call. Keep that provider shape here and hand the rest of Manor the same
- * FileEdit used by every other driver.
- */
-export function editsFromCursorToolCall(
-  rawToolCall: unknown,
-  existedBefore?: boolean,
-): FileEdit[] | undefined {
-  if (!isRecord(rawToolCall)) return undefined
-  const entry = Object.entries(rawToolCall).find(([key, value]) =>
-    /^(?:write|edit|applyPatch|delete)ToolCall$/i.test(key) && isRecord(value),
-  )
-  if (entry === undefined) return undefined
-
-  const kind = entry[0].toLowerCase()
-  const call = entry[1] as Record<string, unknown>
-  const args = isRecord(call['args']) ? call['args'] : {}
-  const result = isRecord(call['result']) ? call['result'] : undefined
-  const success = result !== undefined && isRecord(result['success']) ? result['success'] : undefined
-  if (success === undefined) return undefined
-
-  const path = asString(success['path'])
-    ?? asString(args['path'])
-    ?? asString(args['filePath'])
-    ?? asString(args['targetFile'])
-  if (path === undefined) return undefined
-
-  if (kind === 'deletetoolcall') {
-    const before = asString(success['prevContent'])
-    return before === undefined
-      ? [{ path: path.slice(0, 400), kind: 'delete' }]
-      : [buildEdit(path, before, undefined)]
-  }
-
-  if (kind === 'writetoolcall') {
-    const after = asString(args['fileText'])
-    if (after !== undefined) return [buildEdit(path, undefined, after, existedBefore === false, WHOLE_FILE)]
-    return [{ path: path.slice(0, 400), kind: existedBefore === false ? 'add' : 'update' }]
-  }
-
-  const linesAdded = typeof success['linesAdded'] === 'number' ? success['linesAdded'] : undefined
-  const linesRemoved = typeof success['linesRemoved'] === 'number' ? success['linesRemoved'] : undefined
-  if (linesAdded === 0 && linesRemoved === 0) return undefined
-
-  const diff = asString(success['diffString'])
-  if (diff === undefined) return [{ path: path.slice(0, 400), kind: 'update' }]
-
-  return [editFromUnifiedDiff(path, diff)]
-}
-
 const PATCH_FILE = /^\*\*\* (Add|Update|Delete) File: (.+)$/
 
 /**

@@ -276,7 +276,7 @@ describe('ManorService, refusing a persona', () => {
   it('refuses a Fast default on an unsupported runtime', async () => {
     expect(await refused(await harness([sage]), draft({ driver: 'claude', speed: 'fast' })))
       .toContain('Fast mode is not available')
-    expect(await refused(await harness([sage]), draft({ driver: 'cursor', model: 'cursor-muse-spark-1.3', speed: 'fast' })))
+    expect(await refused(await harness([sage]), draft({ driver: 'grok', model: 'grok-4.7', speed: 'fast' })))
       .toContain('Fast mode is not available')
   })
   it('refuses a nameless one', async () => {

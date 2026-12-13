@@ -284,7 +284,7 @@ function searchObject(activity: ToolStep): string | undefined {
   return ` for ${what}${query.place === undefined ? '' : ` in ${clamp(query.place)}`}`
 }
 
-/** A shell call the provider described in its own words (Claude's Bash, Cursor's shell). */
+/** A shell call the provider described in its own words (Claude's Bash). */
 function describedShell(activity: ToolStep): string | undefined {
   if (!isShellTool(activity.tool) || activity.subject === undefined) return undefined
   const said = clamp(activity.subject)

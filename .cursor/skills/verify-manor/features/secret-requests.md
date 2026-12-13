@@ -8,7 +8,7 @@ An agent that needs a login, pairing code or token calls `request_secret` and na
 - `command-used` runs the command with the value in one child env variable and ends the mock turn with `{"status":"used","exitCode":0,"output":"token is [secret hidden]\n"}`.
 - `declined` ends it with `"status":"declined"`.
 - `stopped` closes the card on Stop; the transcript shows `Closed. The turn ended or Manor restarted, so no value is held.`
-- `posted` is the Codex and Cursor shape: the attempt ends on the card, and the result opens the next attempt.
+- `posted` is the Codex and Antigravity shape: the attempt ends on the card, and the result opens the next attempt.
 - `browser-card` names the site of the open page, and Use once fills its password field. Manor keeps no copy, so the page is sealed: agents cannot read it or what it leads to until `browser_navigate` goes to a new address.
 - `sign-in-card` (`login: true`) has a Username field (prefilled when the agent names one), the password field, `Save in Manor` and `Sign in`. Manor fills both; on a username-only step it continues and fills the password once that field appears on the same tab and origin (15 s). The agent hears the username, `saved`, never the password.
 - `no-shell` refuses a command secret in a turn without a shell.

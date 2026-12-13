@@ -25,7 +25,7 @@ describe('ProviderUpdateService', () => {
       drivers: {
         claude: driver([{ currentVersion: '2.1.281', latestVersion: '2.1.281', canUpdate: true }]),
         codex: driver([{ currentVersion: '0.155.1', latestVersion: '0.156.1', canUpdate: false }]),
-        cursor: { startTurn: never },
+        antigravity: { startTurn: never },
       },
       broadcast: (message) => sent.push(message),
     })

@@ -131,7 +131,7 @@ export function resolveOwner() {
     else if (line.startsWith('n')) cwds.set(current, line.slice(1))
   }
   for (const pid of chain) {
-    // Claude Code runs in the scratch folder itself; Codex, Cursor and Grok in a persona folder inside it.
+    // Claude Code runs in the scratch folder itself; Codex and Grok in a persona folder inside it.
     const match = /^(.+)\/scratch\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/[^/]+)?$/.exec(cwds.get(pid) ?? '')
     if (match) return { chatId: match[2], registryDir: join(match[1], 'spikes') }
   }

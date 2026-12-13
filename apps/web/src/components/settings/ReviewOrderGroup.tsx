@@ -6,6 +6,8 @@ import {
   MODELS,
   SUBAGENT_MAX_REVIEWERS,
   driverForModel,
+  isListedModel,
+  modelLabel,
   reviewerAvailability,
   reviewerDrivers,
   reviewerEffort,
@@ -23,11 +25,11 @@ const sameReviewers = (left: readonly Reviewer[], right: readonly Reviewer[]) =>
   left.length === right.length &&
   left.every((reviewer, index) => reviewer.model === right[index]?.model && reviewer.effort === right[index]?.effort)
 
-/** A new row's model: the first one on and not listed yet, in the providers' order. */
+/** A new row's model: the first one on and not in the order yet. A model that may spend paid credit is only ever picked by hand. */
 const nextModel = (listed: readonly Reviewer[], off: readonly string[]): string | undefined =>
   reviewerDrivers()
     .flatMap((driver) => MODELS[driver].map((option) => option.value))
-    .find((model) => !off.includes(model) && !listed.some((reviewer) => reviewer.model === model))
+    .find((model) => !isListedModel(model) && !off.includes(model) && !listed.some((reviewer) => reviewer.model === model))
 
 /**
  * The reviewers in the order a lead tries them. Each row picks a provider, model and
@@ -142,7 +144,7 @@ function ReviewerRow({ reviewer, index, policy, off, onDrop, onMove, onPick, onR
   // Only the grip starts a drag, so a press on the picker opens it instead.
   const controls = useDragControls()
   const state = reviewerAvailability(policy, reviewer, off)
-  const label = MODELS[driverForModel(reviewer.model) ?? 'claude'].find((option) => option.value === reviewer.model)?.label ?? reviewer.model
+  const label = modelLabel(driverForModel(reviewer.model) ?? 'claude', reviewer.model)
   return (
     <Reorder.Item
       as="li"

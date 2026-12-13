@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight01Icon, DashboardSpeed02Icon } from '@hugeicons/core-free-icons'
-import type { ProviderConnection, ProviderUsage, UsageWindow } from '@manor/contracts'
+import { PROVIDER_NAME, type ProviderConnection, type ProviderUsage, type UsageWindow } from '@manor/contracts'
 import {
   STALE_AFTER_MS,
   WINDOW_DETAILS,
@@ -36,7 +36,7 @@ const heatBar = (heat: Heat) => (heat === 'critical' ? 'bg-danger' : heat === 'w
 
 interface UsagePanelProps {
   perProvider: readonly ProviderUsage[]
-  /** The provider sign-in rows; the dialog leaves out a provider that is not connected. */
+  /** The provider sign-in rows; rings and dialog leave out a provider that is not connected. */
   connections: readonly ProviderConnection[]
   /** Opens the Usage view in the main window and closes the dialog behind it. */
   onOpenDetails: () => void
@@ -67,9 +67,9 @@ const heatStroke = (heat: Heat) => (heat === 'critical' ? 'stroke-danger' : heat
 export function UsagePanel({ perProvider, connections, onOpenDetails, active = false, now = Date.now }: UsagePanelProps) {
   const [open, setOpen] = useState(false)
 
-  const rings = [...perProvider].sort(byCardOrder).flatMap((usage) => usageRing(usage) ?? [])
+  const rings = connectedUsage(perProvider, connections).sort(byCardOrder).flatMap((usage) => usageRing(usage) ?? [])
   const reading = rings
-    .map((ring) => `${ring.provider.charAt(0).toUpperCase()}${ring.provider.slice(1)} ${String(ring.left)}% left`)
+    .map((ring) => `${PROVIDER_NAME[ring.provider]} ${String(ring.left)}% left`)
     .join(', ')
   const label = rings.length === 0 ? 'Usage' : `Usage, ${reading}`
 
@@ -133,7 +133,7 @@ function UsageRing({ provider, left, heat }: { provider: ProviderUsage['provider
         ) : null}
       </svg>
       <span className="relative inline-flex">
-        <ProviderMark driver={provider} size={12} centred />
+        <ProviderMark driver={provider} size={12} />
       </span>
     </span>
   )
@@ -201,7 +201,7 @@ function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
     <section className="rounded-xl bg-surface-2 p-4">
       <header className="flex items-center gap-2">
         <ProviderMark driver={usage.provider} size={14} />
-        <span className="text-[14px] font-medium text-text capitalize">{usage.provider}</span>
+        <span className="text-[14px] font-medium text-text">{PROVIDER_NAME[usage.provider]}</span>
         <span className="ml-auto flex gap-2 text-label whitespace-nowrap text-dim">
           {usage.plan === undefined ? null : <span className="capitalize">{usage.plan}</span>}
           {note === undefined ? null : <span>at {note}</span>}

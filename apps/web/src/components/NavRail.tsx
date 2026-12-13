@@ -362,6 +362,7 @@ function NavRailDoors({
           name={profile.name}
           photo={profile.photo}
           providerUsage={providerUsage}
+          connections={providerConnections}
           theme={theme.choice}
           size={size}
           onTheme={theme.set}

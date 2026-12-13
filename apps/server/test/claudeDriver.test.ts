@@ -790,6 +790,20 @@ describe('createClaudeDriver', () => {
     expect(events.at(-1)).not.toHaveProperty('contextWindow')
   })
 
+  it('omits contextTokens when the assistant lines only say zero', async () => {
+    const { events } = await run({
+      agent: sage,
+      stdoutLines: [
+        '{"type":"system","subtype":"init","session_id":"s1"}',
+        '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"done"}],"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}',
+        '{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s1","usage":{"input_tokens":10,"output_tokens":4}}',
+      ],
+    })
+
+    expect(events.at(-1)).toMatchObject({ type: 'result', text: 'done' })
+    expect(events.at(-1)).not.toHaveProperty('contextTokens')
+  })
+
   it('marks a failed tool result without failing the whole turn', async () => {
     const { events } = await run({
       agent: smith,

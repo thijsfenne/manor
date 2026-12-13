@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { AutoRulesSchema, type AutoRules } from '@manor/contracts'
+import { AutoRulesSchema, moveCursorRuntimes, type AutoRules } from '@manor/contracts'
 import { checkoutFile, hasCheckoutServerDir, readBuildInfo, serverFile } from './serverRoot.js'
 
 /**
@@ -24,7 +24,8 @@ export interface AutoRulesFile {
 
 export function createAutoRulesFile(file: URL | string = AUTO_RULES_PATH, defaults: string = AUTO_RULES_DEFAULTS): AutoRulesFile {
   const target = typeof file === 'string' ? file : file.pathname
-  const parse = (from: string) => readFile(from, 'utf8').then((text) => AutoRulesSchema.parse(JSON.parse(text)))
+  // A rule saved for Cursor, from before it became Grok Build, reads as its Grok runtime.
+  const parse = (from: string) => readFile(from, 'utf8').then((text) => AutoRulesSchema.parse(moveCursorRuntimes(JSON.parse(text))))
   return {
     read: () =>
       parse(target)

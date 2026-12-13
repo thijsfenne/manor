@@ -2,7 +2,6 @@ import { PERSONA_TOOLS, type AgentConfig, type DriverName, type TurnInput } from
 import { describe, expect, it } from 'vitest'
 import { buildArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexTurnRequest } from '../src/drivers/codexDriver.js'
-import { buildCursorArgs } from '../src/drivers/cursorDriver.js'
 import { buildGrokArgs } from '../src/drivers/grokDriver.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { childTools } from '../src/subagents.js'
@@ -52,7 +51,7 @@ describe('every persona holds every built-in tool', () => {
   it('Grok allows its built-ins, web and reading included, and denies none of them', async () => {
     const args = buildGrokArgs(turn(await asStored('grok')))
     const tools = flag(args, '--tools')?.split(',') ?? []
-    expect(tools).toEqual(expect.arrayContaining(['read_file', 'write', 'search_replace', 'run_terminal_command', 'web_search', 'web_fetch', 'todo_write', 'scheduler_create']))
+    expect(tools).toEqual(expect.arrayContaining(['read_file', 'write', 'search_replace', 'run_terminal_cmd', 'web_search', 'web_fetch', 'todo_write', 'scheduler_create']))
     expect(tools).not.toContain('NotebookEdit')
     expect(args).not.toContain('--disable-web-search')
     expect(args).not.toContain('--disallowed-tools')
@@ -62,12 +61,6 @@ describe('every persona holds every built-in tool', () => {
     expect(buildCodexTurnRequest(turn(await asStored('codex')), '/work', 'x', 't')).toMatchObject({
       params: { sandboxPolicy: { type: 'dangerFullAccess' } },
     })
-  })
-
-  it('Cursor starts in its acting mode rather than Ask', async () => {
-    const args = buildCursorArgs(turn(await asStored('cursor')), '/work')
-    expect(args).toContain('--force')
-    expect(args).not.toContain('ask')
   })
 
   it('a Claude subagent keeps them all except the native helper, so delegation stays capped', async () => {

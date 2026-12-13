@@ -45,13 +45,3 @@ export function parseCodexAccount(output: StatusOutput | null): ProviderAccount 
   if (output.code === 0 && method !== undefined) return { signedIn: true, plan: method }
   return UNKNOWN
 }
-
-/** `agent status`: "Logged in as <email>" behind terminal colour codes, or "Not logged in". */
-export function parseCursorAccount(output: StatusOutput | null): ProviderAccount {
-  if (output === null) return UNKNOWN
-  // eslint-disable-next-line no-control-regex
-  const text = output.text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '')
-  if (/not logged in/i.test(text)) return { signedIn: false }
-  const account = /logged in as (\S+)/i.exec(text)?.[1]
-  return account === undefined ? UNKNOWN : { signedIn: true, account }
-}

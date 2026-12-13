@@ -1,13 +1,19 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
-import { lstat, mkdir, readlink, realpath, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readlink, realpath, rename, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {
+  EFFORTS,
+  GROK_MODEL_PREFIX,
+  effortsFor,
+  isListedModel,
   mcpHttpUrl,
   WAKE_TITLE_MAX,
   type AgentConfig,
   type AttachedMcpServer,
   type Driver,
+  type ListedModel,
+  type ProviderAccount,
   type RuntimeEvent,
   type TurnHandle,
   type TurnInput,
@@ -30,6 +36,7 @@ import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
 import { collectGeneratedImages } from './generatedImages.js'
 import { withEditOrigins } from './edits.js'
 import { readGrokProviderUsage } from './grokUsage.js'
+import { runStatusCommand } from './providerAccount.js'
 import { compactTurnInput, GROK_COMPACT_COMMAND } from './sessionCompact.js'
 import { bindIdleClock, resolveTurnTimeouts, startTurnTimers, watchInFlightTools, type TurnIdleGate } from './turnTimers.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
@@ -49,6 +56,8 @@ export interface GrokDriverOptions {
   idleTimeoutMs?: number
   spawnFn?: GrokSpawnFn
   idleGate?: TurnIdleGate
+  /** Keeps what the account offers beside Grok. */
+  models?: { write: (models: readonly ListedModel[]) => void }
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +165,46 @@ export async function ensureGrokHome(realGrokHome = path.join(os.homedir(), '.gr
   return home
 }
 
+/**
+ * Grok has no status command. Its login is `auth.json` in the real Grok home, one entry
+ * per account. A logout leaves the file behind as `{}`, so the entries are the answer and
+ * the file's presence is not. Nothing but their existence leaves this function.
+ */
+export async function readGrokAccount(realGrokHome = path.join(os.homedir(), '.grok')): Promise<ProviderAccount> {
+  let text: string
+  try {
+    text = await readFile(path.join(realGrokHome, 'auth.json'), 'utf8')
+  } catch (error: unknown) {
+    return { signedIn: (error as NodeJS.ErrnoException).code === 'ENOENT' ? false : null }
+  }
+  if (text.trim() === '') return { signedIn: false }
+  try {
+    const login: unknown = JSON.parse(text)
+    if (!isRecord(login)) return { signedIn: null }
+    return Object.values(login).some((entry) => isRecord(entry) && Object.keys(entry).length > 0)
+      ? { signedIn: true, canSignOut: true }
+      : { signedIn: false }
+  } catch {
+    return { signedIn: null }
+  }
+}
+
+/**
+ * Runs the CLI's own logout on the real login, the way `signInCommand` signs in. It exits
+ * 0 even when it removed nothing, so the login file afterwards decides. A token refresh
+ * can have left a copy of the login in Manor's Grok home; that one goes too.
+ */
+export async function signOutGrok(command: string, realGrokHome = path.join(os.homedir(), '.grok')): Promise<{ ok: true } | { ok: false; reason: string }> {
+  await runStatusCommand(command, ['logout'])
+  if ((await readGrokAccount(realGrokHome)).signedIn !== false) {
+    return { ok: false, reason: 'Grok Build did not sign out. Run "grok logout" in Terminal.' }
+  }
+  const manorHome = resolveGrokHome()
+  const [manorReal, grokReal] = await Promise.all([manorHome, realGrokHome].map((home) => realpath(home).catch(() => undefined)))
+  if (manorReal !== undefined && manorReal !== grokReal) await unlink(path.join(manorHome, 'auth.json')).catch(() => undefined)
+  return { ok: true }
+}
+
 const tomlString = (value: string): string => JSON.stringify(value)
 
 /** A week: in practice no limit, the turn's Stop ends the wait first. */
@@ -216,7 +265,12 @@ export async function ensureGrokAgentDir(
 // Argv
 // ---------------------------------------------------------------------------
 
-/** Manor's provider-neutral names to the built-ins Grok 1.0.4 advertises. */
+/**
+ * Manor's provider-neutral names to the tool ids `--tools` accepts, checked on grok 1.0.112
+ * and 2.0.21. Some ids differ from the name a transcript shows (`run_terminal_cmd` runs as
+ * `run_terminal_command`). One id Grok does not know opens every built-in, so never add a
+ * name here that the CLI's headless docs do not list as an id.
+ */
 const GROK_TOOLS: Readonly<Record<string, readonly string[]>> = {
   Read: ['read_file'],
   Write: ['write'],
@@ -224,7 +278,7 @@ const GROK_TOOLS: Readonly<Record<string, readonly string[]>> = {
   Edit: ['read_file', 'search_replace'],
   Glob: ['list_dir'],
   Grep: ['grep'],
-  Bash: ['run_terminal_command', 'get_command_or_subagent_output', 'kill_command_or_subagent'],
+  Bash: ['run_terminal_cmd', 'get_task_output', 'kill_task'],
   WebSearch: ['web_search'],
   WebFetch: ['web_fetch'],
   Monitor: ['monitor'],
@@ -233,10 +287,10 @@ const GROK_TOOLS: Readonly<Record<string, readonly string[]>> = {
   TaskGet: ['todo_write'],
   TaskList: ['todo_write'],
   TaskUpdate: ['todo_write'],
-  TaskOutput: ['get_command_or_subagent_output'],
-  TaskStop: ['kill_command_or_subagent'],
-  Agent: ['spawn_subagent', 'get_command_or_subagent_output', 'kill_command_or_subagent'],
-  Task: ['spawn_subagent', 'get_command_or_subagent_output', 'kill_command_or_subagent'],
+  TaskOutput: ['get_task_output'],
+  TaskStop: ['kill_task'],
+  Agent: ['task', 'get_task_output', 'kill_task'],
+  Task: ['task', 'get_task_output', 'kill_task'],
   CronCreate: ['scheduler_create'],
   CronList: ['scheduler_list'],
   CronDelete: ['scheduler_delete'],
@@ -246,13 +300,23 @@ const GROK_TOOLS: Readonly<Record<string, readonly string[]>> = {
 const grokEffort = (
   effort: AgentConfig['effort'],
   model: AgentConfig['model'],
-): 'low' | 'medium' | 'high' | 'xhigh' => {
+): AgentConfig['effort'] => {
+  if (model !== undefined && isListedModel(model)) {
+    // The strongest level the account's list gives this model up to the chosen one.
+    const runs = effortsFor('grok', model).map((option) => option.value)
+    const levels = EFFORTS.map((option) => option.value)
+    return levels.slice(0, levels.indexOf(effort) + 1).filter((level) => runs.includes(level)).at(-1) ?? runs[0] ?? 'high'
+  }
   if (effort === 'low' || effort === 'medium') return effort
   // The installed CLI's current default is 4.7. Unknown explicit models stay on the
   // conservative path until their catalogue has been checked.
   if (effort === 'xhigh' && (model === undefined || model === 'grok-4.6' || model === 'grok-4.7')) return 'xhigh'
   return 'high'
 }
+
+/** The id the CLI knows: Manor's prefix keeps another brand's model apart from that brand's own program. */
+const cliModel = (model: string): string =>
+  model.startsWith(GROK_MODEL_PREFIX) ? model.slice(GROK_MODEL_PREFIX.length) : model
 
 const unique = (values: readonly string[]): string[] => [...new Set(values)]
 
@@ -281,7 +345,7 @@ export function buildGrokArgs(input: TurnInput): string[] {
     '--verbatim',
   ]
   if (input.agent.model !== 'grok-4.5') args.push('--system-prompt-override', input.agent.character)
-  if (input.agent.model !== undefined) args.push('--model', input.agent.model)
+  if (input.agent.model !== undefined) args.push('--model', cliModel(input.agent.model))
   if (input.sessionId !== undefined) args.push('--resume', input.sessionId)
 
   const permissionMode = process.env.MANOR_GROK_PERMISSION_MODE ?? 'bypassPermissions'
@@ -295,9 +359,12 @@ export function buildGrokArgs(input: TurnInput): string[] {
     ...((input.imagePaths?.length ?? 0) > 0 ? ['read_file'] : []),
     ...(hasAttachedMcp ? ['search_tool', 'use_tool'] : []),
   ])
-  const disallowed = (input.mcpServers ?? []).flatMap(({ server, disabledTools }) =>
-    disabledTools.map((tool) => `${server.name}__${tool}`),
-  )
+  // `--disallowed-tools` knows only built-ins and lets a connector tool through, so a
+  // tool switched off for this persona is a deny rule. That holds under bypassPermissions.
+  for (const { server, disabledTools } of input.mcpServers ?? []) {
+    for (const tool of disabledTools) args.push('--deny', `MCPTool(${server.name}__${tool})`)
+  }
+  const disallowed: string[] = []
 
   const anchored = unique(['read_file', ...selected])
   args.push('--tools', anchored.join(','))
@@ -327,8 +394,8 @@ export const GROK_RESUME_INIT_MS = 60_000
 /** How much redacted stderr a failed result line carries along. */
 const GROK_ERROR_TAIL_CHARS = 2_000
 
-/** What the grok CLI says when `--resume` names a session it has neither locally nor remotely. */
-const MISSING_SESSION = /No saved copy of session \S+ was found/
+/** What the grok CLI says when `--resume` names a session it does not have. The wording depends on the login it finds. */
+const MISSING_SESSION = /No saved copy of session \S+ was found|No session found with ID/
 
 /** Wait this long after a done-signal for Grok's official `result` line. */
 export const GROK_RESULT_GRACE_MS = 150
@@ -437,16 +504,23 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
 
   return {
     describeRuntime: () => runtimeVersion(command),
-    // Grok has no status command. Its login is the `auth.json` in the real Grok home,
-    // the same file `ensureGrokHome` links into Manor's, so its presence is the answer.
-    describeAccount: () => stat(path.join(os.homedir(), '.grok', 'auth.json')).then(
-      (file) => ({ signedIn: file.isFile() }),
-      () => ({ signedIn: false }),
-    ),
+    describeAccount: async () => {
+      const account = await readGrokAccount()
+      // Signed out, here or in Terminal: the models went with the account.
+      if (account.signedIn === false) options.models?.write([])
+      return account
+    },
+    signOut: () => signOutGrok(command),
     signInCommand: () => Promise.resolve({ command, args: ['login'], env: childProcessEnv() }),
     checkForUpdate: () => checkGrok(command),
     installUpdate: () => runUpdater(command, ['update']),
-    readProviderUsage: () => readGrokProviderUsage({ command, spawnFn, cwd: os.tmpdir() }),
+    readProviderUsage: () => readGrokProviderUsage({
+      command, spawnFn, cwd: os.tmpdir(),
+      onModels: (models) => {
+        // A sign out during the reading wins from the list it still brought back.
+        void readGrokAccount().then((account) => { if (account.signedIn !== false) options.models?.write(models) })
+      },
+    }),
 
     compactSession: (input) => {
       const turn = compactTurnInput(input)
@@ -657,6 +731,9 @@ export function createGrokDriver(options: GrokDriverOptions): Driver {
           const located = event.type === 'tool_use' && event.command === undefined && event.edits !== undefined
             ? { ...event, edits: withEditOrigins(event.edits, workDir ?? input.cwd, input.repoPaths) } : event
           const safeEvent = redactEvent(located, redact)
+          // Claude run by Grok Build is not Claude Code's: its usage and name carry the prefix too.
+          if (safeEvent.type === 'result' && safeEvent.reportedModel !== undefined && input.agent.model?.startsWith(GROK_MODEL_PREFIX)
+            && !/^grok[-:]/.test(safeEvent.reportedModel)) safeEvent.reportedModel = `${GROK_MODEL_PREFIX}${safeEvent.reportedModel}`
           if (safeEvent.type === 'result' || safeEvent.type === 'error') {
             sawTerminalLine = true
             gotTerminal = true
