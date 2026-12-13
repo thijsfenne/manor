@@ -1464,9 +1464,10 @@ input:focus-visible + .checkbox-box {
 
 /*
  * The typed text of a DM bubble filled with the face they are talking to
- * (`avatarBubbleTint`). Every theme token the text and its inline chips read becomes
- * white, which clears AA on the fill in both themes, and a chip's fill
- * becomes the wash, which only ever moves away from the ink. Unlayered so it
+ * (`avatarBubbleTint`), or with its pale step for the other person (`otherBubbleTint`).
+ * Every theme token the text and its inline chips read becomes the tint's ink, white or
+ * dark, which clears AA on the fill in both themes, and a chip's fill becomes the wash,
+ * which clears it too. Unlayered so it
  * beats the chips' own colour utilities.
  */
 .bubble-ink {
@@ -1476,7 +1477,7 @@ input:focus-visible + .checkbox-box {
   --color-skill: var(--bubble-ink);
   --color-control: var(--bubble-ink);
   /* Code and rules in what the user wrote sit on the wash, the fill's own darker step: the
-     page surfaces are light grey and the ink is white, so code on them vanished. */
+     page surfaces follow the theme and the ink does not, so code on them vanished. */
   --color-surface: var(--bubble-wash);
   --color-surface-2: var(--bubble-wash);
   --color-line: var(--bubble-wash);
@@ -1492,8 +1493,8 @@ input:focus-visible + .checkbox-box {
 
 /*
  * The rows above the text of a tinted bubble: the reply row, an attached file, page
- * context. White ink on a low white veil (`BubbleTint.chip`), so they read as part of
- * the fill instead of as the dark page surface they would otherwise take. The border
+ * context. The tint's ink on a low veil (`BubbleTint.chip`), so they read as part of
+ * the fill instead of as the page surface they would otherwise take. The border
  * goes with the surface, because the veil is the whole edge.
  */
 .bubble-chips {

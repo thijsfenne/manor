@@ -5,7 +5,7 @@ import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
-import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
+import { otherBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
 import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type ChatKind, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
@@ -1320,8 +1320,8 @@ const EventRow = memo(function EventRow({
           {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })}
           {...(event.sessions === undefined ? {} : { sessions: event.sessions })}
           {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
-          // Only the user's own bubble wears the colour; the other person's in a shared DM stays grey.
-          {...(userBubbleTint === undefined || event.sender?.guest === true ? {} : { tint: userBubbleTint })}
+          // The other person's bubble in a shared DM wears the pale step of the user's own colour.
+          {...(userBubbleTint === undefined ? {} : { tint: event.sender?.guest === true ? otherBubbleTint(userBubbleTint) : userBubbleTint })}
           {...(event.sender === undefined || joinedBelow || hints !== null ? {} : { sender: event.sender.name })}
           dm={dm}
           quoteAuthors={quoteAuthors}

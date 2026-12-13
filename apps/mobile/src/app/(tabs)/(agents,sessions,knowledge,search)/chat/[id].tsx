@@ -16,7 +16,7 @@ import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { dmReferenceAgents, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, projectThreadOf, withQuoteExcerpts, withSessionTitles, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type AgentConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 import type { StagedFile } from '@manor/client-runtime/attachments'
-import { avatarBubbleTint, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
+import { avatarBubbleTint, otherBubbleTint, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
 import { normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
@@ -1910,7 +1910,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     if (eventRow.event.type !== 'user_message') return null
     // What Manor says about this message stands under it, in his corner.
     const hints = eventRow.hints ?? []
-    // Only what this phone's own person wrote wears the colour; the other person's bubble stays grey.
+    // What this phone's own person wrote wears the full colour; the other person's bubble its pale step.
     const own = (eventRow.event.sender?.guest === true) === guestDevice
     const brief = eventRow.event.source === 'project_thread' && eventRow.event.threadReason === 'brief' ? messageBrief(eventRow.event) : ''
     const message = eventRow.event.source === 'routine'
@@ -1945,7 +1945,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
           agents={agents}
           quoteAuthors={quoteAuthors}
           skills={skills}
-          {...(userBubbleTint === undefined || !own ? {} : { tint: userBubbleTint })}
+          {...(userBubbleTint === undefined ? {} : { tint: own ? userBubbleTint : otherBubbleTint(userBubbleTint) })}
           {...(eventRow.event.sender === undefined || joinsBelow || hints.length > 0 ? {} : { sender: eventRow.event.sender.name })}
           dm={bubbleReplies}
           files={eventRow.event.files ?? []}
@@ -2171,7 +2171,7 @@ function FoldedMessage({ clamp, lineHeight, children }: { clamp: boolean; lineHe
   return clamp ? <FoldedBody lineHeight={lineHeight} lines={BUBBLE_FOLD_LINES}>{children}</FoldedBody> : <>{children}</>
 }
 
-/** `tint` fills his own DM bubble with the face he is talking to; its chips read the same tint. A dimmed (pending) bubble stays grey so its fade cannot pull the tinted ink below AA. `dm` sets the words at the DM bubble size and lets a taller bubble soften its corner. */
+/** `tint` fills a DM bubble with the colour of the face he is talking to, or its pale step for the other person; its chips read the same tint. A dimmed (pending) bubble stays grey so its fade cannot pull the tinted ink below AA. `dm` sets the words at the DM bubble size and lets a taller bubble soften its corner. */
 function Bubble({ text, images: sent, agents, files = [], documents = [], replyTo, quote, noteQuote, quotes = NO_INLINE_QUOTES, sessions, onOpenSession, sourceEventId, onQuoteSource, onOpenQuoteSource, dim = false, tint, dm = false, quoteAuthors = false, skills, repo, reaction, reactionColor, sender }: { text: string; images: readonly EventImage[]; agents: readonly AgentConfig[]; files?: readonly FileAttachment[]; documents?: readonly (EventDocument | PendingDocument)[]; replyTo?: MessageReply; quote?: MessageQuote; noteQuote?: NoteQuote; quotes?: readonly InlineQuote[]; sessions?: readonly SessionMention[]; onOpenSession?: (chatId: string) => void; sourceEventId?: string; onQuoteSource?: (source: QuoteSelectionSource) => void; onOpenQuoteSource?: (eventId: string) => void; dim?: boolean; tint?: BubbleTint; dm?: boolean; quoteAuthors?: boolean; skills: readonly SkillConfig[]
   /** The chat's repo listing, so a file path he wrote opens in Files. */
   repo?: RepoLinks

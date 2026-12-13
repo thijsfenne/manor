@@ -1,7 +1,7 @@
 import { fromHex } from '@manor/blobatar'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PROJECT_COLOR } from '@manor/contracts'
-import { avatarBubbleTint, projectBubbleTint } from './avatarBubble'
+import { avatarBubbleTint, otherBubbleTint, projectBubbleTint } from './avatarBubble'
 import { accentHue } from './accentHue'
 import { BLOB_TONES } from './blobShapes'
 
@@ -55,6 +55,22 @@ describe('avatarBubbleTint', () => {
   it('keeps the plain bubble for a portrait or a colour that is not a hex', () => {
     expect(avatarBubbleTint({ color: '#4a9eff', avatar: 'data:image/png;base64,AAAA' })).toBeUndefined()
     expect(avatarBubbleTint({ color: 'var(--color-primary)' })).toBeUndefined()
+  })
+})
+
+describe('otherBubbleTint', () => {
+  it('is a pale step of the own bubble hue, with dark text at AA on fill and wash', () => {
+    for (let hue = 0; hue < 360; hue += 3) {
+      const own = avatarBubbleTint({ color: hexAt(hue) })!
+      const other = otherBubbleTint(own)
+      const channels = [1, 3, 5].map((at) => parseInt(other.fill.slice(at, at + 2), 16) / 255)
+      expect((Math.max(...channels) + Math.min(...channels)) / 2).toBeCloseTo(0.9, 2)
+      expect(contrast(other.ink, other.fill)).toBeGreaterThanOrEqual(7)
+      expect(contrast(other.ink, other.wash)).toBeGreaterThanOrEqual(7)
+    }
+    const white = { ink: '#ffffff', wash: '', chip: '' }
+    expect(otherBubbleTint({ fill: '#c033b1', ...white }).fill).toBe('#f9d2f5')
+    expect(otherBubbleTint({ fill: '#1f4e8c', ...white }).fill).toBe('#d2e3f9')
   })
 })
 

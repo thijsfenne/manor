@@ -168,7 +168,7 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
   '@manor/client-runtime/avatar-bubble': {
     file: '../../packages/client-runtime/src/avatarBubble.ts',
     functions: [
-      'avatarBubbleTint', 'projectBubbleTint',
+      'avatarBubbleTint', 'otherBubbleTint', 'projectBubbleTint',
     ],
   },
   '@manor/client-runtime/context-meter': {

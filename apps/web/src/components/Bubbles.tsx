@@ -188,7 +188,7 @@ export function UserBubble({
   pending?: boolean
   /**
    * A DM fills the bubble with the face they are talking to. The typed text and its
-   * inline chips take the ink, and the rows above it (reply, files) a white veil.
+   * inline chips take the ink, and the rows above it (reply, files) a low veil.
    * A pending bubble stays grey: its fade would pull the tinted ink below AA, and the
    * fill arriving doubles as the sign the message landed.
    */
@@ -216,7 +216,7 @@ export function UserBubble({
   // that does not, every message from before numbering among them, stays as it was.
   const numbered = imageRefSpans(text, images.length).length > 0
   const [bubbleRef, corner] = useBubbleCorner(dm && hasBubble)
-  // The rows above the text take the tint's white veil; a grey bubble keeps the page surfaces.
+  // The rows above the text take the tint's veil; a grey bubble keeps the page surfaces.
   const chipRow = tint === undefined
     ? {}
     : { style: { '--bubble-ink': tint.ink, '--bubble-chip': tint.chip } as CSSProperties }
