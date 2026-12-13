@@ -1320,7 +1320,8 @@ const EventRow = memo(function EventRow({
           {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })}
           {...(event.sessions === undefined ? {} : { sessions: event.sessions })}
           {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
-          {...(userBubbleTint === undefined ? {} : { tint: userBubbleTint })}
+          // Only the user's own bubble wears the colour; the other person's in a shared DM stays grey.
+          {...(userBubbleTint === undefined || event.sender?.guest === true ? {} : { tint: userBubbleTint })}
           {...(event.sender === undefined || joinedBelow || hints !== null ? {} : { sender: event.sender.name })}
           dm={dm}
           quoteAuthors={quoteAuthors}

@@ -1,4 +1,5 @@
 import { lostConnectionNote, type AgentConfig, type ThreadEvent } from '@manor/contracts'
+import { avatarBubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
@@ -25,6 +26,8 @@ const smith: AgentConfig = {
 }
 const iris: AgentConfig = { ...smith, id: 'iris', name: 'Iris', color: '#8A5EA8' }
 
+const OWN = avatarBubbleTint(smith)!
+
 let id = 0
 const event = (partial: Partial<ThreadEvent> & { type: ThreadEvent['type'] }, at: number): ThreadEvent =>
   ({ id: `evt_${(id += 1)}`, ts: at, ...partial }) as ThreadEvent
@@ -48,6 +51,7 @@ const render = (
       dmAgentId="smith"
       onOpenAgentRelay={() => undefined}
       {...(runningChatIds === undefined ? {} : { runningChatIds })}
+      userBubbleTint={OWN}
     />,
   )
 
@@ -67,6 +71,15 @@ describe('a DM two people write in', () => {
     expect(html.match(/>Owner</g)).toHaveLength(1)
     expect(html.indexOf('>Owner<')).toBeGreaterThan(html.indexOf('Second'))
     expect(html.indexOf('>Guest<')).toBeGreaterThan(html.indexOf('Third'))
+  })
+
+  it('keeps the colour for the user and leaves the other person\'s bubble grey', () => {
+    const own = render([from('Mine', { name: 'Owner' }, NOW - 5_000)])
+    expect(own).toContain(`background-color:${OWN.fill}`)
+    expect(own).not.toContain('bg-user-bubble')
+    const other = render([from('Theirs', { name: 'Guest', guest: true }, NOW - 5_000)])
+    expect(other).toContain('bg-user-bubble')
+    expect(other).not.toContain(`background-color:${OWN.fill}`)
   })
 
   it('names nobody in a DM only the user writes in', () => {
