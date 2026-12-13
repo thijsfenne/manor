@@ -1,5 +1,5 @@
 import { ANTIGRAVITY_MODEL_PREFIX, type DriverName, type Effort } from '@manor/contracts'
-import { CATALOG_DRIVERS, EFFORTS, MODELS, PROVIDERS, effortsFor } from './runtimes'
+import { CATALOG_DRIVERS, EFFORTS, MODELS, PROVIDERS, STANDARD_EFFORTS, effortsFor } from './runtimes'
 
 /** The providers a subagent can run on, in the catalog's order. The mock is a test double. */
 export const SUBAGENT_DRIVERS = CATALOG_DRIVERS
@@ -19,7 +19,7 @@ export function modelsInOrder(picked: ReadonlySet<string>): string[] {
   const all = SUBAGENT_DRIVERS.flatMap((driver) => MODELS[driver].map((option) => option.value))
   return [...inOrder(all, picked), ...[...picked].filter((model) => model.startsWith(ANTIGRAVITY_MODEL_PREFIX) && !all.includes(model))]
 }
-export const ALL_EFFORTS: Effort[] = EFFORTS.map((option) => option.value)
+export const ALL_EFFORTS: Effort[] = STANDARD_EFFORTS.map((option) => option.value)
 
 /**
  * The selected models a level list leaves narrower than the list says, or with

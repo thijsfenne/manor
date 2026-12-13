@@ -75,6 +75,7 @@ export function SingleRuntimeControl({
       allowedDrivers={SINGLE_DRIVERS}
       layout="split"
       allowAuto={allowAuto}
+      allowPersistent
       defaults={{ driver, model, effort: fallback.effort }}
       title="Provider, model, reasoning and speed for this chat"
       onChange={select}

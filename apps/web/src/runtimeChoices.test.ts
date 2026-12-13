@@ -27,7 +27,7 @@ import {
   withSpeed,
   withOptimisticOverrides,
 } from './runtimeChoices'
-import { MODELS, defaultModel, effortsFor, modelLabel } from './runtimes'
+import { MODELS, chatEffortsFor, defaultModel, effortsFor, modelLabel } from './runtimes'
 import { cleanDraft, draftOf, fastFor } from './persona'
 
 const agent = (driver: AgentConfig['driver'], model: string): AgentConfig => ({
@@ -468,6 +468,21 @@ describe('picking a model of another provider', () => {
       'medium',
       'high',
     ])
+  })
+
+  it('offers Persistent right of Max on GPT-6.3 Astra only, and drops it with the model', () => {
+    expect(chatEffortsFor('codex', 'gpt-6.3-astra').map((option) => option.value).slice(-2)).toEqual(['max', 'persistent'])
+    expect(effortsFor('codex', 'gpt-6.3-astra').map((option) => option.value)).not.toContain('persistent')
+    for (const driver of ['claude', 'codex', 'grok', 'cursor'] as const) {
+      for (const { value } of MODELS[driver]) {
+        if (value !== 'gpt-6.3-astra') expect(chatEffortsFor(driver, value)).toEqual(effortsFor(driver, value))
+      }
+    }
+    const astra = { driver: 'codex' as const, model: 'gpt-6.3-astra', effort: 'persistent' as const }
+    expect(activeEffort(sage, astra)).toBe('persistent')
+    expect(runtimeLabel(sage, { ...astra, auto: false }, true)).toBe('GPT-6.3 Astra, Persistent')
+    expect(withModel(sage, astra, 'gpt-6.2-sol').effort).toBeUndefined()
+    expect(withModel(sage, astra, 'claude-opus-5-5', 'claude').effort).toBeUndefined()
   })
 
   it('keeps the provider through a later model or effort pick', () => {

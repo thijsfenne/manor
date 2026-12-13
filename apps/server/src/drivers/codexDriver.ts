@@ -125,6 +125,9 @@ export interface CodexDriverOptions {
   rekeyCapability?: (from: string, to: string) => 'rekeyed' | 'unknown' | 'conflict'
 }
 
+/** Codex prints nothing while it thinks, and a persistent turn may think far past the usual five minutes. */
+export const PERSISTENT_IDLE_TIMEOUT_MS = 30 * 60 * 1000
+
 export interface CodexInvocationOptions {
   reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   ephemeral?: boolean
@@ -345,7 +348,8 @@ export function buildCodexAppServerArgs(
     ...buildCodexMcpArgs(input.mcpServers ?? []),
     ...(input.singleSession === true ? [
       '--enable', 'skip_host_skill_discovery',
-      '-c', `agents={enabled=true,max_threads=4,max_depth=1,default_subagent_model=${tomlString(input.agent.model!)},default_subagent_reasoning_effort=${tomlString(input.agent.effort)}}`,
+      // Only the user's own turn is persistent; its helpers stop when their part is done.
+      '-c', `agents={enabled=true,max_threads=4,max_depth=1,default_subagent_model=${tomlString(input.agent.model!)},default_subagent_reasoning_effort=${tomlString(input.agent.effort === 'persistent' ? 'max' : input.agent.effort)}}`,
     ] : []),
   ]
 }
@@ -988,6 +992,17 @@ export class CodexStreamParser {
         if (!isRecord(item)) return []
         const itemType = asString(item['type'])
         if (itemType === 'contextCompaction') return this.compaction('start')
+        if (itemType === 'sleep') {
+          // Codex waiting on purpose, for hours on Persistent. The open row keeps the idle
+          // clock paused and reads as Waiting, the way a shell `sleep` does.
+          const sleepId = asString(item['id'])
+          if (sleepId === undefined) return []
+          this.runningTools.add(sleepId)
+          return [{
+            type: 'tool_use', toolCallId: sleepId, ...(parentToolCallId === undefined ? {} : { parentToolCallId }),
+            ...describeCommand(`sleep ${Math.ceil((asNumber(item['durationMs']) ?? 0) / 1000)}`),
+          }]
+        }
         if (itemType !== 'commandExecution' && itemType !== 'fileChange' && itemType !== 'mcpToolCall' && itemType !== 'webSearch') return []
         const toolCallId = asString(item['id'])
         if (toolCallId !== undefined) this.runningTools.add(toolCallId)
@@ -1027,6 +1042,11 @@ export class CodexStreamParser {
         switch (asString(item['type'])) {
           case 'contextCompaction':
             return this.compaction('end')
+          case 'sleep': {
+            const sleepId = asString(item['id'])
+            if (sleepId === undefined || !this.runningTools.delete(sleepId)) return []
+            return [{ type: 'tool_result', toolCallId: sleepId, outcome: 'success', ...(parentToolCallId === undefined ? {} : { parentToolCallId }) }]
+          }
           case 'commandExecution': {
             const toolCallId = asString(item['id'])
             if (toolCallId === undefined) return []
@@ -1986,7 +2006,10 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
 
       // Armed here rather than after the awaits below: a hang while preparing the
       // Codex home or the persona directory used to sit under no clock at all.
-      const clock = startTurnTimers(timeouts, (message) => {
+      const patience = input.agent.effort === 'persistent'
+        ? { ...timeouts, idleMs: Math.max(timeouts.idleMs, PERSISTENT_IDLE_TIMEOUT_MS) }
+        : timeouts
+      const clock = startTurnTimers(patience, (message) => {
         killChild()
         fail(message)
       })

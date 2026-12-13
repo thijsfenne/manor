@@ -30,7 +30,7 @@ import {
   withModel,
   withSpeed,
 } from '@manor/client-runtime/runtime-choices'
-import { MODELS, defaultModel, effortsFor, modelLabel } from '@manor/client-runtime/runtimes'
+import { MODELS, chatEffortsFor, defaultModel, effortsFor, modelLabel } from '@manor/client-runtime/runtimes'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Switch, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useReducedMotion } from 'react-native-reanimated'
@@ -161,7 +161,7 @@ export function RuntimeSheet({ open, onClose, agents, overrides, activeAgentIds,
  * One persona's runtime without the roster in front of it, for a DM's model chip:
  * the room has one voice, so the list would be a step with a single row.
  */
-export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, override, allowAuto, disabled = false, onChange }: {
+export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, override, allowAuto, allowPersistent = false, disabled = false, onChange }: {
   open: boolean
   onClose: () => void
   agent: AgentConfig
@@ -169,6 +169,8 @@ export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, over
   defaults?: RuntimeDefaults
   override: ChatOverride
   allowAuto: boolean
+  /** Offers Persistent where the model has it. Only a Single chat's own picker does. */
+  allowPersistent?: boolean
   disabled?: boolean
   onChange: (override: ChatOverride) => void
 }) {
@@ -178,6 +180,7 @@ export function AgentRuntimeSheet({ open, onClose, agent, defaults = agent, over
         agent={agent}
         defaults={defaults}
         allowAuto={allowAuto}
+        allowPersistent={allowPersistent}
         disabled={disabled}
         onChange={onChange}
         onFinalPicked={onClose}
@@ -238,6 +241,7 @@ export function SingleRuntimeSheet({
       agent={voice}
       defaults={{ driver, model, effort: fallback.effort }}
       allowAuto={allowAuto}
+      allowPersistent
       disabled={disabled}
       onChange={select}
       onClose={onClose}
@@ -273,6 +277,7 @@ function RuntimeSections({
   onChange,
   onFinalPicked,
   allowAuto = true,
+  allowPersistent = false,
 }: {
   agent: AgentConfig
   defaults?: RuntimeDefaults
@@ -281,6 +286,7 @@ function RuntimeSections({
   onChange: (override: ChatOverride) => void
   onFinalPicked: () => void
   allowAuto?: boolean
+  allowPersistent?: boolean
 }) {
   const hostAuto = useHostAuto()
   const off = useOffModels()
@@ -354,7 +360,7 @@ function RuntimeSections({
         </Section>
       ) : null}
       <Section title={`Reasoning${inUse}`}>
-        {effortsFor(driver, model).map((option, index, all) => (
+        {(allowPersistent ? chatEffortsFor : effortsFor)(driver, model).map((option, index, all) => (
           <MenuRow
             disabled={disabled}
             isDefault={option.value === defaults.effort}

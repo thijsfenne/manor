@@ -17,7 +17,7 @@ import {
   type PresetKind,
   type SchedulePreset,
 } from '../../routines'
-import { EFFORTS, effortsFor } from '../../runtimes'
+import { STANDARD_EFFORTS, effortsFor } from '../../runtimes'
 import { HOME_PROJECT_ID, type Notice } from '../../state'
 import { DiscardModal } from '../DiscardModal'
 import { Modal, ModalFooter } from '../Modal'
@@ -176,7 +176,7 @@ export function RoutineDialog({
       : []),
   ]
   const effortLevels =
-    single ? effortsFor(driverForModel(draft.model ?? '') ?? 'claude', draft.model ?? undefined) : persona === undefined ? EFFORTS : effortsFor(persona.driver, draft.model ?? persona.model)
+    single ? effortsFor(driverForModel(draft.model ?? '') ?? 'claude', draft.model ?? undefined) : persona === undefined ? STANDARD_EFFORTS : effortsFor(persona.driver, draft.model ?? persona.model)
   const effortOptions: SelectOption<string>[] = [
     ...(single ? [] : [{ value: '', label: `${persona?.name ?? 'Persona'}'s own` }]),
     ...effortLevels,
@@ -216,7 +216,7 @@ export function RoutineDialog({
 
   const editModel = (model: string) => {
     const nextModel = model === '' ? null : model
-    const levels = single ? effortsFor(driverForModel(model) ?? 'claude', model) : persona === undefined ? EFFORTS : effortsFor(persona.driver, nextModel ?? persona.model)
+    const levels = single ? effortsFor(driverForModel(model) ?? 'claude', model) : persona === undefined ? STANDARD_EFFORTS : effortsFor(persona.driver, nextModel ?? persona.model)
     const keepsEffort =
       draft.effort === null || levels.some((option) => option.value === draft.effort)
     edit({ model: nextModel, ...(keepsEffort ? {} : { effort: 'high' }) })

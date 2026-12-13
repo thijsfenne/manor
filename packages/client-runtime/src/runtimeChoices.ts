@@ -15,7 +15,7 @@ import {
   type AntigravityModel,
   type SingleRuntime,
 } from '@manor/contracts'
-import { EFFORTS, MODELS, PROVIDERS, defaultModel, effortsFor, modelLabel, type Option } from './runtimes'
+import { EFFORTS, MODELS, PROVIDERS, chatEffortsFor, defaultModel, modelLabel, type Option } from './runtimes'
 
 /**
  * The rules behind the composer's runtime controls, kept out of the components
@@ -188,7 +188,7 @@ export const activeModel = (agent: AgentConfig, override: ChatOverride): string 
  */
 export const activeEffort = (agent: AgentConfig, override: ChatOverride): Effort => {
   const chosen = override.effort ?? agent.effort
-  const offered = effortsFor(effectiveDriver(agent, override), activeModel(agent, override))
+  const offered = chatEffortsFor(effectiveDriver(agent, override), activeModel(agent, override))
   // An Antigravity model may take only some levels, High not among them.
   return (offered.find((option) => option.value === chosen) ?? offered.find((option) => option.value === 'high') ?? offered[0])?.value ?? 'high'
 }
@@ -334,7 +334,7 @@ export function withModel(
   const ownModel = driver === agent.driver ? agent.model ?? defaultModel(driver) : undefined
   const remembered = switches ? override.lastOn?.[driver]?.effort : undefined
   const effort = remembered === undefined ? override.effort : remembered === agent.effort ? undefined : remembered
-  const keepsEffort = effort !== undefined && effortsFor(driver, value).some((option) => option.value === effort)
+  const keepsEffort = effort !== undefined && chatEffortsFor(driver, value).some((option) => option.value === effort)
   const keepsSpeed = activeSpeed(agent, override) === 'fast' && supportsFastMode(driver, value)
   return {
     ...(driver === agent.driver ? {} : { driver }),

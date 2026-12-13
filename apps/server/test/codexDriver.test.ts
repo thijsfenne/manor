@@ -22,6 +22,7 @@ import {
   createCodexDriver,
   discoverPersonalSkillManifests,
   KNOWLEDGE_WORK_BASE,
+  PERSISTENT_IDLE_TIMEOUT_MS,
 } from '../src/drivers/codexDriver.js'
 
 const sage: AgentConfig = {
@@ -353,6 +354,8 @@ describe('Codex app-server requests', () => {
     const args = buildCodexAppServerArgs(turnInput(smith, { singleSession: true }))
     expect(args).toContain('agents={enabled=true,max_threads=4,max_depth=1,default_subagent_model="gpt-5.6-sol",default_subagent_reasoning_effort="high"}')
     expect(buildCodexAppServerArgs(turnInput(smith)).some((arg) => arg.startsWith('agents='))).toBe(false)
+    const persistent = buildCodexAppServerArgs(turnInput({ ...smith, effort: 'persistent' }, { singleSession: true }))
+    expect(persistent.find((arg) => arg.startsWith('agents='))).toContain('default_subagent_reasoning_effort="max"')
   })
   it('starts app-server with isolated features and enables Fast explicitly', () => {
     const standard = buildCodexAppServerArgs(turnInput(sage))
@@ -939,7 +942,7 @@ describe('background work outliving the main turn', () => {
 
   /** A live app-server turn on thread-1/turn-1 the test drives line by line. */
   async function start(
-    options: { backgroundHoldMs?: number; idleTimeoutMs?: number; idleGate?: TurnIdleGate } = {},
+    options: { backgroundHoldMs?: number; idleTimeoutMs?: number; timeoutMs?: number; idleGate?: TurnIdleGate } = {},
     input: Partial<TurnInput> = {},
   ) {
     const child = new FakeChild()
@@ -1073,6 +1076,29 @@ describe('background work outliving the main turn', () => {
     expect(child.signals).toEqual([])
     handle.stop()
     await events
+  })
+
+  it('waits out a Codex sleep as an open row, then watches for silence again', async () => {
+    const { child, events, write } = await start({ idleTimeoutMs: 20 })
+    const sleep = { type: 'sleep', id: 'sleep-1', durationMs: 8_000 }
+    await write(notification('item/started', { threadId: 'thread-1', item: sleep }))
+    expect(await settledWithin(events, 200)).toBe(false)
+    await write(notification('item/completed', { threadId: 'thread-1', item: sleep }))
+    await elapse(20)
+    child.stdout.end()
+    const seen = await events
+    expect(seen).toContainEqual(expect.objectContaining({ type: 'tool_use', toolCallId: 'sleep-1', tool: 'Shell', command: 'sleep 8' }))
+    expect(seen).toContainEqual({ type: 'tool_result', toolCallId: 'sleep-1', outcome: 'success' })
+    expect(seen).toContainEqual({ type: 'error', message: expect.stringContaining('went quiet') })
+  })
+
+  it('sends Persistent to Codex and gives its silent thinking longer', async () => {
+    const { child, events, requests } = await start({ idleTimeoutMs: 20, timeoutMs: 0 }, { agent: { ...sage, model: 'gpt-6.3-astra', effort: 'persistent' } })
+    expect(requests().find((request) => request.method === 'turn/start')?.params).toMatchObject({ model: 'gpt-6.3-astra', effort: 'persistent' })
+    expect(await settledWithin(events, PERSISTENT_IDLE_TIMEOUT_MS - 1_000)).toBe(false)
+    await elapse(1_000)
+    child.stdout.end()
+    expect(await events).toContainEqual({ type: 'error', message: expect.stringContaining('went quiet') })
   })
 
   it('puts the idle clock back once a main turn starts again', async () => {

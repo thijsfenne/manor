@@ -1,4 +1,4 @@
-export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, readAntigravityModels, setAntigravityModels, type AntigravityModel } from './runtimeCatalog.js'
+export { MODELS, EFFORTS, CATALOG_DRIVERS, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, readAntigravityModels, setAntigravityModels, type AntigravityModel } from './runtimeCatalog.js'
 import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, MODELS, defaultModel, effortsFor, landingModel } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
@@ -44,10 +44,11 @@ import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME } from './vaultImages.js'
 // ---------------------------------------------------------------------------
 
 /**
- * How hard the model thinks before it answers. Drivers map this shared five-level
- * scale to the closest setting each installed CLI exposes.
+ * How hard the model thinks before it answers. Drivers map the first five levels to
+ * the closest setting each installed CLI exposes. `persistent` is Codex's own: the
+ * turn keeps working for hours, see `chatEffortsFor`.
  */
-export const EffortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max'])
+export const EffortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'persistent'])
 export type Effort = z.infer<typeof EffortSchema>
 
 /**

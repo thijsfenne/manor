@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { subagentChoices, type AgentConfig, type Effort, type SubagentPolicy } from '@manor/contracts'
-import { EFFORTS, MODELS } from '../../runtimes'
+import { MODELS, STANDARD_EFFORTS } from '../../runtimes'
 import { ALL_EFFORTS, SUBAGENT_DRIVERS, inOrder, modelsInOrder, providerLabel } from '../../subagentPolicy'
 import { formFieldClass, formHintClass, formLabelClass } from '../ui/FormField'
 import { Pill, PillGroup } from '../ui/Pill'
@@ -107,7 +107,7 @@ export function SubagentsSection({ agentId, driver, policy, own, onChange }: {
             </PillGroup>
           ))}
           <PillGroup label="Effort levels">
-            {EFFORTS.map((option) => {
+            {STANDARD_EFFORTS.map((option) => {
               const allowed = globalEfforts.has(option.value)
               return (
                 <Pill

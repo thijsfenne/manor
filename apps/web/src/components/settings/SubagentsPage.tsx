@@ -7,7 +7,7 @@ import {
   type Effort,
   type SubagentPolicy,
 } from '@manor/contracts'
-import { EFFORTS, MODELS } from '../../runtimes'
+import { MODELS, STANDARD_EFFORTS } from '../../runtimes'
 import { ALL_EFFORTS, SUBAGENT_DRIVERS, effortLabel, inOrder, modelsInOrder, narrowerModels, providerLabel } from '../../subagentPolicy'
 import type { Notice } from '../../state'
 import { Pill, PillGroup } from '../ui/Pill'
@@ -138,7 +138,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
         <div className="flex flex-col gap-2 py-3">
           <span className="text-[14px] font-medium text-text">Effort levels</span>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Effort levels">
-            {EFFORTS.map((option) => (
+            {STANDARD_EFFORTS.map((option) => (
               <Pill key={option.value} label={option.label} on={efforts.has(option.value)} onToggle={() => toggleEffort(option.value)} />
             ))}
           </div>

@@ -12,7 +12,8 @@ import {
 } from '../src/components/SingleRuntimeControl'
 import { AutoRulesConfigProvider } from '../src/components/settings/AutoRulesPage'
 import { ComposerAutoRow, NewChatModeControl, NewChatPickerSlot, newChatRuntimeKind } from '../src/components/NewChatModeControl'
-import { ComposerAutoControl, MenuRow } from '../src/components/RuntimeMenu'
+import { ComposerAutoControl, MenuRow, RuntimeSections } from '../src/components/RuntimeMenu'
+import { SteppedSlider } from '../src/components/ui/SteppedSlider'
 import { MODELS } from '../src/runtimes'
 
 vi.mock('../src/components/ui/Popover', () => ({
@@ -49,6 +50,21 @@ describe('the single session runtime control', () => {
   it('falls back safely when a stored pin is incomplete', () => {
     const fallback = defaultSingleRuntime([])
     expect(readSingleRuntime({ model: 'gpt-6-astra' }, fallback)).toEqual(fallback)
+  })
+
+  it('puts Persistent last on the slider here, and nowhere a default is set', () => {
+    const astra = { driver: 'codex', model: 'gpt-6.3-astra', effort: 'high' } as const
+    const changed = vi.fn()
+    let tree!: ReactTestRenderer
+    act(() => { tree = create(<SingleRuntimeControl override={{ ...astra, auto: false }} fallback={astra} allowAuto={false} disabled={false} onChange={changed} />) })
+    act(() => tree.root.find((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu').props.onClick())
+    expect(tree.root.findByType(SteppedSlider).props.options.at(-1)).toEqual({ value: 'persistent', label: 'Persistent' })
+    act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '5' } }))
+    expect(changed).toHaveBeenLastCalledWith({ ...astra, effort: 'persistent', auto: false })
+    act(() => tree.unmount())
+    act(() => { tree = create(<RuntimeSections agent={agent(astra)} override={{}} onChange={() => {}} />) })
+    expect(tree.root.findByType(SteppedSlider).props.options.at(-1)).toEqual({ value: 'max', label: 'Max' })
+    act(() => tree.unmount())
   })
 
   it('offers every supported provider and omits speed', () => {

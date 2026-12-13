@@ -131,7 +131,11 @@ export const EFFORTS: Option<Effort>[] = [
   { value: 'high', label: 'High' },
   { value: 'xhigh', label: 'Extra' },
   { value: 'max', label: 'Max' },
+  { value: 'persistent', label: 'Persistent' },
 ]
+
+/** The levels any turn may run at. Persistent is not one: only a Session's own picker offers it. */
+export const STANDARD_EFFORTS: Option<Effort>[] = EFFORTS.filter((option) => option.value !== 'persistent')
 
 /**
  * The levels one model actually honours. Grok 4.6 and 4.7 offer Extra; 4.5 stops at High,
@@ -141,27 +145,35 @@ export const EFFORTS: Option<Effort>[] = [
 export const effortsFor = (driver: AgentConfig['driver'], model?: string): Option<Effort>[] => {
   if (driver === 'grok') {
     const supportsXhigh = model === undefined || model === 'grok-4.6' || model === 'grok-4.7'
-    return EFFORTS.filter((option) => option.value !== 'max' && (supportsXhigh || option.value !== 'xhigh'))
+    return STANDARD_EFFORTS.filter((option) => option.value !== 'max' && (supportsXhigh || option.value !== 'xhigh'))
   }
   if (driver === 'antigravity') {
     // A model the account does not list right now keeps every level; its turn says what went wrong.
     const offered = antigravityModels.find((option) => option.value === (model ?? defaultModel('antigravity')))?.efforts
-    return offered === undefined ? EFFORTS : EFFORTS.filter((option) => offered.includes(option.value))
+    return offered === undefined ? STANDARD_EFFORTS : STANDARD_EFFORTS.filter((option) => offered.includes(option.value))
   }
-  if (driver !== 'cursor') return EFFORTS
-  if (model === 'cursor-composer-2.5') return EFFORTS.filter((option) => option.value === 'high')
-  if (model === 'cursor-grok-4.6' || model === 'cursor-grok-4.7') return EFFORTS.filter((option) => option.value !== 'max')
+  if (driver !== 'cursor') return STANDARD_EFFORTS
+  if (model === 'cursor-composer-2.5') return STANDARD_EFFORTS.filter((option) => option.value === 'high')
+  if (model === 'cursor-grok-4.6' || model === 'cursor-grok-4.7') return STANDARD_EFFORTS.filter((option) => option.value !== 'max')
   if (model === 'cursor-gemini-3.8-flash') {
-    return EFFORTS.filter((option) => option.value === 'low' || option.value === 'medium' || option.value === 'high')
+    return STANDARD_EFFORTS.filter((option) => option.value === 'low' || option.value === 'medium' || option.value === 'high')
   }
   if (model === 'cursor-kimi-k3') {
-    return EFFORTS.filter((option) => option.value === 'low' || option.value === 'high' || option.value === 'max')
+    return STANDARD_EFFORTS.filter((option) => option.value === 'low' || option.value === 'high' || option.value === 'max')
   }
   if (model === 'cursor-glm-5.2') {
-    return EFFORTS.filter((option) => option.value === 'high' || option.value === 'max')
+    return STANDARD_EFFORTS.filter((option) => option.value === 'high' || option.value === 'max')
   }
-  return EFFORTS
+  return STANDARD_EFFORTS
 }
+
+/**
+ * What the user may pick for one Session: the standard levels, plus Persistent on the
+ * one model that has it. A persistent turn can work for a day, so Auto, agent defaults,
+ * subagents and routines read `effortsFor` and never reach it.
+ */
+export const chatEffortsFor = (driver: AgentConfig['driver'], model?: string): Option<Effort>[] =>
+  driver === 'codex' && model === 'gpt-6.3-astra' ? EFFORTS : effortsFor(driver, model)
 
 /** True when this model would quietly turn the chosen level into a lower one. */
 export const clampsEffort = (driver: AgentConfig['driver'], effort: Effort, model?: string): boolean =>

@@ -19,7 +19,7 @@ import {
   withModel,
   withSpeed,
 } from '../runtimeChoices'
-import { MODELS, defaultModel, effortsFor, modelLabel } from '../runtimes'
+import { MODELS, chatEffortsFor, defaultModel, effortsFor, modelLabel } from '../runtimes'
 import { INSTANT, TEXT_SWAP } from '../motion'
 import { useAutoRulesConfig } from './settings/AutoRulesPage'
 import { IconButton } from './ui/IconButton'
@@ -51,6 +51,8 @@ interface RuntimeMenuProps {
   /** Side chat has no speed field, so it must not offer one. */
   allowSpeed?: boolean
   allowAuto?: boolean
+  /** Offers Persistent where the model has it. Only a Single chat's own picker does. */
+  allowPersistent?: boolean
   /** What Default marks, where that is not the agent's own: Single's synthetic voice follows its pin. */
   defaults?: RuntimeDefaults
   /** Which way the menu opens: up from a composer's bottom row, down from a row high on a page. */
@@ -77,6 +79,7 @@ export function RuntimeMenu({
   compact = false,
   allowSpeed = true,
   allowAuto = true,
+  allowPersistent = false,
   defaults,
   drop = 'up',
   title,
@@ -169,6 +172,7 @@ export function RuntimeMenu({
           layout={layout}
           allowSpeed={allowSpeed}
           allowAuto={allowAuto}
+          allowPersistent={allowPersistent}
           {...(defaults === undefined ? {} : { defaults })}
           onChange={onChange}
           onConfigureAuto={() => setFrozenLabel(null)}
@@ -251,6 +255,7 @@ export function RuntimeSections({
   layout = 'stacked',
   allowSpeed = true,
   allowAuto = true,
+  allowPersistent = false,
   defaults = agent,
   marksDefault = true,
 }: {
@@ -263,6 +268,7 @@ export function RuntimeSections({
   layout?: 'stacked' | 'split'
   allowSpeed?: boolean
   allowAuto?: boolean
+  allowPersistent?: boolean
   defaults?: RuntimeDefaults
   /** False where the pick is the agent's own setting: nothing is a pin, so no Default mark and no reset. */
   marksDefault?: boolean
@@ -273,7 +279,7 @@ export function RuntimeSections({
   const [looking, setLooking] = useState<DriverName>()
   const model = activeModel(agent, override)
   const effort = activeEffort(agent, override)
-  const effortOptions = effortsFor(driver, model)
+  const effortOptions = (allowPersistent ? chatEffortsFor : effortsFor)(driver, model)
   const defaultEffort = activeEffort(agent, { ...override, effort: defaults.effort })
   const speed = activeSpeed(agent, override)
   const fastCapable = allowSpeed && supportsFastMode(driver, model)
