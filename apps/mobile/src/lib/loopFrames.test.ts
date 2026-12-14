@@ -1,10 +1,10 @@
 import { blobatar } from '@manor/blobatar'
 import { BLOB_FACE_TRAITS } from '@manor/client-runtime/blob-shapes'
-import { MOVE_IDS, WORK, dotsPlan, figure, figureAt, loopPlan, loopSteps, moveInfo, outline, walk, type Figure, type HeadPart, type Pair } from '@manor/client-runtime/busy-face'
+import { MOVE_IDS, WORK, dotsPlan, figure, figureAt, loopPlan, outline, stepSeconds, walk, workSequence, type Figure, type HeadPart, type Pair, type Step } from '@manor/client-runtime/busy-face'
 import { outlinePoints } from '@manor/client-runtime/face-gesture'
 import { describe, expect, it } from 'vitest'
 
-import { MORPH_STEPS, drawnAt, eased, eyeBoxAt, flat, held, meltAt, morphStep, moveKeys, packed, placeAt, rigOf, walkTo } from './loopFrames'
+import { MORPH_STEPS, drawnAt, eased, eyeBoxAt, flat, held, meltAt, morphStep, packed, placeAt, rigOf, stepKeys, walkTo } from './loopFrames'
 
 /** A face rigged out of the library's own markup, the way the phone finds its parts. */
 function rigged(shape: string) {
@@ -33,20 +33,36 @@ describe('a plan as flat keys', () => {
   const { rig } = rigged('clover')
 
   it('draws what the shared plan draws at every moment, before its start and past its end too', () => {
-    const plan = loopPlan(rig.head, loopSteps(7).slice(0, 3))
+    const next = workSequence(7)
+    const plan = loopPlan(rig.head, [next('reading'), next('reading'), next('editing')])
     const keys = packed(plan)
     for (let t = -0.2; t <= plan.seconds + 0.2; t += 0.037) close(drawnAt(keys, t), flat(figureAt(plan, t)))
   })
 
-  it('reads each move once per face and ends it in the working pose it started in', () => {
+  it('starts and ends every step in the working pose, however it is varied, and lasts its rest', () => {
     for (const move of MOVE_IDS) {
-      const keys = moveKeys(rig, move)
-      expect(moveKeys(rig, move)).toBe(keys)
-      expect(keys.seconds).toBe(moveInfo(move).seconds)
-      close(drawnAt(keys, 0), rig.work)
-      // The rest after a move is this pose held: the keys end and the clock runs on.
-      close(drawnAt(keys, keys.seconds + 0.5), rig.work)
+      const steps: Step[] = [{ move, rest: 0 }, { move, rest: 0.4, mirror: true, short: true, stretch: 1.1, power: 0.8 }]
+      for (const step of steps) {
+        const keys = stepKeys(rig, step)
+        expect(keys.seconds).toBeCloseTo(stepSeconds(step), 9)
+        close(drawnAt(keys, 0), rig.work)
+        close(drawnAt(keys, keys.seconds), rig.work)
+        // The next step may be late: the keys end and the pose stands.
+        close(drawnAt(keys, keys.seconds + 0.5), rig.work)
+      }
     }
+  })
+
+  it('plays the variant it is asked for, not the move as it was played before', () => {
+    const plain = stepKeys(rig, { move: 'press', rest: 0 })
+    const mirrored = stepKeys(rig, { move: 'press', rest: 0, mirror: true })
+    const softer = stepKeys(rig, { move: 'press', rest: 0, power: 0.5 })
+    const slower = stepKeys(rig, { move: 'press', rest: 0, stretch: 1.2 })
+    const [, , , lean] = drawnAt(plain, 0.3)
+    expect(Math.abs(lean!)).toBeGreaterThan(1)
+    expect(drawnAt(mirrored, 0.3)[3]).toBeCloseTo(-lean!, 0)
+    expect(drawnAt(softer, 0.3)[3]).toBeCloseTo(lean! / 2, 9)
+    expect(drawnAt(slower, 0.36)[3]).toBeCloseTo(lean!, 9)
   })
 
   it('holds one drawing still', () => {
@@ -96,6 +112,14 @@ describe('a drawing as a view and two rects', () => {
 
 describe('a walk on the UI thread', () => {
   const { rig } = rigged('droplet')
+
+  it('leaves from where a step was cut short and arrives where the next one starts', () => {
+    const cut = stepKeys(rig, { move: 'lean', rest: 0.2 })
+    const from = drawnAt(cut, 0.7)
+    const keys = walkTo(from, rig.work, 0.25)
+    close(drawnAt(keys, 0), from)
+    close(drawnAt(keys, 0.25), drawnAt(stepKeys(rig, { move: 'press', rest: 0 }), 0))
+  })
 
   it('is the shared walk, key for key', () => {
     const plan = loopPlan(rig.head, [{ move: 'rock', rest: 0 }])

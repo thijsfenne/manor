@@ -7,13 +7,13 @@
  * each moment looks: what the eyes do, which library pose they hold, and which body
  * gesture plays (see `faceGesture`).
  *
- * Every kind of work looks the same: the working loop of `busyFace`, which moves the
- * whole face. Writing has its own look, and so have the moments that are not work.
+ * The work state directs the shared sequence in `busyFace`. Writing and moments
+ * outside work keep their own looks.
  */
 import { isCompacting } from './compacting'
 import type { EyePose } from './busyFace'
 import type { GestureId } from './faceGesture'
-import { isToolStep, liveWritten, type TurnRow } from './state'
+import { isToolStep, liveWritten, rowsOf, type ThreadShape, type TurnRow } from './state'
 import { activityKind, type ActivityKind } from './turnLabels'
 import { backgroundWaitLabel, isWaiting } from './turnTrace'
 
@@ -41,7 +41,7 @@ export interface FaceLook {
   passes?: number
 }
 
-/** Work of any kind. The loop is one continuous piece, so a turn that goes from reading to running does not restart it. */
+/** The player stays mounted as the action changes. */
 const WORK: FaceLook = { eyes: 'loop' }
 
 export const FACE_LOOK: Record<FaceState, FaceLook> = {
@@ -88,6 +88,28 @@ export function turnFace(turn: TurnRow, waitingOnAgent = false): FaceState | und
   return 'thinking'
 }
 
+/** Read once per thread: every row asks again whenever anything in the workspace moves. */
+const faces = new WeakMap<ThreadShape, { face: FaceState | undefined }>()
+
+/**
+ * What the running turn of a listed DM is doing, from the thread when the client holds it.
+ * A chat not opened since the app started has none, and neither has a turn the thread
+ * has not heard of: then nothing is known but that she works.
+ */
+export function listFace(thread: ThreadShape | undefined): FaceState | undefined {
+  if (thread === undefined || thread.liveTurns.length === 0) return undefined
+  const known = faces.get(thread)
+  if (known !== undefined) return known.face
+  const rows = rowsOf(thread, 'dm')
+  let face: FaceState | undefined
+  for (let index = rows.length - 1; index >= 0 && face === undefined; index -= 1) {
+    const row = rows[index]!
+    if (row.kind === 'turn') face = turnFace(row)
+  }
+  faces.set(thread, { face })
+  return face
+}
+
 /**
  * How a turn that just stopped running is marked on its face, once. An error is a
  * failure. A turn the user stopped is neither: it was their call, and a sad face over
@@ -119,19 +141,23 @@ const isMoment = (state: FaceState | undefined): state is FaceMoment => state ==
  * resting face. One kind of work replaces another only after the hold, and a turn's
  * end leaves the face after its moment.
  */
-export function settleFace(shown: ShownFace, asked: FaceState | undefined, now: number): { shown: ShownFace; again?: number } {
+export function settleFace(shown: ShownFace, asked: FaceState | undefined, now: number, requestedAt = shown.since): { shown: ShownFace; again?: number } {
   const age = now - shown.since
   const ended = shown.state === 'done' || shown.state === 'failed'
   if (asked === shown.state) {
     if (ended && age >= FACE_MOMENT_MS) return { shown: { state: undefined, since: now } }
     return ended ? { shown, again: FACE_MOMENT_MS - age } : { shown }
   }
-  if (shown.state === undefined || isMoment(asked) || isMoment(shown.state) || age >= FACE_HOLD_MS) {
+  // Let a burst of tools pass. Writing only needs the hold, so the dots can
+  // finish their exit. Never show work over a wait or after the turn ends.
+  const gate = asked === 'typing' || shown.state === 'typing' ? 0 : requestedAt + 320 - now
+  const delay = Math.max(FACE_HOLD_MS - age, gate)
+  if (shown.state === undefined || asked === undefined || asked === 'waiting' || shown.state === 'waiting' || isMoment(asked) || isMoment(shown.state) || delay <= 0) {
     const next = { state: asked, since: now }
     // The mark of an ending is the one state that leaves by itself, so it says when.
     return asked === 'done' || asked === 'failed' ? { shown: next, again: FACE_MOMENT_MS } : { shown: next }
   }
-  return { shown, again: FACE_HOLD_MS - age }
+  return { shown, again: delay }
 }
 
 /** One stop of an eye move that is added to wherever the eyes are. */

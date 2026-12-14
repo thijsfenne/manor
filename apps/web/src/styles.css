@@ -1765,10 +1765,9 @@ input:focus-visible + .checkbox-box {
   animation: none;
 }
 
-/* The working loop fits the body to its slot, so the library's lift on hover would
-   push a leaning face past the edge. `data-busy` is on for as long as the loop holds
-   the face, its walk home included. */
-[data-avatar='blobatar'][data-busy] .mo-root:hover {
+/* A face answers the mouse with its eyes alone, so the library's lift on hover is off.
+   It would also push a working face that leans past the edge of its slot. */
+[data-avatar='blobatar'] .mo-root:hover {
   transform: none;
 }
 

@@ -1,5 +1,7 @@
 import { useViewabilityAmount, type ViewAmountToken, type ViewabilityConfig } from '@legendapp/list/react-native'
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
+
+import type { RowsInView } from '@/lib/rowsInView'
 
 /** Outside a list that tracks its rows, everything counts as on screen. */
 const RowInViewContext = createContext(true)
@@ -19,5 +21,12 @@ export const ROW_VIEWABILITY: ViewabilityConfig = { viewAreaCoveragePercentThres
 export function RowInView({ children }: { children: ReactNode }) {
   const [inView, setInView] = useState(false)
   useViewabilityAmount(useCallback((token: ViewAmountToken) => setInView(token.sizeVisible > 0), []))
+  return <RowInViewContext.Provider value={inView}>{children}</RowInViewContext.Provider>
+}
+
+/** The same for a row of a `FlatList`, which reports its rows to `rows` (see `createRowsInView`) and has no hook per row. */
+export function ItemInView({ rows, index, children }: { rows: RowsInView; index: number; children: ReactNode }) {
+  const read = () => rows.has(index)
+  const inView = useSyncExternalStore(rows.subscribe, read, read)
   return <RowInViewContext.Provider value={inView}>{children}</RowInViewContext.Provider>
 }

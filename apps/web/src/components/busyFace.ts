@@ -17,6 +17,9 @@ import {
   outline,
   sample,
   smooth,
+  stepSeconds,
+  workSequence,
+  type WorkAction,
   walk,
   type EyeKey,
   type EyeShape,
@@ -43,9 +46,10 @@ export { MOVE_IDS, moveInfo, type MoveId } from '@manor/client-runtime/busy-face
  * moving with the body and cut off at the edge of the head.
  */
 
-/** What a busy face plays: the shuffled loop, one of its moves, or the dots she writes behind. */
+/** What a busy face plays: the loop of moves that fit her action, one move, or the dots she writes behind. */
 export interface BusyLook {
   play: 'loop' | 'dots' | MoveId
+  action?: WorkAction | undefined
   /** A single move plays once and the face goes home, instead of again and again. */
   once?: boolean
   /** Playback rate: 1 is as measured. */
@@ -76,7 +80,7 @@ let made = 0
 export interface BusyRun {
   setSpeed: (next: number) => void
   /** Hands over to something else to play: the dots when she starts to write, the loop again when she stops. */
-  setPlay: (next: BusyLook['play']) => void
+  setPlay: (next: BusyLook['play'], action?: WorkAction) => void
   /** What the face is doing now: a move, the dots, or a breath between two moves. */
   playing: () => MoveId | 'dots' | undefined
   /** Walks the face home from wherever it is, then hands it back to the library. */
@@ -323,7 +327,8 @@ let turns = Math.floor(Math.random() * 0x10000)
 /** A face on a beat: whether it was asked to write, and how to tell it the others changed. */
 interface Beater {
   writing: boolean
-  sync: () => void
+  action: WorkAction | undefined
+  sync: (changed: boolean) => void
   /** What plays the dots it shows now, if it shows them. */
   melting: () => Animation | undefined
 }
@@ -335,39 +340,37 @@ interface Beater {
 interface Beat {
   /** When the schedule was at its start, on the page's clock. */
   epoch: number
-  seed: number
-  rounds: number
+  next: ReturnType<typeof workSequence>
+  action: WorkAction
+  writing: boolean
   /** The steps planned so far, each with when it starts in the schedule, in seconds. */
   steps: Array<Step & { at: number }>
   faces: Set<Beater>
 }
 const beats = new Map<string, Beat>()
+// Use the very clock the browser draws with. Separate animation callbacks
+// in the same frame can be milliseconds apart on the wall clock.
+const beatTime = () => Number(document.timeline?.currentTime ?? performance.now())
 
 const beatOf = (key: string) => {
   const known = beats.get(key)
   if (known) return known
-  const beat: Beat = { epoch: performance.now(), seed: turns++, rounds: 0, steps: [], faces: new Set() }
+  const beat: Beat = { epoch: beatTime(), next: workSequence(turns++), action: 'working', writing: false, steps: [], faces: new Set() }
   beats.set(key, beat)
   return beat
 }
 
 /** The step a beat is in `t` seconds into its schedule, and how far into that step. */
 function stepAt(beat: Beat, t: number): { step: Step; into: number } {
-  const span = (step: Step) => moveInfo(step.move).seconds + step.rest
   const end = () => {
     const tail = beat.steps[beat.steps.length - 1]
-    return tail === undefined ? 0 : tail.at + span(tail)
+    return tail === undefined ? 0 : tail.at + stepSeconds(tail)
   }
-  while (end() <= t) {
-    let at = end()
-    for (const step of loopSteps(beat.seed + beat.rounds, beat.steps[beat.steps.length - 1]?.move)) {
-      beat.steps.push({ ...step, at })
-      at += span(step)
-    }
-    beat.rounds += 1
+  while (end() <= Math.max(0, t)) {
+    beat.steps.push({ ...beat.next(beat.action), at: end() })
   }
   // Steps long past go; a face may still ask a little behind one that looked ahead.
-  while (beat.steps.length > 1 && beat.steps[0]!.at + span(beat.steps[0]!) < t - 5) beat.steps.shift()
+  while (beat.steps.length > 1 && beat.steps[0]!.at + stepSeconds(beat.steps[0]!) < t - 5) beat.steps.shift()
   let index = beat.steps.length - 1
   while (index > 0 && beat.steps[index]!.at > t) index -= 1
   const { at, ...step } = beat.steps[index]!
@@ -510,7 +513,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
     if (lead.playState !== 'finished' && plan.top.some((key) => key.top > 0)) frame = requestAnimationFrame(follow)
   }
   /** Plays a plan from where the last one is cut off, and calls `then` when it has played out. */
-  const play = (next: LoopPlan, then?: () => void, from = 0) => {
+  const play = (next: LoopPlan, then?: () => void, from?: number) => {
     const before = running
     const timing = { id: 'busy', duration: next.seconds * 1000, fill: 'forwards' as const }
     const at = (key: { t: number }) => Math.min(1, key.t / next.seconds)
@@ -523,7 +526,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
     ]
     for (const each of running) {
       each.playbackRate = speed
-      if (from > 0) each.currentTime = Math.min(from, next.seconds) * 1000
+      if (from !== undefined) each.startTime = beatTime() - (Math.min(from, next.seconds) * 1000) / speed
     }
     // The new ones are on before the old ones go, so no frame shows the face without either.
     for (const each of before) each.cancel()
@@ -547,15 +550,34 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   // A face without a fixed order keeps time with the other faces on its beat.
   const key = look.seed === undefined ? look.beat : undefined
   const beat = key === undefined ? undefined : beatOf(key)
-  const beater: Beater = { writing: told === 'dots', sync: () => apply(wanted()), melting: () => (playing === 'dots' && melting?.lead.playState !== 'idle' ? melting?.lead : undefined) }
-  const wanted = (): BusyLook['play'] => (told === 'loop' && beat !== undefined && [...beat.faces].some((face) => face !== beater && face.writing) ? 'dots' : told)
-  const tell = (writing: boolean) => {
-    if (beat === undefined || beater.writing === writing) return
+  const beater: Beater = {
+    writing: false,
+    action: undefined,
+    sync: (changed) => apply(wanted(), changed),
+    melting: () => (playing === 'dots' && melting?.lead.playState !== 'idle' ? melting?.lead : undefined),
+  }
+  const wanted = (): BusyLook['play'] => told === 'loop' && beat?.writing ? 'dots' : told
+  // A list may only know that the turn runs. Let a face that knows the action
+  // direct the whole beat. A second face joining that action never restarts it.
+  const tell = (writing: boolean, action?: WorkAction) => {
+    if (!beat || (beater.writing === writing && beater.action === action)) return false
     beater.writing = writing
-    for (const face of beat.faces) if (face !== beater) face.sync()
+    beater.action = action
+    const faces = [...beat.faces]
+    const wasWriting = beat.writing
+    beat.writing = faces.some((face) => face.writing)
+    const next = action ?? faces.find((face) => face.action !== undefined)?.action ?? 'working'
+    const changed = !beat.writing && (wasWriting || next !== beat.action)
+    if (changed) {
+      beat.action = next
+      beat.epoch = beatTime() + (wasWriting ? Number(SETTLE.duration) : 0)
+      beat.steps.length = 0
+    }
+    for (const face of faces) if (face !== beater) face.sync(changed)
+    return changed
   }
   /** How far the beat's schedule is, in the seconds a plan is timed in. */
-  const clock = () => (beat === undefined ? 0 : ((performance.now() - beat.epoch) / 1000) * speed)
+  const clock = () => (beat === undefined ? 0 : ((beatTime() - beat.epoch) / 1000) * speed)
   /** Where the beat's schedule will have the face `ahead` seconds from now. */
   const due = (ahead: number) => {
     const { step, into } = stepAt(beat!, clock() + ahead)
@@ -661,8 +683,8 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   }
 
   /** Hands over to what the face should play now, unless it already plays it. */
-  const apply = (next: BusyLook['play']) => {
-    if (ended || next === playing) return
+  const apply = (next: BusyLook['play'], changed: boolean) => {
+    if (ended || (next === playing && !changed)) return
     // A move is cut short for another one in less time than a face takes to wake.
     const short = next !== 'dots' && playing !== 'dots'
     playing = next
@@ -676,11 +698,11 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
       for (const each of running) each.updatePlaybackRate(speed)
       melting?.setSpeed(speed)
     },
-    setPlay: (next) => {
+    setPlay: (next, action) => {
       if (ended) return
       told = next
-      tell(next === 'dots')
-      apply(wanted())
+      const changed = tell(next === 'dots', action)
+      apply(wanted(), changed)
     },
     playing: () => {
       if (ended) return undefined
@@ -713,7 +735,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
       speed = rate(next.speed)
       told = next.play
       ended = false
-      tell(told === 'dots')
+      tell(told === 'dots', next.action)
       playing = wanted()
       moving = undefined
       begin()
@@ -723,7 +745,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
 
   if (beat !== undefined) {
     beat.faces.add(beater)
-    for (const face of beat.faces) if (face !== beater && beater.writing) face.sync()
+    tell(told === 'dots', look.action)
     playing = wanted()
   }
   begin()
@@ -737,8 +759,8 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
  * starts over. The returned ref holds the run, for a caller that wants to ask it what
  * it is playing.
  */
-export function useBusyFace(slot: RefObject<HTMLElement | null>, active: boolean, look: BusyLook, face: string) {
-  const { play, once, seed } = look
+export function useBusyFace(slot: RefObject<HTMLElement | null>, active: boolean, look: BusyLook, face: string, visible = true) {
+  const { play, once, seed, action } = look
   const latest = useRef(look)
   latest.current = look
   const run = useRef<BusyRun>(undefined)
@@ -756,12 +778,16 @@ export function useBusyFace(slot: RefObject<HTMLElement | null>, active: boolean
     }
   }, [slot, active, once, seed, face])
 
+  useLayoutEffect(() => {
+    if (!visible) leaving.current?.off()
+  }, [visible])
+
   // A face that leaves the page has nowhere to walk home on: its nodes are on their way out.
   useLayoutEffect(() => () => leaving.current?.off(), [])
 
   useLayoutEffect(() => {
-    run.current?.setPlay(play)
-  }, [play])
+    run.current?.setPlay(play, action)
+  }, [play, action])
 
   useEffect(() => {
     run.current?.setSpeed(look.speed)

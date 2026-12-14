@@ -4,13 +4,22 @@ import { happy, sad, sleepy, unsure } from '@manor/blobatar/expression'
 import type { AvatarFinish } from '@manor/contracts'
 import { FACE_LOOK, type FaceState } from '@manor/client-runtime/face-activity'
 import '@manor/blobatar/motion.css'
-import { useReducedMotion } from 'motion/react'
-import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { workAction } from '@manor/client-runtime/busy-face'
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { accentHue, accentStyle } from '../accent'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '../blobShapes'
 import { BUSY_LOOK, DOTS_LOOK, useBusyFace } from './busyFace'
+import { useFaceGaze } from './faceGaze'
 import { useFaceBlink, useFaceEyes, useFaceGesture } from './faceMotion'
 import { useWindowFocused, useWindowShown } from '../windowShown'
+
+// A system change also stops a face already working or following the mouse.
+const reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : undefined
+const motionOff = () => reduced?.matches ?? false
+const watchMotion = (change: () => void) => {
+  reduced?.addEventListener('change', change)
+  return () => reduced?.removeEventListener('change', change)
+}
 
 /** How long a face that stops working stays live, so its eyes and body can walk home. */
 const SETTLE_MS = 600
@@ -64,11 +73,13 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   const slot = useRef<HTMLSpanElement>(null)
   const [onScreen, setOnScreen] = useState(false)
   const [hovered, setHovered] = useState(false)
+  const [gazing, setGazing] = useState(false)
   const windowShown = useWindowShown()
   const windowFocused = useWindowFocused()
-  const reduceMotion = useReducedMotion() ?? false
+  const reduceMotion = useSyncExternalStore(watchMotion, motionOff, motionOff)
   const portrait = src !== undefined && src !== ''
   const lively = !reduceMotion && !portrait
+  const showingWork = working && face !== 'needs' && face !== 'waiting'
   const look = face === undefined || !lively ? undefined : FACE_LOOK[face]
   // Work plays the loop and writing the dots. A state with a look of its own takes the face over.
   const busy = working && lively && (look === undefined || look.eyes === 'loop' || look.eyes === 'dots')
@@ -95,7 +106,7 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
     else observer.observe(element)
     return () => observer?.disconnect()
   }, [])
-  const moving = windowShown && (working || settling || look !== undefined || (onScreen && (hovered || windowFocused)))
+  const moving = windowShown && (working || settling || look !== undefined || (onScreen && (hovered || windowFocused || gazing)))
   const square = { width: size, height: size }
   const hue = accentHue(color)
   // The loop is the costly part of a working face, so one scrolled out of view rests
@@ -103,13 +114,21 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   // the dots and back is handed over on the running face.
   const drawn = JSON.stringify([name, hue, tone, shape, finish, size])
   // Her faces share a beat, so the transcript and the sidebar move together and write together.
-  useBusyFace(slot, busy && moving && onScreen, { ...(look?.eyes === 'dots' ? DOTS_LOOK : BUSY_LOOK), beat: name }, drawn)
+  const visible = windowShown && onScreen && lively
+  useBusyFace(slot, busy && visible, {
+    ...(look?.eyes === 'dots' ? DOTS_LOOK : BUSY_LOOK),
+    beat: name,
+    action: look?.eyes === 'loop' ? workAction(face) : undefined,
+  }, drawn, visible)
   // The body and the added eye move rest with the loop when the face is out of sight.
   const shown = moving && onScreen ? look : undefined
   useFaceGesture(slot, shown?.gesture, drawn, shown?.passes)
   useFaceEyes(slot, shown?.eyes === 'toward' ? shown.eyes : undefined, drawn)
   // Blinks only where the face is drawn live and can be seen; the still working face keeps the library's own motion.
   useFaceBlink(slot, moving && onScreen && lively, drawn)
+  // Only a face with nothing else to show looks at the mouse. It stays drawn live until its eyes are home.
+  const idle = lively && !working && !settling && face === undefined
+  useFaceGaze(slot, idle && moving && onScreen, drawn, setGazing)
 
   if (portrait) {
     return (
@@ -117,7 +136,7 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
         <span className="absolute inset-0 overflow-hidden rounded-full ring-1 ring-[color-mix(in_srgb,var(--accent-fg)_45%,transparent)]">
           <img className="absolute inset-0 size-full object-cover" src={src} alt="" />
         </span>
-        {working && moving ? <ThoughtDots color="var(--accent-fg)" size={size} /> : null}
+        {showingWork && moving ? <ThoughtDots color="var(--accent-fg)" size={size} /> : null}
       </span>
     )
   }
@@ -131,7 +150,7 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   // seeded or explicitly chosen.
   // The busy face wears her resting traits, so a turn starting moves the face she has
   // rather than drawing a new one; only the still working face pins its own gaze.
-  const still = working && !lively
+  const still = showingWork && !lively
   const traits = { ...BLOB_FACE_TRAITS, ...(still ? WORKING_GAZE : {}) }
   // A silhouette that draws its ink high in its own viewBox would hover above the
   // name beside it, so it carries a lift, stated in viewBox units and scaled with what

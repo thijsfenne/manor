@@ -1,3 +1,4 @@
+import { listFace } from '@manor/client-runtime/face-activity'
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from 'react'
 import { liveThreadOf, NO_LIVE_WORKSPACE, type LiveWorkspace, type ThreadState } from './state'
 
@@ -16,5 +17,13 @@ export function LiveWorkspaceProvider({ live, children }: { live: LiveWorkspace;
 export function useLiveThread(chatId: string | null): ThreadState {
   const live = useContext(LiveWorkspaceContext) ?? NO_LIVE_WORKSPACE
   const read = () => liveThreadOf(live, chatId)
+  return useSyncExternalStore(live.subscribe, read, read)
+}
+
+/** Only a working DM face subscribes. A new token alone leaves the list alone. */
+export function useDmAction(chatId: string | null) {
+  const store = useContext(LiveWorkspaceContext)
+  const live = chatId === null || !store ? NO_LIVE_WORKSPACE : store
+  const read = () => chatId === null ? undefined : listFace(live.quiet().threads[chatId])
   return useSyncExternalStore(live.subscribe, read, read)
 }

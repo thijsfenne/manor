@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SideChatPanel, sideChatPanelLayoutClass, sideSendState } from '../src/components/SideChatPanel'
 import { clearDrafts, writeDraft } from '../src/composerDrafts'
 import { LiveWorkspaceProvider } from '../src/liveThread'
-import { SIDE_CHAT_SPEAKER, emptyThread, emptyWorkspace, type ThreadState } from '../src/state'
+import { SIDE_CHAT_SPEAKER, createWorkspaceStore, emptyThread, emptyWorkspace, type ThreadState } from '../src/state'
 
 vi.mock('../src/components/ComposerEditor', () => ({
   ComposerEditor: forwardRef<HTMLDivElement, { value: string; placeholder: string }>(({ value, placeholder }, ref) => <div ref={ref} aria-placeholder={placeholder}>{value}</div>),
@@ -34,7 +34,7 @@ const render = (
             : [],
         }
   // The panel reads its own live thread, as it does in the app.
-  const live = { get: () => ({ ...emptyWorkspace, threads: { side_1: thread } }), subscribe: () => () => {} }
+  const live = createWorkspaceStore({ ...emptyWorkspace, threads: { side_1: thread } })
   return renderToStaticMarkup(
     <LiveWorkspaceProvider live={live}>
       <SideChatPanel

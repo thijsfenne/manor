@@ -7,11 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { accentHue } from '../src/accent'
 import { Avatar } from '../src/components/Avatar'
 
-const motion = vi.hoisted(() => ({ reduced: false }))
-vi.mock('motion/react', async (original) => ({
-  ...(await original<typeof import('motion/react')>()),
-  useReducedMotion: () => motion.reduced,
-}))
+const motion = vi.hoisted(() => {
+  const setting = { reduced: false }
+  Object.assign(globalThis, { matchMedia: () => ({ get matches() { return setting.reduced }, addEventListener: () => {}, removeEventListener: () => {} }) })
+  return setting
+})
 
 afterEach(() => { vi.unstubAllGlobals(); motion.reduced = false })
 

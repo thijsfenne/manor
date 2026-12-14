@@ -17,6 +17,9 @@ import {
   poseAt,
   walk,
   turned,
+  stepSeconds,
+  workSequence,
+  type WorkAction,
   type Figure,
   type Head,
   type HeadPart,
@@ -63,8 +66,8 @@ function drawn(head: Head, at: Figure, [px, py]: Pair): Pair {
 const SWEEP_TIMEOUT_MS = 30_000
 
 describe('the working loop', () => {
-  it('has eight moves that each start and end in the working pose', () => {
-    expect(MOVE_IDS).toEqual(['lean', 'rock', 'turn', 'top', 'shrink', 'away', 'think', 'down'])
+  it('has the approved moves that each start and end in the working pose', () => {
+    expect(MOVE_IDS).toEqual(['lean', 'rock', 'turn', 'top', 'shrink', 'away', 'think', 'down', 'lines', 'reread', 'spot', 'ponder', 'weigh', 'press', 'mark', 'snag', 'slide'])
     for (const id of MOVE_IDS) {
       const { seconds } = moveInfo(id)
       const [start, end] = [poseAt(id, 0), poseAt(id, seconds)]
@@ -80,8 +83,8 @@ describe('the working loop', () => {
     const home = figure(head, WORK)
     const plan = loopPlan(head, loopSteps(3))
     const moves = MOVE_IDS.reduce((sum, id) => sum + moveInfo(id).seconds, 0)
-    expect(plan.seconds, shape).toBeGreaterThan(moves + 8 * 0.25)
-    expect(plan.seconds, shape).toBeLessThan(moves + 8 * 0.75)
+    expect(plan.seconds, shape).toBeGreaterThan(moves + MOVE_IDS.length * 0.25)
+    expect(plan.seconds, shape).toBeLessThan(moves + MOVE_IDS.length * 0.75)
     for (const key of [plan.body[0]!, plan.body.at(-1)!]) {
       expect(key, shape).toMatchObject({ fit: home.fit, x: 0, y: 0, lean: 0, scale: 1 })
     }
@@ -254,8 +257,8 @@ describe('the working loop', () => {
 })
 
 describe('the order of the moves', () => {
-  it('plays all eight in every round, in an order that differs from round to round', () => {
-    const rounds = Array.from({ length: 40 }, (_, seed) => loopSteps(seed))
+  it('plays all moves in every round, in an order that differs from round to round', () => {
+    const rounds = Array.from({ length: 160 }, (_, seed) => loopSteps(seed))
     for (const round of rounds) {
       expect([...round.map((step) => step.move)].sort()).toEqual([...MOVE_IDS].sort())
       for (const step of round) {
@@ -304,5 +307,50 @@ describe('the dots she writes behind', () => {
     const [first, second, third] = plan.dots.map((keys) => keys.find((key) => key.v.y < 0)!.t)
     expect(first!).toBeLessThan(second!)
     expect(second!).toBeLessThan(third!)
+  })
+})
+
+describe('work choreography', () => {
+  const casts: Record<WorkAction, MoveId[]> = {
+    reading: ['lines', 'reread', 'down'],
+    searching: ['spot', 'away', 'turn'],
+    thinking: ['ponder', 'weigh', 'think'],
+    editing: ['press', 'slide', 'mark'],
+    running: ['lean', 'rock', 'away'],
+    snagged: ['snag', 'ponder', 'away', 'lean'],
+    compacting: ['shrink', 'top', 'lean'],
+    working: ['lean', 'rock', 'away', 'turn', 'top', 'shrink'],
+  }
+  it('uses the selected moves, checks a snag once and avoids repeats across action changes', () => {
+    const pick = workSequence(317)
+    let last: MoveId | undefined
+    const seen = new Set<MoveId>()
+    for (let round = 0; round < 8; round++) {
+      for (const action of Object.keys(casts) as WorkAction[]) {
+        for (let i = 0; i <= round * 3; i++) {
+          const { move } = pick(action)
+          expect(casts[action]).toContain(move)
+          expect(move === 'snag').toBe(action === 'snagged' && i === 0)
+          expect(move).not.toBe(last)
+          last = move
+          seen.add(move)
+        }
+      }
+    }
+    expect(seen).toEqual(new Set(MOVE_IDS))
+  })
+
+  it('shares exact durations and comes home on both short and mirrored phrases', () => {
+    for (const shape of ['triangle', 'clover']) {
+      const head = headOf('Manor', shape)
+      const pick = workSequence(177)
+      const steps = (['reading', 'thinking', 'editing'] as const).flatMap(action => Array.from({ length: 20 }, () => pick(action)))
+      expect(steps.some(step => step.mirror && step.short)).toBe(true)
+      for (const step of steps) {
+        const plan = loopPlan(head, [step])
+        expect(plan.seconds).toBe(stepSeconds(step))
+        expect(figureAt(plan, plan.seconds)).toEqual(figureAt(plan, 0))
+      }
+    }
   })
 })

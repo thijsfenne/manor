@@ -11,10 +11,14 @@ import { ConnectGate } from '@/components/ConnectGate'
 import { ScrimFlatList } from '@/components/EdgeScrim'
 import { Blobatar } from '@/components/Blobatar'
 import { RoleBadge } from '@/components/RoleBadge'
+import { ItemInView, ROW_VIEWABILITY } from '@/components/RowInView'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { UsageButton } from '@/components/UsageButton'
 import { Text } from '@/components/Text'
+import { listFace } from '@manor/client-runtime/face-activity'
+import { createRowsInView } from '@/lib/rowsInView'
 import { relativeTime } from '@/lib/time'
+import { useFaceState } from '@/lib/useFaceState'
 import { useWorkspaceActions, useWorkspaceCreated, useWorkspaceListed, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { benchMark } from '@/lib/bench'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
@@ -26,6 +30,9 @@ const FACE_WIDTH = 56
 const CHIEF_FACE_SIZE = 96
 /** Small enough that two pinned personas share one row. */
 const PINNED_FACE_SIZE = 72
+
+/** The pinned personas are the list's first item rather than its header, so the list says when they scroll off screen. */
+const PINNED = 'pinned'
 
 export default function DirectScreen() {
   return <ConnectGate><DirectOrLimited /></ConnectGate>
@@ -61,6 +68,8 @@ function DirectList() {
     const headKeys = new Set(heads.map((head) => head.row.key))
     return rows.filter((row) => !headKeys.has(row.key) && row.chat?.kind !== 'pair')
   }, [heads, rows])
+  const items = useMemo(() => [...(heads.length === 0 ? [] : [PINNED] as const), ...conversationRows], [conversationRows, heads.length])
+  const [rowsInView] = useState(createRowsInView)
   const hasRows = conversationRows.length > 0
   useEffect(() => {
     if (hasRows) benchMark('list')
@@ -128,14 +137,15 @@ function DirectList() {
   return (
     <ScrimFlatList
       contentContainerStyle={[styles.list, conversationRows.length === 0 && styles.fill]}
-      data={conversationRows}
+      data={items}
       extraData={focused}
-      keyExtractor={(row) => row.key}
-      ListEmptyComponent={heads.length === 0 ? <EmptyState icon={BotIcon} title="No one to talk to yet" body="Agents show up once your Mac sends them over." /> : null}
-      ListHeaderComponent={(
-        <View>
-          {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          {heads.length === 0 ? null : (
+      keyExtractor={(item) => (item === PINNED ? PINNED : item.key)}
+      ListEmptyComponent={<EmptyState icon={BotIcon} title="No one to talk to yet" body="Agents show up once your Mac sends them over." />}
+      ListHeaderComponent={error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      onViewableItemsChanged={rowsInView.onViewableItemsChanged}
+      renderItem={({ item, index }) => (
+        <ItemInView index={index} rows={rowsInView}>
+          {item === PINNED ? (
             <View style={styles.heads}>
               {heads.map(({ agent, row }) => (
                 <HeadCard
@@ -149,22 +159,19 @@ function DirectList() {
                 />
               ))}
             </View>
+          ) : (
+            <ConversationRow
+              agent={item.agentId === null ? undefined : agentById.get(item.agentId)}
+              disabled={pending !== null && item.chat === null}
+              focused={focused}
+              onEnter={enter}
+              row={item}
+              roster={agents}
+            />
           )}
-        </View>
+        </ItemInView>
       )}
-      renderItem={({ item }) => {
-        const agent = item.agentId === null ? undefined : agentById.get(item.agentId)
-        return (
-          <ConversationRow
-            agent={agent}
-            disabled={pending !== null && item.chat === null}
-            focused={focused}
-            onEnter={enter}
-            row={item}
-            roster={agents}
-          />
-        )
-      }}
+      viewabilityConfig={ROW_VIEWABILITY}
     />
   )
 }
@@ -176,9 +183,33 @@ function DirectList() {
  */
 const busy = (row: ChatListRow) => row.running && !row.waiting
 
+/**
+ * Her face in the list. It shows what her turn is doing while it runs, or only that she
+ * works when the phone does not know, and blinks at rest.
+ */
+function RowFace({ row, agent, size, focused }: { row: ChatListRow; agent: AgentConfig; size: number; focused: boolean }) {
+  const working = focused && busy(row)
+  const chatId = working ? row.chat?.id : undefined
+  const asked = useWorkspaceSelector((workspace) => (chatId === undefined ? undefined : listFace(workspace.threads[chatId])))
+  const face = useFaceState(asked, undefined, working)
+  return (
+    <Blobatar
+      animate={working ? true : 'blink'}
+      color={agent.color}
+      face={face}
+      finish={agent.avatarFinish}
+      name={agent.name}
+      shape={agent.avatarShape}
+      size={size}
+      src={agent.avatar}
+      tone={agent.avatarTone}
+      working={working}
+    />
+  )
+}
+
 /** A persona pinned above the list, usually the chief of staff. */
 const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused, onEnter }: { row: ChatListRow; agent: AgentConfig; compact: boolean; disabled: boolean; focused: boolean; onEnter: (row: ChatListRow) => void }) {
-  const working = focused && busy(row)
   return (
     <Pressable
       accessibilityLabel={`Open conversation with ${agent.name}`}
@@ -187,18 +218,7 @@ const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused
       onPress={() => onEnter(row)}
       style={({ pressed }) => [styles.chief, compact && styles.chiefCompact, pressed && styles.chiefPressed, disabled && styles.disabled]}
     >
-      {/* The face plays the working loop while her turn runs and blinks at rest. */}
-      <Blobatar
-        animate={working ? true : 'blink'}
-        color={agent.color}
-        name={agent.name}
-        shape={agent.avatarShape}
-        finish={agent.avatarFinish}
-        tone={agent.avatarTone}
-        size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE}
-        src={agent.avatar}
-        working={working}
-      />
+      <RowFace agent={agent} focused={focused} row={row} size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE} />
       <View style={styles.chiefNameRow}>
         <View style={styles.chiefNameInner}>
           <Text numberOfLines={1} style={styles.chiefName}>{agent.name}</Text>
@@ -231,7 +251,6 @@ const ConversationRow = memo(function ConversationRow({
   focused: boolean
   onEnter: (row: ChatListRow) => void
 }) {
-  const working = focused && busy(row)
   return (
     <Pressable
       accessibilityRole="button"
@@ -243,18 +262,7 @@ const ConversationRow = memo(function ConversationRow({
         {agent === undefined ? (
           <AgentStack agentIds={row.agentIds} agents={roster} alive footprint={FACE_WIDTH} size={40} />
         ) : (
-          // Every face in the list blinks; one whose turn runs plays the working loop instead.
-          <Blobatar
-            animate={working ? true : 'blink'}
-            color={agent.color}
-            name={agent.name}
-            shape={agent.avatarShape}
-            finish={agent.avatarFinish}
-            tone={agent.avatarTone}
-            size={FACE_WIDTH}
-            src={agent.avatar}
-            working={working}
-          />
+          <RowFace agent={agent} focused={focused} row={row} size={FACE_WIDTH} />
         )}
       </View>
       <View style={styles.copy}>

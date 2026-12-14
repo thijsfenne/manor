@@ -68,6 +68,7 @@ export function WorkspaceNavRail({
     const row = chatRows.find((candidate) => candidate.kind === 'dm' && candidate.agentId === agent.id)
     return {
       agent,
+      chatId: row?.chat?.id ?? null,
       unread: row?.unread ?? false,
       running: row?.running ?? false,
       waiting: row?.waiting ?? false,

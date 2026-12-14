@@ -27,7 +27,7 @@ import type { NavDestination } from '../navDestination'
 import type { ThemeChoice } from '../useTheme'
 import { INSTANT, SEGMENTED_SLIDE } from '../motion'
 import { AccountPopover } from './AccountPopover'
-import { Avatar } from './Avatar'
+import { DmAvatar } from './DmAvatar'
 import { AiBotHeadLookingIcon, AiBotHeadLookingSolidIcon } from './customIcons'
 import { Icon } from './Icon'
 import { ProviderUpdateRailButton, type UpdateProviders } from './ProviderUpdates'
@@ -83,6 +83,7 @@ const DOOR_DOT: Record<Exclude<DoorAttention, null>, string> = {
 
 /** A persona the user pinned, under the doors with her DM's standing and its sidebar line. */
 export interface RailPin {
+  chatId?: string | null
   agent: AgentConfig
   unread: boolean
   running: boolean
@@ -266,7 +267,7 @@ function NavRailDoors({
         <>
           <div aria-hidden="true" className="my-2 h-px w-6 flex-none bg-line" />
           <div className="flex flex-col items-center gap-1">
-            {pins.map(({ agent, unread, running, waiting }) => {
+            {pins.map(({ agent, chatId, unread, running, waiting }) => {
               const current = agent.id === stageAgentId
               const standing = `${running && !waiting ? ', working' : ''}${waiting ? ', waiting for you' : unread ? ', unread messages' : ''}`
               return (
@@ -316,7 +317,8 @@ function NavRailDoors({
                     />
                   ) : null}
                   <span className="relative">
-                    <Avatar
+                    <DmAvatar
+                      chatId={chatId ?? null}
                       name={agent.name}
                       color={agent.color}
                       src={agent.avatar}

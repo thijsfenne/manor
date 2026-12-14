@@ -26,9 +26,10 @@ export function useFaceState(asked: FaceState | undefined, ended: FaceMoment | u
 
   const want = asked ?? mark
   useEffect(() => {
+    const requestedAt = Date.now()
     let timer: number | undefined
     const look = () => {
-      const next = settleFace(held.current, want, Date.now())
+      const next = settleFace(held.current, want, Date.now(), requestedAt)
       if (next.shown !== held.current) {
         held.current = next.shown
         setShown(next.shown)

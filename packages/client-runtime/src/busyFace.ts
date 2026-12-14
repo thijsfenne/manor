@@ -1,11 +1,8 @@
 /**
  * The working face's choreography, shared by every client that draws it.
  *
- * While her turn works, a persona's whole face moves, body and eyes together. She leans,
- * rocks, turns her head so far that her eyes run off one edge and come back in from the
- * other, pitches over the top, shrinks away, looks aside, thinks and reads down a line.
- * Those eight moves play in a shuffled order with a short breath between, and every one
- * starts and ends in the same working pose, so any order chains without a jump.
+ * The action chooses a family of movements. The sequence varies the direction, size,
+ * pauses and timing. Every gesture starts and ends in the same working pose.
  *
  * While she writes, the face melts into three hopping dots instead, in its own place,
  * and swells back out of them when the writing stops.
@@ -15,6 +12,8 @@
  * can play as they are, and `dotsPlan` does the same for the melt. The web plays the
  * keys with the Web Animations API, the phone as keyframes of its own.
  */
+
+import type { FaceActivity, FaceState } from './faceActivity'
 
 export type Pair = [number, number]
 
@@ -264,6 +263,117 @@ const MOVES = {
     .to(3.75, 3.9, PILL)
     .to(3.75, 4.0, { ex: 0, ey: 4, lean: 0, tx: 0 }, 'both')
     .done(4.2),
+
+  lines: move('Next line')
+    .to(0, 0.19, { ex: -9, ey: 11, ea: 0.18, eb: 0.29, es: 0.286, pill: 0.35 })
+    .to(0.07, 0.38, { tx: -2, ty: 1.6, lean: 4 })
+    .to(0.31, 0.53, { ex: -2 }, 'both')
+    .to(0.64, 1.05, { ex: 9 }, 'sine')
+    .to(0.36, 1.13, { tx: 2.2, lean: -4 }, 'sine')
+    .to(1.19, 1.38, { ex: -9, ey: 16 }, 'sine')
+    .to(1.27, 1.63, { tx: -2, ty: 3, lean: 4 }, 'sine')
+    .to(1.67, 1.93, { ex: 0 }, 'both')
+    .to(2.07, 2.4, { ex: 7 }, 'sine')
+    .to(1.72, 2.49, { tx: 1, lean: -3 }, 'sine')
+    .to(2.71, 2.99, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(2.78, 3.15, { tx: 0, ty: 0, lean: 0 }, 'sine')
+    .done(3.22),
+
+  reread: move('Read back')
+    .to(0, 0.23, { ex: -9, ey: 13, ea: 0.172, eb: 0.27, es: 0.29, pill: 0.3 })
+    .to(0.06, 0.36, { tx: -2.2, ty: 2, lean: 5 })
+    .to(0.46, 0.93, { ex: 8 }, 'sine')
+    .to(0.55, 1.18, { tx: 3, lean: -6 }, 'sine')
+    .to(1.31, 1.5, { ex: -3, open: 0.71 }, 'both')
+    .to(1.42, 1.82, { tx: 0, lean: 3, ty: 3, sc: 1.04 }, 'sine')
+    .to(1.93, 2.49, { ex: 6, open: 1 }, 'sine')
+    .to(2.01, 2.59, { tx: 1, lean: -3 }, 'sine')
+    .to(2.7, 3.03, { ...PILL, ex: 0, ey: 4 }, 'sine')
+    .to(2.77, 3.18, { tx: 0, ty: 0, lean: 0, sc: 1 }, 'sine')
+    .done(3.25),
+
+  spot: move('Double take')
+    .to(0, 0.18, { ex: 9, ey: 0, ...SMALL })
+    .to(0.09, 0.43, { tx: 3, lean: -8 })
+    .to(0.65, 0.87, { ex: -11, ey: 5, ...DOTS }, 'sine')
+    .to(0.74, 1.09, { tx: -6, lean: 7 }, 'sine')
+    .to(1.29, 1.44, { ex: -7, ey: 1, eb: 0.29 })
+    .to(1.55, 1.72, { ex: -11, ey: 3, eb: 0.25 }, 'both')
+    .to(1.61, 1.91, { lean: 11, tx: -7, sc: 1.03 })
+    .to(2.18, 2.45, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(2.23, 2.59, { lean: 0, tx: 0, sc: 1 }, 'sine')
+    .done(2.66),
+
+  ponder: move('Look up')
+    .to(0, 0.22, { ...SMALL, ex: 8, ey: -6 })
+    .to(0.09, 0.54, { lean: -18, tx: 2, ty: -2 })
+    .to(1.28, 1.55, { ex: 3, ey: -8 }, 'sine')
+    .to(1.43, 1.9, { lean: -11, tx: -1 }, 'sine')
+    .to(2.65, 2.76, { open: 0.16 }, 'in')
+    .to(2.77, 2.95, { open: 1 })
+    .to(2.68, 3.03, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(2.81, 3.28, { lean: 0, tx: 0, ty: 0 }, 'sine')
+    .done(3.38),
+
+  weigh: move('Weigh both sides')
+    .to(0, 0.24, { ex: -7, ey: -5, ...SMALL })
+    .to(0.12, 0.48, { lean: 14, tx: -3 })
+    .to(1.1, 1.36, { ex: -2, ey: -8 }, 'sine')
+    .to(1.95, 2.25, { ex: 5, ey: -7 }, 'sine')
+    .to(1.29, 1.74, { tx: -1, lean: 6 }, 'sine')
+    .to(2.04, 2.62, { tx: 1, lean: -9, ty: -1.6 }, 'sine')
+    .to(3.43, 3.78, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(3.53, 4.03, { lean: 0, tx: 0, ty: 0 }, 'sine')
+    .done(4.14),
+
+  press: move('Press into place')
+    .to(0, 0.17, { ex: -6, ey: 9, eb: 0.31 })
+    .to(0.04, 0.31, { tx: -2, lean: 7, ty: -3.2 })
+    .to(0.33, 0.46, { ty: 5.5, lean: 4, open: 0.55, sc: 1.02 }, 'in')
+    .to(0.55, 0.74, { open: 1 })
+    .to(0.57, 0.84, { ty: 0, sc: 1 })
+    .to(0.85, 1.04, { ex: 6 }, 'both')
+    .to(0.84, 1.15, { tx: 2.5, lean: -5, ty: -1.8 }, 'sine')
+    .to(1.16, 1.28, { ty: 3.8, open: 0.72, sc: 1.01 }, 'in')
+    .to(1.36, 1.63, { ty: 0, open: 1, sc: 1 })
+    .to(1.89, 2.12, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(1.94, 2.23, { tx: 0, lean: 0 }, 'sine')
+    .done(2.31),
+
+  mark: move('Small correction')
+    .to(0, 0.18, { ex: 6, ey: 9, eb: 0.3 })
+    .to(0.06, 0.29, { lean: -10, tx: 2, sc: 1.06, ty: 1 })
+    .to(0.52, 0.67, { ex: -4, open: 0.72 }, 'both')
+    .to(0.6, 0.81, { tx: -2, ty: 3, lean: 5 }, 'sine')
+    .to(0.86, 1.09, { ex: 3, open: 1 }, 'sine')
+    .to(0.96, 1.27, { tx: 1, ty: 0, lean: -3 }, 'sine')
+    .to(1.71, 1.94, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(1.78, 2.1, { tx: 0, lean: 0, sc: 1 }, 'sine')
+    .done(2.16),
+
+  snag: move('Catch and check')
+    .to(0, 0.2, { ex: 8, ey: 7, eb: 0.32 })
+    .to(0.03, 0.24, { lean: -6, tx: 3 })
+    .to(0.33, 0.47, { ex: 7, ey: 1, open: 0.42 }, 'sine')
+    .to(0.38, 0.57, { tx: -3, ty: -2, lean: 10, sc: 0.92 })
+    .to(0.94, 1.16, { open: 1, ey: 5, eb: 0.37 })
+    .to(1.09, 1.59, { tx: 2, ty: 1, lean: 3, sc: 1 }, 'sine')
+    .to(2.08, 2.33, { ex: 0, ey: 4, ...PILL }, 'sine')
+    .to(2.17, 2.55, { tx: 0, ty: 0, lean: 0 }, 'sine')
+    .done(2.63),
+
+  slide: move('Nudge into place')
+    .to(0, 0.19, { ex: -8, ey: 8, eb: 0.29 })
+    .to(0.09, 0.4, { tx: -4, ty: 2, lean: 9 })
+    .to(0.51, 0.76, { ex: 4, ey: 9, open: 0.71 }, 'sine')
+    .to(0.59, 0.87, { tx: 4, ty: 4, lean: -4 }, 'sine')
+    .to(0.89, 1.07, { ty: 1, open: 1 })
+    .to(1.43, 1.58, { ex: 7, ey: 10, open: 0.78 }, 'sine')
+    .to(1.46, 1.64, { tx: 6, ty: 2.6, lean: -7 }, 'sine')
+    .to(1.67, 1.89, { open: 1, ty: 0 })
+    .to(2.12, 2.37, { ...PILL, ex: 0, ey: 4 }, 'sine')
+    .to(2.2, 2.55, { tx: 0, lean: 0 }, 'sine')
+    .done(2.62),
 } satisfies Record<string, Move>
 
 export type MoveId = keyof typeof MOVES
@@ -283,14 +393,81 @@ export function poseAt(id: MoveId, t: number): Pose {
 
 // ── The order ───────────────────────────────────────────────────────────────────────────
 
-/** One move of a run, and the breath in the working pose after it, in seconds. */
+/** The musical timing varies independently of the shape. All players use the same seconds. */
 export interface Step {
   move: MoveId
   rest: number
+  mirror?: boolean
+  short?: boolean
+  stretch?: number
+  power?: number
+}
+
+const actions = {
+  reading: ['lines', 'reread', 'down'],
+  searching: ['spot', 'away', 'turn'],
+  thinking: ['ponder', 'weigh', 'think'],
+  editing: ['press', 'slide', 'mark'],
+  running: ['lean', 'rock', 'away'],
+  snagged: ['snag', 'ponder', 'away', 'lean'],
+  compacting: ['shrink', 'top', 'lean'],
+  working: ['lean', 'rock', 'away', 'turn', 'top', 'shrink'],
+} as const satisfies Record<Exclude<FaceActivity, 'typing' | 'waiting'>, readonly MoveId[]>
+
+export type WorkAction = keyof typeof actions
+
+export function workAction(state: FaceState | undefined): WorkAction {
+  return state !== undefined && state in actions ? state as WorkAction : 'working'
+}
+
+// A short phrase ends on the first line, thought or press and eases back to centre.
+const cut: Partial<Record<MoveId, number>> = { lines: 1.18, ponder: 1.23, press: 0.82 }
+const RETURN = 0.37
+const lengthOf = (step: Step) => step.short && cut[step.move] !== undefined ? cut[step.move]! + RETURN : moveInfo(step.move).seconds
+export const stepSeconds = (step: Step) => lengthOf(step) * (step.stretch ?? 1) + step.rest
+
+/** Keep the last moves across action changes, including when two actions share a gesture. */
+export function workSequence(seed: number) {
+  let state = seed
+  const random = () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  const recent: MoveId[] = []
+  let previous: WorkAction | undefined
+  let streak = 0
+  let side = false
+  return (action: WorkAction): Step => {
+    const fresh = action !== previous
+    previous = action
+    streak = fresh ? 0 : streak + 1
+    const pool: readonly MoveId[] = actions[action]
+    // Show the defining gesture first. Big turns are accents, and a snag reacts only once.
+    const options = pool.filter((id) => id !== recent[0] && (id !== 'snag' || fresh))
+    const prefer = (ids: MoveId[], allow: (id: MoveId) => boolean) => {
+      const kept = ids.filter(allow)
+      return kept.length ? kept : ids
+    }
+    let choices = options
+    if (fresh) choices = prefer(choices, (id) => pool.indexOf(id) < (action === 'snagged' || action === 'editing' ? 1 : 2))
+    if (recent[0] === recent[2]) choices = prefer(choices, (id) => id !== recent[1])
+    if (recent[0] === recent[3] && recent[1] === recent[4]) choices = prefer(choices, (id) => id !== recent[2])
+    if (random() < 0.65) choices = prefer(choices, (id) => id !== recent[1])
+    if (!fresh && random() < 0.6) choices = prefer(choices, (id) => id !== 'top' && id !== 'turn' && id !== 'rock')
+    const move = choices[Math.floor(random() * choices.length)]!
+    recent.unshift(move)
+    if (recent.length > 5) recent.pop()
+    if (random() < 0.62) side = !side
+    return {
+      move,
+      mirror: side && ['spot', 'ponder', 'weigh', 'press', 'mark', 'slide', 'snag'].includes(move),
+      short: !fresh && cut[move] !== undefined && random() < 0.42,
+      stretch: 0.92 + 0.2 * random() + (streak > 2 ? 0.1 : 0),
+      power: fresh || move === 'turn' || move === 'top' ? 1 : 0.78 + 0.22 * random(),
+      rest: 0.16 + 0.54 * random() ** 1.4 + (action === 'running' || action === 'thinking' ? 0.37 : 0) + (streak > 1 ? 0.8 * random() : 0),
+    }
+  }
 }
 
 /**
- * One round of the loop: all eight moves, shuffled by `seed`, each with a breath of its
+ * One round for the motion playground: all moves, shuffled by `seed`, each with a breath of its
  * own length after it. The same seed gives the same round. `after` is the move the
  * round before ended on, which this one then does not open with, so a client that plays
  * round after round with a seed that counts up never shows a move twice in a row.
@@ -404,11 +581,11 @@ function boxOf(pts: readonly Pair[]): EyeBox {
 }
 
 /**
- * Measures a face for the loop. `parts` are the head's own shapes in the order the
+ * Measures the library drawing before motion. `parts` are the head's own shapes in the order the
  * library draws them, the core outline last; `eyes` is the path of the left eye and of
  * the right one. Nothing when the face has no core or no pair of eyes to move.
  */
-export function measure(parts: readonly HeadPart[], eyes: readonly string[]): Head | undefined {
+export function measureDrawing(parts: readonly HeadPart[], eyes: readonly string[]): Omit<Head, 'snug'> | undefined {
   const last = parts[parts.length - 1]
   const [left, right] = eyes.map((d) => flatten(d))
   if (typeof last !== 'string' || left === undefined || right === undefined || left.length === 0 || right.length === 0) return undefined
@@ -444,7 +621,7 @@ export function measure(parts: readonly HeadPart[], eyes: readonly string[]): He
     })
     return { from, to }
   })
-  const head: Head = {
+  return {
     c,
     r,
     hw: box.a,
@@ -454,8 +631,14 @@ export function measure(parts: readonly HeadPart[], eyes: readonly string[]): He
     extras,
     hull: [...core.filter((_, i) => i % 4 === 0), ...ball.filter((_, i) => i % 4 === 0), ...extras.flatMap((extra) => extra.from.filter((_, i) => i % 3 === 0))],
     eyes: [boxOf(left), boxOf(right)],
-    snug: 1,
   }
+}
+
+/** Only a working face needs to fit the eyes through every movement. */
+export function measure(parts: readonly HeadPart[], eyes: readonly string[]): Head | undefined {
+  const drawing = measureDrawing(parts, eyes)
+  if (!drawing) return undefined
+  const head = { ...drawing, snug: 1 }
   head.snug = snug(head)
   return head
 }
@@ -582,8 +765,9 @@ export const turned = (pose: Pose) => Math.abs(pose.sx - Math.round(pose.sx)) > 
  * moves a little smaller rather than being cut off by the edge. A turned head is left
  * out: there the eyes are meant to reach the edge.
  */
+let workPoses: Pose[] | undefined
 function snug(head: Head) {
-  const poses = MOVE_IDS.flatMap((id) => {
+  const poses = workPoses ??= MOVE_IDS.flatMap((id) => {
     const { seconds } = moveInfo(id)
     return Array.from({ length: Math.ceil(seconds * 20) + 1 }, (_, i) => poseAt(id, Math.min(seconds, i / 20))).filter((pose) => !turned(pose))
   })
@@ -692,26 +876,39 @@ export interface LoopPlan extends Tracks {
  * Reading a move takes some milliseconds and comes out the same every time, so each is
  * read once per head and every plan after that only places the keys in time.
  */
-const read = new WeakMap<Head, Map<MoveId, Tracks>>()
-function moveTracks(head: Head, move: MoveId): Tracks {
-  const known = read.get(head) ?? new Map<MoveId, Tracks>()
+const read = new WeakMap<Head, Map<string, Tracks>>()
+function moveTracks(head: Head, step: Step): Tracks {
+  const { move, mirror, short } = step
+  const id = move + (mirror ? '-mirror' : '') + (short ? '-short' : '')
+  const known = read.get(head) ?? new Map<string, Tracks>()
   read.set(head, known)
-  const before = known.get(move)
+  const before = known.get(id)
   if (before) return before
   const body: BodyKey[] = []
   const eyes: [EyeKey[], EyeKey[]] = [[], []]
   const top: TopKey[] = []
-  const { seconds } = moveInfo(move)
+  const seconds = lengthOf(step)
   const count = Math.round(seconds * RATE)
   for (let i = 0; i <= count; i += 1) {
     const t = (seconds * i) / count
-    const drawn = figure(head, poseAt(move, t))
+    const end = short ? cut[move] : undefined
+    const pose = poseAt(move, Math.min(end ?? seconds, t))
+    if (mirror) {
+      pose.tx *= -1
+      pose.ex *= -1
+      pose.lean *= -1
+    }
+    if (end !== undefined && t > end) {
+      const u = EASE.both((t - end) / RETURN)
+      for (const key of Object.keys(WORK) as PoseKey[]) pose[key] = lerp(pose[key], WORK[key], u)
+    }
+    const drawn = figure(head, pose)
     body.push({ t, fit: drawn.fit, x: drawn.x, y: drawn.y, lean: drawn.lean, scale: drawn.scale })
     drawn.eyes.forEach((eye, index) => eyes[index]!.push({ t, ...eye }))
     top.push({ t, top: drawn.top })
   }
   const tracks: Tracks = { body: thin(body, BODY_SLACK), eyes: [thin(eyes[0], EYE_SLACK), thin(eyes[1], EYE_SLACK)], top: thin(top, TOP_SLACK) }
-  known.set(move, tracks)
+  known.set(id, tracks)
   return tracks
 }
 
@@ -731,13 +928,24 @@ export function loopPlan(head: Head, steps: readonly Step[]): LoopPlan {
   }
   for (const step of steps) {
     const from = plan.seconds
-    const tracks = moveTracks(head, step.move)
+    const tracks = moveTracks(head, step)
     plan.marks.push({ t: from, move: step.move })
-    plan.seconds = from + moveInfo(step.move).seconds + step.rest
+    plan.seconds = from + stepSeconds(step)
     // A move starts where the run already is, so its first key is left out; its last one is held through the rest.
     const join = <K extends { t: number }>(to: K[], keys: readonly K[]) => {
-      for (const key of keys.slice(1)) to.push({ ...key, t: from + key.t })
-      if (step.rest > 0) to.push({ ...keys[keys.length - 1]!, t: plan.seconds })
+      const power = step.power ?? 1
+      const first = keys[0]!
+      for (const key of keys.slice(1)) {
+        const placed = { ...key, t: from + key.t * (step.stretch ?? 1) }
+        if (power !== 1) {
+          const values = placed as Record<string, number>
+          for (const field of Object.keys(key)) {
+            if (field !== 't') values[field] = lerp((first as Record<string, number>)[field]!, values[field]!, power)
+          }
+        }
+        to.push(placed)
+      }
+      if (step.rest > 0) to.push({ ...to[0]!, t: plan.seconds })
     }
     join(plan.body, tracks.body)
     join(plan.eyes[0], tracks.eyes[0])

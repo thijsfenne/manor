@@ -11,8 +11,8 @@ import {
   type Head,
   type HeadPart,
   type LoopPlan,
-  type MoveId,
   type Pair,
+  type Step,
 } from '@manor/client-runtime/busy-face'
 
 /**
@@ -292,7 +292,8 @@ const rigs = new Map<string, Rig | undefined>()
  * The rig for a face, or nothing when it has no core or no pair of eyes to move.
  * `parts` are the head's shapes in the library's order with the core last, `eyes` the
  * path of the left eye and of the right one, and `still` the shapes as the face draws
- * them at rest. Faces of one silhouette share a rig, and with it every move read for it.
+ * them at rest. Faces of one silhouette share a rig, and with it every move the shared
+ * plan has read for it.
  */
 export function rigOf(parts: readonly HeadPart[], eyes: readonly [string, string], still: readonly string[]): Rig | undefined {
   const key = JSON.stringify([parts, eyes])
@@ -312,18 +313,12 @@ export function rigOf(parts: readonly HeadPart[], eyes: readonly [string, string
   return rigs.get(key)
 }
 
-const moves = new WeakMap<Rig, Map<MoveId, Keys>>()
-
-/** One move on a rigged face, from the working pose and back, as keys. Read once per face. */
-export function moveKeys(rig: Rig, move: MoveId): Keys {
-  const known = moves.get(rig) ?? new Map<MoveId, Keys>()
-  moves.set(rig, known)
-  const before = known.get(move)
-  if (before) return before
-  const keys = packed(loopPlan(rig.head, [{ move, rest: 0 }]))
-  known.set(move, keys)
-  return keys
-}
+/**
+ * One step on a rigged face, from the working pose and back, as keys that last its rest
+ * too. Nothing is kept here: a step is rarely the same twice, and the shared plan keeps
+ * the part of it that is.
+ */
+export const stepKeys = (rig: Rig, step: Step): Keys => packed(loopPlan(rig.head, [step]))
 
 // ── The dots melt, at a moment ──────────────────────────────────────────────────────────
 

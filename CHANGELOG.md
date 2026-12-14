@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Agent faces on the Mac and phone now move with the task. Their eyes follow a line as they read and pause on a second look as they search. On the Mac, a resting face follows the pointer with its eyes when it comes close. Reduce Motion keeps the face still. The phone needs a new build of the app.
+
 - On desktop, type at least eight characters of a prompt you sent in this conversation to see the rest in gray. Press Tab or Right to fill it in. Undo removes just the completion.
 
 - Grok and Cursor are now one provider in Manor, Grok Build, with the Cursor logo, after the two became one brand. It runs on your Grok sign in. Agents, chats, scheduled tasks and settings that stood on Cursor move over by themselves when Manor starts: Grok through Cursor becomes the same Grok model, and any other model becomes Grok 4.7. The other models your Grok Build account offers, such as Muse, Claude or Gemini, stand under Grok Build in the model picker, behind Grok's own. The list comes from your account, so it is empty until Grok Build offers you any. On most plans Grok Build charges those models to prepaid credit, so Manor never picks one by itself: not for Auto, not for a review and not for a subagent until you allow it in Settings. Fast for Grok is gone. A chat that ran on Cursor keeps its whole history, and your past Cursor turns count under Grok Build in Usage. Open in Cursor for files and folders is now Open in Grok Build, and finds the app under its new and its old name. On the Mac, the web and the phone; the phone needs a new build of the app.

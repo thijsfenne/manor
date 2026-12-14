@@ -176,10 +176,12 @@ export interface WorkspaceStore {
 }
 
 /** What a live reader needs: the state as it is, and a call when it moves. */
-export type LiveWorkspace = Pick<WorkspaceStore, 'get' | 'subscribe'>
+export type LiveWorkspace = Pick<WorkspaceStore, 'get' | 'quiet' | 'subscribe'>
+
+const emptyQuietWorkspace = createQuietWorkspace()(emptyWorkspace)
 
 /** A live reader with no store behind it: the empty workspace, which never moves. */
-export const NO_LIVE_WORKSPACE: LiveWorkspace = { get: () => emptyWorkspace, subscribe: () => () => {} }
+export const NO_LIVE_WORKSPACE: LiveWorkspace = { get: () => emptyWorkspace, quiet: () => emptyQuietWorkspace, subscribe: () => () => {} }
 
 /**
  * One chat's thread with its streamed text, as a store snapshot. It keeps its identity

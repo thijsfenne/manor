@@ -59,9 +59,9 @@ const MODES = [
   { value: 'busy', label: 'Working' },
 ] as const
 
-/** What the working face can be asked to play: the loop as a turn plays it, each of its moves, and the dots. */
+/** What the working face can be asked to play: the loop, each of its moves, and the dots. */
 const PLAYS: ReadonlyArray<{ play: BusyLook['play']; label: string; hint: string }> = [
-  { play: 'loop', label: 'Loop', hint: 'All eight moves in a shuffled order, as a turn plays them. Another order on every play.' },
+  { play: 'loop', label: 'Loop', hint: 'Every move in a shuffled order. A turn plays only the moves that fit its action.' },
   ...MOVE_IDS.map((id) => ({ play: id, label: moveInfo(id).label, hint: `${moveInfo(id).label}, ${moveInfo(id).seconds.toFixed(1)} s.` })),
   { play: 'dots', label: 'Dots', hint: 'The melt into three dots, held while she writes.' },
 ]

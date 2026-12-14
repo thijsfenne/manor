@@ -1,6 +1,7 @@
 import type { ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { FACE_HOLD_MS, FACE_LOOK, FACE_MOMENT_MS, endFace, eyeAt, settleFace, towardStops, turnFace, type FaceState } from './faceActivity'
+import { FACE_HOLD_MS, FACE_LOOK, FACE_MOMENT_MS, listFace, endFace, eyeAt, settleFace, towardStops, turnFace, type FaceState } from './faceActivity'
+import { workAction } from './busyFace'
 import { GESTURES, type Gesture } from './faceGesture'
 import type { TurnRow } from './state'
 import { emptyThread } from './threadState'
@@ -16,6 +17,20 @@ const sent = event({ type: 'user_message', text: 'Look into it', mentions: [] })
 const call = (tool: string, toolCallId: string) => event({ type: 'tool_use', agentId: 'smith', turnId: 't1', toolCallId, tool })
 
 describe('what a turn asks of its face', () => {
+  it('keeps list faces on the live DM action and forgets it when the thread goes away', () => {
+    const thread = { ...emptyThread, events: [sent, call('Read', 'c1')], liveTurns: live() }
+    expect(listFace(thread)).toBe('reading')
+    for (const text of ['A', 'An', 'Answer']) {
+      expect(listFace({ ...thread, liveTurns: live({ messages: [{ messageId: 'message', text }] }) })).toBe('typing')
+    }
+    expect(listFace({ ...thread, liveTurns: live({ background: { agents: 1, commands: 0 } }) })).toBe('waiting')
+    expect(listFace({ ...thread, liveTurns: live({ messages: [{ messageId: 'message', written: true }] }) })).toBe('typing')
+    for (const unknown of [undefined, emptyThread]) {
+      expect(listFace(unknown)).toBeUndefined()
+      expect(workAction(listFace(unknown))).toBe('working')
+    }
+  })
+
   it('thinks until something else is known, then follows the newest call', () => {
     expect(turnFace(turnOf([sent], live()))).toBe('thinking')
     expect(turnFace(turnOf([sent, call('Read', 'c1')], live()))).toBe('reading')
@@ -66,6 +81,16 @@ describe('what a turn asks of its face', () => {
 
 describe('how a face settles on a state', () => {
   const rest = { state: undefined, since: 0 }
+
+  it('ignores a fleeting action even after the hold, but never delays waiting or stopping', () => {
+    const read = settleFace(rest, 'reading', 0).shown
+    expect(settleFace(read, 'editing', 2000, 2000)).toEqual({ shown: read, again: 320 })
+    expect(settleFace(read, 'reading', 2200, 2200)).toEqual({ shown: read })
+    expect(settleFace(read, 'editing', 2320, 2000).shown.state).toBe('editing')
+    expect(settleFace(read, 'typing', 2000, 2000).shown.state).toBe('typing')
+    expect(settleFace(read, 'waiting', 10, 10).shown.state).toBe('waiting')
+    expect(settleFace(read, undefined, 10, 10).shown.state).toBeUndefined()
+  })
 
   it('takes the first state at once and holds it before giving way to other work', () => {
     const first = settleFace(rest, 'thinking', 1_000)
