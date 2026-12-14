@@ -121,6 +121,7 @@ type MentionRow =
   | { kind: 'command'; command: ChatCommandRow }
 
 interface ComposerProps {
+  suggestHistory?: boolean
   /** The personas this room can seat: the `@` picker offers these. */
   agents: AgentConfig[]
   /** Read only when a draft opens with `/`, because it walks the transcript. Absent sends commands unchecked. */
@@ -334,7 +335,7 @@ interface ComposerProps {
 const CARD_REACH = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:12px]'
 const CARD_REACH_DENSE = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:8px]'
 
-export function Composer({ agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
+export function Composer({ suggestHistory = false, agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
   const hostAuto = useHostAuto()
   const canMentionComputer = (allowComputerMentions ?? desktopComputer() !== undefined) && !touchMode
   const reduceMotion = useReducedMotion()
@@ -1772,6 +1773,9 @@ export function Composer({ agents, commandContext, household, overrides = NO_OVE
             key={draftKey}
             ref={editorRef}
             value={value}
+            suggestHistory={suggestHistory && !menuOpen && !plusOpen && !recipientMenuOpen &&
+              images.length + textFiles.length + documents.length + pageContexts.length + quotes.length + sessions.length === 0 &&
+              replyTo === undefined && heldKey === draftKey}
             caret={caret}
             agents={mentionableAgents}
             skills={allowSkills ? skills : []}

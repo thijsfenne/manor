@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { planProgress, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent, type Usage } from '@manor/contracts'
+import { historyPrompt, planProgress, PROMPT_HISTORY_MAX_CHARS, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent, type Usage } from '@manor/contracts'
 import type { SkillBundleFile, TurnSweepMark, UnresolvedOutboundSubmission } from '../store.js'
 import { setLru } from '../setLru.js'
 import { previewLine } from './previewLine.js'
@@ -90,6 +90,7 @@ export class SqliteTranscript {
   private stmtSearchPhrase: StatementSync
   private stmtSearchExcerpt: StatementSync
   private stmtFindInChat: StatementSync
+  private stmtPromptHistory: StatementSync
   private stmtSaveDoc: StatementSync
   private stmtLoadDoc: StatementSync
   private stmtDocIds: StatementSync
@@ -181,6 +182,13 @@ export class SqliteTranscript {
         WHERE message_search MATCH :match AND message_search.chat_id = :chat
         ORDER BY events.seq DESC LIMIT :limit
       ) ORDER BY seq
+    `)
+    // The search index holds only messages, so walking it skips every tool row; CROSS JOIN
+    // keeps it the outer loop, which its rowid (the event's `seq`) already sorts.
+    this.stmtPromptHistory = db.prepare(`
+      SELECT events.payload FROM message_search CROSS JOIN events ON events.seq = message_search.rowid
+      WHERE length(message_search.text) <= ? AND json_extract(events.payload, '$.type') = 'user_message'
+      ORDER BY message_search.rowid DESC
     `)
     this.stmtSaveDoc = db.prepare('INSERT OR REPLACE INTO documents(chat_id, document_id, bytes) VALUES (?, ?, ?)')
     this.stmtLoadDoc = db.prepare('SELECT bytes FROM documents WHERE chat_id = ? AND document_id = ?')
@@ -775,6 +783,15 @@ export class SqliteTranscript {
     const expressions = messageSearchExpressions(query)
     if (expressions === null) return []
     return this.stmtFindInChat.all({ match: expressions.match, chat: chatId, limit }).map((row) => String(row.event_id))
+  }
+
+  promptHistory(): string[] {
+    const prompts = new Set<string>()
+    for (const row of this.stmtPromptHistory.iterate(PROMPT_HISTORY_MAX_CHARS)) {
+      const prompt = historyPrompt(JSON.parse(String(row.payload)) as ThreadEvent)
+      if (prompt !== null) prompts.add(prompt)
+    }
+    return [...prompts]
   }
   saveDocument(chatId: string, documentId: string, bytes: Uint8Array): void {
     this.stmtSaveDoc.run(chatId, documentId, bytes)

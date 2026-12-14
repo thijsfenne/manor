@@ -46,7 +46,7 @@ export class SearchModule {
   private bodies = new Map<string, { modifiedAt: number; body: string }>()
   private bodyEvictTimer: ReturnType<typeof setTimeout> | undefined
 
-  constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages' | 'findInChat'>; vault?: Vault; now?: () => number; bodyIdleMs?: number }) {}
+  constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages' | 'findInChat' | 'promptHistory'>; vault?: Vault; now?: () => number; bodyIdleMs?: number }) {}
 
   /** Drops cached vault bodies immediately; safe to call at any time. */
   clearCache(): void {
@@ -77,6 +77,11 @@ export class SearchModule {
   async find(message: FindMessage, reply: (message: ServerMessage) => void): Promise<void> {
     const eventIds = await this.options.store.findInChat(message.chatId, message.query, FIND_IN_CHAT_LIMIT)
     reply({ type: 'chat_find_results', requestId: message.requestId, chatId: message.chatId, query: message.query, eventIds })
+  }
+
+  /** What the owner typed before, across every chat, for the desktop composer. */
+  async promptHistory(reply: (message: ServerMessage) => void): Promise<void> {
+    reply({ type: 'prompt_history', prompts: await this.options.store.promptHistory() })
   }
 
   /**

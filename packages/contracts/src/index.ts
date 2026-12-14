@@ -15,6 +15,7 @@ export * from './quoteRefs.js'
 export * from './sessionRefs.js'
 export * from './noteMarker.js'
 export * from './userMessage.js'
+export * from './promptHistory.js'
 export * from './chatCommands.js'
 export * from './reactions.js'
 export * from './mail.js'
@@ -5090,6 +5091,9 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // Find in thread: every message in one chat matching the query, the same word-prefix
   // match as `search`. Reply-only, answered with `chat_find_results`.
   z.object({ type: z.literal('find_in_chat'), requestId: RequestIdSchema, chatId: z.string(), query: z.string().min(1).max(SEARCH_QUERY_MAX) }),
+  // The desktop's prompt history, which a client asks for once per connection and then keeps
+  // up with `historyPrompt` on live events. Reply-only, answered with `prompt_history`.
+  z.object({ type: z.literal('load_prompt_history') }),
   // Apple Reminders on the Mac host. A load answers the asker with `reminders_state`;
   // every write is followed by a broadcast of the fresh state, so an open door in
   // another window never shows a reminder that is already gone.
@@ -6094,6 +6098,9 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     query: z.string(),
     eventIds: z.array(z.string()),
   }),
+  // The answer to `load_prompt_history`, to the asker only: the owner's distinct prompts
+  // from every chat, newest first.
+  z.object({ type: z.literal('prompt_history'), prompts: z.array(z.string()) }),
   // Every open reminder with its lists, answered to `reminders_load` and broadcast
   // after each write. `source: 'eventkit'` is the plain fallback: no sections,
   // assignees, flags, tags or subtasks, and `notice` says why in one line.

@@ -1,4 +1,6 @@
 import type { AgentConfig, SkillConfig } from '@manor/contracts'
+import { stageCommandContext } from '@manor/client-runtime/chat-commands'
+import { indexPrompts, PromptHistory } from '../src/promptHistory'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
@@ -565,4 +567,21 @@ describe('the desktop computer suggestion', () => {
     expect(renderComputer({ touchMode: true, allowComputerMentions: true })).not.toContain('Use Mac apps through Cua')
     expect(renderComputer({ allowComputerMentions: false })).not.toContain('Use Mac apps through Cua')
   })
+})
+
+it('suppresses history under command and mention menus and beside a staged chip', () => {
+  const hasSuggestion = (text: string, chip = false) => {
+    writeDraft('history', { text, images: [], files: [], quotes: chip ? [{ kind: 'note', path: 'a.md', text: 'a' }] : [] })
+    return renderToStaticMarkup(
+      <PromptHistory.Provider value={indexPrompts([text + ' remaining words'])}>
+        <Composer draftKey="history" suggestHistory agents={ROSTER} commandContext={() => stageCommandContext(true)}
+          onSend={() => true} canSend blockedNote="" />
+      </PromptHistory.Provider>,
+    ).includes('remaining words')
+  }
+  expect(hasSuggestion('Check')).toBe(true)
+  expect(hasSuggestion('Check', true)).toBe(false)
+  expect(hasSuggestion('@Sa')).toBe(false)
+  expect(hasSuggestion('/')).toBe(false)
+  clearDrafts()
 })

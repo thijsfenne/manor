@@ -46,7 +46,9 @@ import {
   type LexicalNode,
   type NodeKey,
 } from 'lexical'
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
+import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
+import { PromptHistory } from '../promptHistory'
+import { PromptSuggestion } from './PromptSuggestion'
 import { mentionSegments } from '../mentions'
 import { useStableCallback } from '../useStableCallback'
 import { AgentChip, DestinationChip, ImageRefChip, QuoteRefChip, SessionRefChip, SkillChip } from './MentionText'
@@ -536,6 +538,7 @@ export interface ComposerEditorHandle {
 }
 
 interface ComposerEditorProps {
+  suggestHistory?: boolean
   value: string
   caret: number
   agents: readonly AgentConfig[]
@@ -569,8 +572,10 @@ interface ComposerEditorProps {
   onPaste: ClipboardEventHandler<HTMLDivElement>
 }
 
-function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
+function ComposerEditorInner({ suggestHistory, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
   const [editor] = useLexicalComposerContext()
+  const lookup = useContext(PromptHistory)
+  const suffix = suggestHistory && caret === value.length ? lookup(value) : ''
   const snapshot = useRef({ value, caret })
   const applying = useRef(false)
   const focusedInitially = useRef(false)
@@ -677,6 +682,7 @@ function ComposerEditorInner({ value, caret, agents, skills, allowBrowser, allow
         placeholder={<div className={`pointer-events-none absolute inset-x-0 top-[var(--composer-reach,0px)] bottom-0 truncate text-dim ${inset} [font-family:inherit]`}>{placeholder}</div>}
         ErrorBoundary={LexicalErrorBoundary}
       />
+      {suffix && <PromptSuggestion draft={value} suffix={suffix} dense={dense} />}
       <OnChangePlugin onChange={handleChange} />
       <CommandPlugin onCommand={onCommand} />
       <MentionDeletionPlugin />

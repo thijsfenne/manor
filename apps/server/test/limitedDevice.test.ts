@@ -144,6 +144,7 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
     { type: 'create_pairing_link' },
     { type: 'save_house_settings', settings: {} },
     { type: 'search', query: 'secret' },
+    { type: 'load_prompt_history' },
     { type: 'list_vault' },
     { type: 'get_agent_notes', agentId: otherAgent },
     { type: 'save_agent', agent: { ...agent, name: 'Intruder', character: 'x', isCos: false } },
@@ -195,6 +196,12 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   // One more heartbeat-free round trip, so anything broadcast meanwhile has reached the guest.
   guest.send({ type: 'ping', requestId: 'flush' })
   await guest.next((frame) => frame.type === 'ack' && frame.requestId === 'flush', 'ping ack')
+
+  // The owner's prompt history holds their own words from both DMs, and answers the owner alone.
+  owner.send({ type: 'load_prompt_history' })
+  const history = await owner.next((frame) => frame.type === 'prompt_history', 'prompt history')
+  expect(history.prompts).toEqual(['Second secret for the other agent', 'Hello from the owner',
+    'Owner secret for the other agent', 'Owner note for the limited agent'])
 
   const everything = JSON.stringify(guest.frames)
   expect(everything).not.toContain(otherDm)

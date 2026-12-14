@@ -1661,9 +1661,10 @@ export function reduce(
     case 'usage_report':
       return { ...state, usageReport: msg.report }
 
-    // Reply-only and held by the palette or find bar that asked, never by workspace state.
+    // Reply-only and held by the palette, find bar or composer that asked, never by workspace state.
     case 'search_results':
     case 'chat_find_results':
+    case 'prompt_history':
       return state
 
     case 'auto_rules':
