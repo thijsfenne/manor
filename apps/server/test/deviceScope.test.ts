@@ -37,12 +37,6 @@ describe('a limited device', () => {
     expect(scopeOutbound(scope, { type: 'profile', profile: { name: 'Owner' } } as never, false)).toBeUndefined()
   })
 
-  it("neither asks for nor gets the owner's prompt history", () => {
-    const scope = scoped()
-    expect(scopeRefusal(scope, { type: 'load_prompt_history' })).toBe(SCOPE_REFUSAL)
-    for (const direct of [true, false]) expect(scopeOutbound(scope, { type: 'prompt_history', prompts: ['private'] }, direct)).toBeUndefined()
-  })
-
   it('sees its DM with the breadcrumbs of its agent asking another agent, but not who or what', () => {
     const scope = scoped()
     const said = { id: 'e1', ts: 1, type: 'agent_message', agentId: 'agent-1', text: 'Hello' }

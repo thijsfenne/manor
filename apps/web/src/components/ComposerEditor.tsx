@@ -9,7 +9,7 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { $isListItemNode, $isListNode, ListItemNode, ListNode } from '@lexical/list'
 import { $convertFromMarkdownString, $convertToMarkdownString, ORDERED_LIST, UNORDERED_LIST, type Transformer } from '@lexical/markdown'
-import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 import {
   $applyNodeReplacement,
   $createLineBreakNode,
@@ -46,8 +46,8 @@ import {
   type LexicalNode,
   type NodeKey,
 } from 'lexical'
-import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
-import { PromptHistory } from '../promptHistory'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
+import { indexPrompts } from '../promptHistory'
 import { PromptSuggestion } from './PromptSuggestion'
 import { mentionSegments } from '../mentions'
 import { useStableCallback } from '../useStableCallback'
@@ -538,7 +538,7 @@ export interface ComposerEditorHandle {
 }
 
 interface ComposerEditorProps {
-  suggestHistory?: boolean
+  historyEvents?: readonly ThreadEvent[]
   value: string
   caret: number
   agents: readonly AgentConfig[]
@@ -572,10 +572,10 @@ interface ComposerEditorProps {
   onPaste: ClipboardEventHandler<HTMLDivElement>
 }
 
-function ComposerEditorInner({ suggestHistory, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
+function ComposerEditorInner({ historyEvents, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
   const [editor] = useLexicalComposerContext()
-  const lookup = useContext(PromptHistory)
-  const suffix = suggestHistory && caret === value.length ? lookup(value) : ''
+  const lookup = historyEvents && indexPrompts(historyEvents)
+  const suffix = lookup && caret === value.length ? lookup(value) : ''
   const snapshot = useRef({ value, caret })
   const applying = useRef(false)
   const focusedInitially = useRef(false)

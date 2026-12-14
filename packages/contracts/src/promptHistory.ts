@@ -1,7 +1,7 @@
 import type { ThreadEvent } from './index.js'
 
 /** The longest prompt the history keeps, in UTF-16 units. */
-export const PROMPT_HISTORY_MAX_CHARS = 500
+const PROMPT_HISTORY_MAX_CHARS = 500
 
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/
 /**
@@ -12,11 +12,7 @@ const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/
  */
 const PLACEHOLDER = /(?<![\p{L}\p{N}_-])(?:@\S|\$\p{L})|\[(?:Image|Quote|Session) #\d+\]|\[redacted\]/u
 
-/**
- * The prompt this event adds to the desktop's prompt history, or null. Only words the owner
- * typed and sent by themselves count. The server reads stored messages through this and the
- * web reads live ones, so the two never disagree.
- */
+/** Only plain messages the owner sent in this conversation are eligible. */
 export function historyPrompt(event: ThreadEvent): string | null {
   if (event.type !== 'user_message') return null
   // Written by Manor, an agent or a routine, passed on from another chat, or typed by a guest.

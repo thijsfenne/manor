@@ -232,7 +232,7 @@ export function SideChatPanel({
             question that scrolled away would block the turn out of sight. */}
         <AskDock rows={rows} agents={agents} connected={connected} onAnswer={onAnswer} />
         <Composer
-          suggestHistory
+          historyEvents={thread.events}
           agents={agents}
           commandContext={noChatCommands}
           // Nothing here addresses a persona, attaches a picture or runs a skill. One

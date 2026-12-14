@@ -3,27 +3,34 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ComposerEditor } from '../src/components/ComposerEditor'
-import { acceptsPrompt, indexPrompts, PromptHistory, rememberPrompt } from '../src/promptHistory'
+import { acceptsPrompt, indexPrompts } from '../src/promptHistory'
+
+const sent = (text: string, ts = 1) => ({ type: 'user_message' as const, id: String(ts), ts, text, mentions: [] })
 
 it('matches only at the start, preserving typed case and skipping exact matches', () => {
-  const history = rememberPrompt(['Check the list', 'Check', 'check this', 'Check'], 'Check')
-  expect(history).toEqual(['Check', 'Check the list', 'check this'])
-  const suggest = indexPrompts(history)
-  expect(suggest('')).toBe('')
-  expect(suggest(' ')).toBe('')
-  expect(suggest('the')).toBe('')
-  expect(suggest('c')).toBe('heck')
-  expect(suggest('ch')).toBe('eck')
-  expect(suggest('CHE')).toBe('ck')
-  expect('cHeCk' + suggest('cHeCk')).toBe('cHeCk the list')
+  const suggest = indexPrompts([sent('Check this'), sent('Check the list', 2), sent('Check the', 3)])
+  for (const short of ['', ' ', 'Check t', 'Check t   ']) expect(suggest(short)).toBe('')
+  expect(suggest('the list')).toBe('')
+  expect('cHeCk th' + suggest('cHeCk th')).toBe('cHeCk the')
+  expect(suggest('Check the')).toBe(' list')
   expect(suggest('Check thi')).toBe('s')
   expect(suggest('Check this')).toBe('')
 })
 
+it('never borrows from another conversation, even for an almost complete prompt', () => {
+  const other = sent('Oke laten we de cv doen dan nu')
+  const prefix = other.text.slice(0, -2)
+  expect(indexPrompts([other])(prefix)).toBe('nu')
+  expect(indexPrompts([])(prefix)).toBe('')
+  const here = indexPrompts([sent('Oke laten we de invoer testen'), { ...other, source: 'work_handoff' }])
+  expect(here(prefix)).toBe('')
+  expect(here('Oke laten we de ')).toBe('invoer testen')
+})
+
 it('leaves navigation, menu keys, modified keys and IME alone', () => {
-  for (const key of ['Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft'])
+  for (const key of ['End', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft'])
     expect(acceptsPrompt(new KeyboardEvent('keydown', { key }))).toBe(false)
-  for (const key of ['ArrowRight', 'End']) {
+  for (const key of ['ArrowRight', 'Tab']) {
     expect(acceptsPrompt(new KeyboardEvent('keydown', { key }))).toBe(true)
     for (const flag of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey', 'isComposing'])
       expect(acceptsPrompt(new KeyboardEvent('keydown', { key, [flag]: true }))).toBe(false)
@@ -43,15 +50,13 @@ it('only accepts visible text at a collapsed end caret', async () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 30))
   const host = document.body.appendChild(document.createElement('div'))
   const root = createRoot(host)
-  const render = (enabled: boolean) => act(async () => root.render(
-    <PromptHistory.Provider value={indexPrompts(['Write this'])}>
-      <ComposerEditor suggestHistory={enabled} value="Write" caret={5} agents={[]} skills={[]}
-        allowBrowser allowComputer allowWork placeholder="Message" autoFocus={false} dense={false}
-        onChange={() => {}} onCommand={() => false} onPaste={() => {}} />
-    </PromptHistory.Provider>,
+  const render = (prompt?: string) => act(async () => root.render(
+    <ComposerEditor historyEvents={prompt ? [sent(prompt)] : undefined} value="Write this" caret={10} agents={[]} skills={[]}
+      allowBrowser allowComputer allowWork placeholder="Message" autoFocus={false} dense={false}
+      onChange={() => {}} onCommand={() => false} onPaste={() => {}} />,
   ))
   try {
-    await render(true)
+    await render('Write this down')
     const field = host.querySelector<HTMLElement>('[data-composer-editor]')!
     field.style.paddingRight = '4px'
     const text = field.querySelector('[data-lexical-text]')!.firstChild!
@@ -64,23 +69,32 @@ it('only accepts visible text at a collapsed end caret', async () => {
     const press = (key: string, ctrlKey = false) => act(async () => {
       field.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }))
     })
-    await select(2)
-    expect(visible()).toBe(false)
-    await select(1, 5)
+    await select(10)
+    expect(visible()).toBe(true)
+    await render('Another conversation')
     expect(visible()).toBe(false)
     await press('ArrowRight')
-    expect(field.textContent).toBe('Write')
-    for (const key of ['ArrowRight', 'End']) {
-      await select(5)
+    expect(field.textContent).toBe('Write this')
+    await render('Write this down')
+    await select(2)
+    expect(visible()).toBe(false)
+    await select(1, 10)
+    expect(visible()).toBe(false)
+    await press('ArrowRight')
+    expect(field.textContent).toBe('Write this')
+    for (const key of ['ArrowRight', 'Tab']) {
+      await select(10)
       expect(visible()).toBe(true)
-      await press(key)
+      await press('End')
       expect(field.textContent).toBe('Write this')
+      await press(key)
+      expect(field.textContent).toBe('Write this down')
       await press('z', true)
-      expect(field.textContent).toBe('Write')
+      expect(field.textContent).toBe('Write this')
     }
     await act(async () => { field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })) })
     expect(visible()).toBe(false)
-    await render(false)
+    await render()
     expect(visible()).toBe(false)
   } finally {
     act(() => root.unmount())

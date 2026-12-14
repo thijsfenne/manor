@@ -556,7 +556,7 @@ export function ChatPane({
   ) : undefined
   const composer = (
     <Composer
-      suggestHistory={!phone}
+      historyEvents={phone ? undefined : thread.events}
       agents={composerAgents}
       commandContext={() => chatCommandContext(chat, project, thread.events, workspace.workHandoffs,
         runningTurnIds.length > 0 || sessionLive(chat.id).running || waiting || thread.pending.length > 0)}

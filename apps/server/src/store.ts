@@ -717,8 +717,6 @@ export interface Store {
    * `searchMessages` does, oldest first. Only the newest `limit` when there are more.
    */
   findInChat(chatId: string, query: string, limit: number): Promise<string[]>
-  /** The owner's distinct prompts from every chat as `historyPrompt` reads them, newest first. */
-  promptHistory(): Promise<string[]>
   /** Every routine in the house, newest first. One short list for one user. */
   listRoutines(): Promise<Routine[]>
   /**

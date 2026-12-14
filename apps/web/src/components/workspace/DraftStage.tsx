@@ -230,7 +230,6 @@ export function DraftStage({
    */
   const stageComposer = (
     <Composer
-      suggestHistory={!phone}
       commandContext={() => stageCommandContext(draft.target.kind === 'project')}
       boxRef={draftBoxRef}
       travelFrom={draft.travelFrom}

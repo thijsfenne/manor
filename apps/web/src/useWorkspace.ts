@@ -1,10 +1,8 @@
-import { indexPrompts, rememberPrompt } from './promptHistory'
 import { createWorkAcceptance, createWorkspaceCommands, type WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { MailCommands } from './components/mail/MailView'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { markFields, type ProjectMarkChoice } from './projectAppearance'
 import {
-  historyPrompt,
   type AgentDraft,
   type ComposioAlias,
   type AutoRulesDraft,
@@ -161,7 +159,6 @@ export interface Manor {
   workspace: QuietWorkspace
   /** The live state, for the few views that draw streamed text (`useLiveThread`). */
   live: LiveWorkspace
-  promptHistory: ReturnType<typeof indexPrompts>
   status: ConnectionStatus
   getProjectMemory: (projectId: string, requestId: string) => boolean
   getChatSummary: (chatId: string, requestId: string) => boolean
@@ -722,8 +719,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const openIdRef = useRef<string | null>(null)
   const pendingIdRef = useRef<string | null>(null)
   const resumeChatIdsRef = useRef<readonly string[]>([])
-  const [prompts, setPrompts] = useState<string[]>([])
-  const promptHistory = useMemo(() => indexPrompts(prompts), [prompts])
   const chatsRef = useRef(workspace.chats)
   chatsRef.current = workspace.chats
   const threadsRef = useRef(workspace.threads)
@@ -817,17 +812,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     }
     return true
   }, [])
-  // The index has no transcript of its own. Rebuild when chats disappear so a
-  // deleted prompt can only return if it was also sent somewhere else.
-  const chatCount = useRef(chats.length)
-  useEffect(() => {
-    if (chats.length < chatCount.current) {
-      setPrompts([])
-      socketRef.current?.send({ type: 'load_prompt_history' })
-    }
-    chatCount.current = chats.length
-  }, [chats.length])
-
   const commands = useMemo(() => createWorkspaceCommands(send, setWorkspace), [send, setWorkspace])
   // Built once per socket, so each is as stable as a `useCallback` over `send`.
   const { stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft } = commands
@@ -887,10 +871,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         }
         // A new socket holds nothing. A copy that knows its rewrite position still asks only for what it missed.
         for (const chatId of resume) send(openChatRequest(chatId, threadsRef.current[chatId], false, socketRef.current?.syncOf(chatId)))
-        send({ type: 'load_prompt_history' })
       },
       onClose: () => {
-        setPrompts([])
         // The server can no longer disarm Escape through this socket, so the shell
         // posts the stop itself and lets go of Escape only once it has landed.
         void desktopComputer()?.connectionLost?.()
@@ -905,14 +887,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       },
       onInvalidMessage: () => console.warn('manor: server message failed the contract'),
       onMessage: (parsed) => {
-        if (parsed.type === 'prompt_history') {
-          setPrompts(parsed.prompts)
-          return
-        }
-        if (parsed.type === 'event' && parsed.event.type === 'user_message') {
-          const text = historyPrompt(parsed.event)
-          if (text !== null) setPrompts(current => rememberPrompt(current, text))
-        }
         browserCursors.receive(parsed)
         workAcceptance.current.receive(parsed)
         // The palette's and find bar's answers go to whoever asked; workspace state never holds them.
@@ -1873,7 +1847,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   return {
     workspace,
     live: store,
-    promptHistory,
     status,
     requestEvents: requestEventsRef.current,
     getProjectMemory,

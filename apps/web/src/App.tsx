@@ -72,7 +72,6 @@ import { useWorkspaceLists } from './useWorkspaceLists'
 import { useWorkspaceNav } from './useWorkspaceNav'
 import { resolveWebSocketUrl } from './webSocketUrl'
 import { isPhoneLayout } from './phoneLayout'
-import { PromptHistory } from './promptHistory'
 import { LiveWorkspaceProvider } from './liveThread'
 
 /** Dev may point elsewhere. A built app talks back to whichever origin served it. */
@@ -818,7 +817,6 @@ function Workspace({
   }
 
   return (
-    <PromptHistory.Provider value={manor.promptHistory}>
     <LiveWorkspaceProvider live={manor.live}>
     <ExternalLinkProvider open={openWebsiteUrl} route={linkMenuRoute}>
     <AutoRulesConfigProvider open={openAutoRules}>
@@ -1088,7 +1086,6 @@ function Workspace({
     </AutoRulesConfigProvider>
     </ExternalLinkProvider>
     </LiveWorkspaceProvider>
-    </PromptHistory.Provider>
   )
 }
 

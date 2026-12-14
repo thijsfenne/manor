@@ -1,6 +1,5 @@
 import type { AgentConfig, SkillConfig } from '@manor/contracts'
 import { stageCommandContext } from '@manor/client-runtime/chat-commands'
-import { indexPrompts, PromptHistory } from '../src/promptHistory'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
@@ -573,15 +572,14 @@ it('suppresses history under command and mention menus and beside a staged chip'
   const hasSuggestion = (text: string, chip = false) => {
     writeDraft('history', { text, images: [], files: [], quotes: chip ? [{ kind: 'note', path: 'a.md', text: 'a' }] : [] })
     return renderToStaticMarkup(
-      <PromptHistory.Provider value={indexPrompts([text + ' remaining words'])}>
-        <Composer draftKey="history" suggestHistory agents={ROSTER} commandContext={() => stageCommandContext(true)}
-          onSend={() => true} canSend blockedNote="" />
-      </PromptHistory.Provider>,
+      <Composer draftKey="history" agents={ROSTER} commandContext={() => stageCommandContext(true)}
+        historyEvents={[{ type: 'user_message', id: 'm', ts: 1, text: text + ' remaining words', mentions: [] }]}
+        onSend={() => true} canSend blockedNote="" />,
     ).includes('remaining words')
   }
-  expect(hasSuggestion('Check')).toBe(true)
-  expect(hasSuggestion('Check', true)).toBe(false)
-  expect(hasSuggestion('@Sa')).toBe(false)
-  expect(hasSuggestion('/')).toBe(false)
+  expect(hasSuggestion('Check the list')).toBe(true)
+  expect(hasSuggestion('Check the list', true)).toBe(false)
+  expect(hasSuggestion('Check with @Sa')).toBe(false)
+  expect(hasSuggestion('/compact')).toBe(false)
   clearDrafts()
 })

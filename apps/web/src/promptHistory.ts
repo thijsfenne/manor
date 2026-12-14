@@ -1,38 +1,33 @@
-import { createContext } from 'react'
+import { historyPrompt, type ThreadEvent } from '@manor/contracts'
 
-type Prompt = { text: string; folded: string }
+const MIN_PREFIX = 8
 
-// Index once per history change. Short drafts find the newest entry immediately,
-// longer ones only check prompts with the same first three characters.
-export function indexPrompts(prompts: readonly string[]) {
-  const starts = new Map<string, Prompt[]>()
-  for (const text of prompts) {
+// Index the active transcript newest first. Switching chats replaces the whole index.
+export function indexPrompts(events: readonly ThreadEvent[]) {
+  const starts = new Map<string, { text: string; folded: string }[]>()
+  const seen = new Set<string>()
+  for (let i = events.length - 1; i >= 0; i--) {
+    const text = historyPrompt(events[i]!)
+    if (!text || text.length <= MIN_PREFIX) continue
     const folded = text.toLowerCase()
-    const prompt = { text, folded }
-    for (let n = 1; n <= 3 && n < folded.length; n++) {
-      const prefix = folded.slice(0, n)
-      const bucket = starts.get(prefix)
-      if (!bucket) starts.set(prefix, [prompt])
-      else if (n === 3) bucket.push(prompt)
-    }
+    if (seen.has(folded)) continue
+    seen.add(folded)
+    const prefix = folded.slice(0, MIN_PREFIX)
+    const bucket = starts.get(prefix)
+    if (bucket) bucket.push({ text, folded })
+    else starts.set(prefix, [{ text, folded }])
   }
   return (draft: string) => {
-    if (!draft.trim()) return ''
+    if (draft.trim().length < MIN_PREFIX) return ''
     const prefix = draft.toLowerCase()
-    const match = starts.get(prefix.slice(0, 3))?.find(({ folded }) =>
+    const match = starts.get(prefix.slice(0, MIN_PREFIX))?.find(({ folded }) =>
       folded.length > prefix.length && folded.startsWith(prefix))
     return match?.text.slice(draft.length) ?? ''
   }
 }
 
-export const PromptHistory = createContext(indexPrompts([]))
-
-export function rememberPrompt(prompts: string[], text: string) {
-  return [text, ...prompts.filter(p => p !== text)]
-}
-
 export function acceptsPrompt(event: KeyboardEvent) {
-  return (event.key === 'ArrowRight' || event.key === 'End') &&
+  return (event.key === 'ArrowRight' || event.key === 'Tab') &&
     !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 &&
     !event.shiftKey && !event.metaKey && !event.altKey && !event.ctrlKey
 }
