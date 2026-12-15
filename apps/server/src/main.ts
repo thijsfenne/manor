@@ -207,7 +207,7 @@ import { createMyMindClient, MYMIND_THUMBNAIL_PREFIX, type MyMindClient } from '
 import { dataPaths } from './paths.js'
 import { ProviderUsageService } from './providerUsage.js'
 import { createRateLoader } from './usageRates.js'
-import { mockProviderUsage } from './drivers/mockDriver.js'
+import { mockAntigravityUsage, mockProviderUsage } from './drivers/mockDriver.js'
 import { ProviderUpdateService } from './providerUpdates.js'
 import { connectedUsage } from '@manor/client-runtime/usage'
 import { ProviderConnectionService } from './providerConnections.js'
@@ -965,6 +965,7 @@ async function main(): Promise<void> {
       ? {
           claude: { readProviderUsage: async () => mockProviderUsage('claude', Date.now()) },
           codex: { readProviderUsage: async () => mockProviderUsage('codex', Date.now()) },
+          antigravity: { readProviderUsage: async () => mockAntigravityUsage(Date.now()) },
         }
       : drivers.byProvider,
     broadcast: send,
@@ -1967,7 +1968,7 @@ async function main(): Promise<void> {
         return
       }
       if (message.data.type === 'refresh_provider_usage') {
-        usage.refreshNow()
+        usage.refreshNow(message.data.opened === true)
         void providerConnections.checkQuick()
         return
       }

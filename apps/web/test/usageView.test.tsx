@@ -2,6 +2,7 @@ import type { ProviderConnection, ProviderUsage, UsageDay, UsageReport } from '@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
+import { READ_NOTE_HOLD_MS } from '@manor/client-runtime/usage'
 import { UsageView } from '../src/components/usage/UsageView'
 import { usagePreferencesStore, type UsageTab } from '../src/components/usage/usagePreferences'
 
@@ -185,7 +186,7 @@ describe('UsageView cost', () => {
 describe('UsageView refresh', () => {
   const mount = (tab: UsageTab, status: 'live' | 'offline') => {
     usagePreferencesStore.set({ tab, windowDays: 7 })
-    const onRefreshLimits = vi.fn(() => true)
+    const onRefreshLimits = vi.fn((_opened?: boolean) => true)
     let tree: ReactTestRenderer | undefined
     act(() => {
       tree = create(
@@ -198,8 +199,34 @@ describe('UsageView refresh', () => {
   }
 
   it('asks for fresh limits when Limits opens, and only then', () => {
-    expect(mount('limits', 'live')).toHaveBeenCalledTimes(1)
+    // As a view that opened, not as the user pressing refresh: that is what keeps a
+    // provider whose read starts its whole program from running at every visit.
+    expect(mount('limits', 'live').mock.calls).toEqual([[true]])
     expect(mount('cost', 'live')).not.toHaveBeenCalled()
     expect(mount('limits', 'offline')).not.toHaveBeenCalled()
+  })
+
+  it('says how old a reading is below its limits, once a fresh one had its moment', () => {
+    vi.useFakeTimers()
+    try {
+      usagePreferencesStore.set({ tab: 'limits', windowDays: 7 })
+      let tree: ReactTestRenderer | undefined
+      act(() => {
+        tree = create(
+          <UsageView title="Usage" report={null} providerUsage={[limits]} connections={[]} status="offline"
+            onLoadReport={() => true} onRefreshLimits={() => true} now={() => limits.fetchedAt + 26 * 60 * minute} />,
+        )
+      })
+      const shown = () => JSON.stringify(tree?.toJSON())
+      expect(shown()).not.toMatch(/Read [^"]* at \d\d:\d\d/)
+      act(() => {
+        vi.advanceTimersByTime(READ_NOTE_HOLD_MS)
+      })
+      // Below the limits, never in the heading beside the plan.
+      expect(shown()).toMatch(/reset since last read.*"Read [^"]* at \d\d:\d\d"/)
+      act(() => tree?.unmount())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

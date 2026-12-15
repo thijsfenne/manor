@@ -1,6 +1,6 @@
 import type { ProviderConnection, ProviderUsage } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { byCardOrder, clockOf, displayPercent, elapsedShare, formatDuration, headerRings, heatOf, paceMarkPercent, paceOf, providerPeak, remainingPercent, resetLabel, resetsIn, subscriptionGraph } from './usage'
+import { byCardOrder, clockOf, displayPercent, elapsedShare, formatDuration, headerRings, heatOf, paceMarkPercent, paceOf, providerPeak, readNote, remainingPercent, resetLabel, resetSinceRead, resetsIn, subscriptionGraph } from './usage'
 
 const claude: ProviderUsage = {
   provider: 'claude',
@@ -24,13 +24,56 @@ const codex: ProviderUsage = {
 
 describe('providerPeak', () => {
   it('takes the fullest window, full ones included, since that one stops work', () => {
-    expect(providerPeak(claude)?.usedPercent).toBe(74)
-    expect(providerPeak({ ...claude, windows: [...claude.windows, { label: '5-hour limit', usedPercent: 100 }] })?.usedPercent).toBe(100)
+    expect(providerPeak(claude, 1_000)?.usedPercent).toBe(74)
+    expect(providerPeak({ ...claude, windows: [...claude.windows, { label: '5-hour limit', usedPercent: 100 }] }, 1_000)?.usedPercent).toBe(100)
   })
 
   it('is undefined for a provider that did not answer or reported nothing', () => {
-    expect(providerPeak({ provider: 'grok', status: 'unavailable', fetchedAt: 1, windows: [] })).toBeUndefined()
-    expect(providerPeak({ ...codex, windows: [] })).toBeUndefined()
+    expect(providerPeak({ provider: 'grok', status: 'unavailable', fetchedAt: 1, windows: [] }, 1)).toBeUndefined()
+    expect(providerPeak({ ...codex, windows: [] }, 1_000)).toBeUndefined()
+  })
+
+  it('leaves out a window that has reset since the reading, and has no peak once all have', () => {
+    const read: ProviderUsage = {
+      provider: 'antigravity', status: 'ok', fetchedAt: 1_000,
+      windows: [{ label: 'Weekly', usedPercent: 97, resetsAt: 5_000 }, { label: '5 hours', usedPercent: 20, resetsAt: 9_000 }],
+    }
+    expect(providerPeak(read, 4_000)?.usedPercent).toBe(97)
+    expect(providerPeak(read, 5_000)?.usedPercent).toBe(20)
+    expect(providerPeak(read, 9_000)).toBeUndefined()
+  })
+})
+
+describe('resetSinceRead', () => {
+  it('is true only for a reset that lies between the reading and now', () => {
+    const limit = { label: 'Weekly', usedPercent: 97, resetsAt: 5_000 }
+    expect(resetSinceRead(limit, 1_000, 4_999)).toBe(false)
+    expect(resetSinceRead(limit, 1_000, 5_000)).toBe(true)
+    // A reading that itself names a reset in the past is the provider's word about now.
+    expect(resetSinceRead(limit, 6_000, 7_000)).toBe(false)
+    expect(resetSinceRead({ label: 'Weekly', usedPercent: 97 }, 1_000, 9_000)).toBe(false)
+  })
+})
+
+describe('readNote', () => {
+  const local = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).getTime()
+  const read = (fetchedAt: number, resetsAt?: number): ProviderUsage => ({
+    provider: 'antigravity', status: 'ok', fetchedAt,
+    windows: [{ label: 'Weekly', usedPercent: 97, ...(resetsAt === undefined ? {} : { resetsAt }) }],
+  })
+
+  it('says nothing about a recent reading, or about a provider that did not answer', () => {
+    expect(readNote(read(local(15, 9, 30)), local(15, 9, 51))).toBeUndefined()
+    expect(readNote({ provider: 'antigravity', status: 'unavailable', fetchedAt: local(14, 11, 50), windows: [] }, local(15, 9, 51))).toBeUndefined()
+  })
+
+  it('gives the time of an old reading, and the day when that was not today', () => {
+    expect(readNote(read(local(15, 8, 5)), local(15, 9, 51))).toBe('Read at 08:05')
+    expect(readNote(read(local(14, 11, 50)), local(15, 9, 51))).toBe('Read 14 Dec at 11:50')
+  })
+
+  it('also speaks up for a recent reading once one of its limits has reset', () => {
+    expect(readNote(read(local(15, 9, 40), local(15, 9, 45)), local(15, 9, 51))).toBe('Read at 09:40')
   })
 })
 
@@ -203,7 +246,7 @@ describe('headerRings', () => {
     ({ provider, state, installed: true, version: null, signedIn: state === 'ready', canSignIn: true, canInstall: false })
 
   it('names Claude, then Codex, and folds every other provider into the count', () => {
-    const { rings, more } = headerRings([grok, codex, antigravity, claude], [])
+    const { rings, more } = headerRings([grok, codex, antigravity, claude], [], 1_000)
     expect(rings.map((ring) => ring.provider)).toEqual(['claude', 'codex'])
     expect(rings[0]?.left).toBe(26)
     expect(more).toBe(2)
@@ -213,6 +256,7 @@ describe('headerRings', () => {
     const { rings, more } = headerRings(
       [claude, codex, grok, { ...antigravity, status: 'unavailable', windows: [] }],
       [row('codex', 'sign_in'), row('claude', 'ready')],
+      1_000,
     )
     expect(rings.map((ring) => ring.provider)).toEqual(['claude'])
     expect(more).toBe(1)
@@ -220,14 +264,14 @@ describe('headerRings', () => {
 
   it('does not count a provider whose plan ended, though a limit at 100% still counts', () => {
     const spent: ProviderUsage = { ...grok, windows: [{ label: 'Weekly', usedPercent: 100 }] }
-    expect(headerRings([claude, spent], [{ ...row('grok', 'restricted'), signedIn: true, planEnded: true }]).more).toBe(0)
-    expect(headerRings([claude, spent], [row('grok', 'ready')]).more).toBe(1)
-    expect(headerRings([claude, spent], [row('grok', 'limit')]).more).toBe(1)
+    expect(headerRings([claude, spent], [{ ...row('grok', 'restricted'), signedIn: true, planEnded: true }], 1_000).more).toBe(0)
+    expect(headerRings([claude, spent], [row('grok', 'ready')], 1_000).more).toBe(1)
+    expect(headerRings([claude, spent], [row('grok', 'limit')], 1_000).more).toBe(1)
   })
 
   it('gives the ring to another provider when neither Claude nor Codex reports', () => {
-    expect(headerRings([antigravity, grok], [])).toEqual({ rings: [{ provider: 'grok', left: 92, heat: 'normal' }], more: 1 })
-    expect(headerRings([], [])).toEqual({ rings: [], more: 0 })
+    expect(headerRings([antigravity, grok], [], 1_000)).toEqual({ rings: [{ provider: 'grok', left: 92, heat: 'normal' }], more: 1 })
+    expect(headerRings([], [], 1_000)).toEqual({ rings: [], more: 0 })
   })
 })
 

@@ -186,6 +186,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const acts = mayAct(input)
     const character = `${input.agent.character}\n\n${ANTIGRAVITY_PROGRESS_RULE}`
     const writeModels = runtime.modelWriter()
+    const notePlan = runtime.planNoter()
     const noteSuccess = runtime.successNoter()
 
     let child: ChildLike | undefined
@@ -619,6 +620,7 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         void imagesPromise.catch(() => undefined)
         resuming = input.sessionId !== undefined
         const opened = await open(acp, capabilities, mcpServers)
+        notePlan(opened)
         resuming = false
         input.onStage?.('threadReady')
         const [model, images] = await Promise.all([choose(acp, opened), imagesPromise])

@@ -5,16 +5,18 @@ import Svg, { Circle, Defs, G, Mask, Rect } from 'react-native-svg'
 
 import { PROVIDER_NAME, type ProviderUsage, type UsageWindow } from '@manor/contracts'
 import {
-  STALE_AFTER_MS,
+  READ_NOTE_HOLD_MS,
+  RESET_SINCE_READ,
   WINDOW_DETAILS,
   byCardOrder,
-  clockOf,
   connectedUsage,
   headerRings,
   heatOf,
   paceMarkPercent,
+  readNote,
   remainingPercent,
   resetLabel,
+  resetSinceRead,
   type Heat,
   type UsageRing,
 } from '@manor/client-runtime/usage'
@@ -25,7 +27,7 @@ import { ProviderMark } from '@/components/ProviderMark'
 import { ScrimScrollView } from '@/components/EdgeScrim'
 import { Sheet } from '@/components/Sheet'
 import { Text } from '@/components/Text'
-import { useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
+import { useWorkspaceActions, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 const heatColor = (heat: Heat) =>
@@ -45,6 +47,7 @@ const sameUsageSources = (
  */
 export function UsageButton() {
   const [open, setOpen] = useState(false)
+  const { usageOpened } = useWorkspaceActions()
   const { providerUsage, providerConnections } = useWorkspaceSelector(
     (workspace) => ({
       providerUsage: workspace.providerUsage,
@@ -53,9 +56,14 @@ export function UsageButton() {
     sameUsageSources,
   )
   const { rings, more } = useMemo(
-    () => headerRings(providerUsage, providerConnections),
+    () => headerRings(providerUsage, providerConnections, Date.now()),
     [providerUsage, providerConnections],
   )
+  // The sheet shows what the Mac last read, so opening it asks for what is old.
+  const show = () => {
+    usageOpened()
+    setOpen(true)
+  }
   const reading = [
     ...rings.map((ring) => `${PROVIDER_NAME[ring.provider]} ${String(ring.left)}% left`),
     ...(more > 0 ? [`${String(more)} more`] : []),
@@ -64,9 +72,9 @@ export function UsageButton() {
   return (
     <>
       {rings.length === 0 ? (
-        <GlassIconButton accessibilityLabel="Usage" icon={DashboardSpeed02Icon} onPress={() => setOpen(true)} />
+        <GlassIconButton accessibilityLabel="Usage" icon={DashboardSpeed02Icon} onPress={show} />
       ) : (
-        <GlassPressable accessibilityLabel={`Usage, ${reading}`} hitSlop={6} onPress={() => setOpen(true)} radius={22}>
+        <GlassPressable accessibilityLabel={`Usage, ${reading}`} hitSlop={6} onPress={show} radius={22}>
           <View style={styles.pill}>
             {rings.map((ring, index) => (
               <Ring key={ring.provider} ring={ring} overlap={index > 0} />
@@ -153,14 +161,24 @@ function UsageList() {
     () => connectedUsage(providerUsage, providerConnections).sort(byCardOrder),
     [providerUsage, providerConnections],
   )
-  // The reset labels, pace marks and the stale note read the clock, so the clock
-  // ticks on state rather than in render. Thirty seconds: the labels are
+  // The reset labels, pace marks and the note on an old reading read the clock, so the
+  // clock ticks on state rather than in render. Thirty seconds: the labels are
   // minute-grained, and a probe broadcast re-renders the sheet long before a reading
   // turns stale.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
+  }, [])
+  // Opening the sheet asked for fresh readings, so a reading is only called old once
+  // they had a moment to land.
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setNow(Date.now())
+      setSettled(true)
+    }, READ_NOTE_HOLD_MS)
+    return () => clearTimeout(timer)
   }, [])
 
   if (providers.length === 0) {
@@ -181,23 +199,22 @@ function UsageList() {
   return (
     <ScrimScrollView contentContainerStyle={styles.list}>
       {providers.map((usage) => (
-        <ProviderCard key={usage.provider} usage={usage} now={now} />
+        <ProviderCard key={usage.provider} usage={usage} now={now} settled={settled} />
       ))}
     </ScrimScrollView>
   )
 }
 
-function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
-  const stale = now - usage.fetchedAt > STALE_AFTER_MS
-  const note = usage.status === 'ok' && stale ? clockOf(usage.fetchedAt) : undefined
+function ProviderCard({ usage, now, settled }: { usage: ProviderUsage; now: number; settled: boolean }) {
+  const read = settled ? readNote(usage, now) : undefined
 
   return (
     <View style={styles.card}>
       <View style={styles.cardHead}>
         <ProviderMark driver={usage.provider} size={15} />
         <Text style={styles.cardTitle}>{PROVIDER_NAME[usage.provider]}</Text>
+        {/* The plan and nothing else: how old a reading is goes below the limits. */}
         <Text numberOfLines={1} style={styles.cardMeta}>{usage.plan?.replace(/\b\w/g, (letter) => letter.toUpperCase()) ?? ''}</Text>
-        {note === undefined ? null : <Text style={styles.cardNote}>at {note}</Text>}
       </View>
 
       {usage.status === 'unavailable' ? (
@@ -209,18 +226,23 @@ function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
           <WindowRow
             key={limit.label}
             limit={limit}
+            readAt={usage.fetchedAt}
             now={now}
             detail={WINDOW_DETAILS[usage.provider]?.[limit.label]}
           />
         ))
       )}
+      {read === undefined ? null : <Text style={styles.cardNote}>{read}</Text>}
     </View>
   )
 }
 
-function WindowRow({ limit, now, detail }: { limit: UsageWindow; now: number; detail?: string }) {
+function WindowRow({ limit, readAt, now, detail }: { limit: UsageWindow; readAt: number; now: number; detail?: string }) {
   const heat = heatOf(limit)
-  const reset = resetLabel(limit.resetsAt, now)
+  // A number from before the reset is not what is left now: the row says so and
+  // draws neither a percentage nor a bar, the way an unavailable provider has none.
+  const past = resetSinceRead(limit, readAt, now)
+  const reset = past ? RESET_SINCE_READ : resetLabel(limit.resetsAt, now)
   // What is left, as on the Mac's dialog: a full bar is a fresh plan and it drains
   // toward empty. The heat still follows how much is used.
   const left = remainingPercent(limit)
@@ -232,12 +254,14 @@ function WindowRow({ limit, now, detail }: { limit: UsageWindow; now: number; de
       <View style={styles.windowHead}>
         <Text numberOfLines={1} style={styles.windowLabel}>{limit.label}</Text>
         {reset === '' ? null : <Text style={styles.windowReset}>{reset}</Text>}
-        <Text style={[styles.windowPercent, { color: heatColor(heat) }]}>{left}% left</Text>
+        {past ? null : <Text style={[styles.windowPercent, { color: heatColor(heat) }]}>{left}% left</Text>}
       </View>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${left}%`, backgroundColor: heatColor(heat) }]} />
-        {pace === null ? null : <View style={[styles.pace, { left: `${pace}%` }]} testID="usage-pace-mark" />}
-      </View>
+      {past ? null : (
+        <View style={styles.track}>
+          <View style={[styles.fill, { width: `${left}%`, backgroundColor: heatColor(heat) }]} />
+          {pace === null ? null : <View style={[styles.pace, { left: `${pace}%` }]} testID="usage-pace-mark" />}
+        </View>
+      )}
       {detail === undefined ? null : <Text style={styles.detail}>{detail}</Text>}
     </View>
   )
@@ -253,7 +277,7 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   cardTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
   cardMeta: { flex: 1, color: colors.dim, fontFamily: fonts.sans, fontSize: 12, textAlign: 'right' },
-  cardNote: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12 },
+  cardNote: { color: colors.dim, fontFamily: fonts.sans, fontSize: 11, paddingTop: spacing.lg },
   unavailable: { color: colors.dim, fontFamily: fonts.sans, fontSize: 14, paddingTop: spacing.md },
   window: { paddingTop: spacing.lg },
   windowHead: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },

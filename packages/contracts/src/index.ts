@@ -4877,8 +4877,10 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   }),
   // Ask every provider for a fresh subscription reading now. The answer is the
   // ordinary `provider_usage` broadcast; a provider read moments ago is not asked
-  // again and the current reading is sent instead.
-  z.object({ type: z.literal('refresh_provider_usage') }),
+  // again and the current reading is sent instead. `opened` says a usage view came
+  // on screen rather than the user pressing refresh: a provider whose read starts
+  // its whole program is then asked only when its reading is old.
+  z.object({ type: z.literal('refresh_provider_usage'), opened: z.boolean().optional() }),
   // Run the provider's own updater. Omitted `provider` means every entry that can
   // update ("Update all"). Progress comes back as `provider_updates` broadcasts.
   z.object({ type: z.literal('update_providers'), provider: ProviderUpdateSchema.shape.provider.optional() }),

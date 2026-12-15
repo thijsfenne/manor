@@ -531,6 +531,14 @@ describe('the Google account', () => {
     expect(usageFromOutput('not json', 1)).toMatchObject({ status: 'unavailable' })
   })
 
+  it('names the plan the account\'s session reports, and none when it reports none', async () => {
+    const usage = [{ buckets: [{ id: 'a', window: '5h', remaining_fraction: 0.5 }] }]
+    account({ tier: 'Google AI Pro', usage })
+    expect(await driver().readProviderUsage!()).toMatchObject({ status: 'ok', plan: 'Google AI Pro' })
+    account({ usage })
+    expect(await driver().readProviderUsage!()).not.toHaveProperty('plan')
+  })
+
   it('keeps showing limits when the account check does not answer', async () => {
     account({ broken: true, usage: [{ buckets: [{ id: 'a', window: '5h', remaining_fraction: 0.5 }] }] })
     const antigravity = driver()

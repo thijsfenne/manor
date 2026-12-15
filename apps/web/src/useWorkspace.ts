@@ -470,8 +470,11 @@ export interface Manor {
    * midnight; the reply replaces what the view holds. False when the socket was down.
    */
   loadUsageReport: (windowDays: UsageWindowDays) => boolean
-  /** Asks every provider for a fresh subscription reading; it arrives as `providerUsage`. */
-  refreshProviderUsage: () => boolean
+  /**
+   * Asks every provider for a fresh subscription reading; it arrives as `providerUsage`.
+   * `opened` says a usage view came on screen rather than the user pressing refresh.
+   */
+  refreshProviderUsage: (opened?: boolean) => boolean
   /**
    * Starts provider CLI updates on the host, one provider or every one that can.
    * Progress arrives as `workspace.providerUpdates`. False when the socket was down.
@@ -1358,7 +1361,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
-  const refreshProviderUsage = useCallback(() => send({ type: 'refresh_provider_usage' }), [send])
+  const refreshProviderUsage = useCallback(
+    (opened?: boolean) => send({ type: 'refresh_provider_usage', ...(opened === true ? { opened: true } : {}) }),
+    [send],
+  )
 
   const updateProviders = useCallback(
     (provider?: ProviderUpdate['provider']) =>

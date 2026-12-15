@@ -1,12 +1,13 @@
 import type { ProviderUsage, UsageWindow } from '@manor/contracts'
 import {
   PACE_LABEL,
-  STALE_AFTER_MS,
+  RESET_SINCE_READ,
   byCardOrder,
-  clockOf,
   paceMarkPercent,
   paceOf,
+  readNote,
   remainingPercent,
+  resetSinceRead,
   resetsIn,
   type LimitPace,
 } from '@manor/client-runtime/usage'
@@ -32,7 +33,7 @@ const PACE_ICON: Record<LimitPace, typeof DashboardSpeed01Icon> = {
 const resetMoment = (at: number) =>
   new Date(at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 
-export function UsageLimits({ providerUsage, now }: { providerUsage: readonly ProviderUsage[]; now: number }) {
+export function UsageLimits({ providerUsage, now, settled }: { providerUsage: readonly ProviderUsage[]; now: number; settled: boolean }) {
   if (providerUsage.length === 0) {
     return (
       <EmptyState
@@ -46,22 +47,20 @@ export function UsageLimits({ providerUsage, now }: { providerUsage: readonly Pr
   return (
     <div className="flex flex-col gap-8">
       {[...providerUsage].sort(byCardOrder).map((usage) => (
-        <ProviderLimits key={usage.provider} usage={usage} now={now} />
+        <ProviderLimits key={usage.provider} usage={usage} now={now} settled={settled} />
       ))}
     </div>
   )
 }
 
-function ProviderLimits({ usage, now }: { usage: ProviderUsage; now: number }) {
-  const stale = usage.status === 'ok' && now - usage.fetchedAt > STALE_AFTER_MS
+function ProviderLimits({ usage, now, settled }: { usage: ProviderUsage; now: number; settled: boolean }) {
+  const read = settled ? readNote(usage, now) : undefined
   return (
     <section className="flex flex-col gap-3" aria-label={PROVIDER_PRESENTATION[usage.provider].label}>
       <h2 className="m-0 flex items-center gap-2 text-[14px] font-medium text-text">
         <ProviderMark driver={usage.provider} size={15} />
         {PROVIDER_PRESENTATION[usage.provider].label}
         {usage.plan === undefined ? null : <span className="font-normal text-dim capitalize">{usage.plan}</span>}
-        {/* An old reading says how old, so a full bar is never taken for a fresh one. */}
-        {stale ? <span className="ml-auto text-meta font-normal text-dim">Read at {clockOf(usage.fetchedAt)}</span> : null}
       </h2>
       {usage.status === 'unavailable' ? (
         <p className="m-0 rounded-panel border border-line px-4 py-3.5 text-label text-muted">
@@ -71,14 +70,25 @@ function ProviderLimits({ usage, now }: { usage: ProviderUsage; now: number }) {
         <p className="m-0 rounded-panel border border-line px-4 py-3.5 text-label text-muted">No subscription limits reported.</p>
       ) : (
         usage.windows.map((window) => (
-          <LimitCard key={window.label} provider={usage.provider} window={window} now={now} />
+          <LimitCard key={window.label} provider={usage.provider} window={window} readAt={usage.fetchedAt} now={now} />
         ))
       )}
+      {/* An old reading says how old, so a full bar is never taken for a fresh one. */}
+      {read === undefined ? null : <p className="m-0 text-meta text-dim">{read}</p>}
     </section>
   )
 }
 
-function LimitCard({ provider, window, now }: { provider: ProviderUsage['provider']; window: UsageWindow; now: number }) {
+function LimitCard({ provider, window, readAt, now }: { provider: ProviderUsage['provider']; window: UsageWindow; readAt: number; now: number }) {
+  // A number from before the reset is not what is left now, so the card gives none.
+  if (resetSinceRead(window, readAt, now)) {
+    return (
+      <div className="flex flex-col gap-1 rounded-panel border border-line p-4">
+        <span className="text-label font-medium text-text">{window.label}</span>
+        <span className="text-meta text-dim first-letter:uppercase">{RESET_SINCE_READ}</span>
+      </div>
+    )
+  }
   const remaining = remainingPercent(window)
   const pace = paceOf(window, now)
   const reset = resetsIn(window, now)

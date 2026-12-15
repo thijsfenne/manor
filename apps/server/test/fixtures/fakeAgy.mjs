@@ -255,7 +255,7 @@ const methods = {
     if (state.delayMs !== undefined) await new Promise((resolve) => { setTimeout(resolve, state.delayMs) })
     const sessionId = `session-${Math.random().toString(36).slice(2)}`
     save({ sessions: [...(read().sessions ?? []), sessionId] })
-    return { sessionId, configOptions: configOptions() }
+    return { sessionId, configOptions: configOptions(), ...(state.tier === undefined ? {} : { _meta: { antigravity: { tier: { name: state.tier, id: 'tier-id' } } } }) }
   },
   'session/resume': ({ sessionId }) => {
     if (state.stallResume === true) return new Promise(() => {})

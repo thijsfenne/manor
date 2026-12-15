@@ -387,7 +387,8 @@ function limitNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[
   // The raw reading, not the rounded percentage left: 99.6% used is not out yet.
   const spent = (state: WorkspaceShape, provider: string) => {
     const usage = state.providerUsage.find((item) => item.provider === provider)
-    const peak = usage === undefined ? undefined : providerPeak(usage)
+    // Each reading as it stood when it was taken: this compares two readings, not a reading with the clock.
+    const peak = usage === undefined ? undefined : providerPeak(usage, usage.fetchedAt)
     return peak === undefined ? undefined : peak.usedPercent >= 100
   }
   return after.providerUsage.flatMap((usage): AppNotice[] => {

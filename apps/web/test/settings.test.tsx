@@ -235,7 +235,7 @@ describe('usage left in the account popover', () => {
     const row = (provider: ProviderUsage['provider'], state: ProviderConnection['state']): ProviderConnection =>
       ({ provider, installed: true, version: '1', signedIn: state === 'ready', state, canSignIn: true, canInstall: false })
     const names = (state: ProviderConnection['state']) =>
-      usageLeft([reading('claude'), reading('grok')], [row('claude', 'ready'), row('grok', state)]).map((entry) => entry.provider)
+      usageLeft([reading('claude'), reading('grok')], [row('claude', 'ready'), row('grok', state)], 0).map((entry) => entry.provider)
     expect(names('sign_in')).toEqual(['claude'])
     expect(names('restricted')).toEqual(['claude'])
     expect(names('ready')).toEqual(['claude', 'grok'])

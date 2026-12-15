@@ -1609,6 +1609,25 @@ const providerUsage = {
     { provider: 'antigravity', status: 'unavailable', fetchedAt: now, windows: [] },
   ],
 }
+// The usage sheet tells the Mac when it opens (`refresh_provider_usage` with `opened`), and
+// each opening steps Antigravity's reading: the first leaves it unavailable, the second is
+// yesterday's reading that no later read replaced (three of its limits have reset since, so
+// they show no number), the third is a fresh one with a plan, then round again.
+let usageOpenings = 0
+function antigravityReading() {
+  const step = (usageOpenings - 1) % 3
+  if (usageOpenings === 0 || step === 0) return { provider: 'antigravity', status: 'unavailable', fetchedAt: Date.now(), windows: [] }
+  const readAt = step === 1 ? Date.now() - 26 * 3_600_000 : Date.now()
+  const limit = (label, minutes, usedPercent, resetsIn) => ({ label, minutes, usedPercent, resetsAt: readAt + resetsIn })
+  return {
+    provider: 'antigravity', status: 'ok', plan: 'Google AI Pro', fetchedAt: readAt, windows: [
+      limit('Gemini Models Weekly', 10_080, 97, 2 * 3_600_000),
+      limit('Gemini Models 5 hours', 300, 0, 5 * 3_600_000),
+      limit('Claude and GPT models Weekly', 10_080, 12, 5 * 86_400_000),
+      limit('Claude and GPT models 5 hours', 300, 0, 5 * 3_600_000),
+    ],
+  }
+}
 
 // One of each row state the Plugins tabs draw: a working and an unavailable server, a
 // skill with and without usage, and a suggestion in each Suggestions group.
@@ -2450,6 +2469,12 @@ server.on('connection', (socket, request) => {
     if (message.type === 'read_vault_file') {
       const content = VAULT_NOTES[message.path]
       send(socket, { type: 'vault_file', path: message.path, result: content === undefined ? { status: 'unavailable', message: 'Not in the fixture vault.' } : { status: 'ready', content } })
+      return
+    }
+    if (message.type === 'refresh_provider_usage') {
+      if (message.opened === true) usageOpenings += 1
+      providerUsage.perProvider[providerUsage.perProvider.length - 1] = antigravityReading()
+      broadcast(providerUsage)
       return
     }
     if (message.type === 'list_workflow_suggestions') {

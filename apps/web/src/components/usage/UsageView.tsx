@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import { DashboardSpeed02Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import { USAGE_WINDOW_DAYS, type ProviderConnection, type ProviderUsage, type UsageReport, type UsageWindowDays } from '@manor/contracts'
-import { connectedUsage } from '@manor/client-runtime/usage'
+import { READ_NOTE_HOLD_MS, connectedUsage } from '@manor/client-runtime/usage'
 import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -50,8 +50,11 @@ interface UsageViewProps {
   status: ConnectionStatus
   /** Asks for the report of the last N days; false when the socket was down. */
   onLoadReport: (windowDays: UsageWindowDays) => boolean
-  /** Asks every provider for a fresh limits reading; false when the socket was down. */
-  onRefreshLimits: () => boolean
+  /**
+   * Asks every provider for a fresh limits reading; false when the socket was down.
+   * `opened` is the view coming on screen, which is not the user pressing refresh.
+   */
+  onRefreshLimits: (opened?: boolean) => boolean
   /** Injected for deterministic reset and pace labels in tests. */
   now?: () => number
 }
@@ -87,10 +90,20 @@ export function UsageView({
   }, [tab, windowDays, status, onLoadReport])
 
   // Limits are the provider's reading, up to fifteen minutes old between turns, so
-  // showing them asks for a fresh one. The server skips a provider read seconds ago.
+  // showing them asks for a fresh one. The server skips a provider read seconds ago,
+  // and one whose read starts its whole program unless its reading is old.
   useEffect(() => {
-    if (tab === 'limits' && status === 'live') onRefreshLimits()
+    if (tab === 'limits' && status === 'live') onRefreshLimits(true)
   }, [tab, status, onRefreshLimits])
+
+  // A reading is only called old once that fresh one had a moment to land.
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    if (tab !== 'limits') return
+    setSettled(false)
+    const timer = setTimeout(() => setSettled(true), READ_NOTE_HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [tab])
 
   // A refresh ends when its answer lands: a new report, or a new limits broadcast.
   useEffect(() => setRefreshing((current) => (current === 'cost' ? null : current)), [report])
@@ -159,7 +172,7 @@ export function UsageView({
         <div id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`} className="flex flex-1 flex-col">
           {tab === 'limits' ? (
             offline && providerUsage.length === 0 ? offlineState : (
-              <UsageLimits providerUsage={connectedUsage(providerUsage, connections)} now={at} />
+              <UsageLimits providerUsage={connectedUsage(providerUsage, connections)} now={at} settled={settled} />
             )
           ) : summary === null || report === null ? (
             offline ? offlineState : <p className="m-0 text-[14px] text-muted">Reading usage…</p>

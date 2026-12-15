@@ -80,6 +80,7 @@ const renderRail = (extra: Partial<ComponentProps<typeof NavRail>> = {}) =>
       profile={{ name: 'Sam Example', photo: './images/sam.webp' }}
       onSelect={() => {}}
       onOpenUsage={() => {}}
+      onUsageOpened={() => {}}
       onOpenSettings={() => {}}
       onOpenPin={() => {}}
       {...extra}
@@ -275,6 +276,7 @@ function renderRailNode() {
       mobile
       onSelect={() => {}}
       onOpenUsage={() => {}}
+      onUsageOpened={() => {}}
       onOpenSettings={() => {}}
       onOpenPin={() => {}}
     />

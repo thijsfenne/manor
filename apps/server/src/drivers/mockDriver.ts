@@ -2077,6 +2077,37 @@ export function mockProviderUsage(provider: 'claude' | 'codex', now: number): Pr
 }
 
 /**
+ * The spike's Antigravity limits, so its card and the reads behind it can be seen without
+ * an account. `mock-usage.json` in the server's HOME, read at every probe:
+ * `{ "antigravity": { "plan"?, "windows": [{ "label", "usedPercent", "minutes"?, "resetsInMinutes"? }] } }`,
+ * or `{ "antigravity": "unavailable" }` for a read that fails. No file or no entry is no
+ * account, which keeps the card away.
+ */
+export function mockAntigravityUsage(now: number): ProviderUsage | null {
+  let entry: unknown
+  try {
+    entry = (JSON.parse(readFileSync(path.join(homedir(), 'mock-usage.json'), 'utf8')) as Record<string, unknown> | null)?.['antigravity']
+  } catch {
+    return null
+  }
+  if (entry === 'unavailable') return { provider: 'antigravity', status: 'unavailable', fetchedAt: now, windows: [] }
+  if (typeof entry !== 'object' || entry === null) return null
+  const { plan, windows } = entry as { plan?: unknown; windows?: unknown }
+  return {
+    provider: 'antigravity',
+    status: 'ok',
+    ...(typeof plan === 'string' ? { plan } : {}),
+    fetchedAt: now,
+    windows: (Array.isArray(windows) ? (windows as Record<string, unknown>[]) : []).map((window) => ({
+      label: String(window['label']),
+      usedPercent: Number(window['usedPercent']),
+      ...(typeof window['minutes'] === 'number' ? { minutes: window['minutes'] } : {}),
+      ...(typeof window['resetsInMinutes'] === 'number' ? { resetsAt: now + window['resetsInMinutes'] * 60_000 } : {}),
+    })),
+  }
+}
+
+/**
  * A plain mock reply's usage, shaped like its persona's real provider so the Usage view
  * shows both cost paths on the spike: Claude prices its own turn and splits its cache,
  * Codex splits its cache and reports no price.

@@ -10,7 +10,7 @@ import { dataPaths } from '../paths.js'
 import { AcpConnection, AcpError, METHOD_NOT_FOUND } from './acpConnection.js'
 import { terminateCliTree, trackCliChild } from './childTermination.js'
 import { spawnDetached, type ChildLike } from './cliTurn.js'
-import { failureText, limitResetsAt, modelsFromSession, requestFailure, usageFromOutput, type AntigravityFailure } from './antigravityProtocol.js'
+import { failureText, limitResetsAt, modelsFromSession, planFromSession, requestFailure, usageFromOutput, type AntigravityFailure } from './antigravityProtocol.js'
 import { compareVersions } from './providerUpdate.js'
 import { runtimeVersion } from './runtimeVersion.js'
 
@@ -86,6 +86,8 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
   let version: { key: string; value: Promise<string | null> } | undefined
   let account: { at: number; value: Promise<ProviderAccount> } | undefined
   let usage: { at: number; value: ProviderUsage } | undefined
+  /** The account's plan, as its last session named it. */
+  let plan: string | undefined
   /** Counts up whenever the account may have changed, so a slow answer about the old one is dropped. */
   let generation = 0
   let problem: { kind: 'limit' | 'restricted'; message: string; until: number } | undefined
@@ -149,12 +151,19 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
     return (models: readonly AntigravityModel[]) => { if (made === generation) options.models.write(models) }
   }
 
+  /** Takes the plan a session names, on the same terms. A session that names none changes nothing. */
+  const planNoter = () => {
+    const made = generation
+    return (session: JsonRecord) => { if (made === generation) plan = planFromSession(session) ?? plan }
+  }
+
   const canSignOut = (initialized: JsonRecord): boolean => offers(record(record(initialized['agentCapabilities'])['auth'])['logout'])
 
   const probe = async (): Promise<ProviderAccount> => {
     const old = await outdated()
     if (old !== undefined) return { signedIn: null, problem: { kind: 'attention', message: old } }
     const writeModels = modelWriter()
+    const notePlan = planNoter()
     let signOut = false
     try {
       return await exchange(async (connection, initialized, cwd) => {
@@ -162,6 +171,7 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
         const session = await within(connection.request('session/new', { cwd, mcpServers: [] }), PROBE_TIMEOUT_MS)
         const models = modelsFromSession(session, options.models.read(), true)
         if (models !== undefined) writeModels(models)
+        notePlan(session)
         if (typeof session['sessionId'] === 'string' && offers(record(record(initialized['agentCapabilities'])['sessionCapabilities'])['close'])) {
           await within(connection.request('session/close', { sessionId: session['sessionId'] }), 2_000).catch(() => undefined)
         }
@@ -181,10 +191,13 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
     }
   }
 
+  const withPlan = (value: ProviderUsage): ProviderUsage => (plan === undefined ? value : { ...value, plan })
+
   const forget = () => {
     generation += 1
     account = undefined
     usage = undefined
+    plan = undefined
   }
 
   const readAccount = async (): Promise<ProviderAccount> => {
@@ -212,6 +225,7 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
     command,
     models: options.models,
     modelWriter,
+    planNoter,
     outdated,
 
     async describe(): Promise<{ command: string; version: string | null }> {
@@ -315,13 +329,13 @@ export function createAntigravityRuntime(options: AntigravityRuntimeOptions) {
       // Only a known sign-out hides the limits. An account check that did not answer
       // leaves the last good reading on screen instead of taking the rings away.
       if (found === null || (await readAccount()).signedIn === false) return null
-      if (usage !== undefined && Date.now() - usage.at < USAGE_FRESH_MS) return usage.value
+      if (usage !== undefined && Date.now() - usage.at < USAGE_FRESH_MS) return withPlan(usage.value)
       const output = compareVersions(found, USAGE_MIN_VERSION) < 0 ? null : await runUsage(command(), await idleDir())
       // Someone signed out or in meanwhile: these are the other account's limits.
       if (made !== generation) return null
       const value = usageFromOutput(output ?? '', Date.now())
       usage = { at: Date.now(), value }
-      return value
+      return withPlan(value)
     },
   }
 }

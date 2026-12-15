@@ -13,9 +13,9 @@ import { useDismiss } from './ui/useDismiss'
 export const DEFAULT_PROFILE_PHOTO = './images/profile.svg'
 
 /** What is left of each plan, at its fullest window, the same reading the rail's rings draw. */
-export function usageLeft(perProvider: readonly ProviderUsage[], connections: readonly ProviderConnection[]) {
+export function usageLeft(perProvider: readonly ProviderUsage[], connections: readonly ProviderConnection[], now: number) {
   return connectedUsage(perProvider, connections).sort(byCardOrder).flatMap((usage) => {
-    const peak = providerPeak(usage)
+    const peak = providerPeak(usage, now)
     if (peak === undefined) return []
     const left = Math.max(0, 100 - displayPercent(peak.usedPercent))
     return [{ provider: usage.provider, left, heat: heatOf(peak) }]
@@ -56,7 +56,7 @@ export function AccountPopover({ name, photo, providerUsage, connections, theme,
     if (open) sheet.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
   }, [open])
 
-  const left = usageLeft(providerUsage, connections)
+  const left = usageLeft(providerUsage, connections, Date.now())
   const usageReading = left.map((entry) => `${PROVIDER_NAME[entry.provider]} ${String(entry.left)}% left`).join(', ')
   const go = (act: () => void) => {
     setOpen(false)

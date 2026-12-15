@@ -35,14 +35,25 @@ export function heatOf(limit: UsageWindow): Heat {
 }
 
 /**
+ * The window has reset since this reading was taken, so its number describes the
+ * period before. A reading that itself names a reset in the past is the provider's
+ * own word about now, and is shown as given.
+ */
+export function resetSinceRead(limit: UsageWindow, readAt: number, now: number): boolean {
+  return limit.resetsAt !== undefined && readAt < limit.resetsAt && limit.resetsAt <= now
+}
+
+/**
  * One provider's ring in the rail: its fullest window, since any full window is
  * the one that stops work. Undefined for a provider that did not answer or
  * reported no window, which the rail then leaves out rather than drawing empty.
+ * A window that has reset since the reading does not count: what it said is over.
  */
-export function providerPeak(usage: ProviderUsage): UsageWindow | undefined {
+export function providerPeak(usage: ProviderUsage, now: number): UsageWindow | undefined {
   if (usage.status !== 'ok') return undefined
   return usage.windows.reduce<UsageWindow | undefined>(
-    (fullest, limit) => (fullest === undefined || limit.usedPercent > fullest.usedPercent ? limit : fullest),
+    (fullest, limit) =>
+      !resetSinceRead(limit, usage.fetchedAt, now) && (fullest === undefined || limit.usedPercent > fullest.usedPercent) ? limit : fullest,
     undefined,
   )
 }
@@ -55,8 +66,8 @@ export interface UsageRing {
 }
 
 /** The ring for one provider, or undefined when it has no window to draw. */
-export function usageRing(usage: ProviderUsage): UsageRing | undefined {
-  const limit = providerPeak(usage)
+export function usageRing(usage: ProviderUsage, now: number): UsageRing | undefined {
+  const limit = providerPeak(usage, now)
   return limit === undefined ? undefined : { provider: usage.provider, left: remainingPercent(limit), heat: heatOf(limit) }
 }
 
@@ -87,10 +98,11 @@ const HEADER_FIRST: readonly ProviderUsage['provider'][] = ['claude', 'codex']
 export function headerRings(
   perProvider: readonly ProviderUsage[],
   connections: readonly ProviderConnection[],
+  now: number,
 ): { rings: UsageRing[]; more: number } {
   const all = connectedUsage(perProvider, connections)
     .sort(byCardOrder)
-    .flatMap((usage) => usageRing(usage) ?? [])
+    .flatMap((usage) => usageRing(usage, now) ?? [])
   const first = HEADER_FIRST.flatMap((provider) => all.find((ring) => ring.provider === provider) ?? [])
   const rest = all.filter((ring) => !HEADER_FIRST.includes(ring.provider))
   const rings = first.length > 0 ? first : rest.slice(0, 1)
@@ -129,6 +141,32 @@ export function resetLabel(resetsAt: number | undefined, now: number): string {
 }
 
 export const clockOf = (at: number) => CLOCK.format(new Date(at))
+
+/**
+ * A usage view that opens asks for fresh readings. The note that a reading is old waits
+ * this long, so it shows only for a reading that stayed old and does not flash by.
+ */
+export const READ_NOTE_HOLD_MS = 6_000
+
+/** What a limit says in place of a number once it has reset since the reading. */
+export const RESET_SINCE_READ = 'reset since last read'
+
+/**
+ * When a reading was taken, for a card whose numbers are not from now: it is older
+ * than `STALE_AFTER_MS`, or one of its limits has reset since. Undefined for a
+ * reading that needs no such note. Another day is named, so yesterday's 11:50 is
+ * not taken for today's.
+ */
+export function readNote(usage: ProviderUsage, now: number): string | undefined {
+  if (usage.status !== 'ok') return undefined
+  const old = now - usage.fetchedAt > STALE_AFTER_MS
+  if (!old && !usage.windows.some((limit) => resetSinceRead(limit, usage.fetchedAt, now))) return undefined
+  const read = new Date(usage.fetchedAt)
+  const time = CLOCK.format(read)
+  return new Date(now).toDateString() === read.toDateString()
+    ? `Read at ${time}`
+    : `Read ${read.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} at ${time}`
+}
 
 /**
  * Optional explanatory copy for provider-specific usage windows.

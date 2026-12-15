@@ -314,6 +314,15 @@ const WINDOWS: Record<string, { label: string; minutes: number }> = {
   weekly: { label: 'Weekly', minutes: 7 * 24 * 60 },
 }
 
+/**
+ * The account's plan as a session's answer names it ("Google AI Pro"). `agy usage` has
+ * no plan, so this is the only place it is said. Undefined when the answer names none.
+ */
+export function planFromSession(session: JsonRecord): string | undefined {
+  const meta = isRecord(session['_meta']) && isRecord(session['_meta']['antigravity']) ? session['_meta']['antigravity'] : {}
+  return isRecord(meta['tier']) ? text(meta['tier']['name']) : undefined
+}
+
 /** `agy usage --json`. A window the account did not report is left out, never filled in. */
 export function usageFromOutput(output: string, fetchedAt: number): ProviderUsage {
   const unavailable: ProviderUsage = { provider: 'antigravity', status: 'unavailable', fetchedAt, windows: [] }

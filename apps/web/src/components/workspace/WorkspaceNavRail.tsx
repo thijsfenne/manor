@@ -110,6 +110,7 @@ export function WorkspaceNavRail({
       mobile={phone}
       onSelect={railSelect}
       onOpenUsage={railOpenUsage}
+      onUsageOpened={() => manor.refreshProviderUsage(true)}
       onOpenSettings={doors.openSettings}
       onOpenPin={railOpenPin}
     />

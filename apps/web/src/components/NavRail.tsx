@@ -132,6 +132,8 @@ interface NavRailProps {
   onSelect: (destination: NavDestination) => void
   /** The Usage page, from the rings' pop-up and from the account popover. */
   onOpenUsage: () => void
+  /** The rings' pop-up came on screen. */
+  onUsageOpened: () => void
   onOpenSettings: () => void
   onOpenPin: (agentId: string) => void
 }
@@ -165,6 +167,7 @@ function NavRailDoors({
   mobile = false,
   onSelect,
   onOpenUsage,
+  onUsageOpened,
   onOpenSettings,
   onOpenPin,
 }: NavRailProps) {
@@ -359,7 +362,13 @@ function NavRailDoors({
         {mobile || providerUpdates.length === 0 || onUpdateProviders === undefined ? null : (
           <ProviderUpdateRailButton entries={providerUpdates} onUpdate={onUpdateProviders} />
         )}
-        <UsagePanel perProvider={providerUsage} connections={providerConnections} onOpenDetails={onOpenUsage} active={usageActive} />
+        <UsagePanel
+          perProvider={providerUsage}
+          connections={providerConnections}
+          onOpenDetails={onOpenUsage}
+          onOpened={onUsageOpened}
+          active={usageActive}
+        />
         <AccountPopover
           name={profile.name}
           photo={profile.photo}

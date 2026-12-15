@@ -123,6 +123,8 @@ export interface WorkspaceActions {
   clearCreatedProject: () => void
   askCheckoutStatus: (chatId: string) => boolean
   askProjectCheckout: (projectId: string) => boolean
+  /** The usage sheet came on screen, so the Mac should read the limits that are old. */
+  usageOpened: () => boolean
   openChat: (chatId: string) => boolean
   /** The chat's screen lost focus; drops the selection while it is still this chat. */
   leaveChat: (chatId: string) => void
@@ -718,6 +720,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [send],
   )
 
+  const usageOpened = useCallback(() => send({ type: 'refresh_provider_usage', opened: true }), [send])
+
   const rejectWorkHandoff = useCallback(
     (handoffId: string) => send({ type: 'reject_work_handoff', handoffId }),
     [send],
@@ -969,6 +973,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       approveMergeFix,
       askCheckoutStatus,
       askProjectCheckout,
+      usageOpened,
       sendMessage,
       stopTurn,
       stopBackground,
@@ -1007,7 +1012,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       listArtifacts,
       loadMoreArtifacts,
     }),
-    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
+    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
   )
 
   const created = useMemo<WorkspaceCreated>(

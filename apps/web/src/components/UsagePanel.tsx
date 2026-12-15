@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight01Icon, DashboardSpeed02Icon } from '@hugeicons/core-free-icons'
 import { PROVIDER_NAME, type ProviderConnection, type ProviderUsage, type UsageWindow } from '@manor/contracts'
 import {
-  STALE_AFTER_MS,
+  READ_NOTE_HOLD_MS,
+  RESET_SINCE_READ,
   WINDOW_DETAILS,
   byCardOrder,
-  clockOf,
   connectedUsage,
   heatOf,
   paceMarkPercent,
+  readNote,
   remainingPercent,
   resetLabel,
+  resetSinceRead,
   usageRing,
   type Heat,
 } from '@manor/client-runtime/usage'
@@ -40,6 +42,8 @@ interface UsagePanelProps {
   connections: readonly ProviderConnection[]
   /** Opens the Usage view in the main window and closes the dialog behind it. */
   onOpenDetails: () => void
+  /** The dialog came on screen, so the readings it shows should be fresh. */
+  onOpened: () => void
   /** True while that view is the one on screen, so the row reads as the current place. */
   active?: boolean
   /** Injected so the reset arithmetic is testable without freezing a real clock. */
@@ -64,10 +68,11 @@ const heatStroke = (heat: Heat) => (heat === 'critical' ? 'stroke-danger' : heat
  * with every window they report do not fit beside a rail, and a popover that
  * outgrows the screen is a modal that has not admitted it yet.
  */
-export function UsagePanel({ perProvider, connections, onOpenDetails, active = false, now = Date.now }: UsagePanelProps) {
+export function UsagePanel({ perProvider, connections, onOpenDetails, onOpened, active = false, now = Date.now }: UsagePanelProps) {
   const [open, setOpen] = useState(false)
 
-  const rings = connectedUsage(perProvider, connections).sort(byCardOrder).flatMap((usage) => usageRing(usage) ?? [])
+  const at = now()
+  const rings = connectedUsage(perProvider, connections).sort(byCardOrder).flatMap((usage) => usageRing(usage, at) ?? [])
   const reading = rings
     .map((ring) => `${PROVIDER_NAME[ring.provider]} ${String(ring.left)}% left`)
     .join(', ')
@@ -84,7 +89,10 @@ export function UsagePanel({ perProvider, connections, onOpenDetails, active = f
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          if (!open) onOpened()
+          setOpen(!open)
+        }}
       >
         {rings.length === 0 ? (
           <Icon icon={DashboardSpeed02Icon} size={18} className="opacity-70" />
@@ -139,10 +147,19 @@ function UsageRing({ provider, left, heat }: { provider: ProviderUsage['provider
   )
 }
 
-/** Reset labels and pace marks move with the clock while the dialog stays open. */
-function LiveUsageDialog({ now, ...props }: Omit<Parameters<typeof UsageDialogContent>[0], 'now'> & { now: () => number }) {
+/**
+ * Reset labels and pace marks move with the clock while the dialog stays open. Opening
+ * it asked for fresh readings, so a reading is only called old once they had a moment
+ * to land.
+ */
+function LiveUsageDialog({ now, ...props }: Omit<Parameters<typeof UsageDialogContent>[0], 'now' | 'settled'> & { now: () => number }) {
   useMinuteClock()
-  return <UsageDialogContent {...props} now={now()} />
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), READ_NOTE_HOLD_MS)
+    return () => clearTimeout(timer)
+  }, [])
+  return <UsageDialogContent {...props} now={now()} settled={settled} />
 }
 
 /**
@@ -154,11 +171,14 @@ export function UsageDialogContent({
   perProvider,
   connections,
   now,
+  settled,
   onOpenDetails,
 }: {
   perProvider: readonly ProviderUsage[]
   connections: readonly ProviderConnection[]
   now: number
+  /** False for the first moments after opening, while the readings asked for can still land. */
+  settled: boolean
   onOpenDetails: () => void
 }) {
   const shown = connectedUsage(perProvider, connections)
@@ -169,7 +189,7 @@ export function UsageDialogContent({
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {shown.sort(byCardOrder).map((usage) => (
-            <ProviderCard key={usage.provider} usage={usage} now={now} />
+            <ProviderCard key={usage.provider} usage={usage} now={now} settled={settled} />
           ))}
         </div>
       )}
@@ -191,9 +211,8 @@ export function UsageDialogContent({
   )
 }
 
-function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
-  const stale = now - usage.fetchedAt > STALE_AFTER_MS
-  const note = usage.status === 'ok' && stale ? clockOf(usage.fetchedAt) : undefined
+function ProviderCard({ usage, now, settled }: { usage: ProviderUsage; now: number; settled: boolean }) {
+  const read = settled ? readNote(usage, now) : undefined
 
   return (
     // A fill rather than a hairline: on the dialog's surface a border reads as four
@@ -202,10 +221,10 @@ function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
       <header className="flex items-center gap-2">
         <ProviderMark driver={usage.provider} size={14} />
         <span className="text-[14px] font-medium text-text">{PROVIDER_NAME[usage.provider]}</span>
-        <span className="ml-auto flex gap-2 text-label whitespace-nowrap text-dim">
-          {usage.plan === undefined ? null : <span className="capitalize">{usage.plan}</span>}
-          {note === undefined ? null : <span>at {note}</span>}
-        </span>
+        {/* The plan and nothing else: how old a reading is goes below the limits. */}
+        {usage.plan === undefined ? null : (
+          <span className="ml-auto text-label whitespace-nowrap text-dim capitalize">{usage.plan}</span>
+        )}
       </header>
 
       {usage.status === 'unavailable' ? (
@@ -214,16 +233,26 @@ function ProviderCard({ usage, now }: { usage: ProviderUsage; now: number }) {
         <p className="m-0 pt-3 text-[14px] text-dim">Unavailable</p>
       ) : (
         usage.windows.map((limit) => (
-          <LimitRow key={limit.label} limit={limit} now={now} detail={WINDOW_DETAILS[usage.provider]?.[limit.label]} />
+          <LimitRow
+            key={limit.label}
+            limit={limit}
+            readAt={usage.fetchedAt}
+            now={now}
+            detail={WINDOW_DETAILS[usage.provider]?.[limit.label]}
+          />
         ))
       )}
+      {read === undefined ? null : <p className="m-0 pt-4 text-meta text-dim">{read}</p>}
     </section>
   )
 }
 
-function LimitRow({ limit, now, detail }: { limit: UsageWindow; now: number; detail?: string }) {
+function LimitRow({ limit, readAt, now, detail }: { limit: UsageWindow; readAt: number; now: number; detail?: string }) {
   const heat = heatOf(limit)
-  const reset = resetLabel(limit.resetsAt, now)
+  // A number from before the reset is not what is left now: the row says so and
+  // draws neither a percentage nor a bar, the way an unavailable provider has none.
+  const past = resetSinceRead(limit, readAt, now)
+  const reset = past ? RESET_SINCE_READ : resetLabel(limit.resetsAt, now)
 
   return (
     // The gap above the bar is smaller than the gap between rows, so a bar reads as
@@ -233,19 +262,23 @@ function LimitRow({ limit, now, detail }: { limit: UsageWindow; now: number; det
         <span className="min-w-0 truncate font-medium text-text">{limit.label}</span>
         {/* The reset and the reading never wrap; a long window name truncates instead. */}
         {reset === '' ? null : <span className="ml-auto text-label whitespace-nowrap text-dim">{reset}</span>}
-        <span className={`tabular-nums whitespace-nowrap ${reset === '' ? 'ml-auto' : ''} ${heatText(heat)}`}>
-          {remainingPercent(limit)}% left
-        </span>
+        {past ? null : (
+          <span className={`tabular-nums whitespace-nowrap ${reset === '' ? 'ml-auto' : ''} ${heatText(heat)}`}>
+            {remainingPercent(limit)}% left
+          </span>
+        )}
       </div>
-      <div className="relative mt-2 h-[5px] rounded-full bg-line">
-        <div
-          className={`h-full rounded-full ${heatBar(heat)}`}
-          // What is left, as on the Usage view's Limits tab: a full bar is a fresh plan.
-          style={{ width: `${String(remainingPercent(limit))}%` }}
-        />
-        {/* The text tone, where the Limits tab uses muted: here the fill is muted itself. */}
-        <PaceMark at={paceMarkPercent(limit, now)} className="-inset-y-0.5 bg-text" />
-      </div>
+      {past ? null : (
+        <div className="relative mt-2 h-[5px] rounded-full bg-line">
+          <div
+            className={`h-full rounded-full ${heatBar(heat)}`}
+            // What is left, as on the Usage view's Limits tab: a full bar is a fresh plan.
+            style={{ width: `${String(remainingPercent(limit))}%` }}
+          />
+          {/* The text tone, where the Limits tab uses muted: here the fill is muted itself. */}
+          <PaceMark at={paceMarkPercent(limit, now)} className="-inset-y-0.5 bg-text" />
+        </div>
+      )}
       {detail === undefined ? null : <p className="m-0 mt-1.5 text-meta text-dim">{detail}</p>}
     </div>
   )

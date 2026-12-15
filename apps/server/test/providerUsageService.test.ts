@@ -1,6 +1,6 @@
 import type { Driver, ProviderUsage, ServerMessage, TurnHandle } from '@manor/contracts'
-import { describe, expect, it } from 'vitest'
-import { ProviderUsageService } from '../src/providerUsage.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ProviderUsageService, headroomNote } from '../src/providerUsage.js'
 
 const never: Driver['startTurn'] = (): TurnHandle => {
   throw new Error('this driver exists to be probed, not to run turns')
@@ -319,3 +319,197 @@ describe('ProviderUsageService', () => {
     expect(service.message().perProvider[0]?.status).toBe('ok')
   })
 })
+
+describe('a provider whose read starts its whole program', () => {
+  const minute = 60_000
+  const hour = 60 * minute
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-14T10:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Antigravity's reading as taken now: one limit, with its reset this far ahead. */
+  const reading = (usedPercent: number, resetsIn?: number): ProviderUsage => ({
+    provider: 'antigravity',
+    status: 'ok',
+    fetchedAt: Date.now(),
+    windows: [{ label: '5 hours', usedPercent, ...(resetsIn === undefined ? {} : { resetsAt: Date.now() + resetsIn }) }],
+  })
+  const house = (read: () => ProviderUsage | null) => {
+    const state = { calls: 0 }
+    const service = new ProviderUsageService({
+      drivers: { antigravity: { readProviderUsage: async () => { state.calls += 1; return read() } } },
+      broadcast: () => undefined,
+    })
+    return { service, state }
+  }
+  const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
+
+  it('is read when a usage view opens on an old reading, and not at every opening', async () => {
+    const { service, state } = house(() => reading(10))
+    service.setClientCount(1)
+    await pass()
+    expect(state.calls).toBe(1)
+
+    // Read ten minutes ago: a view that opens starts nothing.
+    await pass(10 * minute)
+    service.refreshNow(true)
+    await pass()
+    expect(state.calls).toBe(1)
+
+    // Older than one refresh: the view gets a fresh reading.
+    await pass(6 * minute)
+    service.refreshNow(true)
+    await pass()
+    expect(state.calls).toBe(2)
+
+    // Opening it again and again is not a run each time.
+    service.refreshNow(true)
+    await pass(minute)
+    service.refreshNow(true)
+    await pass(5 * minute)
+    service.refreshNow(true)
+    await pass()
+    expect(state.calls).toBe(2)
+
+    // The button is the user asking, which still reads.
+    service.refreshNow()
+    await pass()
+    expect(state.calls).toBe(3)
+  })
+
+  it('is not started by a view while there is no account here', async () => {
+    const { service, state } = house(() => null)
+    service.setClientCount(1)
+    await pass()
+    expect(state.calls).toBe(1)
+    await pass(hour)
+    service.refreshNow(true)
+    await pass()
+    expect(state.calls).toBe(1)
+  })
+
+  it('is read once after a limit it showed has reset', async () => {
+    const { service, state } = house(() => reading(97, 5 * hour))
+    service.setClientCount(1)
+    await pass()
+    expect(state.calls).toBe(1)
+
+    await pass(5 * hour - minute)
+    expect(state.calls).toBe(1)
+    // A little after the reset, so the provider's own clock has turned too.
+    await pass(3 * minute)
+    expect(state.calls).toBe(2)
+
+    // The new reading names the next reset, and that is the next read.
+    await pass(4 * hour)
+    expect(state.calls).toBe(2)
+    await pass(hour + 2 * minute)
+    expect(state.calls).toBe(3)
+  })
+
+  it('does not come straight back when the read after a reset fails', async () => {
+    let fails = false
+    const { service, state } = house(() => (fails ? down('antigravity', Date.now()) : reading(97, 5 * hour)))
+    service.setClientCount(1)
+    await pass()
+    fails = true
+
+    await pass(5 * hour + 2 * minute)
+    expect(state.calls).toBe(2)
+    // One failure keeps the reading from before the reset, and nothing asks again by itself.
+    expect(service.message().perProvider[0]).toMatchObject({ status: 'ok', windows: [{ usedPercent: 97 }] })
+    await pass(10 * minute)
+    expect(state.calls).toBe(2)
+
+    // A view that opens soon after the failed read does not start it either.
+    service.refreshNow(true)
+    await pass()
+    expect(state.calls).toBe(2)
+
+    // Later it does, once, and a second failure is again left alone.
+    await pass(10 * minute)
+    service.refreshNow(true)
+    await pass()
+    expect(state.calls).toBe(3)
+    await pass(24 * hour)
+    expect(state.calls).toBe(3)
+  })
+
+  it('reads nothing for a reset while nobody is connected, and once when somebody is back', async () => {
+    const { service, state } = house(() => reading(97, 5 * hour))
+    service.setClientCount(1)
+    await pass()
+    service.setClientCount(0)
+
+    await pass(8 * hour)
+    expect(state.calls).toBe(1)
+
+    service.setClientCount(1)
+    await pass()
+    expect(state.calls).toBe(2)
+    // A window that closes and opens again finds that reset already read.
+    service.setClientCount(0)
+    service.setClientCount(1)
+    await pass()
+    expect(state.calls).toBe(2)
+  })
+
+  it('finds a reset that passed while the Mac slept, at the next refresh', async () => {
+    const { service, state } = house(() => reading(97, 5 * hour))
+    service.start()
+    service.setClientCount(1)
+    await pass()
+    expect(state.calls).toBe(1)
+
+    // Asleep: the clock jumps and no timer has counted the hours.
+    vi.setSystemTime(Date.now() + 9 * hour)
+    await pass(minute)
+    expect(state.calls).toBe(1)
+    await pass(15 * minute)
+    expect(state.calls).toBe(2)
+    // Awake, every refresh looks again and finds nothing new to read.
+    await pass(2 * hour)
+    expect(state.calls).toBe(2)
+    service.stop()
+  })
+
+  it('gives a turn that ends inside the debounce its reading when the window closes', async () => {
+    const { service, state } = house(() => reading(10))
+    service.noteSpending('antigravity')
+    await pass()
+    expect(state.calls).toBe(1)
+
+    await pass(20_000)
+    service.noteTurnEnded('antigravity')
+    service.noteTurnEnded('antigravity')
+    await pass()
+    expect(state.calls).toBe(1)
+
+    await pass(40_000)
+    expect(state.calls).toBe(2)
+    await pass(10 * minute)
+    expect(state.calls).toBe(2)
+  })
+})
+
+describe('headroomNote', () => {
+  it('gives no number for a limit that has reset since it was read', () => {
+    const hour = 60 * 60_000
+    const usage: ProviderUsage = {
+      provider: 'antigravity',
+      status: 'ok',
+      fetchedAt: 0,
+      windows: [{ label: 'Weekly', usedPercent: 97, resetsAt: hour }, { label: '5 hours', usedPercent: 20, resetsAt: 30 * hour }],
+    }
+    const note = headroomNote([usage], 2 * hour)
+    expect(note).toContain('Weekly reset since it was last read')
+    expect(note).not.toContain('3% left')
+    expect(note).toContain('5 hours 80% left')
+  })
+})
+
