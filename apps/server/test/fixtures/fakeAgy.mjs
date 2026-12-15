@@ -73,6 +73,10 @@ let cancel
 let endSlow
 /** Ends the prompt whose history filled up, once Manor asks to compact it. */
 let endFull
+/** Ends `/compact` before its compaction is done, once a message joins it. */
+let endCompact
+/** A compaction ended the work, and only a next prompt takes it up again. */
+let cutOff = false
 const prompt = async ({ sessionId, prompt: blocks }) => {
   const text = blocks.filter((block) => block.type === 'text').map((block) => block.text).join('')
   const has = (word) => text.slice(text.lastIndexOf('FAKE')).includes(word)
@@ -104,32 +108,66 @@ const prompt = async ({ sessionId, prompt: blocks }) => {
     tool({ toolCallId: 'slow', title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make' }, status: 'in_progress' })
     return new Promise((resolve) => { endSlow = resolve })
   }
+  const reading = (used) => update(sessionId, { sessionUpdate: 'usage_update', used, size: 1048576 })
   if (has('FAKE full')) {
     tool({ toolCallId: 'long', title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make' }, status: 'in_progress' })
-    update(sessionId, { sessionUpdate: 'usage_update', used: 310000, size: 1048576 })
+    reading(310000)
     return new Promise((resolve) => { endFull = resolve })
   }
+  /** The turn's work after a compaction, up to its answer. Only its first step tells the new size. */
+  const carryOn = (answer, used = 120000) => {
+    reading(used)
+    tool({ toolCallId: 'next', title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make test' }, status: 'completed' })
+    say(sessionId, answer)
+    reading(used + 1000)
+  }
   if (text === '/compact' && endFull !== undefined) {
-    endFull({ stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } })
-    // Ended by a steer before it compacted.
-    if (state.fullCompact === 'unshrunk') return { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } }
-    if (state.fullCompact === 'refills') {
-      // Each compaction is undone by the next read.
-      update(sessionId, { sessionUpdate: 'usage_update', used: 250000, size: 1048576 })
-      update(sessionId, { sessionUpdate: 'usage_update', used: 320000, size: 1048576 })
-      return { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } }
+    const answer = endFull
+    if (state.fullCompact === 'refused') {
+      setTimeout(() => {
+        after({ toolCallId: 'long', status: 'completed' })
+        say(sessionId, 'Uncompacted.')
+        answer({ stopReason: 'end_turn' })
+      }, 50)
+      throw error(-32600, 'cannot compact now')
     }
+    answer({ stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 1 } })
+    after({ toolCallId: 'long', status: 'completed' })
     if (state.fullCompact === 'hangs') {
-      update(sessionId, { sessionUpdate: 'usage_update', used: 120000, size: 1048576 })
       await new Promise((resolve) => { cancel = resolve })
       return { stopReason: 'cancelled' }
     }
-    endFull = undefined
-    update(sessionId, { sessionUpdate: 'usage_update', used: 120000, size: 1048576 })
-    after({ toolCallId: 'long', status: 'completed' })
-    say(sessionId, 'Carried on.')
-    update(sessionId, { sessionUpdate: 'usage_update', used: 121000, size: 1048576 })
+    cutOff = true
+    if (state.fullCompact === 'joined') await new Promise((resolve) => { endCompact = resolve })
+    // The compaction's own request still reads the whole history.
+    else reading(312000)
+    if (state.fullCompact === 'woken') {
+      // A command it left running ended, which is all that wakes it by itself.
+      cutOff = false
+      carryOn('Woke up.')
+    }
     return { stopReason: 'end_turn', usage: { inputTokens: 120, outputTokens: 3 } }
+  }
+  if (cutOff) {
+    cutOff = false
+    if (endCompact !== undefined) {
+      endCompact()
+      await new Promise((resolve) => { setTimeout(resolve, 50) })
+      reading(312000)
+    }
+    if (state.fullCompact === 'silent') {
+      reading(120000)
+      return { stopReason: 'end_turn' }
+    }
+    if (state.fullCompact === 'refills' && (state.refills = (state.refills ?? 0) + 1) <= 2) {
+      // Two rounds of work fill the history again; the second time Manor has asked often enough.
+      reading(120000)
+      tool({ toolCallId: `refill-${state.refills}`, title: 'Run command', kind: 'execute', rawInput: { CommandLine: 'make' }, status: 'completed' })
+      reading(320000)
+      if (state.refills === 1) return new Promise((resolve) => { endFull = resolve })
+    }
+    carryOn(text.includes('and the docs') ? 'With the docs.' : 'Carried on.', state.fullCompact === 'unshrunk' ? 315000 : undefined)
+    return { stopReason: 'end_turn', usage: { inputTokens: 50, outputTokens: 5 } }
   }
   if (text === '/compact') {
     update(sessionId, { sessionUpdate: 'usage_update', used: 53842, size: 200000 })

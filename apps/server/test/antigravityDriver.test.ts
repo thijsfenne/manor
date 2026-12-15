@@ -292,40 +292,66 @@ describe('a message during an Antigravity turn', () => {
 })
 
 describe('compacting an Antigravity conversation', () => {
-  it('compacts a history that fills up during a turn, and the turn carries on', async () => {
+  const asked = () => sentTo('session/prompt').map(({ prompt }): string => prompt[0].text)
+  const isContinuation = (text: string) => text.includes('Continue exactly where you stopped')
+  const phases = (events: RuntimeEvent[]) => events.flatMap((event) => event.type === 'compaction' ? [`${event.phase} ${event.contextTokens ?? ''}`.trim()] : [])
+
+  it('compacts a history that fills up during a turn, and has the agent go on where that cut it off', async () => {
     let spends = 0
     const antigravity = driver({ onSpend: () => { spends += 1 } })
     const input = turn('FAKE full', { volatileBlocks: [{ key: 'notes', text: 'Free today.' }] })
     const events = await drain(antigravity.startTurn(input).events)
     const shown = events.flatMap((event) => event.type === 'context' ? [`context ${event.contextTokens}`]
       : event.type === 'compaction' ? [`compaction ${event.phase} ${event.contextTokens ?? ''}`.trim()]
-        : event.type === 'message' ? [`message ${event.text}`] : [])
-    expect(shown).toEqual(['context 310000', 'compaction start', 'context 120000', 'compaction end 120000', 'message Carried on.', 'context 121000'])
-    expect(sentTo('session/prompt')[1]).toMatchObject({ prompt: [{ type: 'text', text: '/compact' }] })
+        : event.type === 'tool_use' ? [`call ${event.toolCallId}`]
+          : event.type === 'message' ? [`message ${event.text}`] : [])
+    expect(shown).toEqual([
+      'call long', 'context 310000', 'compaction start', 'context 312000',
+      'context 120000', 'compaction end 120000', 'call next', 'message Carried on.', 'context 121000',
+    ])
+    expect(asked().slice(1)).toEqual(['/compact', expect.stringContaining('Continue exactly where you stopped')])
     expect(result(events)).toMatchObject({ text: 'Carried on.', compacted: true, contextTokens: 121000 })
-    expect(spends).toBe(3)
+    expect(spends).toBe(4)
 
     // The compacted history may have lost Manor's context, so the next turn sends it again.
     const sessionId = (result(events) as { sessionId: string }).sessionId
     await drain(antigravity.startTurn({ ...input, catchUp: turn('hi').catchUp, sessionId, isFullCatchUp: false }).events)
-    expect(sentTo('session/prompt')[2].prompt[0].text).toContain('Free today.')
+    expect(asked().at(-1)).toContain('Free today.')
   })
 
-  const phases = (events: RuntimeEvent[]) => events.flatMap((event) => event.type === 'compaction' ? [`${event.phase} ${event.contextTokens ?? ''}`.trim()] : [])
-
-  it('asks at most twice in one turn when the history keeps filling up', async () => {
-    account({ fullCompact: 'refills' })
+  it.each([
+    // Only a command that was still running wakes the agent by itself.
+    { name: 'went on by itself', fullCompact: 'woken', compactions: ['start', 'end 120000'], continuations: 0, text: 'Woke up.' },
+    { name: 'refused to compact', fullCompact: 'refused', compactions: ['start', 'failed'], continuations: 0, text: 'Uncompacted.' },
+    // The second one ends after the answer, with no step left to judge it or to go on with.
+    { name: 'kept its full history', fullCompact: 'unshrunk', compactions: ['start', 'failed', 'start'], continuations: 1, text: 'Carried on.' },
+    // Nothing after its last call, so the turn's own report retry takes over.
+    { name: 'stays silent when asked to go on', fullCompact: 'silent', compactions: ['start', 'end 120000'], continuations: 1, text: '' },
+    { name: 'fills up again and again', fullCompact: 'refills', compactions: ['start', 'end 120000', 'start', 'end 120000'], continuations: 2, text: 'Carried on.' },
+  ])('asks an agent that $name to go on $continuations times', async ({ fullCompact, compactions, continuations, text }) => {
+    account({ fullCompact })
     const events = await play(turn('FAKE full'))
-    expect(phases(events)).toEqual(['start', 'end 250000', 'start', 'end 250000'])
-    expect(sentTo('session/prompt').filter(({ prompt }) => prompt[0].text === '/compact')).toHaveLength(2)
-    expect(result(events)).toMatchObject({ compacted: true })
+    expect(phases(events)).toEqual(compactions)
+    expect(asked().filter(isContinuation)).toHaveLength(continuations)
+    expect(result(events)).toMatchObject({ text })
+    expect('compacted' in result(events)!).toBe(compactions.includes('end 120000'))
   })
 
-  it('does not call it compacted when the reply ends without a smaller history', async () => {
-    account({ fullCompact: 'unshrunk' })
-    const events = await play(turn('FAKE full'))
-    expect(phases(events)).toEqual(['start', 'failed'])
-    expect(result(events)).not.toHaveProperty('compacted')
+  it('delivers a message sent during a compaction, and asks nothing on top', async () => {
+    account({ fullCompact: 'joined' })
+    const handle = driver().startTurn(turn('FAKE full'))
+    const events: RuntimeEvent[] = []
+    let outcome: Promise<string> | undefined
+    for await (const event of handle.events) {
+      events.push(event)
+      if (event.type === 'compaction' && event.phase === 'start') {
+        outcome = handle.steer!({ id: 'evt_2', ts: 2, type: 'user_message', text: 'and the docs', mentions: ['sage'] })
+      }
+    }
+    expect(await outcome).toBe('accepted')
+    expect(asked().slice(1)).toEqual(['/compact', expect.stringContaining('and the docs')])
+    expect(phases(events)).toEqual(['start', 'end 120000'])
+    expect(result(events)).toMatchObject({ text: 'With the docs.' })
   })
 
   it('sends Manor\'s context again after a compacted turn that was stopped', async () => {
@@ -340,9 +366,10 @@ describe('compacting an Antigravity conversation', () => {
     const seen: RuntimeEvent[] = []
     for await (const event of handle.events) {
       seen.push(event)
-      if (event.type === 'compaction' && event.phase === 'end') handle.stop()
+      if (event.type === 'compaction') handle.stop()
     }
-    expect(phases(seen)).toEqual(['start', 'end 120000'])
+    expect(phases(seen)).toEqual(['start'])
+    expect(asked().at(-1)).toBe('/compact')
     await drain(antigravity.startTurn({ ...resumed, catchUp: turn('hi').catchUp }).events)
     expect(sentTo('session/prompt').at(-1).prompt[0].text).toContain('Free today.')
   })

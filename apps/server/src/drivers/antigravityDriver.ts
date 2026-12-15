@@ -135,6 +135,9 @@ const imageBlocks = async (paths: readonly string[]): Promise<JsonRecord[]> => (
 const MAX_AFTER_REFUSAL = 3
 const AFTER_REFUSAL = '[Manor] That action is not available in this conversation. Go on without it and answer the user.'
 
+/** Sent once after a compaction the agent did not go on from by itself. */
+const AFTER_COMPACTION = '[Manor] Manor paused your work to compact the conversation history. This is not a new request. Continue exactly where you stopped, and act first on anything the user wrote in the meantime. Do not repeat finished work or external actions. If the work is already finished, give the user your final answer.'
+
 /** The chat's model left the account; the conversation itself is fine. */
 class ModelGone extends Error {}
 
@@ -237,6 +240,10 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     let lastText = ''
     /** Manor refused a call and the agent has said nothing since. */
     let refusedLast = false
+    /** The agent's last act was a message, not a call. */
+    let answered = false
+    /** A compaction ended the agent's work and it has done nothing since. */
+    let idle = false
     let failedText: string | undefined
     let thought = ''
 
@@ -257,6 +264,8 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       if (added.length === 0) return
       endThought()
       refusedLast = false
+      answered = true
+      idle = false
       if (messageText.length === 0) messageIndex += 1
       messageText += added
       if (mayBeFailedReply(messageText)) return
@@ -296,6 +305,10 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       const call = mergeToolCall(typeof id === 'string' ? calls.get(id) : undefined, update)
       // A question the runtime would ask in its own window; `decide` answers it.
       if (call === undefined || ended.has(call.id) || isQuestion(call)) return call
+      if (!calls.has(call.id)) {
+        answered = false
+        idle = false
+      }
       calls.set(call.id, call)
       const steps = planOf(call)
       if (steps !== undefined) {
@@ -349,45 +362,50 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     }
 
     /**
-     * The runtime compacts only when asked, so Manor sends its `/compact` into the running
-     * turn once a reply passes the threshold, as Claude's own CLI does. Taken like any
-     * added prompt, it compacts and the agent carries on with the turn's work.
+     * The runtime's own compaction comes far later, so Manor sends its `/compact` into the
+     * running turn once a reply passes the threshold, as Claude's own CLI does. It ends the
+     * running prompt, and the agent goes on by itself only when a command it left running
+     * ends; otherwise `run` asks it to.
      */
     let compactions = 0
-    /** A `/compact` was sent and no reading has shown the history shrink yet. */
-    let compacting = false
+    /** The `/compact` no reading has judged yet. */
+    let compaction: { replied: boolean } | undefined
     let compacted = false
     const compactIfFull = (used: number) => {
-      if (compacting) {
+      if (compaction !== undefined) {
         // Only a history that shrank below the threshold proves the compaction.
         if (used < ANTIGRAVITY_COMPACT_TOKENS) {
-          compacting = false
+          compaction = undefined
           compacted = true
-          // Here, not at the end of the turn: a Stop or failure later must not keep it.
-          context?.invalidate()
           push({ type: 'compaction', phase: 'end', contextTokens: used })
+          return
         }
-        return
+        // The compaction reads the full history itself, so only a step after it shows that nothing shrank.
+        if (!compaction.replied || idle) return
+        compaction = undefined
+        push({ type: 'compaction', phase: 'failed' })
       }
       if (command !== undefined || !prompting || closed || stopped || settled || connection === undefined) return
       if (compactions >= TURN_COMPACTIONS_MAX || used < ANTIGRAVITY_COMPACT_TOKENS) return
       if (contextWindow === undefined || contextWindow <= ANTIGRAVITY_COMPACT_TOKENS) return
       compactions += 1
-      const round = compactions
-      compacting = true
+      const asked = { replied: false }
+      compaction = asked
       push({ type: 'compaction', phase: 'start' })
-      // A reply that ends without a smaller reading did not compact, for instance when a
-      // steer ended it. A later compaction may have started meanwhile; only its own ends here.
-      const unproven = () => {
-        if (!compacting || compactions !== round) return
-        compacting = false
-        push({ type: 'compaction', phase: 'failed' })
-      }
+      // Here, not on the proof: a Stop or failure before that must not keep it.
+      context?.invalidate()
       const addition = prompt(connection, [{ type: 'text', text: ANTIGRAVITY_COMPACT_COMMAND }]).then((reply) => {
-        unproven()
+        // Already judged, the agent went on by itself.
+        if (compaction === asked) {
+          asked.replied = true
+          idle = true
+        }
         return reply
       }, (error: unknown) => {
-        unproven()
+        if (compaction === asked) {
+          compaction = undefined
+          push({ type: 'compaction', phase: 'failed' })
+        }
         // Refused, it leaves the turn as it was.
         if (error instanceof AcpError) return undefined
         throw error
@@ -632,7 +650,10 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
         while (!settled && !stopped) {
           const addition = additions.shift()
           if (addition !== undefined) reply = await addition ?? reply
-          else if (refusedLast && reply['stopReason'] === 'end_turn' && refusals < MAX_AFTER_REFUSAL) {
+          else if (idle && !answered && reply['stopReason'] === 'end_turn') {
+            idle = false
+            reply = await prompt(acp, [{ type: 'text', text: AFTER_COMPACTION }])
+          } else if (refusedLast && reply['stopReason'] === 'end_turn' && refusals < MAX_AFTER_REFUSAL) {
             refusals += 1
             refusedLast = false
             reply = await prompt(acp, [{ type: 'text', text: AFTER_REFUSAL }])
