@@ -6,11 +6,16 @@ import {
   LIST_PANEL_WIDTH,
   clampedSplit,
   columnSizingPanel,
+  dropAt,
   layoutFromKey,
+  layoutKey,
+  movedPanel,
   offeredLayout,
   rightPanelShortcut,
   rightRegionWidth,
   storedPanels,
+  tileCardBox,
+  tileRowSpan,
   tiledColumnWidths,
   toggledPanels,
   useRightPanel,
@@ -312,5 +317,76 @@ describe('rightRegionWidth', () => {
     expect(rightRegionWidth('browser', 512, { ...none, browser: true })).toBe(0)
     // Expanding Files does not expand its neighbours.
     expect(rightRegionWidth('side', 512, { ...none, files: true })).toBe(512)
+  })
+})
+
+describe('the right panel slot', () => {
+  it('reads a stored runs choice back as itself and forgets retired doors', () => {
+    expect(storedPanels('runs')).toEqual({ open: true, layout: [['runs']] })
+    expect(storedPanels('none:runs')).toEqual({ open: false, layout: [['runs']] })
+    expect(storedPanels('routines')).toEqual({ open: true, layout: [['agents']] })
+  })
+
+  it('a first visit opens on the roster, or on nothing where the chat starts closed', () => {
+    expect(storedPanels(null)).toEqual({ open: true, layout: [['agents']] })
+    expect(storedPanels(null, false)).toEqual({ open: false, layout: [['agents']] })
+    const opened = toggledPanels(storedPanels(null, false), [], 'agents')
+    expect(opened).toEqual({ open: true, layout: [['agents']] })
+    expect(toggledPanels(opened, opened.layout, 'agents')).toEqual({ open: false, layout: [['agents']] })
+    expect(storedPanels('agents', false)).toEqual({ open: true, layout: [['agents']] })
+  })
+
+  it('the diff from Changes takes the Session panel\'s place, and closing it leaves the region closed', () => {
+    const session = { open: true, layout: [['agents']] as PanelLayout }
+    const diff = toggledPanels(session, session.layout, 'diff', 'agents')
+    expect(diff).toEqual({ open: true, layout: [['diff']] })
+    expect(toggledPanels(diff, diff.layout, 'diff')).toEqual({ open: false, layout: [['diff']] })
+    const four = { open: true, layout: [['agents', 'files'], ['side', 'browser']] as PanelLayout }
+    expect(toggledPanels(four, four.layout, 'diff', 'agents').layout).toEqual([['files', 'diff'], ['side', 'browser']])
+  })
+})
+
+describe('moving a panel by dragging its tile', () => {
+  const two: PanelLayout = [['files', 'side'], ['agents']]
+
+  it('swaps, stacks, opens and drops columns within two-by-two limits and round-trips through storage', () => {
+    expect(movedPanel(two, 'files', 'agents', 'swap')).toEqual([['agents', 'side'], ['files']])
+    expect(movedPanel([['files', 'side']], 'side', 'files', 'swap')).toEqual([['side', 'files']])
+    expect(movedPanel(two, 'side', 'agents', 'above')).toEqual([['files'], ['side', 'agents']])
+    expect(movedPanel(two, 'side', 'agents', 'below')).toEqual([['files'], ['agents', 'side']])
+    expect(movedPanel([['files', 'side']], 'side', 'files', 'right')).toEqual([['files'], ['side']])
+    expect(movedPanel([['files'], ['side']], 'files', 'side', 'above')).toEqual([['files', 'side']])
+    expect(movedPanel(two, 'agents', 'files', 'left')).toEqual([['agents'], ['files', 'side']])
+
+    const full: PanelLayout = [['files', 'side'], ['agents', 'browser']]
+    expect(movedPanel(full, 'files', 'agents', 'above')).toBe(full)
+    expect(movedPanel(full, 'files', 'agents', 'left')).toBe(full)
+    expect(movedPanel(two, 'files', 'side', 'above')).toBe(two)
+    expect(movedPanel(two, 'files', 'files', 'swap')).toBe(two)
+    expect(dropAt(full, 'files', 'agents', 0.1, 0.1)).toBe('swap')
+
+    const moved = movedPanel(two, 'side', 'agents', 'below')
+    expect(layoutFromKey(layoutKey(moved))).toEqual(moved)
+    expect(storedPanels(layoutKey(moved))).toEqual({ open: true, layout: moved })
+  })
+})
+
+describe('where a moved panel will be drawn', () => {
+  it('matches the cards the region draws and follows a dragged split and unequal columns', () => {
+    const layout: PanelLayout = [['side', 'agents'], ['knowledge']]
+    const at = (id: 'side' | 'agents' | 'knowledge') => tileCardBox(layout, id, [504, 504], [0.5, 0.5], 1000, 12)
+    expect(at('side')).toEqual({ left: 0, top: 12, width: 492, height: 482 })
+    expect(at('agents')).toEqual({ left: 0, top: 506, width: 492, height: 482 })
+    expect(at('knowledge')).toEqual({ left: 504, top: 12, width: 492, height: 976 })
+
+    const unequal: PanelLayout = [['files'], ['side', 'agents']]
+    expect(tileCardBox(unequal, 'agents', [600, 360], [0.5, 0.3], 1000, 12)).toEqual({ left: 600, top: 306, width: 348, height: 682 })
+  })
+
+  it('places the columns where a floating, scrolled row draws them', () => {
+    expect(tileRowSpan([400, 300], false, 1400, 0, 12)).toEqual({ box: 700, start: 700 })
+    expect(tileRowSpan([400, 300], true, 900, 0, 12)).toEqual({ box: 712, start: 700 })
+    expect(tileRowSpan([350, 350], true, 500, 112, 12)).toEqual({ box: 500, start: 600 })
+    expect(tileRowSpan([350], true, 500, 112, 12)).toEqual({ box: 362, start: 350 })
   })
 })

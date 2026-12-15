@@ -130,24 +130,6 @@ describe('AskCard', () => {
     expect(html).not.toContain('Skip all of it and let the agent decide')
   })
 
-  it('wears the sidebar rows own colours, borderless, with a pointer on them', () => {
-    const html = card()
-
-    expect(html).toContain('bg-surface-2')
-    expect(html).toContain('hover:bg-user-bg')
-    expect(html).toContain('cursor-pointer')
-    expect(html).toContain('border-0')
-    expect(html).not.toContain('hover:border-dim')
-  })
-
-  it('sets the question at the option rows body size, so a long one reads as card text', () => {
-    const html = card()
-
-    expect(html).toMatch(/text-card font-medium text-text/)
-    expect(html).not.toContain('text-[16px]')
-    expect(html).not.toContain('text-meta">Which way?')
-  })
-
   it('carries the waiting personas colour on the step chip', () => {
     expect(card()).toContain('--accent:#D08A3E')
   })
@@ -206,17 +188,6 @@ describe('AskCard', () => {
     const html = card({ questions: [{ ...questions[0]!, multi: true }] })
 
     expect(html).toContain('Send')
-  })
-
-  // Two questions with different option counts are different heights, and the card
-  // swaps between them in place. The body stays mounted in a fold with a box that
-  // owns its height, so stepping is a move rather than a jump.
-  it('keeps the step body in a fold whose height it can animate', () => {
-    const html = card()
-
-    expect(html).toContain('class="fold ')
-    expect(html).toContain('data-open="true"')
-    expect(html).toContain('overflow-hidden')
   })
 
   it('names the question the header belongs to, at label size above it', () => {

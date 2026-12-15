@@ -459,6 +459,17 @@ describe('repository files panel', () => {
     expect(match(['Manor/src/App.tsx'], 'Manor')).toEqual([])
   })
 
+  it('hides one implied repository root but keeps distinct roots disambiguated', () => {
+    expect(repoTreeEntries(['Manor/src/App.tsx', 'Manor/README.md'])).toEqual([
+      { displayPath: 'src/App.tsx', sourcePath: 'Manor/src/App.tsx' },
+      { displayPath: 'README.md', sourcePath: 'Manor/README.md' },
+    ])
+    expect(repoTreeEntries(['web/src/App.tsx', 'server/src/main.ts'])).toEqual([
+      { displayPath: 'web/src/App.tsx', sourcePath: 'web/src/App.tsx' },
+      { displayPath: 'server/src/main.ts', sourcePath: 'server/src/main.ts' },
+    ])
+  })
+
   it('replaces the tree with flat filename and path search results', () => {
     let panel: ReactTestRenderer
     act(() => {

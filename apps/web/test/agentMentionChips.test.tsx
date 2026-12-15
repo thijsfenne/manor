@@ -1,7 +1,11 @@
+import { ArtboardIcon, BubbleChatIcon } from '@hugeicons/core-free-icons'
 import type { AgentConfig, SkillConfig } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { create } from 'react-test-renderer'
 import { describe, expect, it } from 'vitest'
-import { AgentBubble, UserBubble } from '../src/components/Bubbles'
+import { AgentBubble, ProjectFileWriteCard, UserBubble } from '../src/components/Bubbles'
+import { Icon } from '../src/components/Icon'
+import { QuoteRefChip } from '../src/components/MentionText'
 import { Transcript } from '../src/components/Transcript'
 
 const agent = (name: string, color: string): AgentConfig =>
@@ -148,5 +152,32 @@ describe('markdown in what the user sends and in a Session kickoff', () => {
   it('keeps raw html as text', () => {
     const html = renderToStaticMarkup(<UserBubble text={'<img src=x onerror=alert(1)>'} agents={ROSTER} skills={SKILLS} />)
     expect(html).not.toContain('<img')
+  })
+})
+
+describe('QuoteRefChip', () => {
+  it('draws a layer quote with the canvas icon and its words, without a quotation mark', () => {
+    const quote = { kind: 'layer' as const, frameId: 'f1', layerId: 'l7', frameTitle: 'Card', label: 'Heading', text: 'Choose a plan' }
+    const chip = create(<QuoteRefChip number={1} quote={quote} />)
+    expect(chip.root.findByType(Icon).props.icon).toBe(ArtboardIcon)
+    expect(chip.toJSON()).toMatchObject({ props: { title: 'Choose a plan' }, children: [expect.anything(), 'Choose a plan'] })
+    const note = create(<QuoteRefChip number={1} quote={{ kind: 'note', path: 'a.md', text: 'Words' }} />)
+    expect(note.root.findByType(Icon).props.icon).toBe(BubbleChatIcon)
+    expect(note.toJSON()).toMatchObject({ children: [expect.anything(), '“Words'] })
+  })
+})
+
+describe('ProjectFileWriteCard', () => {
+  it('labels each action in English and clamps the line it touched', () => {
+    const saved = renderToStaticMarkup(<ProjectFileWriteCard write={{ file: 'preferences.md', action: 'add', line: 'Corners are round', by: 'Project thread' }} />)
+    expect(saved).toContain('Saved to preferences.md')
+    expect(saved).toContain('line-clamp-2')
+    expect(saved).toContain('title="Corners are round"')
+    const removed = renderToStaticMarkup(<ProjectFileWriteCard write={{ file: 'notes.md', action: 'remove', old: 'Old note', by: 'Project thread' }} />)
+    expect(removed).toContain('Removed from notes.md')
+    expect(removed).toContain('Old note')
+    const updated = renderToStaticMarkup(<ProjectFileWriteCard write={{ file: 'notes.md', action: 'replace', old: 'Old', line: 'New', by: 'Project thread' }} />)
+    expect(updated).toContain('Updated in notes.md')
+    expect(updated).toContain('>New<')
   })
 })

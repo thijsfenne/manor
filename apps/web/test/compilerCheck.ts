@@ -41,6 +41,8 @@ export async function compile(filename: string, options: ReturnType<typeof react
     filename,
     babelrc: false,
     configFile: false,
+    code: false,
+    ast: false,
     parserOpts: { plugins: ['jsx', 'typescript'] },
     plugins: [[reactCompiler, {
       ...options,

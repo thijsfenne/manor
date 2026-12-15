@@ -18,22 +18,34 @@ afterEach(() => {
   for (const directory of temps.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
+const releaseCache = new Map<string, { release: CodexRelease; archive: Buffer }>()
+
 /** A Codex package tarball in the release layout, whose `bin/codex` answers `--version`. */
 function fakeRelease(version: string): { release: CodexRelease; archive: Buffer } {
-  const directory = temp('codex-package-')
-  const executable = (name: string, body: string) => {
-    mkdirSync(path.dirname(path.join(directory, name)), { recursive: true })
-    writeFileSync(path.join(directory, name), body)
-    chmodSync(path.join(directory, name), 0o755)
+  const cached = releaseCache.get(version)
+  if (cached !== undefined) return cached
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'codex-package-'))
+  const archiveDir = mkdtempSync(path.join(os.tmpdir(), 'codex-archive-'))
+  try {
+    const executable = (name: string, body: string) => {
+      mkdirSync(path.dirname(path.join(directory, name)), { recursive: true })
+      writeFileSync(path.join(directory, name), body)
+      chmodSync(path.join(directory, name), 0o755)
+    }
+    writeFileSync(path.join(directory, 'codex-package.json'), JSON.stringify({ layoutVersion: 1, version, target: 'aarch64-apple-darwin', entrypoint: 'bin/codex' }))
+    executable('bin/codex', `#!/bin/sh\necho "codex-cli ${version}"\n`)
+    executable('bin/codex-code-mode-host', '#!/bin/sh\n')
+    executable('codex-path/rg', '#!/bin/sh\n')
+    const file = path.join(archiveDir, 'package.tar.gz')
+    execFileSync('tar', ['-czf', file, '-C', directory, 'codex-package.json', 'bin', 'codex-path'])
+    const archive = readFileSync(file)
+    const built = { release: { version, sha256: createHash('sha256').update(archive).digest('hex'), bytes: archive.length }, archive }
+    releaseCache.set(version, built)
+    return built
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+    rmSync(archiveDir, { recursive: true, force: true })
   }
-  writeFileSync(path.join(directory, 'codex-package.json'), JSON.stringify({ layoutVersion: 1, version, target: 'aarch64-apple-darwin', entrypoint: 'bin/codex' }))
-  executable('bin/codex', `#!/bin/sh\necho "codex-cli ${version}"\n`)
-  executable('bin/codex-code-mode-host', '#!/bin/sh\n')
-  executable('codex-path/rg', '#!/bin/sh\n')
-  const file = path.join(temp('codex-archive-'), 'package.tar.gz')
-  execFileSync('tar', ['-czf', file, '-C', directory, 'codex-package.json', 'bin', 'codex-path'])
-  const archive = readFileSync(file)
-  return { release: { version, sha256: createHash('sha256').update(archive).digest('hex'), bytes: archive.length }, archive }
 }
 
 function harness(options: { pinned: string; latest?: string; check?: (command: string) => Promise<{ ok: true } | { ok: false; reason: string }>; timeoutMs?: number; now?: () => number }) {

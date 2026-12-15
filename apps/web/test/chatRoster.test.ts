@@ -32,8 +32,10 @@ describe('chatRoster', () => {
     expect(ids(chatRoster(ROSTER, chat('dm', ['sage']), ['sage']))).toEqual(['sage'])
   })
 
-  it('lists a group by its membership, not by who has spoken', () => {
+  it('lists a group by its membership, not by who has spoken, including chat-placed agents', () => {
     expect(ids(chatRoster(ROSTER, chat('group', ['smith', 'argus']), ['smith']))).toEqual(['smith', 'argus'])
+    const chatPlaced = [{ ...agent('sage'), placement: 'chat' as const }, { ...agent('watcher'), placement: 'chat' as const }]
+    expect(ids(chatRoster(chatPlaced, chat('group', ['sage', 'watcher']), []))).toEqual(['sage', 'watcher'])
   })
 
   it('drops a member who is no longer on the roster rather than inventing a row', () => {

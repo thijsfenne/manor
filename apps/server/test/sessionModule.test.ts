@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { ChatSchema, ProjectSchema, WorkHandoffSchema, type ServerMessage, type ThreadEvent, type WorkCompletion } from '@manor/contracts'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { SessionModule } from '../src/sessionModule.js'
 import { liveSessionFiles, pullRequestLink, readSessionDiff, readSessionStatus, repoRemote, signInRefusal } from '../src/sessionGit.js'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
@@ -21,19 +21,38 @@ function temp(prefix: string): string {
   return dir
 }
 
+let templatePair: { root: string; remote: string } | undefined
+afterAll(() => {
+  if (templatePair !== undefined) {
+    rmSync(templatePair.root, { recursive: true, force: true })
+    rmSync(templatePair.remote, { recursive: true, force: true })
+    templatePair = undefined
+  }
+})
+
 /** A checkout on `main` tracking a bare `origin`, both at one commit. */
 function fixture() {
+  if (templatePair === undefined) {
+    const remote = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-session-remote-tpl-')))
+    git(remote, 'init', '--bare', '-b', 'main')
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-session-tpl-')))
+    git(root, 'init', '-b', 'main')
+    git(root, 'config', 'user.name', 'Test')
+    git(root, 'config', 'user.email', 'test@example.test')
+    git(root, 'config', 'gc.auto', '0')
+    for (const name of ['a.txt', 'b.txt', 'other.txt']) writeFileSync(path.join(root, name), `${name} before\n`)
+    git(root, 'add', '.')
+    git(root, 'commit', '-m', 'Initial')
+    git(root, 'remote', 'add', 'origin', remote)
+    git(root, 'push', '-u', 'origin', 'main')
+    templatePair = { root, remote }
+  }
   const remote = temp('manor-session-remote-')
-  git(remote, 'init', '--bare', '-b', 'main')
   const root = temp('manor-session-')
-  git(root, 'init', '-b', 'main')
-  git(root, 'config', 'user.name', 'Test')
-  git(root, 'config', 'user.email', 'test@example.test')
-  for (const name of ['a.txt', 'b.txt', 'other.txt']) writeFileSync(path.join(root, name), `${name} before\n`)
-  git(root, 'add', '.')
-  git(root, 'commit', '-m', 'Initial')
-  git(root, 'remote', 'add', 'origin', remote)
-  git(root, 'push', '-u', 'origin', 'main')
+  cpSync(templatePair.remote, remote, { recursive: true })
+  cpSync(templatePair.root, root, { recursive: true })
+  const configPath = path.join(root, '.git', 'config')
+  writeFileSync(configPath, readFileSync(configPath, 'utf8').replace(templatePair.remote, remote))
   return { root, remote }
 }
 

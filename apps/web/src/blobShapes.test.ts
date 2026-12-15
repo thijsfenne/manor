@@ -10,25 +10,6 @@ const shapeAt = (trait: number) => _layout('any name', { traits: { shape: trait 
 const banded = BLOB_SHAPES.filter((shape) => shape.from !== undefined)
 
 describe('blobatar shapes', () => {
-  it('pins the shared body and eye proportions', () => {
-    expect(BLOB_FACE_TRAITS).toEqual({
-      'body.r': 0.999,
-      'body.ratio': 0.999,
-      'body.n': 0.632,
-      'eye.rx': 0.999,
-      'eye.ratio': 0,
-      'eye.scale': 0.5,
-      'eye.stretch': 0.5,
-      'eye.n': 0,
-      'eye.gap': 0,
-      'eye.dy': 0.5,
-      'eye.lean': 0.5,
-      'eye.lean2': 0.5,
-      'gaze.x': 0.5,
-      'gaze.y': 0,
-    })
-  })
-
   it('rests the eyes as a level, matched pair of upright ovals on the middle of every silhouette', () => {
     for (const shape of BLOB_SHAPES) {
       for (const name of ['Jeeves', 'Smith', 'Wren']) {

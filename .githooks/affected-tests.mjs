@@ -12,6 +12,15 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extractFailedTests } from './hook-log.mjs'
+import {
+  ALL_SYMBOLS,
+  analyzeModule,
+  diffChangedValueExports,
+  loadTypeScript,
+  parseRuntimeEdges,
+  propagateThroughModule,
+  readHeadFile,
+} from './symbol-diff.mjs'
 
 const SOURCE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.css', '.json'])
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'])
@@ -35,7 +44,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/connectCardProxy.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts'] },
   { test: 'apps/server/test/effectProxyMcp.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts', 'apps/server/fixtures/fakeMcpServer.mjs'] },
   { test: 'apps/server/test/helperCachingRatchet.test.ts', watches: ['apps/server/src/'] },
-  { test: 'apps/server/test/hookCoverageRatchet.test.ts', watches: ['.githooks/affected-tests.mjs', '.githooks/hook-log.mjs'], watchTestFiles: true },
+  { test: 'apps/server/test/hookCoverageRatchet.test.ts', watches: ['.githooks/affected-tests.mjs', '.githooks/symbol-diff.mjs', '.githooks/hook-log.mjs', '.githooks/pre-commit'], watchTestFiles: true },
   { test: 'apps/server/test/install-backup-agent.test.ts', watches: ['apps/server/scripts/install-backup-agent.sh', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf'] },
   { test: 'apps/server/test/install-stable-agent.test.ts', watches: ['apps/server/scripts/install-stable-agent.sh', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf'] },
   { test: 'apps/server/test/manorNodeToolchain.test.ts', watches: ['scripts/ensure-node.sh', 'scripts/node-toolchain.conf', 'apps/server/scripts/install-stable-agent.sh', 'apps/server/scripts/install-backup-agent.sh', 'scripts/record-memory.mjs', 'package.json'] },
@@ -61,7 +70,37 @@ const PATH_READ_ALLOWLIST = new Set([
   'apps/server/test/mailModule.test.ts',
 ])
 
-const IMPORT_RE = /(?:^|[\r\n;])\s*(?:import|export)\s+(?:type\s+)?(?:[^'";{}]*(?:\{[^}]*\}\s*)?from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)|vi\.(?:do)?[Mm]ock\(\s*['"]([^'"]+)['"]|@import\s+['"]([^'"]+)['"]/g
+const IMPORT_RE = /(?:^|[\r\n;])\s*(?:import|export)\s+(?:type\s+)?(?:[^'";{}]*(?:\{[^}]*\}\s*)?from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)|vi\.(?:(?:do)?[Mm]ock|importActual|importMock)\(\s*['"]([^'"]+)['"]|@import\s+['"]([^'"]+)['"]/g
+const SIDE_EFFECT_IMPORT_RE = /(?:^|[\r\n;])\s*import\s*['"]/
+const BROAD_EDGE_HINT_RE = /\*\s*(?:as\s|from\s)|import\s*\(|require\s*\(|vi\.(?:(?:do)?[Mm]ock|importActual|importMock)\s*\(/
+
+/** In-process stat-keyed file cache so repeated planning calls in tests avoid re-reading 1,700+ files. */
+const fileInfoCache = new Map()
+
+function readCachedFile(absFile) {
+  let st
+  try {
+    st = statSync(absFile)
+  } catch {
+    fileInfoCache.delete(absFile)
+    return null
+  }
+  const key = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
+  const existing = fileInfoCache.get(absFile)
+  if (existing && existing.key === key) return existing
+  const src = readFileSync(absFile, 'utf8')
+  const coarseSpecs = []
+  IMPORT_RE.lastIndex = 0
+  let match
+  while ((match = IMPORT_RE.exec(src)) !== null) {
+    const spec = match[1] || match[2] || match[3] || match[4] || match[5]
+    if (spec) coarseSpecs.push(spec)
+  }
+  const hasBroadHint = BROAD_EDGE_HINT_RE.test(src) || SIDE_EFFECT_IMPORT_RE.test(src)
+  const info = { key, src, coarseSpecs, hasBroadHint, runtimeEdges: undefined, analysis: undefined }
+  fileInfoCache.set(absFile, info)
+  return info
+}
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join('/')
@@ -370,38 +409,211 @@ export function planAffectedTests(root, rawStagedFiles, options = {}) {
     }
   }
 
-  const revGraph = new Map()
+  const coarseRevGraph = new Map()
+  const pkgByFile = new Map()
   for (const absFile of allFiles) {
     const rel = toPosix(path.relative(root, absFile))
     const pkg = packageOf(rel, byDir)
-    const src = readFileSync(absFile, 'utf8')
-    IMPORT_RE.lastIndex = 0
-    let match
-    while ((match = IMPORT_RE.exec(src)) !== null) {
-      const spec = match[1] || match[2] || match[3] || match[4] || match[5]
-      if (!spec) continue
+    pkgByFile.set(absFile, pkg)
+    const info = readCachedFile(absFile)
+    if (!info) continue
+    for (const spec of info.coarseSpecs) {
       const target = resolveSpecifier(absFile, pkg, spec, byName, fileSet, deletedNoExt)
       if (!target) continue
-      let importers = revGraph.get(target)
+      let importers = coarseRevGraph.get(target)
       if (!importers) {
         importers = new Set()
-        revGraph.set(target, importers)
+        coarseRevGraph.set(target, importers)
       }
       importers.add(absFile)
     }
   }
 
-  // Walk reverse import edges from all staged files.
-  const visited = new Set()
-  const queue = stagedFiles.map((rel) => path.resolve(root, rel))
+  const ts = options.disableSymbolDiff ? null : loadTypeScript(root)
+  const stagedSet = new Set(stagedFiles)
+  const resolveFromFile = (fromFile, spec) => {
+    const rel = toPosix(path.relative(root, fromFile))
+    const pkg = pkgByFile.get(fromFile) ?? packageOf(rel, byDir)
+    return resolveSpecifier(fromFile, pkg, spec, byName, fileSet, deletedNoExt)
+  }
+  const getCurrText = (absPath) => readCachedFile(absPath)?.src
+  const getHeadText = (absPath) => {
+    const rel = toPosix(path.relative(root, absPath))
+    const fromHead = readHeadFile(rel, options)
+    if (fromHead !== undefined) return fromHead
+    if (!stagedSet.has(rel)) return getCurrText(absPath)
+    return undefined
+  }
+
+  const runtimeEdgesOf = (absFile) => {
+    const info = readCachedFile(absFile)
+    if (!info) return { bailout: true, edges: [] }
+    if (info.runtimeEdges === undefined) {
+      info.runtimeEdges = parseRuntimeEdges(ts, absFile, info.src)
+    }
+    return info.runtimeEdges
+  }
+
+  const analysisOf = (absFile) => {
+    const info = readCachedFile(absFile)
+    if (!info) return { bailout: true }
+    if (info.analysis === undefined) {
+      info.analysis = analyzeModule(ts, absFile, info.src)
+    }
+    return info.analysis
+  }
+
+  // Walk reverse import edges from staged files, narrowing to changed runtime exports
+  // when TypeScript AST analysis and HEAD baselines are available.
+  /** @type {Map<string, 'ALL' | Set<string>>} */
+  const dirtyState = new Map()
+  const selectedTests = new Set()
+  const queue = []
+  const inQueue = new Set()
+
+  const enqueue = (absFile) => {
+    if (!inQueue.has(absFile)) {
+      inQueue.add(absFile)
+      queue.push(absFile)
+    }
+  }
+
+  const markDirty = (absFile, incoming) => {
+    const rel = toPosix(path.relative(root, absFile))
+    if (TEST_FILE_RE.test(rel)) {
+      if (incoming === ALL_SYMBOLS || incoming.size > 0) selectedTests.add(absFile)
+    }
+    const existing = dirtyState.get(absFile)
+    if (existing === ALL_SYMBOLS) return
+    if (incoming === ALL_SYMBOLS) {
+      dirtyState.set(absFile, ALL_SYMBOLS)
+      enqueue(absFile)
+      return
+    }
+    if (incoming.size === 0) return
+    if (!existing) {
+      dirtyState.set(absFile, new Set(incoming))
+      enqueue(absFile)
+      return
+    }
+    let grew = false
+    for (const sym of incoming) {
+      if (!existing.has(sym)) {
+        existing.add(sym)
+        grew = true
+      }
+    }
+    if (grew) enqueue(absFile)
+  }
+
+  for (const rel of stagedFiles) {
+    const abs = path.resolve(root, rel)
+    if (TEST_FILE_RE.test(rel)) {
+      markDirty(abs, ALL_SYMBOLS)
+      continue
+    }
+    if (ts && CODE_EXTS.has(path.extname(rel)) && isFile(abs)) {
+      const headText = readHeadFile(rel, options)
+      if (typeof headText === 'string') {
+        const currText = getCurrText(abs)
+        if (typeof currText === 'string') {
+          const changed = diffChangedValueExports(ts, abs, headText, currText, {
+            getHeadText,
+            getCurrText,
+            resolveSpec: resolveFromFile,
+          })
+          markDirty(abs, changed)
+          continue
+        }
+      }
+    }
+    markDirty(abs, ALL_SYMBOLS)
+  }
+
+  const mayReferenceAnySymbol = (info, dirty) => {
+    if (dirty === ALL_SYMBOLS || info.hasBroadHint || dirty.has('default')) return true
+    for (const sym of dirty) {
+      if (info.src.includes(sym)) return true
+    }
+    return false
+  }
+
   while (queue.length > 0) {
-    const cur = queue.pop()
-    if (visited.has(cur)) continue
-    visited.add(cur)
-    const importers = revGraph.get(cur)
-    if (importers) {
-      for (const next of importers) {
-        if (!visited.has(next)) queue.push(next)
+    const cur = queue.shift()
+    inQueue.delete(cur)
+    const dirty = dirtyState.get(cur)
+    if (!dirty || (dirty !== ALL_SYMBOLS && dirty.size === 0)) continue
+
+    const importers = coarseRevGraph.get(cur)
+    if (!importers) continue
+
+    for (const importer of importers) {
+      if (dirtyState.get(importer) === ALL_SYMBOLS) continue
+      const ext = path.extname(importer)
+      if (!ts || !CODE_EXTS.has(ext)) {
+        markDirty(importer, ALL_SYMBOLS)
+        continue
+      }
+      const info = readCachedFile(importer)
+      if (!info) {
+        markDirty(importer, ALL_SYMBOLS)
+        continue
+      }
+      if (!mayReferenceAnySymbol(info, dirty)) continue
+
+      const parsed = runtimeEdgesOf(importer)
+      if (parsed.bailout) {
+        markDirty(importer, ALL_SYMBOLS)
+        continue
+      }
+
+      let hitAll = false
+      const matchedLocals = new Set()
+      const reexported = new Set()
+      let importerIsTest = TEST_FILE_RE.test(toPosix(path.relative(root, importer)))
+
+      for (const edge of parsed.edges) {
+        const target = resolveFromFile(importer, edge.spec)
+        if (target !== cur) continue
+        if (edge.kind === 'all') {
+          hitAll = true
+          break
+        }
+        if (edge.kind === 'named') {
+          for (const binding of edge.bindings) {
+            if (dirty === ALL_SYMBOLS || dirty.has(binding.imported)) {
+              matchedLocals.add(binding.local)
+            }
+          }
+        } else if (edge.kind === 'reexport-named') {
+          for (const pair of edge.pairs) {
+            if (dirty === ALL_SYMBOLS || dirty.has(pair.imported)) {
+              reexported.add(pair.exported)
+            }
+          }
+        } else if (edge.kind === 'reexport-ns') {
+          reexported.add(edge.exported)
+        } else if (edge.kind === 'reexport-star') {
+          if (dirty === ALL_SYMBOLS) {
+            hitAll = true
+            break
+          }
+          for (const sym of dirty) reexported.add(sym)
+        }
+      }
+
+      if (hitAll) {
+        markDirty(importer, ALL_SYMBOLS)
+        continue
+      }
+      if (reexported.size > 0) markDirty(importer, reexported)
+      if (matchedLocals.size > 0) {
+        if (importerIsTest) {
+          markDirty(importer, ALL_SYMBOLS)
+        } else {
+          const propagated = propagateThroughModule(analysisOf(importer), matchedLocals)
+          markDirty(importer, propagated)
+        }
       }
     }
   }
@@ -420,7 +632,7 @@ export function planAffectedTests(root, rawStagedFiles, options = {}) {
 
   for (const [pkgDir, tests] of testsByPkg) {
     for (const absTest of tests) {
-      if (visited.has(absTest)) addSelected(pkgDir, absTest)
+      if (selectedTests.has(absTest)) addSelected(pkgDir, absTest)
     }
   }
 
@@ -522,6 +734,8 @@ function parseFlags(argv) {
     const arg = argv[i]
     if (arg === '--head-package-json' && i + 1 < argv.length) {
       flags.headPackageJsonPath = argv[++i]
+    } else if (arg === '--head-files-dir' && i + 1 < argv.length) {
+      flags.headFilesDir = argv[++i]
     } else if (arg === '--summary-out' && i + 1 < argv.length) {
       flags.summaryOut = argv[++i]
     } else {
@@ -573,7 +787,7 @@ async function runPlan(root, stagedPathFile, flags = {}) {
   const raw = readFileSync(stagedPathFile, 'utf8')
   const stagedFiles = raw.split('\0').filter(Boolean)
   const headPackageJson = readOptionalFile(flags.headPackageJsonPath)
-  const plan = planAffectedTests(root, stagedFiles, { headPackageJson })
+  const plan = planAffectedTests(root, stagedFiles, { headPackageJson, headFilesDir: flags.headFilesDir })
 
   if (plan.packages.length === 0) {
     console.error('pre-commit: no affected tests for the staged files.')
@@ -623,9 +837,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     const raw = readFileSync(0, 'utf8')
     const files = raw.includes('\0') ? raw.split('\0') : raw.split('\n')
     const headPackageJson = readOptionalFile(flags.headPackageJsonPath)
-    console.log(JSON.stringify(planAffectedTests(root, files, { headPackageJson }), null, 2))
+    console.log(JSON.stringify(planAffectedTests(root, files, { headPackageJson, headFilesDir: flags.headFilesDir }), null, 2))
   } else {
-    console.error('Usage: affected-tests.mjs --run <snapshotDir> <nulStagedFile> [--head-package-json <file>] [--summary-out <file>] | --plan <rootDir>')
+    console.error('Usage: affected-tests.mjs --run <snapshotDir> <nulStagedFile> [--head-package-json <file>] [--head-files-dir <dir>] [--summary-out <file>] | --plan <rootDir>')
     process.exit(2)
   }
 }

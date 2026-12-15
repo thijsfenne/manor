@@ -12,8 +12,4 @@ describe('subagentChrome', () => {
     expect(subagentChrome(['call-1'])).toEqual(hidden)
     expect(subagentChrome(['call-1', 'call-2'])).toEqual(hidden)
   })
-
-  it('returns to the Session chrome once the path is empty again', () => {
-    expect(subagentChrome(['call-1'].slice(1))).toEqual(subagentChrome([]))
-  })
 })

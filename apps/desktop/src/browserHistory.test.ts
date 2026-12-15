@@ -118,27 +118,37 @@ describe('BrowserHistoryStore', () => {
     }
   })
 
-  it('keeps address suggestions within a typing-safe budget at Dia scale', async () => {
+  it('keeps search and address suggestions within a typing-safe budget at Dia scale', async () => {
     const root = await fixtureRoot()
     const store = new BrowserHistoryStore(path.join(root, 'history.sqlite'))
     const rows: Array<[string, string, number, bigint]> = Array.from({ length: 16_517 }, (_, index) => [
-      `https://history.example/page/${index}`,
+      `https://site${index % 700}.example/page/${index}`,
       `Representative page ${index}`,
-      1,
+      1 + (index % 7),
       chromiumTime(1_700_000_000_000 + index),
     ])
     store.replaceImported(browserImport(root, 'dia', rows))
 
     store.search('representative')
-    const averageMs = cpuMsPerCall(10, () => {
+    const searchAvgMs = cpuMsPerCall(10, () => {
       for (let search = 0; search < 10; search += 1) store.search('representative')
     })
     expect(store.search('representative').map(({ url }) => url)).toEqual(
-      Array.from({ length: 8 }, (_, index) => `https://history.example/page/${16_516 - index}`),
+      Array.from({ length: 8 }, (_, index) => `https://site${(16_516 - index) % 700}.example/page/${16_516 - index}`),
     )
     expect(store.search('page 1234')).toHaveLength(8)
     expect(store.search('no such page')).toEqual([])
-    expect(averageMs).toBeLessThan(25)
+    expect(searchAvgMs).toBeLessThan(25)
+
+    // One-letter prefixes match every row; the last two match none or almost none.
+    const queries = ['s', 'si', 'site1', 'site12', 'representative', 'page/1234', 'nothing here']
+    store.addressMatches('s')
+    const addressAvgMs = cpuMsPerCall(queries.length, () => {
+      for (const query of queries) store.addressMatches(query)
+    })
+    expect(store.addressMatches('site12').sites[0]?.url).toMatch(/^https:\/\/site12\d*\.example\/$/)
+    expect(store.addressMatches('page/1234').pages.map(({ url }) => url)).toContain('https://site534.example/page/1234')
+    expect(addressAvgMs).toBeLessThan(25)
     store.close()
   })
 
@@ -183,28 +193,6 @@ describe('BrowserHistoryStore', () => {
     ] as const).map(([url, visits]) => [url, '', visits, chromiumTime(now)])
     store.replaceImported(browserImport(root, 'dia', [...busy, ...twitch]))
     expect(store.addressMatches('tw').sites[0]).toMatchObject({ url: 'https://www.twitch.tv/', visitCount: 300 })
-    store.close()
-  })
-
-  it('answers address suggestions within a typing-safe budget at Dia scale', async () => {
-    const root = await fixtureRoot()
-    const store = new BrowserHistoryStore(path.join(root, 'history.sqlite'))
-    const rows: Array<[string, string, number, bigint]> = Array.from({ length: 16_517 }, (_, index) => [
-      `https://site${index % 700}.example/page/${index}`,
-      `Representative page ${index}`,
-      1 + (index % 7),
-      chromiumTime(1_700_000_000_000 + index),
-    ])
-    store.replaceImported(browserImport(root, 'dia', rows))
-    // One-letter prefixes match every row; the last two match none or almost none.
-    const queries = ['s', 'si', 'site1', 'site12', 'representative', 'page/1234', 'nothing here']
-    store.addressMatches('s')
-    const averageMs = cpuMsPerCall(queries.length, () => {
-      for (const query of queries) store.addressMatches(query)
-    })
-    expect(store.addressMatches('site12').sites[0]?.url).toMatch(/^https:\/\/site12\d*\.example\/$/)
-    expect(store.addressMatches('page/1234').pages.map(({ url }) => url)).toContain('https://site534.example/page/1234')
-    expect(averageMs).toBeLessThan(25)
     store.close()
   })
 

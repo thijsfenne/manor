@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 import type { AgentConfig, AttachedMcpServer, AntigravityModel, RuntimeEvent, TurnHandle, TurnInput } from '@manor/contracts'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ANTIGRAVITY_ATTENDED_ONLY, ANTIGRAVITY_NO_REVIEW, ANTIGRAVITY_PROGRESS_RULE, buildAntigravityArgs, createAntigravityDriver, antigravityMcpServers, type AntigravityDriverOptions } from '../src/drivers/antigravityDriver.js'
 import { failedReply, failureOf, limitResetsAt, mayBeFailedReply, modelsFromSession, thinkingChoice, turnUsage, usageFromOutput } from '../src/drivers/antigravityProtocol.js'
 import { isResumeFailure } from '../src/drivers/resumeFailure.js'
@@ -12,11 +12,18 @@ import { dataPaths } from '../src/paths.js'
 import { isManorTool } from '../src/goalReview.js'
 
 const fakeAgy = fileURLToPath(new URL('./fixtures/fakeAgy.mjs', import.meta.url))
-const stateFile = () => path.join(os.homedir(), '.fake-agy.json')
-const logFile = () => path.join(os.homedir(), '.fake-agy.log')
+let testHome = ''
+let priorHome: string | undefined
+const stateFile = () => path.join(testHome, '.fake-agy.json')
+const logFile = () => path.join(testHome, '.fake-agy.log')
 const account = (state: Record<string, unknown>) => writeFileSync(stateFile(), JSON.stringify(state))
-const said = (): Record<string, any>[] => existsSync(logFile())
-  ? readFileSync(logFile(), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+const said = (): Record<string, any>[] => {
+  if (!existsSync(logFile())) return []
+  const text = readFileSync(logFile(), 'utf8')
+  const cut = text.lastIndexOf('\n')
+  if (cut <= 0) return []
+  return text.slice(0, cut).split('\n').filter(Boolean).map((line) => JSON.parse(line))
+}
 const sentTo = (method: string) => said().filter((entry) => entry['method'] === method).map((entry) => entry['params'])
 
 const sage: AgentConfig = {
@@ -57,6 +64,18 @@ async function drain(events: AsyncIterable<RuntimeEvent>): Promise<RuntimeEvent[
 const play = (input: TurnInput, options?: Partial<AntigravityDriverOptions>) => drain(driver(options).startTurn(input).events)
 const result = (events: RuntimeEvent[]) => events.find((event) => event.type === 'result')
 const errors = (events: RuntimeEvent[]) => events.flatMap((event) => event.type === 'error' ? [event.message] : [])
+
+beforeAll(() => {
+  priorHome = process.env.HOME
+  testHome = mkdtempSync(path.join(os.tmpdir(), 'manor-antigravity-home-'))
+  process.env.HOME = testHome
+})
+
+afterAll(() => {
+  if (priorHome === undefined) delete process.env.HOME
+  else process.env.HOME = priorHome
+  if (testHome !== '') rmSync(testHome, { recursive: true, force: true })
+})
 
 beforeEach(() => {
   models = []
@@ -241,8 +260,8 @@ describe('a message during an Antigravity turn', () => {
   })
 
   it('is taken after an earlier one was refused', async () => {
-    account({ steering: 'refused first', steeredMs: 2_000 })
-    const handle = driver({ steeringTimeoutMs: 1_000 }).startTurn(turn('FAKE slow'))
+    account({ steering: 'refused first', steeredMs: 500 })
+    const handle = driver({ steeringTimeoutMs: 300 }).startTurn(turn('FAKE slow'))
     let outcomes: Promise<string>[] = []
     for await (const event of handle.events) {
       if (event.type === 'tool_use') outcomes = [handle.steer!(addition), handle.steer!(addition)]
@@ -353,7 +372,7 @@ describe('compacting an Antigravity conversation', () => {
 
 describe('an Antigravity turn that does not finish', () => {
   it.each(['FAKE wait', 'FAKE wait stubborn'])('stops when asked (%s)', async (text) => {
-    const handle = driver({ stopGraceMs: 200 }).startTurn(turn(text))
+    const handle = driver({ stopGraceMs: 80 }).startTurn(turn(text))
     const events: RuntimeEvent[] = []
     for await (const event of handle.events) {
       events.push(event)
@@ -370,13 +389,13 @@ describe('an Antigravity turn that does not finish', () => {
   })
 
   it('gives up on silence', async () => {
-    const [message] = errors(await play(turn('FAKE wait stubborn'), { idleTimeoutMs: 1500 }))
+    const [message] = errors(await play(turn('FAKE wait stubborn'), { idleTimeoutMs: 450 }))
     expect(message).toContain('went quiet')
   })
 
   it('keeps a conversation it could not reopen in time, or whose connectors do not fit', async () => {
     account({ stallResume: true })
-    const slow = errors(await play(turn('hi', { sessionId: 'session-1' }), { idleTimeoutMs: 1500 }))
+    const slow = errors(await play(turn('hi', { sessionId: 'session-1' }), { idleTimeoutMs: 450 }))
     const unfit = errors(await play(turn('hi', { sessionId: 'session-1', mcpServers: [{ ...manor, disabledTools: ['x'] }] })))
     expect(slow[0]).toContain('went quiet')
     expect(unfit[0]).toContain('cannot enforce')
@@ -483,10 +502,10 @@ describe('the Google account', () => {
   })
 
   it('drops a slow answer about an account that signed out meanwhile', async () => {
-    account({ delayMs: 600 })
+    account({ delayMs: 200 })
     const antigravity = driver()
     const slow = antigravity.describeAccount!()
-    while (sentTo('session/new').length === 0) await new Promise((resolve) => setTimeout(resolve, 20))
+    while (sentTo('session/new').length === 0) await new Promise((resolve) => setTimeout(resolve, 10))
     await antigravity.signOut!()
     expect(await antigravity.describeAccount!()).toEqual({ signedIn: false })
     await slow

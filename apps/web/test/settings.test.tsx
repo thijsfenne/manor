@@ -4,6 +4,7 @@ import type { AutoRules, AutoRulesDraft, ContextFile, ProviderConnection, Provid
 import { AccountPopover, usageLeft } from '../src/components/AccountPopover'
 import { AutoRulesPage } from '../src/components/settings/AutoRulesPage'
 import { reconcileDrafts } from '../src/components/settings/ContextFilesPage'
+import { PanelsPage } from '../src/components/settings/PanelsPage'
 import { ModePicker, ThemeGrid } from '../src/components/settings/ThemePicker'
 import type { RequestResponse } from '../src/useRequest'
 import { isSettingsShortcut, isWorkspaceShortcut } from '../src/components/settings/sections'
@@ -285,5 +286,25 @@ describe('theme picker', () => {
     onChange.mockClear()
     act(() => orb('Parchment for light mode').props.onClick())
     expect(onChange).not.toHaveBeenCalled()
+  })
+})
+
+describe('panels settings page', () => {
+  it('shows the server refusing a Browser or Simulator save', () => {
+    const text = 'Restart Manor to save this setting. The running server does not know it yet.'
+    act(() => {
+      tree = create(
+        <PanelsPage
+          settings={null}
+          simulator={null}
+          connected
+          notice={{ kind: 'error', text }}
+          onSave={() => true}
+          onSimulatorAction={() => true}
+          onDismissNotice={() => undefined}
+        />,
+      )
+    })
+    expect(JSON.stringify(tree!.toJSON())).toContain(text)
   })
 })

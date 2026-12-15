@@ -17,7 +17,11 @@ interface AffectedPlan {
 async function loadSelector() {
   return await import(selectorUrl) as {
     SOURCE_SCANNERS: Array<{ test: string; watches: string[]; watchTestFiles?: boolean }>
-    planAffectedTests: (root: string, stagedFiles: string[], options?: { headPackageJson?: string }) => AffectedPlan
+    planAffectedTests: (
+      root: string,
+      stagedFiles: string[],
+      options?: { headPackageJson?: string; headFiles?: Record<string, string>; headFilesDir?: string },
+    ) => AffectedPlan
     rootPackageRequiresFullSuite: (root: string, prevManifestText?: string) => boolean
     findUnregisteredPathReadingTests: (root: string) => string[]
   }
@@ -38,13 +42,235 @@ describe('pre-commit affected-test selector coverage', () => {
 
   it('traces cross-package imports without dragging unrelated server tests into client-runtime edits', async () => {
     const { planAffectedTests } = await loadSelector()
-    const plan = planAffectedTests(repoRoot, ['packages/client-runtime/src/workspaceState.ts'])
-    const byDir = new Map(plan.packages.map((pkg) => [pkg.dir, pkg]))
-    expect(byDir.get('packages/client-runtime')?.mode).toBe('files')
+    // transcriptState.ts exports `rowsOf`, which apps/server/test/toolActivity.test.ts imports via the state barrel.
+    const transcriptPlan = planAffectedTests(repoRoot, ['packages/client-runtime/src/transcriptState.ts'])
+    const transcriptByDir = new Map(transcriptPlan.packages.map((pkg) => [pkg.dir, pkg]))
+    expect(transcriptByDir.get('packages/client-runtime')?.mode).toBe('files')
+    expect(transcriptByDir.get('apps/server')).toMatchObject({ mode: 'files', files: ['test/toolActivity.test.ts'] })
+    expect(transcriptByDir.get('apps/web')?.files).toContain('test/phoneIconImports.test.ts')
+
+    // workspaceState.ts is re-exported through the same state barrel; with a HEAD baseline
+    // showing only its own runtime export changed, no server test is dragged in.
+    const currentWorkspace = readFileSync(path.join(repoRoot, 'packages/client-runtime/src/workspaceState.ts'), 'utf8')
+    const prevWorkspace = currentWorkspace.replace(
+      "export const UNHEARD: WorkspaceState['unheard'] = ['routines', 'provider_usage']",
+      "export const UNHEARD: WorkspaceState['unheard'] = ['routines']",
+    )
+    expect(prevWorkspace).not.toBe(currentWorkspace)
+    const workspacePlan = planAffectedTests(repoRoot, ['packages/client-runtime/src/workspaceState.ts'], {
+      headFiles: { 'packages/client-runtime/src/workspaceState.ts': prevWorkspace },
+    })
+    const workspaceByDir = new Map(workspacePlan.packages.map((pkg) => [pkg.dir, pkg]))
+    expect(workspaceByDir.get('packages/client-runtime')?.mode).toBe('files')
+    expect(workspaceByDir.get('apps/server')).toBeUndefined()
+    expect(workspaceByDir.get('apps/web')?.files).toContain('test/phoneIconImports.test.ts')
+  })
+
+  it('narrows small packages/contracts/src/index.ts edits to importers of changed exports and their transitive dependencies', async () => {
+    const { planAffectedTests } = await loadSelector()
+    const currentContracts = readFileSync(path.join(repoRoot, 'packages/contracts/src/index.ts'), 'utf8')
+    // Simulated small edit: only `writtenFileName` changed compared to HEAD.
+    const headWithOldHelper = currentContracts.replace(
+      "export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'agentId'>): string =>\n  write.agentId === undefined ? write.file : 'its notes'",
+      "export const writtenFileName = (write: Pick<ProjectFileWrite, 'file' | 'agentId'>): string =>\n  write.agentId === undefined ? write.file : 'notes'",
+    )
+    expect(headWithOldHelper).not.toBe(currentContracts)
+    const narrowed = planAffectedTests(repoRoot, ['packages/contracts/src/index.ts'], {
+      headFiles: { 'packages/contracts/src/index.ts': headWithOldHelper },
+    })
+    const byDir = new Map(narrowed.packages.map((pkg) => [pkg.dir, pkg]))
+    // Non-Vitest contracts suite still runs in full, while consumers stay narrowed with real positives kept.
+    expect(byDir.get('packages/contracts')?.mode).toBe('full')
+    expect(byDir.get('packages/client-runtime')).toMatchObject({ mode: 'files', files: ['src/projectThreads.test.ts'] })
     expect(byDir.get('apps/server')?.mode).toBe('files')
-    expect((byDir.get('apps/server')?.files.length ?? 0)).toBeGreaterThan(0)
-    expect((byDir.get('apps/server')?.files.length ?? 999)).toBeLessThan(15)
-    expect(byDir.get('apps/web')?.files).toContain('test/phoneIconImports.test.ts')
+    expect(byDir.get('apps/server')?.files).toContain('test/projectThreads.test.ts')
+    expect(byDir.get('apps/web')?.mode).toBe('files')
+    expect(byDir.get('apps/web')?.files).toContain('test/agentMentionChips.test.tsx')
+    expect((byDir.get('apps/web')?.files.length ?? 999)).toBeLessThan(25)
+    expect(byDir.get('apps/desktop')).toBeUndefined()
+
+    // Editing an unexported schema (`ClientMessageWireSchema`) propagates to `ClientMessageSchema` and its tests.
+    const headWithOldWire = currentContracts.replace(
+      "z.object({ type: z.literal('get_dm_files'), chatId: z.string(), ...optionalRequestId }),",
+      "z.object({ type: z.literal('get_dm_files'), chatId: z.string() }),",
+    )
+    expect(headWithOldWire).not.toBe(currentContracts)
+    const wirePlan = planAffectedTests(repoRoot, ['packages/contracts/src/index.ts'], {
+      headFiles: { 'packages/contracts/src/index.ts': headWithOldWire },
+    })
+    const wireByDir = new Map(wirePlan.packages.map((pkg) => [pkg.dir, pkg]))
+    expect(wireByDir.get('apps/server')?.mode).toBe('files')
+    expect(wireByDir.get('apps/server')?.files).toContain('test/service.test.ts')
+    expect((wireByDir.get('apps/server')?.files.length ?? 999)).toBeLessThan(80)
+
+    // Without HEAD baseline, contracts changes fall back broadly to all runtime importers.
+    const noHead = planAffectedTests(repoRoot, ['packages/contracts/src/index.ts'])
+    const noHeadByDir = new Map(noHead.packages.map((pkg) => [pkg.dir, pkg]))
+    const noHeadServer = noHeadByDir.get('apps/server')
+    const noHeadWeb = noHeadByDir.get('apps/web')
+    expect(noHeadServer?.mode === 'full' || (noHeadServer?.files.length ?? 0) > 100).toBe(true)
+    expect(noHeadWeb?.mode === 'full' || (noHeadWeb?.files.length ?? 0) > 100).toBe(true)
+  })
+
+  it('handles barrel re-exports, type-only imports, mutable module state, and conservative fallbacks safely', async () => {
+    const { planAffectedTests } = await loadSelector()
+    const temp = mkdtempSync(path.join(os.tmpdir(), 'manor-symbol-selector-'))
+    try {
+      mkdirSync(path.join(temp, 'apps/demo/src'), { recursive: true })
+      writeFileSync(path.join(temp, 'apps/demo/package.json'), JSON.stringify({
+        name: '@demo/app',
+        scripts: { test: 'vitest run' },
+      }))
+      writeFileSync(path.join(temp, 'apps/demo/src/a.ts'), 'export const alpha = 2\nexport const beta = 1\nexport interface OnlyType { a: number }\n')
+      writeFileSync(path.join(temp, 'apps/demo/src/b.ts'), 'export const gamma = 1\n')
+      writeFileSync(path.join(temp, 'apps/demo/src/barrel.ts'), "export * from './a.js'\nexport * from './b.js'\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/state.ts'), [
+        'const cache = new Map<string, number>()',
+        'export function writeCache(k: string, v: number) { cache.set(k, v + 1) }',
+        'export function readCache(k: string) { return cache.get(k) }',
+        'export function unrelated() { return 42 }',
+      ].join('\n'))
+      writeFileSync(path.join(temp, 'apps/demo/src/alpha.test.ts'), "import { alpha } from './barrel.js'\nexport { alpha }\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/beta.test.ts'), "import { beta } from './barrel.js'\nexport { beta }\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/gamma.test.ts'), "import { gamma } from './barrel.js'\nexport { gamma }\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/typeOnly.test.ts'), "import type { OnlyType } from './barrel.js'\nexport type T = OnlyType\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/star.test.ts'), "import * as all from './barrel.js'\nexport { all }\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/readCache.test.ts'), "import { readCache } from './state.js'\nexport { readCache }\n")
+      writeFileSync(path.join(temp, 'apps/demo/src/unrelatedState.test.ts'), "import { unrelated } from './state.js'\nexport { unrelated }\n")
+
+      // Narrowed edit to `alpha` runs alpha.test.ts + star.test.ts, skips beta, gamma, and typeOnly.
+      const narrow = planAffectedTests(temp, ['apps/demo/src/a.ts'], {
+        headFiles: { 'apps/demo/src/a.ts': 'export const alpha = 1\nexport const beta = 1\nexport interface OnlyType { a: string }\n' },
+      })
+      expect(narrow.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/alpha.test.ts', 'src/star.test.ts'] },
+      ])
+
+      // Type-only / comment-only edit skips all runtime tests.
+      const typeOnly = planAffectedTests(temp, ['apps/demo/src/a.ts'], {
+        headFiles: { 'apps/demo/src/a.ts': '// comment\nexport const alpha = 2\nexport const beta = 1\nexport interface OnlyType { a: string }\n' },
+      })
+      expect(typeOnly.packages).toEqual([])
+
+      // Mutating shared module-level state propagates writeCache -> cache -> readCache, without unrelated.
+      const statePlan = planAffectedTests(temp, ['apps/demo/src/state.ts'], {
+        headFiles: {
+          'apps/demo/src/state.ts': [
+            'const cache = new Map<string, number>()',
+            'export function writeCache(k: string, v: number) { cache.set(k, v) }',
+            'export function readCache(k: string) { return cache.get(k) }',
+            'export function unrelated() { return 42 }',
+          ].join('\n'),
+        },
+      })
+      expect(statePlan.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/readCache.test.ts'] },
+      ])
+
+      // Top-level side-effect change falls back conservatively through `export *` to all barrel importers.
+      const sideEffect = planAffectedTests(temp, ['apps/demo/src/a.ts'], {
+        headFiles: { 'apps/demo/src/a.ts': 'globalThis.init?.()\nexport const alpha = 2\nexport const beta = 1\nexport interface OnlyType { a: number }\n' },
+      })
+      expect(sideEffect.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/alpha.test.ts', 'src/beta.test.ts', 'src/gamma.test.ts', 'src/star.test.ts'] },
+      ])
+
+      // Syntax error in HEAD falls back conservatively instead of under-selecting.
+      const broken = planAffectedTests(temp, ['apps/demo/src/a.ts'], {
+        headFiles: { 'apps/demo/src/a.ts': 'export const alpha = {{{' },
+      })
+      expect(broken.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/alpha.test.ts', 'src/beta.test.ts', 'src/gamma.test.ts', 'src/star.test.ts'] },
+      ])
+
+      // Changing an unexported local read by an unchanged top-level side effect still falls back to ALL.
+      writeFileSync(path.join(temp, 'apps/demo/src/a.ts'), 'const val = 2\nglobalThis.answer = val\nexport const alpha = 2\nexport const beta = 1\n')
+      const sideEffectDep = planAffectedTests(temp, ['apps/demo/src/a.ts'], {
+        headFiles: { 'apps/demo/src/a.ts': 'const val = 1\nglobalThis.answer = val\nexport const alpha = 2\nexport const beta = 1\n' },
+      })
+      expect(sideEffectDep.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/alpha.test.ts', 'src/beta.test.ts', 'src/gamma.test.ts', 'src/star.test.ts'] },
+      ])
+
+      // Changing an unexported or exported class with a static initializer falls back to ALL.
+      writeFileSync(path.join(temp, 'apps/demo/src/a.ts'), 'export class C { static x = (globalThis.flag = 2) }\nexport const alpha = 2\nexport const beta = 1\n')
+      const impureClass = planAffectedTests(temp, ['apps/demo/src/a.ts'], {
+        headFiles: { 'apps/demo/src/a.ts': 'export class C { static x = (globalThis.flag = 1) }\nexport const alpha = 2\nexport const beta = 1\n' },
+      })
+      expect(impureClass.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/alpha.test.ts', 'src/beta.test.ts', 'src/gamma.test.ts', 'src/star.test.ts'] },
+      ])
+
+      // Mutating state through module-level alias, local alias, or `delete` propagates to readers without unrelated exports.
+      writeFileSync(path.join(temp, 'apps/demo/src/state.ts'), [
+        'const bag: Record<string, number> = { v: 1 }',
+        'const alias = bag',
+        'export function writeCache() { alias.v = 2 }',
+        'export function readCache() { return bag.v }',
+        'export function unrelated() { return 42 }',
+      ].join('\n'))
+      const moduleAlias = planAffectedTests(temp, ['apps/demo/src/state.ts'], {
+        headFiles: {
+          'apps/demo/src/state.ts': [
+            'const bag: Record<string, number> = { v: 1 }',
+            'const alias = bag',
+            'export function writeCache() { alias.v = 1 }',
+            'export function readCache() { return bag.v }',
+            'export function unrelated() { return 42 }',
+          ].join('\n'),
+        },
+      })
+      expect(moduleAlias.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/readCache.test.ts'] },
+      ])
+
+      writeFileSync(path.join(temp, 'apps/demo/src/state.ts'), [
+        'const bag: Record<string, number> = { v: 1 }',
+        'export function writeCache() { const ref = bag; delete ref.v }',
+        'export function readCache() { return bag.v }',
+        'export function unrelated() { return 42 }',
+      ].join('\n'))
+      const localAliasDelete = planAffectedTests(temp, ['apps/demo/src/state.ts'], {
+        headFiles: {
+          'apps/demo/src/state.ts': [
+            'const bag: Record<string, number> = { v: 1 }',
+            'export function writeCache() { const ref = bag; return ref }',
+            'export function readCache() { return bag.v }',
+            'export function unrelated() { return 42 }',
+          ].join('\n'),
+        },
+      })
+      expect(localAliasDelete.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/readCache.test.ts'] },
+      ])
+
+      writeFileSync(path.join(temp, 'apps/demo/src/state.ts'), [
+        'const bag: Record<string, number> = { v: 1 }',
+        'export function writeCache() { Reflect.set(bag, "v", 2) }',
+        'export function readCache() { return bag.v }',
+        'export function unrelated() { return 42 }',
+      ].join('\n'))
+      const reflectSet = planAffectedTests(temp, ['apps/demo/src/state.ts'], {
+        headFiles: {
+          'apps/demo/src/state.ts': [
+            'const bag: Record<string, number> = { v: 1 }',
+            'export function writeCache() { Reflect.set(bag, "v", 1) }',
+            'export function readCache() { return bag.v }',
+            'export function unrelated() { return 42 }',
+          ].join('\n'),
+        },
+      })
+      expect(reflectSet.packages).toEqual([
+        { dir: 'apps/demo', name: '@demo/app', mode: 'files', files: ['src/readCache.test.ts'] },
+      ])
+
+      // Removing an export from `a.ts` without a HEAD baseline still selects a test importing it through `export *`.
+      writeFileSync(path.join(temp, 'apps/demo/src/a.ts'), 'export const beta = 1\n')
+      const removedNoHead = planAffectedTests(temp, ['apps/demo/src/a.ts'])
+      expect(removedNoHead.packages[0]?.files).toContain('src/alpha.test.ts')
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
   })
 
   it('includes mobile guard tests in apps/web when apps/mobile source changes', async () => {

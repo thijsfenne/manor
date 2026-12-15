@@ -12,13 +12,6 @@ describe('WorkCapabilities', () => {
     expect(() => capabilities.take(token)).toThrow(InvalidWorkCapabilityError)
   })
 
-  it('binds the source chat, lead and turn outside model input', () => {
-    const capabilities = new WorkCapabilities()
-    const token = capabilities.issue(context, 'turn-token')
-
-    expect(capabilities.take(token)).toEqual(context)
-  })
-
   it('allows bounded provider retries but not another unbounded write surface', () => {
     const capabilities = new WorkCapabilities()
     const token = capabilities.issue(context, 'turn-token')

@@ -1,23 +1,42 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { build } from 'esbuild'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { EffectCapabilities } from '../src/effectCapability.js'
 import type { EffectProxyUpstream } from '../src/mcp/effectProxyAttachment.js'
 
-const PROXY = fileURLToPath(new URL('../src/mcp/effectProxyMcp.ts', import.meta.url))
+const PROXY_SRC = fileURLToPath(new URL('../src/mcp/effectProxyMcp.ts', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../fixtures/fakeMcpServer.mjs', import.meta.url))
-const TSX = fileURLToPath(new URL('../node_modules/tsx/dist/cli.mjs', import.meta.url))
 
 describe('the stdio effect proxy', () => {
   const children: ReturnType<typeof spawn>[] = []
+  let bundleDir = ''
+  let proxyBin = ''
+
+  beforeAll(async () => {
+    bundleDir = mkdtempSync(path.join(os.tmpdir(), 'manor-effect-proxy-bin-'))
+    proxyBin = path.join(bundleDir, 'effectProxyMcp.mjs')
+    await build({
+      entryPoints: [PROXY_SRC],
+      outfile: proxyBin,
+      bundle: true,
+      platform: 'node',
+      format: 'esm',
+      target: 'node22',
+    })
+  })
+
+  afterAll(() => {
+    if (bundleDir !== '') rmSync(bundleDir, { recursive: true, force: true })
+  })
 
   afterEach(() => {
-    for (const child of children) child.kill('SIGKILL')
+    for (const child of children.splice(0)) child.kill('SIGKILL')
   })
 
   it.each(['stdio', 'http'])('binds Executor continuations through the %s transport', async (transport) => {
@@ -64,7 +83,7 @@ describe('the stdio effect proxy', () => {
         name: 'executor', command: process.execPath, args: [FIXTURE, '--executor', '--executor-ping'], envKeys: [], httpHeaders: {},
         ...(transport === 'http' ? { url: `http://127.0.0.1:${httpAddress.port}` } : {}),
       }
-      const child = spawn(process.execPath, [TSX, PROXY,
+      const child = spawn(process.execPath, [proxyBin,
         '--broker-url', `http://127.0.0.1:${address.port}`, '--capability-env', 'MANOR_EFFECT_TEST',
         '--upstream', Buffer.from(JSON.stringify(upstream)).toString('base64url'),
       ], { env: { ...process.env, MANOR_EFFECT_TEST: 'test' }, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -130,8 +149,7 @@ describe('the stdio effect proxy', () => {
       httpHeaders: {},
     }
     const child = spawn(process.execPath, [
-      TSX,
-      PROXY,
+      proxyBin,
       '--broker-url', `http://127.0.0.1:${address.port}`,
       '--capability-env', capabilityEnv,
       '--upstream', Buffer.from(JSON.stringify(upstream)).toString('base64url'),
@@ -235,7 +253,7 @@ describe('the stdio effect proxy', () => {
         name: 'computer', command: process.execPath, args: [FIXTURE, '--cua'], envKeys: ['FAKE_CALL_MARKER'],
         httpHeaders: {}, allowTools: ['get_window_state', 'click'],
       }
-      const child = spawn(process.execPath, [TSX, PROXY,
+      const child = spawn(process.execPath, [proxyBin,
         '--broker-url', `http://127.0.0.1:${address.port}`, '--capability-env', 'MANOR_EFFECT_TEST',
         '--upstream', Buffer.from(JSON.stringify(upstream)).toString('base64url'),
       ], { env: { ...process.env, MANOR_EFFECT_TEST: 'test', FAKE_CALL_MARKER: marker }, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -285,7 +303,7 @@ describe('the stdio effect proxy', () => {
         name: 'codex-computer', command: process.execPath, args: [FIXTURE, '--codex-computer'],
         envKeys: ['FAKE_CALL_MARKER'], httpHeaders: {}, allowTools: ['js', 'js_reset'],
       }
-      const child = spawn(process.execPath, [TSX, PROXY,
+      const child = spawn(process.execPath, [proxyBin,
         '--broker-url', `http://127.0.0.1:${address.port}`, '--capability-env', 'MANOR_EFFECT_TEST',
         '--upstream', Buffer.from(JSON.stringify(upstream)).toString('base64url'),
       ], { env: { ...process.env, MANOR_EFFECT_TEST: 'test', FAKE_CALL_MARKER: marker }, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -368,8 +386,7 @@ describe('the stdio effect proxy', () => {
       httpHeaders: {},
     }
     const child = spawn(process.execPath, [
-      TSX,
-      PROXY,
+      proxyBin,
       '--broker-url', `http://127.0.0.1:${address.port}`,
       '--capability-env', capabilityEnv,
       '--upstream', Buffer.from(JSON.stringify(upstream)).toString('base64url'),

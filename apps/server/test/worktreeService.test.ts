@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, realpathSync, existsSync, chmodSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, realpathSync, existsSync, chmodSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { Driver, RuntimeEvent, ServerMessage, TurnInput, WorkHandoff } from '@manor/contracts'
 import { AsyncQueue } from '../src/asyncQueue.js'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
@@ -27,16 +27,27 @@ const gitEnv = {
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, { cwd, stdio: 'pipe', env: gitEnv }).toString('utf8').trim()
 
+let repoTemplate: string | undefined
+afterAll(() => {
+  if (repoTemplate !== undefined) rmSync(repoTemplate, { recursive: true, force: true })
+  repoTemplate = undefined
+})
+
 function repo(): string {
+  if (repoTemplate === undefined) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'manor-svc-wt-tpl-'))
+    repoTemplate = dir
+    git(dir, 'init', '--quiet', '-b', 'main')
+    writeFileSync(path.join(dir, 'README.md'), 'shared\n')
+    writeFileSync(path.join(dir, '.gitignore'), '.env\n')
+    writeFileSync(path.join(dir, '.env'), 'SECRET=nothing-real\n')
+    mkdirSync(path.join(dir, 'src'))
+    writeFileSync(path.join(dir, 'src', 'main.ts'), 'export {}\n')
+    git(dir, 'add', '.')
+    git(dir, 'commit', '--quiet', '-m', 'init')
+  }
   const root = mkdtempSync(path.join(os.tmpdir(), 'manor-svc-wt-'))
-  git(root, 'init', '--quiet', '-b', 'main')
-  writeFileSync(path.join(root, 'README.md'), 'shared\n')
-  writeFileSync(path.join(root, '.gitignore'), '.env\n')
-  writeFileSync(path.join(root, '.env'), 'SECRET=nothing-real\n')
-  mkdirSync(path.join(root, 'src'))
-  writeFileSync(path.join(root, 'src', 'main.ts'), 'export {}\n')
-  git(root, 'add', '.')
-  git(root, 'commit', '--quiet', '-m', 'init')
+  cpSync(repoTemplate, root, { recursive: true })
   return root
 }
 

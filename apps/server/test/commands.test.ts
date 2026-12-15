@@ -236,18 +236,6 @@ describe('describeCommand with shell writes', () => {
     expect(describeCommand(command)).toMatchObject({ tool: 'Shell' })
   })
 
-  it('does not call a python read with an encoding argument an edit', () => {
-    const command = [
-      "python3 - <<'PY'",
-      "p = 'notes.md'",
-      'old = """before"""',
-      'new = """after"""',
-      "print(open(p, encoding='utf-8').read())",
-      'PY',
-    ].join('\n')
-    expect(describeCommand(command)).toMatchObject({ tool: 'Shell' })
-  })
-
   it('reads a write on a path variable that is not named p', () => {
     const command = [
       "python3 - <<'PY'",

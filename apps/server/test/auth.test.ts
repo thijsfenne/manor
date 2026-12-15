@@ -172,10 +172,6 @@ describe('upgrade guard', () => {
     expect(gate.allow).not.toHaveBeenCalled()
   })
 
-  it('keeps non-browser clients possible when they still pass the auth gate', async () => {
-    expect(await guardWith()(request('/ws?token=good'))).toEqual({ ok: true })
-  })
-
   it('sends anything off the socket path away as 404, token or not', async () => {
     const guard = createUpgradeGuard({ path: '/ws', gate: openGate, allowedOrigins: [] })
 

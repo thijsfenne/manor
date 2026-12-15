@@ -39,6 +39,16 @@ function headOf(name: string, shape: string): Head {
 }
 
 const heads = BLOB_SHAPES.map(({ id }) => ({ shape: id, head: headOf('Manor', id) }))
+const roundSteps = loopSteps(3)
+const roundPlans = new Map<string, ReturnType<typeof loopPlan>>()
+const roundPlanOf = (shape: string, head: Head) => {
+  let plan = roundPlans.get(shape)
+  if (!plan) {
+    plan = loopPlan(head, roundSteps)
+    roundPlans.set(shape, plan)
+  }
+  return plan
+}
 
 /** Every pose of a move, read finely enough to catch the fastest part of it. */
 const posesOf = (id: MoveId) => Array.from({ length: Math.ceil(moveInfo(id).seconds * 30) + 1 }, (_, i) => poseAt(id, Math.min(moveInfo(id).seconds, i / 30)))
@@ -81,7 +91,7 @@ describe('the working loop', () => {
 
   it.each(heads)('plans tracks that start and end at home on the $shape', ({ shape, head }) => {
     const home = figure(head, WORK)
-    const plan = loopPlan(head, loopSteps(3))
+    const plan = roundPlanOf(shape, head)
     const moves = MOVE_IDS.reduce((sum, id) => sum + moveInfo(id).seconds, 0)
     expect(plan.seconds, shape).toBeGreaterThan(moves + MOVE_IDS.length * 0.25)
     expect(plan.seconds, shape).toBeLessThan(moves + MOVE_IDS.length * 0.75)
@@ -114,14 +124,18 @@ describe('the working loop', () => {
 
   it.each(heads)('plays the keys of a whole round inside the outline and the slot on the $shape', ({ shape, head }) => {
     // What a client shows between two keys is a straight line from one to the next, so this reads the plan, not the moves.
-    const plan = loopPlan(head, loopSteps(5))
+    const plan = roundPlanOf(shape, head)
     const mix = (from: readonly Pair[], to: readonly Pair[], top: number) => from.map(([x, y], i): Pair => [x + (to[i]![0] - x) * top, y + (to[i]![1] - y) * top])
+    const basePoints: readonly Pair[] = [...head.core, ...head.extras.flatMap((extra) => extra.from)]
     let [least, out, read] = [Infinity, 0, 0]
+    let markIndex = 0
     for (let t = 0; t <= plan.seconds; t += 1 / 37) {
       const at = figureAt(plan, t)
-      const mark = plan.marks.filter((each) => each.t <= t).at(-1)!
-      const core = mix(head.core, head.ball, at.top)
-      for (const point of [...core, ...head.extras.flatMap((extra) => mix(extra.from, extra.to, at.top))]) {
+      while (markIndex + 1 < plan.marks.length && plan.marks[markIndex + 1]!.t <= t) markIndex += 1
+      const mark = plan.marks[markIndex]!
+      const core = at.top === 0 ? head.core : mix(head.core, head.ball, at.top)
+      const points = at.top === 0 ? basePoints : [...core, ...head.extras.flatMap((extra) => mix(extra.from, extra.to, at.top))]
+      for (const point of points) {
         const [x, y] = drawn(head, at, point)
         least = Math.min(least, x, y, 100 - x, 100 - y)
       }
@@ -181,13 +195,20 @@ describe('the working loop', () => {
     expect(half.eyes[0].a).toBeCloseTo(rest.eyes[0].a / 2, 5)
   })
 
-  it('keeps the eyes inside the core outline through every move on every silhouette', () => {
+  it('keeps the eyes inside the core outline and the whole figure inside its slot through every move on every silhouette', () => {
+    const movePoses = MOVE_IDS.map((id) => ({ id, poses: posesOf(id) }))
     for (const { shape, head } of heads) {
       const known = new Map<number, { core: Pair[]; all: Pair[] }>()
-      for (const id of MOVE_IDS) {
-        for (const pose of posesOf(id)) {
+      for (const { id, poses } of movePoses) {
+        let least = Infinity
+        for (const pose of poses) {
           const at = figure(head, pose)
-          const { core } = shapesAt(head, at.top, known)
+          expect(at.fit, `${id} on ${shape}`).toBeGreaterThan(0.85)
+          const { core, all } = shapesAt(head, at.top, known)
+          for (const point of all) {
+            const [x, y] = drawn(head, at, point)
+            least = Math.min(least, x, y, 100 - x, 100 - y)
+          }
           for (const eye of at.eyes) {
             // Turning, an eye runs off the edge of the head on purpose, and the client's clip
             // to this same outline cuts it there. It still never leaves the ball it rides on.
@@ -200,6 +221,8 @@ describe('the working loop', () => {
             }
           }
         }
+        // Three units clear by the points the fit is measured on, a little less between them.
+        expect(least, `${id} on ${shape}`).toBeGreaterThanOrEqual(2)
       }
     }
   }, SWEEP_TIMEOUT_MS)
@@ -223,25 +246,6 @@ describe('the working loop', () => {
       expect(posesOf(id).every((pose) => !turned(pose) && figure(head, pose).eyes.every((eye) => eye.a > 0 && eye.b > 0)), id).toBe(true)
     }
   })
-
-  it('keeps the whole figure inside its slot, outline morph included', () => {
-    for (const { shape, head } of heads) {
-      const known = new Map<number, { core: Pair[]; all: Pair[] }>()
-      for (const id of MOVE_IDS) {
-        let least = Infinity
-        for (const pose of posesOf(id)) {
-          const at = figure(head, pose)
-          expect(at.fit, `${id} on ${shape}`).toBeGreaterThan(0.85)
-          for (const point of shapesAt(head, at.top, known).all) {
-            const [x, y] = drawn(head, at, point)
-            least = Math.min(least, x, y, 100 - x, 100 - y)
-          }
-        }
-        // Three units clear by the points the fit is measured on, a little less between them.
-        expect(least, `${id} on ${shape}`).toBeGreaterThanOrEqual(2)
-      }
-    }
-  }, SWEEP_TIMEOUT_MS)
 
   it('turns the outline into a circle of the same area, and back into itself', () => {
     for (const { shape, head } of heads) {

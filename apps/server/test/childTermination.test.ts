@@ -6,65 +6,12 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentConfig, RuntimeEvent } from '@manor/contracts'
 import { createClaudeDriver } from '../src/drivers/claudeDriver.js'
+import { createCodexDriver } from '../src/drivers/codexDriver.js'
+import { createGrokDriver } from '../src/drivers/grokDriver.js'
 import { readClaudeProviderUsage } from '../src/drivers/claudeUsage.js'
 import { readCodexProviderUsage } from '../src/drivers/codexUsage.js'
 import { readGrokProviderUsage } from '../src/drivers/grokUsage.js'
 import { cliTreeGone, isSignallableGroupPid, stopAllCliChildren, terminateCliTree, trackCliChild } from '../src/drivers/childTermination.js'
-
-describe('CLI shutdown', () => {
-  it('stops a child outside an active chat turn and refuses late starts', async () => {
-    class FakeChild extends EventEmitter {
-      // Above any pid the OS hands out (macOS 99999, Linux 4194304), so no real group is signalled.
-      readonly pid = 4_194_310
-      readonly signals: NodeJS.Signals[] = []
-      kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
-        this.signals.push(signal)
-        return true
-      }
-    }
-
-    const active = new FakeChild()
-    trackCliChild(active)
-    expect(await stopAllCliChildren()).toBe(1)
-    expect(active.signals).toEqual(['SIGTERM'])
-
-    const late = new FakeChild()
-    trackCliChild(late)
-    await vi.waitFor(() => expect(late.signals).toEqual(['SIGTERM']))
-    active.emit('close', 0)
-    late.emit('close', 0)
-
-    const agent: AgentConfig = {
-      id: 'sage', name: 'Sage', color: '#6FA8A0', character: 'You are Sage.',
-      driver: 'claude', effort: 'low', allowedTools: [], mcpServers: [],
-      memoryScope: false, role: '', description: '', isCos: false,
-    }
-    let spawns = 0
-    const driver = createClaudeDriver({ agents: () => [agent], spawnFn: () => {
-      spawns += 1
-      throw new Error('spawned after shutdown')
-    } })
-    const events: RuntimeEvent[] = []
-    for await (const event of driver.startTurn({
-      agent, threadId: 'background', cwd: '/tmp', repoPaths: [],
-      catchUp: [], isFullCatchUp: true, infrastructure: true,
-    }).events) events.push(event)
-    expect(spawns).toBe(0)
-    expect(events).toEqual([{ type: 'error', message: 'server is shutting down' }])
-
-    const noProbeSpawn = () => {
-      spawns += 1
-      throw new Error('usage probe spawned after shutdown')
-    }
-    const probeStatuses = await Promise.all([
-      readClaudeProviderUsage({ command: 'claude', cwd: '/tmp', spawnFn: noProbeSpawn }),
-      readCodexProviderUsage({ command: 'codex', cwd: '/tmp', codexHome: async () => '/tmp', spawnFn: noProbeSpawn }),
-      readGrokProviderUsage({ command: 'agent', cwd: '/tmp', usageHome: '/tmp', grokHome: '/tmp', spawnFn: noProbeSpawn }),
-    ])
-    expect(probeStatuses.map((usage) => usage.status)).toEqual(['unavailable', 'unavailable', 'unavailable'])
-    expect(spawns).toBe(0)
-  })
-})
 
 describe('CLI tree termination', () => {
   const alive = (pid: number) => {
@@ -93,11 +40,8 @@ describe('CLI tree termination', () => {
     const cli = `const mcp = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
       mcp.unref()
       require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(mcp.pid))`
-    // A fresh module: the shutdown test above leaves this one's server shutting down.
-    vi.resetModules()
-    const fresh = await import('../src/drivers/childTermination.js')
     const root = spawn(process.execPath, ['-e', cli], { detached: true, stdio: 'ignore' })
-    fresh.trackCliChild(root)
+    trackCliChild(root)
     await once(root, 'close')
     const mcp = Number(readFileSync(pidFile, 'utf8'))
     try {
@@ -181,10 +125,9 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
     allowedTools: [], mcpServers: [], memoryScope: false, role: '', description: '', isCos: false,
   })
 
-  for (const name of ['claude', 'codex', 'grok'] as const) {
-    it(`${name}: ends the turn at once and KILLs the CLI and its grandchild after the grace`, async () => {
-      // A fresh module graph: the shutdown test above leaves the shared one refusing spawns.
-      vi.resetModules()
+  it.concurrent.each(['claude', 'codex', 'grok'] as const)(
+    '%s: ends the turn at once and KILLs the CLI and its grandchild after the grace',
+    async (name) => {
       const scratch = mkdtempSync(path.join(os.tmpdir(), 'manor-stop-'))
       const grandFile = path.join(scratch, 'grand.pid')
       const grand = `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(grandFile)}, String(process.pid)); setInterval(() => {}, 1000)`
@@ -200,9 +143,9 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
         return child
       }
       const agents = () => [sage(name)]
-      const driver = name === 'claude' ? (await import('../src/drivers/claudeDriver.js')).createClaudeDriver({ agents, command: 'fake', spawnFn })
-        : name === 'codex' ? (await import('../src/drivers/codexDriver.js')).createCodexDriver({ agents, command: 'fake', personalSkillManifests: async () => [], spawnFn })
-          : (await import('../src/drivers/grokDriver.js')).createGrokDriver({ agents, command: 'fake', spawnFn })
+      const driver = name === 'claude' ? createClaudeDriver({ agents, command: 'fake', spawnFn })
+        : name === 'codex' ? createCodexDriver({ agents, command: 'fake', personalSkillManifests: async () => [], spawnFn })
+          : createGrokDriver({ agents, command: 'fake', spawnFn })
       const handle = driver.startTurn({
         agent: sage(name), threadId: 'main', cwd: scratch, repoPaths: [], isFullCatchUp: true,
         catchUp: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'Hi', mentions: ['sage'] }],
@@ -221,6 +164,63 @@ describe('Stop on a CLI that ignores SIGTERM and hangs mid-stream', () => {
       } finally {
         for (const pid of [cliPid, grandPid]) if (alive(pid)) process.kill(pid, 'SIGKILL')
       }
-    }, 20_000)
-  }
+    },
+    20_000,
+  )
+})
+
+// Runs last: `stopAllCliChildren()` latches module-level shutdown state for this worker.
+describe('CLI shutdown', () => {
+  it('stops a child outside an active chat turn and refuses late starts', async () => {
+    class FakeChild extends EventEmitter {
+      // Above any pid the OS hands out (macOS 99999, Linux 4194304), so no real group is signalled.
+      readonly pid = 4_194_310
+      readonly signals: NodeJS.Signals[] = []
+      kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+        this.signals.push(signal)
+        return true
+      }
+    }
+
+    const active = new FakeChild()
+    trackCliChild(active)
+    expect(await stopAllCliChildren()).toBe(1)
+    expect(active.signals).toEqual(['SIGTERM'])
+
+    const late = new FakeChild()
+    trackCliChild(late)
+    await vi.waitFor(() => expect(late.signals).toEqual(['SIGTERM']))
+    active.emit('close', 0)
+    late.emit('close', 0)
+
+    const agent: AgentConfig = {
+      id: 'sage', name: 'Sage', color: '#6FA8A0', character: 'You are Sage.',
+      driver: 'claude', effort: 'low', allowedTools: [], mcpServers: [],
+      memoryScope: false, role: '', description: '', isCos: false,
+    }
+    let spawns = 0
+    const driver = createClaudeDriver({ agents: () => [agent], spawnFn: () => {
+      spawns += 1
+      throw new Error('spawned after shutdown')
+    } })
+    const events: RuntimeEvent[] = []
+    for await (const event of driver.startTurn({
+      agent, threadId: 'background', cwd: '/tmp', repoPaths: [],
+      catchUp: [], isFullCatchUp: true, infrastructure: true,
+    }).events) events.push(event)
+    expect(spawns).toBe(0)
+    expect(events).toEqual([{ type: 'error', message: 'server is shutting down' }])
+
+    const noProbeSpawn = () => {
+      spawns += 1
+      throw new Error('usage probe spawned after shutdown')
+    }
+    const probeStatuses = await Promise.all([
+      readClaudeProviderUsage({ command: 'claude', cwd: '/tmp', spawnFn: noProbeSpawn }),
+      readCodexProviderUsage({ command: 'codex', cwd: '/tmp', codexHome: async () => '/tmp', spawnFn: noProbeSpawn }),
+      readGrokProviderUsage({ command: 'agent', cwd: '/tmp', usageHome: '/tmp', grokHome: '/tmp', spawnFn: noProbeSpawn }),
+    ])
+    expect(probeStatuses.map((usage) => usage.status)).toEqual(['unavailable', 'unavailable', 'unavailable'])
+    expect(spawns).toBe(0)
+  })
 })

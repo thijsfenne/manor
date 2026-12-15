@@ -67,17 +67,12 @@ describe('goalReviewBlock', () => {
     expect(gate([...passedOnce, say('argus', 't3', 'I checked it with @browser.'), turn('argus', 't3')])).toBeUndefined()
   })
 
-  it('withdraws a pass when a later review hands findings on without passing', () => {
+  it('withdraws a pass when a later review hands findings on without passing, whatever the handle', () => {
     const passedOnce = [turn('smith', 't1', true), ...pass('t2'), turn('argus', 't2')]
     const rejected = [...passedOnce, say('argus', 't3', '@Smith the save bar overlaps the form.'), turn('argus', 't3')]
     expect(gate(rejected)).toBeDefined()
+    expect(gate([...passedOnce, say('argus', 't3', '@Alex the save bar overlaps the form.'), turn('argus', 't3')])).toBeDefined()
     expect(gate([...rejected, ...pass('t4'), turn('argus', 't4')])).toBeUndefined()
-  })
-
-  it('keeps a rejection whatever the mentioned persona is called later', () => {
-    // Read without the roster: Smith renamed to Alex, or removed, still handed findings on.
-    const passedOnce = [turn('smith', 't1', true), ...pass('t2'), turn('argus', 't2')]
-    expect(gate([...passedOnce, say('argus', 't3', '@Smith the save bar overlaps the form.'), turn('argus', 't3')])).toBeDefined()
   })
 
   it('refuses again when files change after the pass, until the next pass', () => {

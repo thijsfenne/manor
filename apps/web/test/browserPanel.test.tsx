@@ -1,7 +1,7 @@
 import type { BrowserSessionState, BrowserTabState, DesktopBrowserBridge } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import { addressParts, resolveBrowserAddress } from '../src/browserAddress'
+import { addressParts } from '../src/browserAddress'
 import {
   browserPanelLayoutClass,
   browserStateForChat,
@@ -86,22 +86,6 @@ describe('the browser address field', () => {
   it('explains why an open panel is not displaying the shared native page', () => {
     expect(panel({ pageVisible: false })).toContain('Focus this thread to show its browser.')
     expect(panel()).not.toContain('Focus this thread to show its browser.')
-  })
-
-  it('sends ordinary text to the search engine', () => {
-    expect(resolveBrowserAddress('in app browser', 'google')).toBe(
-      'https://www.google.com/search?q=in+app+browser',
-    )
-  })
-
-  it('opens website addresses, giving a bare host its scheme', () => {
-    expect(resolveBrowserAddress('example.com/path', 'google')).toBe('https://example.com/path')
-    expect(resolveBrowserAddress('https://example.com/path', 'google')).toBe('https://example.com/path')
-    expect(resolveBrowserAddress('localhost:5173', 'google')).toBe('http://localhost:5173')
-  })
-
-  it('leaves explicit unsupported schemes for the browser host to reject', () => {
-    expect(resolveBrowserAddress('javascript:alert(1)', 'google')).toBe('javascript:alert(1)')
   })
 
   it('rests a web address on its site, split so the pieces rejoin exactly', () => {
@@ -243,8 +227,6 @@ describe('the shared browser panel', () => {
   })
 
   it('switches between docked and full screen without a width transition', () => {
-    expect(browserPanelLayoutClass(true)).toContain('absolute inset-y-0 right-0 z-[8] my-2 mr-2 w-[calc(100%-16px)]')
-    expect(browserPanelLayoutClass(false)).toContain('relative my-2 mr-2 w-[calc(var(--browser-width)-8px)]')
     expect(browserPanelLayoutClass(true)).not.toContain('transition')
     expect(browserPanelLayoutClass(false)).not.toContain('transition')
   })

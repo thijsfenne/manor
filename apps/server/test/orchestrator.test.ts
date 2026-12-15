@@ -1491,14 +1491,16 @@ describe('Orchestrator', () => {
     await writeFile(path.join(root, 'manor/cloud.md'), 'CLOUD_EVIDENCE')
     let selectedAt = 0
     let rankedAt = 0
+    let markRankStarted!: () => void
+    const rankStarted = new Promise<void>((resolve) => { markRankStarted = resolve })
     const selectAutoRuntime: NonNullable<OrchestratorOptions['selectAutoRuntime']> = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await Promise.race([rankStarted, new Promise((resolve) => setTimeout(resolve, 200))])
       selectedAt = performance.now()
       return { reason: 'defer' }
     }
     const rankStructuredMemory: NonNullable<OrchestratorOptions['rankStructuredMemory']> = async () => {
       rankedAt = performance.now()
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      markRankStarted()
       return [0.9]
     }
     const { orchestrator, chatId } = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], []), {
@@ -8370,7 +8372,7 @@ describe('Orchestrator, background wakes', () => {
 
   it('counts the wait from a child that ended during its persona\'s turn, not from that turn\'s end', async () => {
     const h = held()
-    const { orchestrator, chatId } = await harness(h.driver, { wakeHoldMs: 300 })
+    const { orchestrator, chatId } = await harness(h.driver, { wakeHoldMs: 120 })
     const running = orchestrator.submitUserMessage(chatId, '@Smith review it two ways')
     await until(() => h.turns.length === 1, "Smith's turn")
     await delegateFrom(orchestrator, chatId, 'smith', 'Standards.')
@@ -8378,11 +8380,11 @@ describe('Orchestrator, background wakes', () => {
     await until(() => h.turns.length === 3, 'the children')
     h.end(1, 'Standards: one finding.')
     await until(() => orchestrator.subagents.unreadFor(chatId, 'smith').length === 1, 'the unread answer')
-    await new Promise((resolve) => setTimeout(resolve, 350))
+    await new Promise((resolve) => setTimeout(resolve, 150))
     h.end(0, 'Spec still runs.')
     await running
-    // The wait already ran out during the turn, so the wake comes now, not 300 ms later.
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    // The wait already ran out during the turn, so the wake comes now, not 120 ms later.
+    await new Promise((resolve) => setTimeout(resolve, 40))
     expect(h.of('smith')).toHaveLength(2)
     expect(h.of('smith')[1]!.input.catchUp.at(-1)).toMatchObject({ wakeItems: [{ title: 'Standards' }] })
     h.end(h.turns.indexOf(h.of('smith')[1]!), 'Standards had one finding.')

@@ -1,22 +1,28 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { promisify } from 'node:util'
+import { afterAll, expect, it } from 'vitest'
 import WebSocket from 'ws'
 import { freePort, serverDir, withoutCheckoutSettings } from './serverProcess.js'
+
+const execFileAsync = promisify(execFile)
+
+// Build the standalone bundle while the from-source test runs so the two overlap.
+const bundleRoot = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-fresh-bundle-')))
+const builtBundle = execFileAsync(process.execPath, [path.join(serverDir, 'scripts/build-bundle.mjs'), bundleRoot])
+  .then(() => bundleRoot)
+afterAll(async () => {
+  await builtBundle.catch(() => undefined)
+  rmSync(bundleRoot, { recursive: true, force: true })
+})
 
 /**
  * The stranger's first launch, end to end: the real server process on a home folder
  * that holds nothing, no settings beyond where to listen, the mock driver standing in
  * for a provider. It guards the wiring in `main.ts` that the unit tests cannot see.
  */
-let server: ChildProcess | undefined
-let home: string | undefined
-afterEach(() => {
-  server?.kill('SIGKILL')
-  if (home !== undefined) rmSync(home, { recursive: true, force: true })
-})
 
 /**
  * The two ways the server gets started. From source is how a checkout runs it. The
@@ -30,16 +36,15 @@ const LAUNCHES = [
     // Node with the tsx loader, not the `tsx` command: that command starts the server
     // as a child of its own, and killing the command at the end of the test left the
     // server running for good.
-    start: (env: NodeJS.ProcessEnv) => spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
+    start: async (_home: string, env: NodeJS.ProcessEnv): Promise<ChildProcess> => spawn(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
       cwd: serverDir, env, stdio: ['ignore', 'pipe', 'pipe'],
     }),
   },
   {
     name: 'as the bundle the desktop app ships',
-    start: (env: NodeJS.ProcessEnv) => {
-      const bundle = path.join(home!, 'bundle')
-      execFileSync(process.execPath, [path.join(serverDir, 'scripts/build-bundle.mjs'), bundle], { stdio: 'ignore' })
-      return spawn(process.execPath, [path.join(bundle, 'dist/main.mjs')], { cwd: home!, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    start: async (home: string, env: NodeJS.ProcessEnv): Promise<ChildProcess> => {
+      const bundle = await builtBundle
+      return spawn(process.execPath, [path.join(bundle, 'dist/main.mjs')], { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] })
     },
   },
 ] as const
@@ -57,14 +62,16 @@ const knock = (port: number, token?: string) => new Promise<Door>((resolve, reje
 it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers once the first agent exists, $name', async ({ start }) => {
   // The real path: the bundle is then started by exactly the path its modules report
   // as their own, which is what a run-as-script check inside one of them would see.
-  home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-fresh-boot-')))
+  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-fresh-boot-')))
+  let server: ChildProcess | undefined
+  try {
   const dataDir = path.join(home, '.manor')
   const port = await freePort()
   let log = ''
   // The port comes from `<data dir>/.env`, the settings file a packaged app can have.
   mkdirSync(dataDir, { recursive: true })
   writeFileSync(path.join(dataDir, '.env'), `MANOR_PORT=${port}\n`)
-  server = start({
+  server = await start(home, {
     ...withoutCheckoutSettings(),
     PATH: process.env.PATH ?? '', HOME: home, MANOR_DATA_DIR: dataDir,
     MANOR_DRIVER: 'mock', MANOR_HOST: '127.0.0.1',
@@ -75,7 +82,7 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
   await expect.poll(async () => {
     if (server?.exitCode !== null) throw new Error(`The server stopped during its first start:\n${log}`)
     try { return (await fetch(`http://127.0.0.1:${port}/health`)).ok } catch { return false }
-  }, { timeout: 25_000, interval: 200 }).toBe(true)
+  }, { timeout: 25_000, interval: 40 }).toBe(true)
 
   // Nothing runs yet, which the desktop app reads before it asks about quitting.
   expect(await (await fetch(`http://127.0.0.1:${port}/health`)).json()).toMatchObject({ ok: true, working: 0 })
@@ -140,4 +147,8 @@ it.each(LAUNCHES)('starts as an empty house, keeps strangers out, and answers on
   socket.close()
   expect(reply).not.toBe('')
   expect(acked).toBe(true)
+  } finally {
+    server?.kill('SIGKILL')
+    rmSync(home, { recursive: true, force: true })
+  }
 }, 60_000)

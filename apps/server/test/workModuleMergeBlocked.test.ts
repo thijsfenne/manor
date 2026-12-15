@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { WorkCompletionSchema } from '@manor/contracts'
@@ -74,9 +73,9 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
     expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Kleurkiezer change\nExportknop change\nInitial')
   }, 30_000)
 
-  /** A hook that fails, or only pauses, once main's new file meets the Session's: `mark` shows it runs. */
-  const slowHook = (mark: string, fail: boolean) => ({
-    'pre-commit': `if git cat-file -e :main-only.md 2>/dev/null && git cat-file -e :feature.md 2>/dev/null; then touch '${mark}'; sleep 1; ${fail ? 'echo "FAIL clash" >&2; exit 1' : 'exit 0'}; fi`,
+  /** A hook that fails, or only pauses, once main's new file meets the Session's: `mark` shows it runs, `release` lets it finish. */
+  const slowHook = (mark: string, release: string, fail: boolean) => ({
+    'pre-commit': `if git cat-file -e :main-only.md 2>/dev/null && git cat-file -e :feature.md 2>/dev/null; then touch '${mark}'; i=0; while [ ! -e '${release}' ] && [ "$i" -lt 250 ]; do sleep 0.02; i=$((i+1)); done; ${fail ? 'echo "FAIL clash" >&2; exit 1' : 'exit 0'}; fi`,
   })
   const mainMoves = (repo: Awaited<ReturnType<typeof linkedFolder>>) => () => {
     writeFileSync(path.join(repo.source, 'main-only.md'), 'main\n')
@@ -150,7 +149,7 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
   it('catches an untracked folder where the merge adds a file', async () => {
     const repo = await linkedFolder({ 'a.md': 'a\n' })
     const s = await repo.session('Collide', { 'docs.md': 'session\n' })
-    execFileSync('mkdir', ['-p', path.join(repo.source, 'docs.md')])
+    mkdirSync(path.join(repo.source, 'docs.md'), { recursive: true })
     writeFileSync(path.join(repo.source, 'docs.md', 'mine.md'), 'mine\n')
     await s.confirm()
     await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.merge?.stage).toBe('blocked'), { timeout: 15_000 })
@@ -179,13 +178,15 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
 
   it('does not wake the lead of a Session settled while its hook ran', async () => {
     const mark = path.join(os.tmpdir(), `manor-hook-${process.pid}-${Date.now()}`)
-    onTestFinished(() => rmSync(mark, { force: true }))
-    const repo = await linkedFolder({ 'a.md': 'a\n' }, slowHook(mark, true))
+    const release = `${mark}.release`
+    onTestFinished(() => { writeFileSync(release, ''); rmSync(mark, { force: true }); rmSync(release, { force: true }) })
+    const repo = await linkedFolder({ 'a.md': 'a\n' }, slowHook(mark, release, true))
     const s = await repo.session('Settled', { 'feature.md': 'feature\n' })
     s.scripted.afterCommit = mainMoves(repo)
     await s.confirm()
-    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 10_000 })
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 10_000, interval: 10 })
     await repo.h.module.setSettled(s.workChatId, true)
+    writeFileSync(release, '')
     await vi.waitFor(async () => expect((await completionOf(repo.h, s.handoffId))?.status).toBe('blocked'), { timeout: 10_000 })
     expect(repo.requests().filter((event) => event.mergeTrouble !== undefined)).toEqual([])
     expect((await completionOf(repo.h, s.handoffId))?.message).toContain('The Session is settled')
@@ -193,13 +194,15 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
 
   it('finishes the earlier round when the user reopens the result while its merge runs', async () => {
     const mark = path.join(os.tmpdir(), `manor-hook-${process.pid}-${Date.now()}`)
-    onTestFinished(() => rmSync(mark, { force: true }))
-    const repo = await linkedFolder({ 'a.md': 'a\n' }, slowHook(mark, false))
+    const release = `${mark}.release`
+    onTestFinished(() => { writeFileSync(release, ''); rmSync(mark, { force: true }); rmSync(release, { force: true }) })
+    const repo = await linkedFolder({ 'a.md': 'a\n' }, slowHook(mark, release, false))
     const s = await repo.session('Reopened', { 'feature.md': 'feature\n' })
     s.scripted.afterCommit = mainMoves(repo)
     await s.confirm()
-    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 10_000 })
+    await vi.waitFor(() => expect(existsSync(mark)).toBe(true), { timeout: 10_000, interval: 10 })
     await repo.h.store.appendEvent(s.workChatId, { type: 'user_message', text: 'One more thing.', mentions: [] })
+    writeFileSync(release, '')
     const round = async () => (await repo.h.store.listWorkHandoffs()).find((row) => row.id === s.handoffId)?.goalConfirmations?.[0]?.completion
     await vi.waitFor(async () => expect((await round())?.status).toBe('complete'), { timeout: 10_000 })
     expect((await round())?.merge).toBeUndefined()

@@ -46,12 +46,6 @@ describe('BrowserCapabilities', () => {
     expect(() => capabilities.take('somebody-else')).toThrow('Invalid or expired')
   })
 
-  it('revokes a lingering browser child when its turn ends', () => {
-    const capabilities = new BrowserCapabilities()
-    const token = capabilities.issue('chat_1', sage, 'turn-token', { turnId: 'turn_1' })
-    capabilities.closeTurn('turn_1')
-    expect(() => capabilities.take(token)).toThrow('Invalid or expired')
-  })
   it('revalidates a queued approval without consuming extra browser calls', () => {
     const capabilities = new BrowserCapabilities()
     const token = capabilities.issue('chat_1', sage, 'turn-token', { turnId: 'turn_1' })

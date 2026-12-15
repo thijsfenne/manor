@@ -1,10 +1,10 @@
-import type { AgentConfig } from '@manor/contracts'
+import type { AgentConfig, ThreadEvent } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { TurnHeader } from '../src/components/Bubbles'
 import { TurnStatus } from '../src/components/TurnStatus'
 import { COMPACTING_STATUS, LIVE_COMPACT_DONE, LIVE_COMPACT_NOTE, turnSummary } from '../src/turnTrace'
-import type { ToolStep, TurnRow, TurnSegment } from '../src/state'
+import { emptyThread, rowsOf, type ThreadState, type ToolStep, type TurnRow, type TurnSegment } from '../src/state'
 
 /**
  * What a turn says about itself beside the name of whoever is running it.
@@ -251,5 +251,25 @@ describe('the status line beside a persona’s name', () => {
     expect(html).toContain('text-text')
     expect(html).not.toContain('text-[var(--accent-fg)]')
     expect(html).toContain('mo-always')
+  })
+
+  it('carries reportedModel from turn_result to the tooltip of a finished turn only, never visible text', () => {
+    const events: ThreadEvent[] = [
+      { id: 'evt_1', ts: 1, type: 'agent_message', agentId: 'marlow', turnId: 'turn_1', messageId: 'm1', text: 'Done.' },
+      { id: 'evt_2', ts: 2, type: 'turn_result', agentId: 'marlow', turnId: 'turn_1', reportedModel: 'claude-opus-5' },
+    ]
+    const thread: ThreadState = { ...emptyThread, events, usage: {}, overrides: {}, liveTurns: [], pending: [], hasSnapshot: true }
+    const row = rowsOf(thread).find((candidate): candidate is TurnRow => candidate.kind === 'turn')!
+    expect(row.reportedModel).toBe('claude-opus-5')
+
+    const done = { ...row, startedAt: 1_000, endedAt: 5_000 }
+    const markup = render(done)
+    expect(markup).toContain('Worked for 4s')
+    expect(markup).toContain('title="This turn ran on claude-opus-5"')
+    expect(markup.replace(/ title="[^"]*"/g, '')).not.toContain('claude-opus-5')
+    expect(markup).not.toContain('Opus 5')
+
+    const live = { ...done, live: { state: 'running' as const, startedAt: 1_000 } } as TurnRow
+    expect(render(live)).not.toContain('This turn ran on')
   })
 })

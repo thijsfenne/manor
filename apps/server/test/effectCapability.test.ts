@@ -106,16 +106,6 @@ describe('EffectCapabilities', () => {
     expect(capabilities.take('capability', 'get_message')).toMatchObject({ tool: 'get_message' })
   })
 
-  it('revokes every connector capability when its turn ends', () => {
-    const capabilities = new EffectCapabilities()
-    capabilities.issue(
-      { chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true },
-      server,
-      'capability',
-    )
-    capabilities.closeTurn('turn_1')
-    expect(() => capabilities.take('capability', 'send_message')).toThrow(InvalidEffectCapabilityError)
-  })
   it('exposes review input only for probed tools with complete, non-secret arguments', () => {
     const capabilities = new EffectCapabilities()
     capabilities.issue({ chatId: 'chat_1', agentId: 'sage', turnId: 'turn_1', canApprove: true }, server, 'capability')

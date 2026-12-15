@@ -10,7 +10,7 @@ const nativeProjectWords = /\bprojectthread\b|wacht op jou|bevestigen in de|wach
 const nativeStates = /\b(vraag|loopt|lopen)\b/i
 
 function violations(source: string, file: string, words = dutch): string[] {
-  if (!words.test(source) && !source.includes('\\')) return []
+  if (!words.test(source) && !/\\(?:u|x|[0-7])/.test(source)) return []
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const hits: string[] = []
   const visit = (node: ts.Node) => {

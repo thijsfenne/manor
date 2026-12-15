@@ -39,6 +39,14 @@ git diff --cached --name-only --no-renames -z > "$hook_dir/staged"
 if printf '%s\n' "$staged" | grep -qx 'package.json'; then
   git show HEAD:package.json > "$hook_dir/head-package.json" 2>/dev/null || rm -f "$hook_dir/head-package.json"
 fi
+# Export HEAD copies of modified or deleted JS/TS files so affected-tests.mjs can narrow
+# contract and barrel changes to changed exports, falling back when HEAD is unavailable.
+head_dir=$hook_dir/head-files
+mkdir -p "$head_dir"
+git diff --cached --name-only --diff-filter=MD --no-renames | grep -E '^(apps|packages)/.*\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$' | while IFS= read -r rel; do
+  mkdir -p "$head_dir/$(dirname "$rel")"
+  git show "HEAD:$rel" > "$head_dir/$rel" 2>/dev/null || rm -f "$head_dir/$rel"
+done || true
 
 # The installed node_modules of the last run, kept in the shared git folder so every
 # worktree of this clone reuses them. Only a rename moves them: a move across file
@@ -96,9 +104,9 @@ if [ -f "$snapshot/.githooks/affected-tests.mjs" ] && [ -f "$snapshot/.githooks/
 fi
 hook_summary=$hook_dir/summary.json
 if [ -f "$hook_dir/head-package.json" ]; then
-  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --head-package-json "$hook_dir/head-package.json" --summary-out "$hook_summary" || status=$?
+  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --head-package-json "$hook_dir/head-package.json" --head-files-dir "$head_dir" --summary-out "$hook_summary" || status=$?
 else
-  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --summary-out "$hook_summary" || status=$?
+  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --head-files-dir "$head_dir" --summary-out "$hook_summary" || status=$?
 fi
 
 # Hand the node_modules to the next run, whether the tests passed or not: a failed

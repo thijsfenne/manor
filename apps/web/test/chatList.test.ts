@@ -8,7 +8,7 @@ import {
   type WorkspaceState,
 } from '../src/state'
 import { sidebarViewForChat, sidebarViewFrom } from '../src/useSidebar'
-import { createChatMessage } from '../src/useWorkspace'
+import { addAttention, consumeAttention, createChatMessage } from '../src/useWorkspace'
 
 const agent = (id: string, name: string): AgentConfig =>
   ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
@@ -262,5 +262,16 @@ describe('the remembered sidebar view', () => {
     expect(sidebarViewForChat('run')).toBe('inbox')
     expect(sidebarViewForChat('dm')).toBe('chats')
     expect(sidebarViewForChat('group')).toBe('chats')
+  })
+})
+
+describe('panel attention', () => {
+  it('keeps first use pending for every background chat until that chat opens', () => {
+    let pending: ReadonlySet<string> = new Set()
+    pending = addAttention(pending, 'chat_1')
+    pending = addAttention(pending, 'chat_2')
+    pending = consumeAttention(pending, 'chat_2')
+
+    expect([...pending]).toEqual(['chat_1'])
   })
 })

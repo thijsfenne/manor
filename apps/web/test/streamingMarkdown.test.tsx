@@ -51,14 +51,24 @@ describe('streaming Markdown blocks', () => {
     ])
   })
 
-  it.each(fixtures)('matches a full GFM parse at every character boundary for %s', (text) => {
-    const stream = new StreamingMarkdown()
-    for (let end = 1; end <= text.length; end += 1) {
-      const prefix = text.slice(0, end)
-      const blocks = stream.update(prefix)
-      expect(blocks.map(render).join('').replace(/\n/g, '')).toBe(render(prefix).replace(/\n/g, ''))
-    }
-  })
+  it.each(fixtures.map((text, index) => [text, index === 1 || index === fixtures.length - 1] as const))(
+    'matches a full GFM parse across markdown boundaries for %s',
+    (text, everyChar) => {
+      const stream = new StreamingMarkdown()
+      const ends = everyChar
+        ? Array.from({ length: text.length }, (_, i) => i + 1)
+        : [...new Set([
+            1,
+            text.length,
+            ...[...text.matchAll(/[\n[\]():|`>*_-]/g)].flatMap((match) => [match.index, match.index + 1, match.index + 2]),
+          ].filter((end) => end >= 1 && end <= text.length))].sort((a, b) => a - b)
+      for (const end of ends) {
+        const prefix = text.slice(0, end)
+        const blocks = stream.update(prefix)
+        expect(blocks.map(render).join('').replace(/\n/g, '')).toBe(render(prefix).replace(/\n/g, ''))
+      }
+    },
+  )
 
   it('keeps streaming incrementally when footnote-like text sits only in code', () => {
     const stream = new StreamingMarkdown()

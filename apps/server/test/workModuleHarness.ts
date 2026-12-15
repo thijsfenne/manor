@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { type AgentConfig, type CheckoutRequest, type GoalCommit, type ServerMessage, type ThreadEvent } from '@manor/contracts'
-import { afterEach, vi } from 'vitest'
+import { afterAll, afterEach, vi } from 'vitest'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
 import { prepareWorkCompletion } from '../src/workCompletion.js'
@@ -126,13 +126,33 @@ export const settledNotes = (events: readonly ThreadEvent[]) => events.filter(
  */
 export function mergeFixture() {
   const roots: string[] = []
+  const templates = new Map<string, string>()
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+  afterAll(() => {
+    for (const dir of templates.values()) rmSync(dir, { recursive: true, force: true })
+    templates.clear()
+  })
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_EDITOR: 'true' }
   delete env.GIT_DIR
   delete env.GIT_WORK_TREE
   delete env.GIT_INDEX_FILE
   delete env.GIT_COMMON_DIR
   const git = (cwd: string, ...args: string[]) => execFileSync(gitBinary(), args, { cwd, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  const seedTemplate = (seed: Record<string, string>) => {
+    const key = JSON.stringify(Object.entries(seed).sort(([a], [b]) => a.localeCompare(b)))
+    const existing = templates.get(key)
+    if (existing !== undefined) return existing
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'manor-own-merge-tpl-'))
+    templates.set(key, dir)
+    git(dir, 'init', '-q', '-b', 'main')
+    git(dir, 'config', 'user.name', 'Test')
+    git(dir, 'config', 'user.email', 'test@example.test')
+    git(dir, 'config', 'gc.auto', '0')
+    for (const [file, text] of Object.entries(seed)) writeFileSync(path.join(dir, file), text)
+    git(dir, 'add', '.')
+    git(dir, 'commit', '-qm', 'Initial')
+    return dir
+  }
   const lines = (marks: Partial<Record<number, string>>) => Array.from({ length: 12 }, (_, at) => marks[at] ?? `line ${at}`).join('\n') + '\n'
   const completionOf = async (h: Awaited<ReturnType<typeof harness>>, handoffId: string) =>
     (await h.store.listWorkHandoffs()).find((row) => row.id === handoffId)?.goalCompletion
@@ -150,19 +170,13 @@ export function mergeFixture() {
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-own-merge-'))
     roots.push(root)
     const source = path.join(root, 'linked')
-    execFileSync('mkdir', ['-p', source])
-    git(source, 'init', '-q', '-b', 'main')
-    git(source, 'config', 'user.name', 'Test')
-    git(source, 'config', 'user.email', 'test@example.test')
+    cpSync(seedTemplate(seed), source, { recursive: true })
     if (Object.keys(hooks).length > 0) {
       const dir = path.join(root, 'hooks')
-      execFileSync('mkdir', ['-p', dir])
+      mkdirSync(dir, { recursive: true })
       for (const [name, script] of Object.entries(hooks)) writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
-      git(source, 'config', 'core.hooksPath', dir)
+      appendFileSync(path.join(source, '.git', 'config'), `\n[core]\n\thooksPath = ${dir}\n`)
     }
-    for (const [file, text] of Object.entries(seed)) writeFileSync(path.join(source, file), text)
-    git(source, 'add', '.')
-    git(source, 'commit', '-qm', 'Initial')
     await h.store.updateProject(h.projectId, 'Manor', [source])
     const sessions = new Map<string, { worktree: string; commit: () => void | Promise<void>; trouble: (text: string) => void | Promise<void>
       beforeCommit: () => void | Promise<void>; afterCommit: () => void | Promise<void> }>()

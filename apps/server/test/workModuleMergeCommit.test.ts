@@ -29,22 +29,24 @@ describe('WorkModule merges confirmed worktree Sessions itself', () => {
   }, 20_000)
 
   it('lands two Sessions confirmed back to back in order, the second waiting “after” the first', async () => {
-    // The fast-forward's post-merge hook holds the first merge long enough for the second to queue.
-    const repo = await linkedFolder({ 'a.md': 'a\n', 'b.md': 'b\n' }, { 'post-merge': 'sleep 1' })
+    // The fast-forward's post-merge hook holds the first merge until the second is observed queued.
+    const release = path.join(os.tmpdir(), `manor-post-merge-${process.pid}-${Date.now()}`)
+    onTestFinished(() => { writeFileSync(release, ''); rmSync(release, { force: true }) })
+    const repo = await linkedFolder({ 'a.md': 'a\n', 'b.md': 'b\n' }, {
+      'post-merge': `i=0; while [ ! -e '${release}' ] && [ "$i" -lt 250 ]; do sleep 0.02; i=$((i+1)); done`,
+    })
     const first = await repo.session('Exportknop', { 'a.md': 'first\n' })
     const second = await repo.session('Kleurkiezer', { 'b.md': 'second\n' })
-    const stages: unknown[] = []
-    const watch = setInterval(() => {
-      void completionOf(repo.h, second.handoffId).then((completion) => { if (completion?.merge !== undefined) stages.push(completion.merge) })
-    }, 20)
-    onTestFinished(() => clearInterval(watch))
     await first.confirm()
     await second.confirm()
+    await vi.waitFor(async () => {
+      expect((await completionOf(repo.h, second.handoffId))?.merge).toMatchObject({ stage: 'queued', after: 'Exportknop', ahead: 1 })
+    }, { timeout: 10_000, interval: 10 })
+    writeFileSync(release, '')
     await vi.waitFor(async () => {
       expect((await completionOf(repo.h, first.handoffId))?.status).toBe('complete')
       expect((await completionOf(repo.h, second.handoffId))?.status).toBe('complete')
     }, { timeout: 15_000 })
-    expect(stages).toContainEqual(expect.objectContaining({ stage: 'queued', after: 'Exportknop', ahead: 1 }))
     expect(git(repo.source, 'log', '--format=%s', 'main')).toBe('Kleurkiezer change\nExportknop change\nInitial')
     // Neither commit nor merge needed the lead.
     expect(repo.requests()).toEqual([])

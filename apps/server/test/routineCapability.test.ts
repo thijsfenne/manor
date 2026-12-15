@@ -12,15 +12,9 @@ describe('RoutineCapabilities', () => {
     const capabilities = new RoutineCapabilities()
     const token = capabilities.issue(context, 'long-turn')
     expect(capabilities.take(token, 'routine_list')).toEqual(context)
+    expect(capabilities.take(token, 'routine_save')).toEqual(context)
     capabilities.closeTurn(context.turnId)
     expect(() => capabilities.take(token, 'routine_list')).toThrow(InvalidRoutineCapabilityError)
-  })
-
-  it('binds chat, persona and turn outside the model input', () => {
-    const capabilities = new RoutineCapabilities()
-    const token = capabilities.issue(context, 'turn-token')
-
-    expect(capabilities.take(token, 'routine_save')).toEqual(context)
   })
 
   it('bounds all routine reads and writes in one turn', () => {

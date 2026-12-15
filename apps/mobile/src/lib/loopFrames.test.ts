@@ -6,8 +6,12 @@ import { describe, expect, it } from 'vitest'
 
 import { MORPH_STEPS, drawnAt, eased, eyeBoxAt, flat, held, meltAt, morphStep, packed, placeAt, rigOf, stepKeys, walkTo } from './loopFrames'
 
+const riggedCache = new Map<string, { rig: NonNullable<ReturnType<typeof rigOf>>; still: string[] }>()
+
 /** A face rigged out of the library's own markup, the way the phone finds its parts. */
 function rigged(shape: string) {
+  const cached = riggedCache.get(shape)
+  if (cached) return cached
   const markup = blobatar('Manor', { traits: BLOB_FACE_TRAITS, shape })
   const [head = '', eyes = ''] = [...markup.matchAll(/<g fill="[^"]+">(.*?)<\/g>/g)].map((group) => group[1] ?? '')
   const parts: HeadPart[] = [...head.matchAll(/<(?:path d="([^"]+)"|circle cx="([\d.-]+)" cy="([\d.-]+)" r="([\d.-]+)")/g)].map(
@@ -16,7 +20,9 @@ function rigged(shape: string) {
   const [left = '', right = ''] = [...eyes.matchAll(/<path d="([^"]+)"/g)].map((match) => match[1]!)
   // At rest a petal is the circle the library drew; any closed path stands in for it here.
   const still = parts.map((part) => (typeof part === 'string' ? part : `M${part.cx - part.r} ${part.cy}L${part.cx} ${part.cy + part.r}L${part.cx + part.r} ${part.cy}Z`))
-  return { rig: rigOf(parts, [left, right], still)!, still }
+  const built = { rig: rigOf(parts, [left, right], still)!, still }
+  riggedCache.set(shape, built)
+  return built
 }
 
 const close = (got: readonly number[], want: readonly number[]) => {

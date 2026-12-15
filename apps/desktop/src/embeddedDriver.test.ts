@@ -3,7 +3,7 @@ import type { ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EmbeddedDriver, embeddedDriverPath } from './embeddedDriver'
 
 class FakeChild extends EventEmitter {
@@ -40,6 +40,8 @@ describe('embeddedDriverPath', () => {
 })
 
 describe('EmbeddedDriver', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('starts the daemon in embedded mode on a private socket and keeps HOME', () => {
     const fake = fakeSpawn()
     const driver = new EmbeddedDriver('/app/cua-driver', { HOME: '/Users/sam' }, fake.spawn)
@@ -69,11 +71,12 @@ describe('EmbeddedDriver', () => {
   })
 
   it('does not bring a stopped daemon back', async () => {
+    vi.useFakeTimers()
     const fake = fakeSpawn()
     const driver = new EmbeddedDriver('/app/cua-driver', {}, fake.spawn)
     driver.start()
     driver.stop()
-    await new Promise((resolve) => setTimeout(resolve, 1_100))
+    await vi.advanceTimersByTimeAsync(1_100)
     expect(fake.calls).toHaveLength(1)
   })
 
@@ -89,12 +92,13 @@ describe('EmbeddedDriver', () => {
   })
 
   it('tries again after a spawn that failed without an exit', async () => {
+    vi.useFakeTimers()
     const fake = fakeSpawn()
     const driver = new EmbeddedDriver('/app/cua-driver', {}, fake.spawn)
     driver.start()
     fake.children[0]?.emit('error', new Error('spawn ENOENT'))
     fake.children[0]?.emit('close', -2, null)
-    await new Promise((resolve) => setTimeout(resolve, 1_100))
+    await vi.advanceTimersByTimeAsync(1_100)
     expect(fake.calls).toHaveLength(2)
     driver.stop()
   })

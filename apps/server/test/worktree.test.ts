@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, utimesSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, utimesSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import {
   attachWorktrees,
   autoBranchName,
@@ -46,16 +46,29 @@ function temp(prefix: string): string {
   return dir
 }
 
+const repoTemplates = new Map<string, string>()
+afterAll(() => {
+  for (const dir of repoTemplates.values()) rmSync(dir, { recursive: true, force: true })
+  repoTemplates.clear()
+})
+
 function repo(prefix: string, files: Record<string, string> = { 'README.md': 'hi\n' }): string {
-  const root = temp(prefix)
-  git(root, 'init', '--quiet', '-b', 'main')
-  for (const [relative, content] of Object.entries(files)) {
-    const target = path.join(root, relative)
-    mkdirSync(path.dirname(target), { recursive: true })
-    writeFileSync(target, content, 'utf8')
+  const key = JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b)))
+  let template = repoTemplates.get(key)
+  if (template === undefined) {
+    template = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-tpl-'))
+    repoTemplates.set(key, template)
+    git(template, 'init', '--quiet', '-b', 'main')
+    for (const [relative, content] of Object.entries(files)) {
+      const target = path.join(template, relative)
+      mkdirSync(path.dirname(target), { recursive: true })
+      writeFileSync(target, content, 'utf8')
+    }
+    git(template, 'add', '.')
+    git(template, 'commit', '--quiet', '-m', 'init')
   }
-  git(root, 'add', '.')
-  git(root, 'commit', '--quiet', '-m', 'init')
+  const root = temp(prefix)
+  cpSync(template, root, { recursive: true })
   return root
 }
 

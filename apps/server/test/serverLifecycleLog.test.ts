@@ -17,7 +17,7 @@ const gitHead = (cwd: string): string => {
   }
 }
 
-it.each([
+it.concurrent.each([
   { signal: 'SIGTERM', duringStartup: false },
   { signal: 'SIGINT', duringStartup: false },
   { signal: 'SIGTERM', duringStartup: true },

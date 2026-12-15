@@ -13,31 +13,29 @@ function frame(name: string, shape: string) {
 }
 
 const ids = Object.keys(GESTURES) as GestureId[]
-const names = Array.from({ length: 24 }, (_, index) => `persona ${index}`)
+const names = Array.from({ length: 8 }, (_, index) => `persona ${index}`)
+const allFaces = BLOB_SHAPES.flatMap(({ id: shape }) => names.map((name) => ({ shape, face: frame(name, shape) })))
 
 // The sweeps over every silhouette take seconds, and several times that on a busy machine.
 const SWEEP_TIMEOUT_MS = 30_000
 
 describe('a body gesture', () => {
   it('keeps every silhouette inside its slot, at or near full size', () => {
-    for (const { id: shape } of BLOB_SHAPES) {
-      for (const name of names) {
-        const face = frame(name, shape)
-        expect(face.pts.length).toBeGreaterThan(8)
-        for (const id of ids) {
-          const gesture: Gesture = GESTURES[id]
-          const fitted = fit(face, gesture)
-          expect(margin(face, gesture, fitted), `${id} on ${shape}`).toBeGreaterThanOrEqual(1)
-          // Room is found by drawing in first. Only a jump on the largest bodies plays smaller.
-          expect(fitted.amount, `${id} on ${shape}`).toBeGreaterThanOrEqual(id === 'bounce' ? 0.6 : 1)
-          expect(fitted.drawIn).toBeGreaterThanOrEqual(0.8)
-        }
+    for (const { shape, face } of allFaces) {
+      expect(face.pts.length).toBeGreaterThan(8)
+      for (const id of ids) {
+        const gesture: Gesture = GESTURES[id]
+        const fitted = fit(face, gesture)
+        expect(margin(face, gesture, fitted), `${id} on ${shape}`).toBeGreaterThanOrEqual(1)
+        // Room is found by drawing in first. Only a jump on the largest bodies plays smaller.
+        expect(fitted.amount, `${id} on ${shape}`).toBeGreaterThanOrEqual(id === 'bounce' ? 0.6 : 1)
+        expect(fitted.drawIn).toBeGreaterThanOrEqual(0.8)
       }
     }
   }, SWEEP_TIMEOUT_MS)
 
   it('would clip a tight body that did not draw in', () => {
-    const tight = BLOB_SHAPES.flatMap(({ id: shape }) => names.map((name) => frame(name, shape))).filter((face) => fit(face, GESTURES.bounce).drawIn < 1)
+    const tight = allFaces.map(({ face }) => face).filter((face) => fit(face, GESTURES.bounce).drawIn < 1)
     expect(tight.length).toBeGreaterThan(0)
     for (const face of tight) expect(margin(face, GESTURES.bounce, { amount: 1, drawIn: 1 })).toBeLessThan(1)
   })

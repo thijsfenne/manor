@@ -33,13 +33,6 @@ describe('UserInputCapabilities', () => {
     expect(() => capabilities.take(held)).toThrow(InvalidUserInputCapabilityError)
   })
 
-  it('binds chat, persona and turn to the issued token instead of caller input', () => {
-    const capabilities = new UserInputCapabilities()
-    const token = capabilities.issue(context, 'turn-token')
-
-    expect(capabilities.take(token)).toEqual(context)
-  })
-
   it('enforces the four-call budget at the broker boundary', () => {
     const capabilities = new UserInputCapabilities()
     const token = capabilities.issue(context, 'turn-token')

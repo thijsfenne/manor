@@ -5,6 +5,8 @@ import {
   type AgentConfig,
   type Chat,
   type FileEdit,
+  type McpAttachment,
+  type MyMindArtifact,
   type Project,
   type Routine,
   type ThreadEvent,
@@ -12,6 +14,8 @@ import {
 import { describe, expect, it } from 'vitest'
 import {
   activityOf,
+  askMoreMyMindObjects,
+  askMyMindObjects,
   askRepoFile,
   askRepoWrite,
   askThread,
@@ -29,6 +33,7 @@ import {
   inbox,
   inboxSettleLanding,
   isArchiveExpired,
+  isToolStep,
   reduce,
   finishedSilent,
   rowsOf,
@@ -37,6 +42,9 @@ import {
   withChatSettled,
   withChatArchived,
   wholeRoster,
+  type LiveTurn,
+  type ThreadState,
+  type ToolStep,
   type TurnRow,
   type WorkspaceState,
 } from './state'
@@ -1744,5 +1752,170 @@ describe('optimistic chat overrides', () => {
 
     expect(pending.threads.chat?.overrides.sage).toEqual({ effort: 'max' })
     expect(settleChatOverride(pending, 'chat', 'refused').threads.chat?.overrides).toEqual({})
+  })
+
+  it('keeps host availability beside the complete workflow suggestions ledger response', () => {
+    const loaded = reduce(emptyWorkspace, {
+      type: 'workflow_suggestions',
+      available: true,
+      suggestions: [{
+        id: 'interview-prep-note',
+        name: 'Interview prep note',
+        description: 'A vault template.',
+        occurrences: '5 across companies.',
+        corrections: 'Prefer a template.',
+        existingCoverage: 'Partial.',
+        status: 'ready',
+        statusDetail: 'ready',
+      }],
+    })
+
+    expect(loaded.workflowSuggestions).toMatchObject({
+      available: true,
+      suggestions: [{ id: 'interview-prep-note', status: 'ready' }],
+    })
+    expect(reduce(emptyWorkspace, {
+      type: 'workflow_suggestions',
+      available: false,
+      suggestions: [],
+    }).workflowSuggestions).toEqual({ available: false, suggestions: [] })
+  })
+})
+
+describe('roster attachments', () => {
+  const persona = (mcpServers: McpAttachment[]): AgentConfig => ({
+    id: 'agent_1',
+    name: 'Smith',
+    color: '#D08A3E',
+    character: 'pragmatic engineer',
+    driver: 'claude',
+    effort: 'high',
+    allowedTools: ['Read', 'Edit'],
+    mcpServers,
+    skillIds: [],
+    memoryScope: true,
+    description: 'builds things',
+    role: 'engineer',
+    isCos: false,
+    mentionAllowlist: [],
+  })
+  const withRoster = (agents: AgentConfig[]) => reduce({ ...emptyWorkspace }, { type: 'roster', agents })
+
+  it('takes an attachment being added, removed, swapped or excluded as a change, and drops an identical roster', () => {
+    const empty = withRoster([persona([])])
+    const added = reduce(empty, { type: 'roster', agents: [persona([{ serverId: 'mail', disabledTools: [] }])] })
+    expect(added).not.toBe(empty)
+    expect(added.agents[0]?.mcpServers).toEqual([{ serverId: 'mail', disabledTools: [] }])
+
+    const removed = reduce(added, { type: 'roster', agents: [persona([])] })
+    expect(removed).not.toBe(added)
+    expect(removed.agents[0]?.mcpServers).toEqual([])
+
+    const swapped = reduce(added, { type: 'roster', agents: [persona([{ serverId: 'gmail', disabledTools: [] }])] })
+    expect(swapped).not.toBe(added)
+    expect(swapped.agents[0]?.mcpServers[0]?.serverId).toBe('gmail')
+
+    const excluded = reduce(added, { type: 'roster', agents: [persona([{ serverId: 'mail', disabledTools: ['mail_draft'] }])] })
+    expect(excluded).not.toBe(added)
+    expect(excluded.agents[0]?.mcpServers[0]?.disabledTools).toEqual(['mail_draft'])
+
+    const identical = reduce(excluded, { type: 'roster', agents: [persona([{ serverId: 'mail', disabledTools: ['mail_draft'] }])] })
+    expect(identical).toBe(excluded)
+  })
+})
+
+describe('Artifacts state', () => {
+  const artifact = (artifactId: string): MyMindArtifact => ({
+    id: artifactId,
+    title: artifactId,
+    kind: 'image',
+    tags: [],
+    spaces: [],
+    created: '2026-08-24T00:00:00.000Z',
+    bumped: '2026-08-24T00:00:00.000Z',
+  })
+
+  it('distinguishes an unavailable host from a configured mymind connection', () => {
+    expect(emptyWorkspace.artifacts.status).toBe('unknown')
+    expect(reduce(emptyWorkspace, { type: 'mymind_status', available: false, env: [], problem: null, check: null }).artifacts.status).toBe('none')
+    expect(reduce(emptyWorkspace, { type: 'mymind_status', available: true, env: [], problem: null, check: null }).artifacts.status).toBe('ready')
+  })
+
+  it('drops a slower result for the search the user already left', () => {
+    const asked = askMyMindObjects(emptyWorkspace, 'new', 'request-new')
+    const stale = reduce(asked, {
+      type: 'mymind_objects', requestId: 'request-old', query: 'old', append: false,
+      result: { status: 'ready', objects: [], spaces: [], hasMore: false },
+    })
+    expect(stale).toBe(asked)
+    const landed = reduce(asked, {
+      type: 'mymind_objects', requestId: 'request-new', query: 'new', append: false,
+      result: { status: 'ready', objects: [], spaces: [], hasMore: false },
+    })
+    expect(landed.artifacts).toMatchObject({ query: 'new', askingQuery: null, error: null })
+  })
+
+  it('appends streamed pages once and keeps their order', () => {
+    const asked = askMyMindObjects(emptyWorkspace, '', 'request-1')
+    const first = reduce(asked, {
+      type: 'mymind_objects', requestId: 'request-1', query: '', append: false,
+      result: { status: 'ready', objects: [artifact('one'), artifact('two')], spaces: [], hasMore: true },
+    })
+    const loading = askMoreMyMindObjects(first, 'request-1')
+    expect(loading.artifacts.loadingMore).toBe(true)
+    const next = reduce(loading, {
+      type: 'mymind_objects', requestId: 'request-1', query: '', append: true,
+      result: { status: 'ready', objects: [artifact('two'), artifact('three')], spaces: [], hasMore: false },
+    })
+    expect(next.artifacts.objects.map((entry) => entry.id)).toEqual(['one', 'two', 'three'])
+    expect(next.artifacts).toMatchObject({ loadingMore: false, hasMore: false, error: null })
+  })
+})
+
+describe('tool results find their step', () => {
+  let stamp = 1_786_500_000_000
+  const evt = (partial: Partial<ThreadEvent> & { type: ThreadEvent['type'] }): ThreadEvent =>
+    ({ id: `tr_evt_${(stamp += 1)}`, ts: stamp, ...partial }) as ThreadEvent
+  const live = (turnId: string, agentId: string): LiveTurn => ({ turnId, agentId, messages: [], state: 'running', startedAt: stamp })
+  const threadOf = (events: ThreadEvent[], liveTurns: LiveTurn[]): ThreadState =>
+    ({ ...emptyThread, events, usage: {}, overrides: {}, liveTurns, pending: [], hasSnapshot: true })
+  const toolsOf = (events: ThreadEvent[], liveTurns: LiveTurn[]): { turnId: string; step: ToolStep }[] =>
+    rowsOf(threadOf(events, liveTurns))
+      .filter((row): row is TurnRow => row.kind === 'turn')
+      .flatMap((turn) => turn.activities.filter(isToolStep).map((step) => ({ turnId: turn.turnId, step })))
+  const use = (turnId: string, agentId: string, toolCallId?: string, tool = 'Read'): ThreadEvent =>
+    evt({ type: 'tool_use', agentId, turnId, tool, ...(toolCallId === undefined ? {} : { toolCallId }) })
+  const failed = (turnId: string, agentId: string, toolCallId?: string): ThreadEvent =>
+    evt({ type: 'tool_result', agentId, turnId, outcome: 'error', ...(toolCallId === undefined ? {} : { toolCallId }) })
+
+  it('marks the step with the matching call id and nothing else', () => {
+    const tools = toolsOf([use('turn_1', 'smith', 'call_a'), use('turn_1', 'smith', 'call_b'), use('turn_1', 'smith', 'call_c'), failed('turn_1', 'smith', 'call_b')], [live('turn_1', 'smith')])
+    expect(tools.map(({ step }) => step.status)).toEqual(['done', 'error', 'running'])
+  })
+
+  it('closes the step a successful result names and attaches edits when present', () => {
+    const edits = [{ path: 'notes.md', kind: 'update' as const }]
+    const tools = toolsOf([
+      use('turn_1', 'smith', 'call_a', 'Edit'),
+      use('turn_1', 'smith', 'call_b'),
+      evt({ type: 'tool_result', agentId: 'smith', turnId: 'turn_1', toolCallId: 'call_a', outcome: 'success', edits }),
+      evt({ type: 'tool_result', agentId: 'smith', turnId: 'turn_1', toolCallId: 'call_b', outcome: 'success' }),
+    ], [live('turn_1', 'smith')])
+    expect(tools.map(({ step }) => step.status)).toEqual(['done', 'done'])
+    expect(tools[0]?.step.edits).toEqual(edits)
+  })
+
+  it('does not reach across turns that reuse a call id', () => {
+    const tools = toolsOf([use('turn_1', 'smith', 'call_a'), use('turn_2', 'iris', 'call_a'), use('turn_2', 'iris', 'call_b'), failed('turn_2', 'iris', 'call_a')], [live('turn_1', 'smith'), live('turn_2', 'iris')])
+    expect(tools.map(({ turnId, step }) => [turnId, step.status])).toEqual([['turn_1', 'running'], ['turn_2', 'error'], ['turn_2', 'running']])
+  })
+
+  it('settles a duplicate call id on the first step, matches missing ids to the first missing step, and ignores unknown ids', () => {
+    const dup = toolsOf([use('turn_1', 'smith', 'call_a', 'Read'), use('turn_1', 'smith', 'call_a', 'Write'), use('turn_1', 'smith', 'call_b', 'Grep'), failed('turn_1', 'smith', 'call_a')], [live('turn_1', 'smith')])
+    expect(dup.map(({ step }) => [step.tool, step.status])).toEqual([['Read', 'error'], ['Write', 'done'], ['Grep', 'running']])
+    const missing = toolsOf([use('turn_1', 'smith', 'call_a'), use('turn_1', 'smith', undefined, 'Bash'), use('turn_1', 'smith', undefined, 'Grep'), failed('turn_1', 'smith', undefined)], [live('turn_1', 'smith')])
+    expect(missing.map(({ step }) => [step.tool, step.status])).toEqual([['Read', 'done'], ['Bash', 'error'], ['Grep', 'running']])
+    const unknown = toolsOf([use('turn_1', 'smith', 'call_a'), use('turn_1', 'smith', 'call_b'), failed('turn_1', 'smith', 'call_z')], [live('turn_1', 'smith')])
+    expect(unknown.map(({ step }) => step.status)).toEqual(['done', 'running'])
   })
 })

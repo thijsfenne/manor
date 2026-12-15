@@ -86,6 +86,7 @@ describe('address text', () => {
     expect(resolveBrowserAddress('localhost:3000', 'google')).toBe('http://localhost:3000')
     expect(resolveBrowserAddress('192.168.1.1:8080/x', 'google')).toBe('http://192.168.1.1:8080/x')
     expect(resolveBrowserAddress('nos.nl', 'google')).toBe('https://nos.nl')
+    expect(resolveBrowserAddress('javascript:alert(1)', 'google')).toBe('javascript:alert(1)')
     expect(addressSearches('best pizza')).toBe(true)
     expect(addressSearches('twitc')).toBe(true)
     // "js" is no top-level domain, so this is something to look up.
