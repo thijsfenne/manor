@@ -131,6 +131,11 @@ it('keeps a phone limited to one agent inside its DM, shares that DM with the ow
   expect(guestListing.projects).toEqual([])
   expect(guestListing.workHandoffs).toEqual([])
 
+  // Both sides learn at once that two people write there, before the guest wrote a word.
+  const sharedIds = (frame: Frame) => (frame.chats as { id: string; shared?: true }[]).filter((chat) => chat.shared === true).map((chat) => chat.id)
+  const marked = await owner.next((frame) => frame.type === 'directory' && sharedIds(frame).length > 0, 'shared DM in the list')
+  expect(sharedIds(marked)).toEqual([limitedDm])
+
   // Refused: another agent's chat, the workspace lists, Sessions, mail, settings, search.
   const refused = [
     { type: 'open_chat', chatId: otherDm },

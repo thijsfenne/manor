@@ -836,8 +836,8 @@ async function main(): Promise<void> {
     const agent = roster.find((candidate) => candidate.id === limit.agentId && candidate.placement !== 'session')
     if (agent === undefined) throw new Error('its agent no longer exists')
     const dm = await store.createChat({ kind: 'dm', memberIds: [agent.id], title: agent.name })
-    // An empty DM may be the one just made; the owner's lists learn of it.
-    if (dm.lastMessagePreview === null) void service.broadcastDirectory().catch(() => undefined)
+    // The owner's lists learn that someone else writes in it, and of a DM just made.
+    if (await store.markChatShared(dm.id)) void service.broadcastDirectory().catch(() => undefined)
     return { agentId: agent.id, chatId: dm.id, ...(limit.personName === undefined ? {} : { personName: limit.personName }), turns: new Set() }
   }
   const send = (message: ServerMessage) => {

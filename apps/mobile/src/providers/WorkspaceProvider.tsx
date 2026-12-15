@@ -521,7 +521,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       onMessage: (message) => {
         workAcceptance.current.receive(message)
-        recorder.record(message)
+        // The development override has no credential to forget, so a kept limit would outlive its fixture.
+        if (message.type !== 'device_scope' || deviceRef.current.credential !== null) recorder.record(message)
         if (message.type === 'directory') benchMark('directory')
         // When a chat's events arrived, and when a thread taken newest first became whole.
         if (message.type === 'snapshot') benchMark('snapshot', { chatId: message.chatId, events: message.events.length })

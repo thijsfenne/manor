@@ -1769,13 +1769,14 @@ const listings = new Map([
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
 //   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
 //          by a `device_scope` frame first, as the Mac sends it to such a device.
+//   shared  the whole house, with Marlow's DM as the owner sees it once such a phone writes in it.
 // Record ids never change, so transcripts, reactions and handles keep working. Everything
 // is applied in place to the data built above, before the server starts, and what it sends
 // still passes `ServerMessageSchema.parse` in `send()`.
 // ───────────────────────────────────────────────────────────────────────────────────────
 const DATA_VARIANT = process.env.MANOR_MOBILE_VERIFY_DATA ?? ''
-if (!['', 'worst', 'empty', 'large', 'faces', 'limited'].includes(DATA_VARIANT)) {
-  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large", "faces" or "limited", not "${DATA_VARIANT}".`)
+if (!['', 'worst', 'empty', 'large', 'faces', 'limited', 'shared'].includes(DATA_VARIANT)) {
+  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large", "faces", "limited" or "shared", not "${DATA_VARIANT}".`)
   process.exit(1)
 }
 
@@ -1834,7 +1835,12 @@ function applyLimitedData() {
     event.pairChatId = ''
     delete event.preview
   }
-  // Two people write in this DM, so each message says who; the last exchange is on screen when it opens.
+  applySharedDm()
+}
+
+/** Two people write in Marlow's DM, so each message says who; the last exchange is on screen when it opens. */
+function applySharedDm() {
+  directory.chats.find((chat) => chat.id === LIMITED_SCOPE.chatId).shared = true
   for (const event of snapshots[LIMITED_SCOPE.chatId]) if (event.type === 'user_message') event.sender = LIMITED_OWNER
   const at = (secondsAgo) => Date.now() - secondsAgo * 1_000
   const says = (id, secondsAgo, text, sender, more = {}) => ({ id, ts: at(secondsAgo), type: 'user_message', text, mentions: [], sender, ...more })
@@ -1844,8 +1850,10 @@ function applyLimitedData() {
   ]
   snapshots[LIMITED_SCOPE.chatId].push(
     says('two-1', 8, 'Wil je de planning van zaterdag maken?', LIMITED_OWNER),
-    says('two-2', 7, 'Met de boodschappen erbij.', LIMITED_OWNER),
-    says('two-3', 6, 'En zet de markt er ook op.', LIMITED_GUEST),
+    says('two-2', 7, 'Met de boodschappen erbij, zie https://example.com/lijst en `lijst.md`.', LIMITED_OWNER),
+    says('two-3', 6, 'En zet de markt er ook op, zie https://example.com/markt en `markt.md`.', LIMITED_GUEST, {
+      replyTo: { turnId: 'turn-ml', agentId: LIMITED_SCOPE.agentId, text: 'De planning van vorige week' },
+    }),
     ...answers('two-4', 5, 'Staat erin. Eerst de markt, daarna de boodschappen.'),
     says('two-5', 4, 'Fijn, dank je!', LIMITED_GUEST, { reaction: { emoji: '👍', at: at(3), agentId: LIMITED_SCOPE.agentId } }),
     says('two-6', 2, 'Top', LIMITED_OWNER),
@@ -2167,6 +2175,7 @@ if (DATA_VARIANT === 'faces') applyFacesData()
 if (DATA_VARIANT === 'worst') applyWorstData()
 if (DATA_VARIANT === 'empty') applyEmptyData()
 if (DATA_VARIANT === 'limited') applyLimitedData()
+if (DATA_VARIANT === 'shared') applySharedDm()
 if (DATA_VARIANT === 'large') applyLargeData()
 
 function send(socket, message) {

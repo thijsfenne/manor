@@ -16,7 +16,7 @@ import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { dmReferenceAgents, imageRefSpans, isModelOnlyMessage, originalImageIndexes, isSoloRoom, placeQuotesAfterText, projectThreadOf, withQuoteExcerpts, withSessionTitles, ROUTINE_LATE_AFTER_MS, SINGLE_CHAT_VOICE, SUBAGENT_VOICE, userInputAnswerText, type AgentConfig, type ChatOverride, type MessageReaction, type EventDocument, type EventImage, type FileAttachment, type ImageAttachment, type InlineQuote, type MessageQuote, type MessageReply, type NoteQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
 import type { StagedFile } from '@manor/client-runtime/attachments'
-import { avatarBubbleTint, otherBubbleTint, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
+import { dmBubbleTints, projectBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
 import { normalizeComposerLists } from '@manor/client-runtime/composer-formatting'
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
@@ -558,8 +558,11 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // The React Compiler keeps this stable for the memoised transcript rows.
   const tintPersona = chat?.kind === 'dm' ? roster[0] : undefined
   const tintProject = chat === null ? undefined : projectThreadOf(workspace.projects, chat)
+  // A phone limited to this DM is itself the second person, whatever its chat list says.
+  const dmTints = tintPersona === undefined ? undefined : dmBubbleTints(tintPersona, chat?.shared === true || workspace.deviceScope !== null)
+  const otherBubbleTint = dmTints?.other
   const userBubbleTint = tintPersona !== undefined
-    ? avatarBubbleTint(tintPersona)
+    ? dmTints?.own
     : tintProject === undefined ? undefined : projectBubbleTint(tintProject)
   const sessionLeadId = workspace.workHandoffs.find((handoff) => handoff.workChatId === chatId)?.leadAgentId
   // Nothing in a DM's message routes: the server does not parse mentions there at
@@ -1001,6 +1004,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         draftActions={draftActions}
         repoFiles={repoFiles}
         userBubbleTint={userBubbleTint}
+        otherBubbleTint={otherBubbleTint}
         topInset={topInset}
         keyboardSink={keyboardSink}
         contentInsetEndAdjustment={contentInsetEndAdjustment}
@@ -1475,6 +1479,8 @@ interface LiveTranscriptProps {
   draftActions: DraftActions
   repoFiles: string[] | undefined
   userBubbleTint: BubbleTint | undefined
+  /** The other person's bubbles in a DM two people write in. */
+  otherBubbleTint: BubbleTint | undefined
   topInset: number
   keyboardSink: number
   contentInsetEndAdjustment: SharedValue<number>
@@ -1510,7 +1516,7 @@ interface TranscriptArrival {
  */
 function LiveTranscript({
   chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openBundles, onBundleOpen, connected, covered, links, draftActions,
-  repoFiles, userBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
+  repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
   onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
   const { workspace } = useWorkspaceData()
@@ -1664,8 +1670,8 @@ function LiveTranscript({
    * on. Everything in it holds still through a streamed frame.
    */
   const rowContext = useMemo(
-    () => ({ openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, guestDevice, isolatedBranch, kickoffKey, skills }),
-    [openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, guestDevice, isolatedBranch, kickoffKey, skills],
+    () => ({ openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, skills }),
+    [openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, skills],
   )
 
   const renderRow = (item: Row) => (
@@ -1674,6 +1680,7 @@ function LiveTranscript({
       connected={connected}
       bubbleReplies={chatKind === 'dm'}
       {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
+      {...(otherBubbleTint === undefined ? {} : { otherBubbleTint })}
       guestDevice={guestDevice}
       showSpeaker={!singleChat}
       quoteAuthors={chat !== null && quoteNamesAuthor(chat, projectThread)}
@@ -1816,6 +1823,7 @@ interface TranscriptRowProps {
   connected: boolean
   bubbleReplies: boolean
   userBubbleTint?: BubbleTint
+  otherBubbleTint?: BubbleTint
   /** This phone is limited to one DM, so the guest's messages are its own and the rest are the other person's. */
   guestDevice: boolean
   showSpeaker: boolean
@@ -1874,6 +1882,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     connected,
     bubbleReplies,
     userBubbleTint,
+    otherBubbleTint,
     guestDevice,
     showSpeaker,
     quoteAuthors,
@@ -1910,8 +1919,8 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     if (eventRow.event.type !== 'user_message') return null
     // What Manor says about this message stands under it, in his corner.
     const hints = eventRow.hints ?? []
-    // What this phone's own person wrote wears the full colour; the other person's bubble its pale step.
-    const own = (eventRow.event.sender?.guest === true) === guestDevice
+    // Which of the two people in a shared DM wrote this, as this phone's own person sees it.
+    const tint = (eventRow.event.sender?.guest === true) === guestDevice ? userBubbleTint : otherBubbleTint
     const brief = eventRow.event.source === 'project_thread' && eventRow.event.threadReason === 'brief' ? messageBrief(eventRow.event) : ''
     const message = eventRow.event.source === 'routine'
       ? <Text style={styles.note}>{eventRow.event.routineName ?? 'Routine'} started{routineLateNote(eventRow.event)}</Text>
@@ -1945,7 +1954,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
           agents={agents}
           quoteAuthors={quoteAuthors}
           skills={skills}
-          {...(userBubbleTint === undefined ? {} : { tint: own ? userBubbleTint : otherBubbleTint(userBubbleTint) })}
+          {...(tint === undefined ? {} : { tint })}
           {...(eventRow.event.sender === undefined || joinsBelow || hints.length > 0 ? {} : { sender: eventRow.event.sender.name })}
           dm={bubbleReplies}
           files={eventRow.event.files ?? []}
@@ -2171,7 +2180,7 @@ function FoldedMessage({ clamp, lineHeight, children }: { clamp: boolean; lineHe
   return clamp ? <FoldedBody lineHeight={lineHeight} lines={BUBBLE_FOLD_LINES}>{children}</FoldedBody> : <>{children}</>
 }
 
-/** `tint` fills a DM bubble with the colour of the face he is talking to, or its pale step for the other person; its chips read the same tint. A dimmed (pending) bubble stays grey so its fade cannot pull the tinted ink below AA. `dm` sets the words at the DM bubble size and lets a taller bubble soften its corner. */
+/** `tint` fills a DM bubble with the colour `dmBubbleTints` gives its writer; its chips read the same tint. A dimmed (pending) bubble stays grey so its fade cannot pull the tinted ink below AA. `dm` sets the words at the DM bubble size and lets a taller bubble soften its corner. */
 function Bubble({ text, images: sent, agents, files = [], documents = [], replyTo, quote, noteQuote, quotes = NO_INLINE_QUOTES, sessions, onOpenSession, sourceEventId, onQuoteSource, onOpenQuoteSource, dim = false, tint, dm = false, quoteAuthors = false, skills, repo, reaction, reactionColor, sender }: { text: string; images: readonly EventImage[]; agents: readonly AgentConfig[]; files?: readonly FileAttachment[]; documents?: readonly (EventDocument | PendingDocument)[]; replyTo?: MessageReply; quote?: MessageQuote; noteQuote?: NoteQuote; quotes?: readonly InlineQuote[]; sessions?: readonly SessionMention[]; onOpenSession?: (chatId: string) => void; sourceEventId?: string; onQuoteSource?: (source: QuoteSelectionSource) => void; onOpenQuoteSource?: (eventId: string) => void; dim?: boolean; tint?: BubbleTint; dm?: boolean; quoteAuthors?: boolean; skills: readonly SkillConfig[]
   /** The chat's repo listing, so a file path he wrote opens in Files. */
   repo?: RepoLinks

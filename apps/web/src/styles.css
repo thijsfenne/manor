@@ -1463,8 +1463,8 @@ input:focus-visible + .checkbox-box {
 }
 
 /*
- * The typed text of a DM bubble filled with the face they are talking to
- * (`avatarBubbleTint`), or with its pale step for the other person (`otherBubbleTint`).
+ * The typed text of a DM bubble filled after the face they are talking to, the user's own
+ * or the other person's in a shared DM (`dmBubbleTints`).
  * Every theme token the text and its inline chips read becomes the tint's ink, white or
  * dark, which clears AA on the fill in both themes, and a chip's fill becomes the wash,
  * which clears it too. Unlayered so it

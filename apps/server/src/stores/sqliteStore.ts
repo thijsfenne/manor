@@ -746,6 +746,14 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       chats.set(chatId, { ...chat, archivedAt: archived ? Date.now() : null })
       return undefined
     },
+    markChatShared(chatId) {
+      const chat = chats.get(chatId)
+      if (chat === undefined)
+        throw new Error(`unknown chat ${chatId}`)
+      if (chat.shared === true) return false
+      chats.set(chatId, { ...chat, shared: true })
+      return true
+    },
     deleteExpiredArchivedChats(cutoff) {
       const deleted: string[] = []
       // A hidden project keeps its thread archived until the user adds it back; that is not a Session to expire.

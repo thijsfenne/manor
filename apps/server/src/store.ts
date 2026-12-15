@@ -361,6 +361,8 @@ export interface Store {
   settleIdleChats(cutoff: number): Promise<string[]>
   /** Moves a project chat into or out of its project's archive. */
   setChatArchived(chatId: string, archived: boolean): Promise<void>
+  /** Marks a DM a limited phone opened as written in by two people, for good. True when it was not marked yet. */
+  markChatShared(chatId: string): Promise<boolean>
   /**
    * Hard-deletes project chats still archived at or before `cutoff`, including their
    * side chats, and returns every deleted id. A project's thread is skipped: archived,

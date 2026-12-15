@@ -5,7 +5,7 @@ import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
-import { otherBubbleTint, type BubbleTint } from '@manor/client-runtime/avatar-bubble'
+import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
 import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type ChatKind, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
@@ -238,6 +238,8 @@ interface TranscriptProps {
   runningChatIds?: ReadonlySet<string>
   /** A DM fills the user's own bubbles with the colour of the face they are talking to. */
   userBubbleTint?: BubbleTint
+  /** The other person's bubbles in a DM two people write in. */
+  otherBubbleTint?: BubbleTint
   /** False for a bare session, whose model is not presented as a named persona. */
   showSpeakers?: boolean
   /** True in a room with several personas, where a sent quote names its author. */
@@ -334,6 +336,7 @@ export function Transcript({
   dmAgentId,
   runningChatIds,
   userBubbleTint,
+  otherBubbleTint,
   showSpeakers,
   quoteAuthors = false,
   threadProject,
@@ -735,6 +738,7 @@ export function Transcript({
       skills={skills}
       {...(threadProject === undefined ? {} : { threadProject })}
       {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
+      {...(otherBubbleTint === undefined ? {} : { otherBubbleTint })}
       dm={bubbleReplies}
       quoteAuthors={quoteAuthors}
       {...(onOpenAgentRelay === undefined ? {} : { onOpenAgentRelay: stableOpenChat })}
@@ -945,6 +949,7 @@ export function Transcript({
         skills={skills}
         {...(threadProject === undefined ? {} : { threadProject })}
         {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
+        {...(otherBubbleTint === undefined ? {} : { otherBubbleTint })}
         dm={bubbleReplies}
         quoteAuthors={quoteAuthors}
         onOpenAgentRelay={onOpenAgentRelay}
@@ -1230,6 +1235,7 @@ const EventRow = memo(function EventRow({
   skills,
   threadProject,
   userBubbleTint,
+  otherBubbleTint,
   dm,
   quoteAuthors,
   onOpenAgentRelay,
@@ -1244,6 +1250,8 @@ const EventRow = memo(function EventRow({
   threadProject?: Project
   skills: SkillConfig[]
   userBubbleTint?: BubbleTint
+  /** The other person's bubbles in a DM two people write in. */
+  otherBubbleTint?: BubbleTint
   dm: boolean
   quoteAuthors: boolean
   onOpenAgentRelay?: (chatId: string) => void
@@ -1260,6 +1268,7 @@ const EventRow = memo(function EventRow({
   const answerChange = useContext(AnswerChange)
   switch (event.type) {
     case 'user_message': {
+      const tint = event.sender?.guest === true ? otherBubbleTint : userBubbleTint
       // What Manor says about this message stands under it, in the user's corner.
       const hints = row.hints === undefined ? null : row.hints.map((hint, index) => (
         <p key={index} className="m-0 mt-1.5 max-w-[78%] self-end text-right text-[12px] leading-[1.4] text-dim">{hint}</p>
@@ -1320,8 +1329,7 @@ const EventRow = memo(function EventRow({
           {...(onOpenQuoteSource === undefined ? {} : { onOpenQuoteSource })}
           {...(event.sessions === undefined ? {} : { sessions: event.sessions })}
           {...(onOpenAgentRelay === undefined ? {} : { onOpenSession: onOpenAgentRelay })}
-          // The other person's bubble in a shared DM wears the pale step of the user's own colour.
-          {...(userBubbleTint === undefined ? {} : { tint: event.sender?.guest === true ? otherBubbleTint(userBubbleTint) : userBubbleTint })}
+          {...(tint === undefined ? {} : { tint })}
           {...(event.sender === undefined || joinedBelow || hints !== null ? {} : { sender: event.sender.name })}
           dm={dm}
           quoteAuthors={quoteAuthors}

@@ -23,7 +23,7 @@ import {
 import type { ComposerAttachments } from '@manor/client-runtime/attachments'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { latestPromptCache, liveSessionContext, singleWorkContext } from '@manor/client-runtime/context-meter'
-import { avatarBubbleTint, projectBubbleTint } from '@manor/client-runtime/avatar-bubble'
+import { dmBubbleTints, projectBubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { quoteNamesAuthor } from '@manor/client-runtime/message-quotes'
 import { chatSubagents, chatWaitsOnBackground, subagentStateOf, subagentTask } from '../turnTrace'
 import { subagentLevels } from '../subagentLevels'
@@ -432,7 +432,8 @@ export function ChatPane({
   // A DM fills the user's bubbles with her face's colour and a project thread with the
   // project's icon colour; every other room, its Sessions included, keeps the plain cloud.
   const projectColor = projectThread ? project?.color : undefined
-  const userBubbleTint = dmAgent !== undefined ? avatarBubbleTint(dmAgent) : projectColor === undefined ? undefined : projectBubbleTint({ color: projectColor })
+  const dmTints = dmAgent === undefined ? undefined : dmBubbleTints(dmAgent, chat.shared === true)
+  const userBubbleTint = dmAgent !== undefined ? dmTints?.own : projectColor === undefined ? undefined : projectBubbleTint({ color: projectColor })
   const pairAgents = chat.kind === 'pair'
     ? chat.memberIds.flatMap((id) => {
         const agent = workspace.agents.find((candidate) => candidate.id === id)
@@ -729,6 +730,7 @@ export function ChatPane({
             bubbleReplies={chat.kind === 'dm'}
             {...(dmAgent === undefined ? {} : { dmAgentId: dmAgent.id, runningChatIds })}
             {...(userBubbleTint === undefined ? {} : { userBubbleTint })}
+            {...(dmTints === undefined ? {} : { otherBubbleTint: dmTints.other })}
             {...(onReply === undefined || (chat.kind !== 'dm' && chat.kind !== 'group') ? {} : { onReply })}
             {...(onReact === undefined || chat.kind !== 'dm' ? {} : { onReact })}
             {...(onQuote === undefined || chat.kind === 'pair' ? {} : { onQuote })}

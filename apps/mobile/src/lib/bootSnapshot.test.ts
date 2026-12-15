@@ -68,6 +68,15 @@ describe('boot snapshot', () => {
     expect(file.content).not.toContain('token')
   })
 
+  it('brings back the agent a limited phone belongs to, so a shared DM knows its own bubbles before the Mac answers', async () => {
+    const file = memoryFile()
+    const scope: ServerMessage = { type: 'device_scope', agentId: 'a1', chatId: 'a' }
+    createBootSnapshotStore(file).write(recorded(scope, directory('boot.1')).latest(), ORIGIN)
+    const store = createBootSnapshotStore(file)
+    await store.prefetch()
+    expect(store.take(ORIGIN)?.messages[0]).toEqual(scope)
+  })
+
   it('writes again only when something changed', () => {
     const file = memoryFile()
     const writes: string[] = []

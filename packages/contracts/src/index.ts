@@ -3899,6 +3899,10 @@ export const ChatSchema = z.object({
   // chat, which keeps deriving its participants from what the transcript shows, and
   // for a side chat, which holds a model rather than a member.
   memberIds: z.array(z.string()).default([]),
+  // Only on a DM that a phone limited to its agent has opened: two people write here. It
+  // never goes away again, so the bubbles of both keep their colours after the phone is
+  // revoked, and a client needs no older message to know.
+  shared: z.literal(true).optional(),
   // What answers in a side chat, null everywhere else and null for one that has never
   // been set (`SIDE_CHAT_DEFAULTS` applies then, so moving the default moves every
   // panel that never chose). The provider is derived from the model, because a side

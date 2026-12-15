@@ -2,8 +2,9 @@ import { ServerMessageSchema, type DirectoryMessage, type EventSync, type Server
 
 /**
  * What a cold start draws before its socket has brought anything: the last listing,
- * household and profile the Mac sent, and the chat that was open when the app left,
- * kept in the app's cache folder. The socket names the listing as `since`, so the Mac
+ * household and profile the Mac sent, the agent this phone is limited to, and the chat
+ * that was open when the app left, kept in the app's cache folder. Without that limit a
+ * shared DM would draw each person's bubbles in the other's colour until the Mac answers. The socket names the listing as `since`, so the Mac
  * answers with a patch instead of the listing whole, and asks for the chat from its
  * rewrite position, so only what it missed travels.
  *
@@ -14,7 +15,7 @@ import { ServerMessageSchema, type DirectoryMessage, type EventSync, type Server
  * picture without its link no longer fits the contract. A copy for another Mac is not
  * read, and each message is checked against the contract as a socket frame is.
  */
-const RECORDED_TYPES = ['directory', 'roster', 'profile'] as const
+const RECORDED_TYPES = ['device_scope', 'directory', 'roster', 'profile'] as const
 type RecordedType = (typeof RECORDED_TYPES)[number]
 type RecordedMessage = Extract<ServerMessage, { type: RecordedType }>
 type ThreadMessage = Extract<ServerMessage, { type: 'snapshot' }>
@@ -55,7 +56,7 @@ const isRecorded = (message: ServerMessage): message is RecordedMessage =>
   (RECORDED_TYPES as readonly string[]).includes(message.type)
 const isKept = (message: ServerMessage): message is BootMessage => message.type === 'snapshot' || isRecorded(message)
 
-/** Keeps the newest listing, roster and profile, in the order the socket delivered them. */
+/** Keeps the newest of each recorded message, in the order the socket delivered them. */
 export function createBootRecorder() {
   const latest = new Map<RecordedType, RecordedMessage>()
   return {

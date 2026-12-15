@@ -249,6 +249,25 @@ describe('persistent SQLite store', () => {
     expect(senders).toEqual([['Mine', undefined], ['Theirs', { name: 'Guest Person', guest: true }], ['Quoting "paired to this chat only"', undefined]])
   })
 
+  it('marks the DM a limited phone already wrote in as shared, and no other one', async () => {
+    const { store, filename } = fixture()
+    const shared = await store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const alone = await store.createChat({ kind: 'dm', memberIds: ['smith'], title: 'Smith' })
+    await store.appendEvent(shared.id, { type: 'user_message', text: 'Theirs', mentions: [], sender: { name: 'Guest Person', guest: true } })
+    await store.appendEvent(shared.id, { type: 'user_message', text: 'Mine', mentions: [] })
+    await store.appendEvent(alone.id, { type: 'user_message', text: 'Mine', mentions: [], sender: { name: 'Owner' } })
+    store.db.exec('PRAGMA user_version = 26')
+    store.close()
+    const migrated = createSqliteStore({ filename })
+    opened.push(migrated)
+    const listed = await migrated.listChats()
+    expect(listed.find((chat) => chat.id === shared.id)?.shared).toBe(true)
+    expect(listed.find((chat) => chat.id === alone.id)?.shared).toBeUndefined()
+    expect(await migrated.markChatShared(shared.id)).toBe(false)
+    expect(await migrated.markChatShared(alone.id)).toBe(true)
+    expect((await migrated.getChat(alone.id))?.shared).toBe(true)
+  })
+
   it('gives a project hidden before the link was kept its old thread back, only where one chat is the clear thread', async () => {
     const { store, filename } = fixture()
     const thread = (projectId: string, title: string, extra: Partial<Parameters<typeof store.createChat>[0]> = {}) =>
