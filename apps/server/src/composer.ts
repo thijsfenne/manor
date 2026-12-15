@@ -940,7 +940,7 @@ const GOAL_COMMIT_RULE =
 export function withSingleGoalRule(agent: AgentConfig): AgentConfig {
   const block = [
     '[Manor] Goal of this Session:',
-    `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; Manor then shows the user the result card with Confirm where this Session was started. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that only answers the user does not call it again; Manor refuses it until new work reopens the goal.`,
+    `This Session's goal is the accepted task at its start, together with anything the user has added since. Once every done criterion is verified, call ${GOAL_REACHED_TOOL}; Manor then shows the user the result card with Confirm where this Session was started. Never call it to stop unfinished work; ask the user with ask_user instead. After the goal was reached, a turn that changes files again calls it again in that same turn, with the report and commit message of the new work; a turn that only answers the user does not.`,
     SESSION_PLAN_RULE,
     GOAL_REPORT_RULE,
     GOAL_COMMIT_RULE,

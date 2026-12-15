@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadEvent } from '@manor/contracts'
-import { CHANGED_AFTER_RESULT_NOTE, changedAfterResult, goalReviewBlock } from '../src/goalReview.js'
+import { changedAfterResult, goalReviewBlock } from '../src/goalReview.js'
 
 let seq = 0
 const base = () => ({ id: `e${++seq}`, chatId: 'c', createdAt: seq })
@@ -94,20 +94,15 @@ describe('goalReviewBlock', () => {
 
 describe('changedAfterResult', () => {
   const reachedNote = (handoffId = 'h1') => ({ ...base(), type: 'system_note', kind: 'info', text: 'Wren marked the goal reached.', workGoalHandoffId: handoffId })
-  const warned = () => ({ ...base(), type: 'system_note', kind: 'info', text: CHANGED_AFTER_RESULT_NOTE })
   const after = (events: unknown[]) => changedAfterResult(events as ThreadEvent[], 'h1')
 
-  it('flags a change after the published result, prose included, once', () => {
+  it('flags a change after the published result, prose included', () => {
     expect(after([turn('wren', 't1', true), reachedNote(), turn('wren', 't2', '/repo/docs/a.md')])).toBe(true)
-    expect(after([reachedNote(), turn('wren', 't2', true), warned(), turn('wren', 't3', true)])).toBe(false)
   })
 
   it('leaves changes made before the result, or before any result, alone', () => {
     expect(after([turn('wren', 't1', true), reachedNote(), turn('argus', 't2')])).toBe(false)
     expect(after([turn('wren', 't1', true), reachedNote('other')])).toBe(false)
-  })
-
-  it('warns again for a change after a newer result', () => {
-    expect(after([reachedNote(), turn('wren', 't2', true), warned(), reachedNote(), turn('wren', 't4', true)])).toBe(true)
+    expect(after([reachedNote(), turn('wren', 't2', true), reachedNote()])).toBe(false)
   })
 })

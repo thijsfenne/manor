@@ -1498,6 +1498,8 @@ export class WorkModule {
     if (handoff === undefined || handoff.state !== 'active' || handoff.acceptedAt === null) return false
     // A result to confirm, or a confirmed one whose commit or merge still needs the user, is not quiet.
     if (handoff.goalReport !== undefined && handoff.goalReachedAt !== undefined && handoff.goalConfirmedAt === undefined) return false
+    // Files changed and nobody could confirm them yet, so the work is not done.
+    if (handoff.goalUnpublished !== undefined) return false
     const held = handoff.goalCompletion
     if (handoff.goalConfirmedAt !== undefined && (held?.status === 'blocked' || held?.status === 'pending' || held?.merge?.stage === 'approve')) return false
     const events = await store.loadEvents(chatId)

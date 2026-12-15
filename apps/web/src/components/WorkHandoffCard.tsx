@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'motion/react'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import { Attachment01Icon, CellsIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentLine, workProposalInThread, workProposalMultipleBlock, workProposalStart } from '@manor/client-runtime/work-proposals'
-import { SingleRuntimeSchema, workReopenedLine, type AgentConfig } from '@manor/contracts'
+import { SingleRuntimeSchema, workReopenedLine, workUnpublishedLine, type AgentConfig } from '@manor/contracts'
 import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type ThreadWorkCard, type WorkHandoffRow, type WorkStatus } from '../state'
 import { modelLabel } from '../runtimes'
 import { CARD_RESHAPE, DISCLOSURE } from '../motion'
@@ -281,9 +281,9 @@ export function WorkHandoffCard({
                 <span className="min-w-0 truncate">{attachmentLine}</span>
               </span>
             )}
-            {row.changedAfterReady === true ? (
-              <span className="mt-1.5 block text-[12.5px] leading-[1.45] text-dim">
-                {workReopenedLine(singleMode ? undefined : row.leadAgentName)}
+            {row.unpublished !== undefined || row.changedAfterReady === true ? (
+              <span className={`mt-1.5 block text-[12.5px] leading-[1.45] ${row.unpublished === undefined ? 'text-dim' : 'text-muted'}`}>
+                {row.unpublished !== undefined ? workUnpublishedLine(row.unpublished) : workReopenedLine(singleMode ? undefined : row.leadAgentName)}
               </span>
             ) : null}
             {report === undefined ? null : (

@@ -14,6 +14,7 @@ import {
   type ChatCommand,
   type GoalClaim,
   type GoalReport,
+  type GoalUnpublished,
   type LiveSessionEvent,
   type BackgroundWork,
   type LiveSessionInfo,
@@ -59,6 +60,7 @@ import {
   type PreferenceSource,
 } from '@manor/contracts'
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import type { AdvanceChatSummary } from './chatSummary.js'
 import {
   groupGreetingMemberIds,
@@ -100,7 +102,7 @@ import { Subagents, type EndedChild } from './subagents.js'
 import type { UserInputContext } from './interactionCapability.js'
 import type { OpenQuestions } from './interactionBroker.js'
 import { lostConnectionNote, type RecoveryInputs } from './turnSweep.js'
-import { CHANGED_AFTER_RESULT_NOTE, CODE_REVIEWER_ID, changedAfterResult, codeChangedAfterResult, goalReviewBlock, sessionChangedFiles } from './goalReview.js'
+import { CODE_REVIEWER_ID, changedAfterResult, goalReviewBlock, lastAsked, openRequest, sessionChangedFiles, sinceResult } from './goalReview.js'
 import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, offScreenLimitation, unmeasuredChanges, unseenUi, waiverTimes } from './goalEvidence.js'
 import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer } from './verifySkills.js'
 import { checkoutBranches, leftStartBranch, prepareWorkCompletion } from './workCompletion.js'
@@ -113,7 +115,7 @@ import { announcesNextStep } from './stalledTurn.js'
 export { PROVIDER_RECOVERY_NUDGE, REPORT_BACK_NUDGE, usageFrom, withOverride }
 
 type UserMessageEvent = Extract<ThreadEvent, { type: 'user_message' }>
-type MessageContent = Pick<UserMessageEvent, 'text' | 'instruction' | 'images' | 'files' | 'pageContexts' | 'replyTo' | 'quotes' | 'sessions' | 'skillIds' | 'forwardedFrom' | 'reactionTo' | 'sender'> & {
+type MessageContent = Pick<UserMessageEvent, 'text' | 'instruction' | 'images' | 'files' | 'pageContexts' | 'replyTo' | 'quotes' | 'sessions' | 'skillIds' | 'forwardedFrom' | 'reactionTo' | 'sender' | 'confirmRequest' | 'mergeTrouble'> & {
   /** The stored event's id, when the message was stored before it is routed. */
   id?: string
   mentions?: string[]
@@ -1525,7 +1527,7 @@ export class Orchestrator {
       const mappings = await this.options.store.loadChatWorktrees(chatId)
       const repoPaths = effectiveRepoPaths(project?.repoPaths ?? [], mappings)
       try {
-        const recorded = sessionChangedFiles(events)
+        const recorded = [...new Set([...sessionChangedFiles(events), ...await this.subagentEdits(chatId, events)])]
         completion = { ...await prepareWorkCompletion(repoPaths, recorded, mappings), status: 'ready' as const, completedAt: undefined }
         // The result counts what differs now, not every file a turn once wrote; a checkout
         // it cannot read live keeps the whole record.
@@ -1657,7 +1659,9 @@ export class Orchestrator {
 
   /**
    * Holds `goal_reached` claims on the live turn, or says why the turn has ended or why
-   * the Session has not proven its last code change yet.
+   * the Session has not proven its last code change yet. After a result, the call of a
+   * turn that changed files is the new round's own: the turn's end opens that round and
+   * publishes this same report, so nobody has to ask for it again.
    */
   async recordGoalClaims(
     context: UserInputContext, claims: GoalClaim[], report?: GoalReport, screenshots: readonly GoalScreenshot[] = [],
@@ -1669,15 +1673,30 @@ export class Orchestrator {
     const ended = { error: 'This turn has already ended, so the goal was not marked reached.' }
     const active = live()
     if (active === undefined) return ended
-    if (active.goalOpen !== true) {
-      return { error: 'This Session\'s goal is already reached, so there is nothing to mark. Answer the user normally; when new work changes files, Manor reopens the goal and asks you for it.' }
-    }
     // The turn's own edits have no turn_result yet; the checkout measurement names them.
-    const measured = await active.measureFiles?.().catch(() => ({ fileChangesFailed: true as const })) ?? {}
+    const measured: { changedFiles?: string[]; fileChangesFailed?: true } =
+      await active.measureFiles?.().catch(() => ({ fileChangesFailed: true as const })) ?? {}
+    if (active.goalOpen !== true) {
+      const held = await this.options.store.workHandoffForTarget(context.chatId)
+      if (active.servesConfirm === true && held?.goalConfirmedAt !== undefined) {
+        return { error: 'The user already confirmed this result and this turn only finishes it, so it needs no new one. End your reply normally.' }
+      }
+      // A round nobody reported yet takes the call as it is, in a settled Session too. A
+      // wake reports what background work did before it started, which no turn measured.
+      const changed = held?.goalReachedAt === undefined || measured.fileChangesFailed === true || (measured.changedFiles?.length ?? 0) > 0 ||
+        (active.backgroundWake === true && await this.requestChangedFiles(context.chatId, await this.options.store.loadEvents(context.chatId), held.id))
+      if (active.agentId !== SINGLE_CHAT_VOICE.id || !changed) {
+        return { error: 'This turn changed no files in the project, so the last result still stands and there is no new one to report. Answer the user normally.' }
+      }
+    }
     const { blocked } = await this.unprovenGoal(context.chatId, await this.options.store.loadEvents(context.chatId), screenshots, { ...measured, turnId: context.turnId })
     if (blocked !== undefined) return { error: blocked }
     // Measuring awaited; the turn may have ended meanwhile.
     if (live() !== active) return ended
+    if (active.goalOpen !== true) {
+      active.goalOpen = true
+      active.singleGoal = true
+    }
     active.goalClaims = claims
     active.goalReport = report
     active.goalScreenshots = screenshots
@@ -1993,7 +2012,9 @@ export class Orchestrator {
       // A Stop can land during any read below; the chain loop checks once more just
       // before the turn starts, and from then on Stop aborts that turn.
       const room = await this.options.store.getChat(chatId)
-      if (wakeBlocked(chat) || room === undefined || room.settledAt !== null) return
+      if (wakeBlocked(chat) || room === undefined) return
+      // Work the user asked for in a settled Session still comes back; older work does not.
+      if (room.settledAt !== null && (lastAsked(await this.options.store.loadEvents(chatId))?.ts ?? 0) < room.settledAt) return
       const handoff = await this.options.store.workHandoffForTarget(chatId)
       if (wakeBlocked(chat)) return
       const goal = room.mode !== 'single' && room.kind === 'project' && handoff?.state === 'active' &&
@@ -2247,10 +2268,15 @@ export class Orchestrator {
     // coming back to re-close a goal that is already done. Routing an un-mentioned
     // message is unchanged, because the composer's recipient label mirrors that rule
     // on web and mobile.
-    // Code changed after the result reopens the goal mid-chain, and the chain becomes a goal chain from there.
+    // Files changed after a result open a new round mid-chain, and the chain becomes a goal chain from there.
     // Single owns the same result round. A successful edit without a result gets one
     // continuation to publish it; ordinary answers and unfinished work keep their turn boundary.
     const goalRoom = room?.kind === 'project' && origin?.source !== 'routine' && !workDestination
+    // A commit or merge-trouble turn works under the Confirm that started it, and so does
+    // the wake of work it left running.
+    const asked = origin?.source !== 'background_wake' ? message
+      : lastAsked(await this.options.store.loadEvents(chatId))
+    const servesConfirm = asked?.confirmRequest !== undefined || asked?.mergeTrouble !== undefined
     let goalHandoff =
       goalRoom && handoff?.state === 'active' && handoff.acceptedAt !== null && handoff.goalReachedAt === undefined
         ? handoff
@@ -2482,6 +2508,8 @@ export class Orchestrator {
     // does for the capped loop.
     const ran = new Set<string>()
     let goalDone = false
+    // Why this chain's last turn left no result, for the card.
+    let unpublished: GoalUnpublished = 'ended'
     // At most one stall continuation per message, so a persona that keeps announcing cannot loop.
     let stallNudged = false
     // This chain holds one `inflight` slot itself. Another is a message still being accepted,
@@ -2552,6 +2580,7 @@ export class Orchestrator {
         ...(goalOwner === undefined ? {} : { goal: { owner: goalOwner, nudge: next.goalNudge === true } }),
         ...(next.stallNudge === true ? { stallNudge: true as const } : {}),
         ...(single && room?.kind === 'project' && handoff !== undefined && handoff.acceptedAt !== null ? { goalSession: true as const } : {}),
+        ...(servesConfirm ? { servesConfirm: true as const } : {}),
         ...(chainWakes ? { wakes: true } : {}),
         ...(wakeRun ? { wakeRun: true } : {}),
         ...(origin?.source === 'background_wake' ? { backgroundWake: true as const } : {}),
@@ -2566,6 +2595,7 @@ export class Orchestrator {
       // A child that ended during the turn and was never read wakes its persona now.
       if (chainWakes) this.wakeWhenReady(chat, chatId, next.agent.id)
       ran.add(next.agent.id)
+      unpublished = outcome.kind === 'stopped' ? 'stopped' : outcome.kind === 'error' ? 'failed' : 'ended'
       // Read fresh: this chain may itself have reached the goal, or Request changes reopened it.
       if (handoff !== undefined) {
         const held = await this.options.store.workHandoffForTarget(chatId)
@@ -2576,15 +2606,14 @@ export class Orchestrator {
           goalOwner = ownerOf(held)
           goalDone = false
         }
-        const events = held?.goalReachedAt !== undefined && held.goalConfirmedAt === undefined
-          ? await this.options.store.loadEvents(chatId)
-          : undefined
-        if (held !== undefined && events !== undefined && codeChangedAfterResult(events, held.id)) {
-          // Nobody can unlock a reached Session's review gate or republish, so Manor reopens it.
-          const note = workReopenedLine(single ? undefined : this.agentsFor([held.leadAgentId])[0]?.name ?? held.leadAgentName)
+        const reported = outcome.kind === 'answered' && outcome.goalReached === true
+        if (held !== undefined && await this.opensNewRound(chatId, held, room?.settledAt ?? null, { reported, servesConfirm })) {
+          const note = reported ? 'Files changed after the last result, so this is a new version.'
+            : held.goalReachedAt === undefined ? 'Open again, because this turn changed files.'
+            : workReopenedLine(single ? undefined : this.agentsFor([held.leadAgentId])[0]?.name ?? held.leadAgentName)
           const written: { reopened?: Awaited<ReturnType<Store['reopenWorkGoal']>> } = {}
           await this.appendWith(chat, chatId, async () => {
-            written.reopened = await this.options.store.reopenWorkGoal(held.id, held.version, note) ?? written.reopened
+            written.reopened = await this.options.store.reopenWorkGoal(held, note) ?? written.reopened
             return written.reopened?.event
           })
           const { reopened } = written
@@ -2597,9 +2626,6 @@ export class Orchestrator {
               goalDone = false
             }
           }
-        } else if (held !== undefined && events !== undefined && changedAfterResult(events, held.id)) {
-          // The user sees these files under Not included in the diff and on the bar row.
-          await traceNote(CHANGED_AFTER_RESULT_NOTE)
         }
       }
 
@@ -2642,9 +2668,13 @@ export class Orchestrator {
         const unproven = await this.unprovenGoal(chatId, events, outcome.goalScreenshots ?? [])
         const blocked = (single ? undefined : goalReviewBlock(events, reviewer?.name ?? 'Argus')) ?? unproven.blocked
         if (blocked !== undefined) {
+          unpublished = 'unproven'
           await traceNote(blocked)
         } else {
-          if (!await this.reachGoal(chat, chatId, goalOwner, goalHandoff, outcome, events, traceNote, unproven.offScreen)) break
+          if (!await this.reachGoal(chat, chatId, goalOwner, goalHandoff, outcome, events, traceNote, unproven.offScreen)) {
+            unpublished = 'checkout'
+            break
+          }
           // Anyone the team queued is dropped; the user's own addressees still answer.
           for (let index = queue.length - 1; index >= 0; index -= 1) {
             if (queue[index]?.delegated === true) queue.splice(index, 1)
@@ -2836,9 +2866,64 @@ export class Orchestrator {
       }
     }
     if (!chat.discarded) {
+      if (goalRoom && handoff !== undefined) await this.leaveUnpublished(chatId, unpublished)
       this.scheduleDailyLog(chat, chatId, text, logged)
       await this.options.onExchangeFinished?.(chatId)
     }
+  }
+
+  /**
+   * Whether the turn that just ended starts a new round after `held`'s result. It is the
+   * work that decides, not how the message reached the Session: one typed into a settled
+   * Session runs without unsettling it, and its changed files still need a Confirm.
+   */
+  private async opensNewRound(
+    chatId: string, held: WorkHandoff, settledBefore: number | null,
+    turn: { reported: boolean; servesConfirm: boolean },
+  ): Promise<boolean> {
+    if (held.acceptedAt === null || (held.goalConfirmedAt !== undefined && turn.servesConfirm)) return false
+    const settledAt = (await this.options.store.getChat(chatId))?.settledAt ?? null
+    if (held.goalReachedAt === undefined && settledAt === null) return false
+    // The user settled it while the turn ran, which says they are done with it.
+    if (settledAt !== null && settledAt !== settledBefore) return false
+    if (turn.reported) return true
+    const events = await this.options.store.loadEvents(chatId)
+    if (settledAt === null && held.goalConfirmedAt === undefined && changedAfterResult(events, held.id)) return true
+    return this.requestChangedFiles(chatId, events, held.id)
+  }
+
+  /**
+   * Whether the work for the user's last message changed files, or a subagent started
+   * since the last result did. A question while it works takes nothing out of the round.
+   */
+  private async requestChangedFiles(chatId: string, events: readonly ThreadEvent[], handoffId: string): Promise<boolean> {
+    if (sessionChangedFiles(openRequest(events, handoffId) ?? []).length > 0) return true
+    return (await this.subagentEdits(chatId, sinceResult(events, handoffId) ?? events)).length > 0
+  }
+
+  /** Project files the subagents these events started wrote; after the turn that started them, no turn records those. */
+  private async subagentEdits(chatId: string, events: readonly ThreadEvent[]): Promise<string[]> {
+    const edited = (await this.subagentEvents(events)).flat()
+      .flatMap((event) => event.type === 'tool_use' ? (event.edits ?? []).map((edit) => edit.path) : [])
+    const folders = edited.length === 0 ? [] : await this.chatFolders(chatId)
+    return [...new Set(edited)].filter((file) => folders.some((folder) => file.startsWith(`${folder}${path.sep}`)))
+  }
+
+  /**
+   * Tells the card that the work since the user's last message changed files and left the
+   * round without a result, and why. Background work still running wakes the Session, and
+   * the chain of that wake decides then.
+   */
+  private async leaveUnpublished(chatId: string, why: GoalUnpublished): Promise<void> {
+    if (this.subagents.runsUnder(chatId) || this.options.liveSessions?.busyWork().has(chatId) === true) return
+    const held = await this.options.store.workHandoffForTarget(chatId)
+    if (held === undefined || held.acceptedAt === null || held.goalReachedAt !== undefined) return
+    const changed = await this.requestChangedFiles(chatId, await this.options.store.loadEvents(chatId), held.id)
+    // An answer in between leaves the reason of the turn that did the work.
+    if (!changed && (held.goalUnpublished === undefined || why === 'ended')) return
+    const receipt = await this.options.store.leaveWorkUnpublished(held.id, held.version, why)
+    if (receipt !== undefined) this.options.emit({ type: 'event', chatId: held.sourceChatId, event: receipt })
+    await this.options.broadcastDirectory?.().catch(() => undefined)
   }
 
   /**

@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
-import { CHANGED_AFTER_RESULT_NOTE, isProse, sessionChangedFiles } from '../src/goalReview.js'
+import { isProse, sessionChangedFiles } from '../src/goalReview.js'
 import { observeWorkCompletion, prepareWorkCompletion } from '../src/workCompletion.js'
 import {
   HOUSEHOLD_HEADING,
@@ -5522,39 +5522,13 @@ describe('Orchestrator, goal Sessions', () => {
     const source = await store.loadEvents(first.sourceChatId)
     expect(source).toContainEqual(expect.objectContaining({
       type: 'system_note', workHandoffPhase: 'reopened', workHandoffVersion: first.version + 1, workChangedAfterReady: true,
-      text: '“Fix the bug” reopened because code changed after its result.',
+      text: '“Fix the bug” reopened because files changed.',
     }))
     const second = (await store.workHandoffForTarget(chatId))!
     expect(second.goalReport).toEqual({ result: 'Fixed, second result.' })
     await expect(module.confirmGoal(first.id, undefined, first.version)).rejects.toThrow('result has changed')
     await module.confirmGoal(second.id, undefined, second.version)
     expect((await store.workHandoffForTarget(chatId))?.goalConfirmedAt).toEqual(expect.any(Number))
-  })
-
-  it('says once when prose changes after the published result', async () => {
-    let turn = 0
-    const { orchestrator, store, projectId } = await harness(
-      scripted(() => (turn++ === 0 ? reached('Done.') : says('Tweaked the label.')), []),
-      {
-        agents: house,
-        interactionMcp: (_chatId, _agent, _turnId, allowAsk, permissions) =>
-          interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk, allowGoal: permissions?.allowGoal === true }),
-      },
-    )
-    const chatId = await acceptedSession(store, projectId, marlow)
-    await orchestrator.submitUserMessage(chatId, 'Fix the bug.')
-    // The user's plain follow-up in the Session: the goal stays reached while a turn edits prose.
-    await store.appendEvent(chatId, {
-      type: 'turn_result', agentId: 'marlow', turnId: 'turn_tweak',
-      fileChanges: [{ path: '/repo/docs/notes.md', status: 'edited', added: 1, removed: 0, edits: [] }],
-    })
-    await orchestrator.submitUserMessage(chatId, 'Also tweak the label.')
-    await orchestrator.submitUserMessage(chatId, 'And the hint.')
-
-    expect(notes(await store.loadEvents(chatId))).toEqual(['Marlow marked the goal reached.', CHANGED_AFTER_RESULT_NOTE])
-    // The user reads it as Not included in the diff and on the bar; the line itself stays in the turn's trace.
-    expect((await store.loadEvents(chatId)).find((event) => event.type === 'system_note' && event.text === CHANGED_AFTER_RESULT_NOTE))
-      .toMatchObject({ agentId: 'marlow', turnId: expect.any(String), trace: true })
   })
 })
 
@@ -7839,7 +7813,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       expect(edits).toBe(2)
       expect(h.seen.filter((input) => input.catchUp.some((event) => event.type === 'system_note' && event.text === GOAL_CONTINUE_NUDGE))).toHaveLength(2)
       expect(lateClaims.length).toBeGreaterThan(0)
-      for (const claim of await Promise.all(lateClaims)) expect(claim).toEqual({ error: expect.stringContaining('already reached') })
+      for (const claim of await Promise.all(lateClaims)) expect(claim).toEqual({ error: expect.stringContaining('already confirmed') })
     } finally {
       await rm(root, { recursive: true, force: true })
     }

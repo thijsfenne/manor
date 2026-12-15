@@ -11,6 +11,7 @@ import type {
   FileAttachment,
   FileEdit,
   GoalChoice,
+  GoalUnpublished,
   TurnFileChange,
   EventImage,
   ImageAttachment,
@@ -941,8 +942,10 @@ export interface WorkHandoffRow {
   replacedBy?: { key: string; revision: number }
   /** The Session's current result, from goal reached until it is accepted or replaced by feedback. */
   report?: WorkResult
-  /** Working again because code changed after it was ready, which the card says in one line. */
+  /** Working again because files changed after it was ready, which the card says in one line. */
   changedAfterReady?: true
+  /** Nothing runs and the changed files have no result yet, and why (`workUnpublishedLine`). */
+  unpublished?: GoalUnpublished
   acceptedAt: number | null
   mode?: ChatMode
   singleDriver?: Chat['singleDriver']
@@ -1808,6 +1811,9 @@ function workHandoffRow(
   const replacement = status === 'Deleted' ? undefined : currentRevision(handoff, byId)
   const changedAfterReady = note?.workHandoffPhase === 'reopened' && note.workChangedAfterReady === true &&
     status === 'Working' && report === undefined
+  const session = sessionStatus(handoff, target, target === undefined ? QUIET_SESSION : live(target.id))
+  // A question has its own card; the sentence stands only while nothing else does.
+  const unpublished = session === 'waiting' && target !== undefined && !live(target.id).asking ? handoff.goalUnpublished : undefined
   return {
     kind: 'work_handoff',
     key: `work:${handoff.id}`,
@@ -1837,13 +1843,13 @@ function workHandoffRow(
       ...(handoff.attachments.every((attachment) => attachment.kind === 'image') ? { attachmentsAllImages: true as const } : {}),
     }),
     status,
-    session: sessionStatus(handoff, target, target === undefined ? QUIET_SESSION : live(target.id)),
+    session,
     result: handoff.result,
     ...((handoff.revision ?? 1) > 1 ? { revision: handoff.revision } : {}),
     ...(replacement === undefined ? {} : { replacedBy: { key: `work:${replacement.id}`, revision: replacement.revision ?? 1 } }),
     acceptedAt: handoff.acceptedAt,
     ...(report === undefined ? {} : { report }),
-    ...(changedAfterReady ? { changedAfterReady: true as const } : {}),
+    ...(unpublished !== undefined ? { unpublished } : changedAfterReady ? { changedAfterReady: true as const } : {}),
     ...(target === undefined ? {} : { mode: target.mode ?? 'house' }),
     ...(target?.singleDriver === undefined ? {} : { singleDriver: target.singleDriver }),
     ...(target?.singleOverride?.model === undefined ? {} : { singleModel: target.singleOverride.model }),
@@ -2328,7 +2334,7 @@ export function threadWorkCard(row: WorkHandoffRow): ThreadWorkCard {
   const done = workCardLine(row)
   if (done !== null) return { shape: 'done', summary: done.summary, status: threadOutcome(row, done.status) }
   const own = workCardStatus(row)
-  if (row.report?.decision === 'open' || own?.tone === 'warn') return { shape: 'full' }
+  if (row.report?.decision === 'open' || row.unpublished !== undefined || own?.tone === 'warn') return { shape: 'full' }
   // After Confirm the card's own word follows the commit: Committing…, then done.
   if (row.report?.decision === 'accepted' && own !== null) return { shape: 'line', status: own }
   // Settled in the overview before this card heard of it, or gone quiet without a result, reads Done.

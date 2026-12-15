@@ -8,6 +8,7 @@ import type {
   ChatOverride,
   ConfirmRequest,
   Effort,
+  GoalUnpublished,
   EventSync,
   ImageAttachment,
   ProjectIcon,
@@ -435,12 +436,17 @@ export interface Store {
   /** Reopens an unconfirmed result and durably queues the user's feedback in the same Session. */
   reviseWorkGoal(handoffId: string, version: number, text: string, images?: ImageAttachment[]): Promise<{ handoff: WorkHandoff; event: Extract<ThreadEvent, { type: 'user_message' }>; sourceEvents: ThreadEvent[] }>
   /**
-   * Reopens an unconfirmed result the way Request changes does, without queuing a message,
-   * because a turn changed code after it was published. Appends `note` to the Work chat and
-   * returns it with the source chat's reopened receipt, or undefined when that `version` is
-   * no longer an open result (confirmed, changed, reopened or the Session closed).
+   * Opens a new round because a turn changed files after the result: the result goes the way
+   * Request changes drops it, a confirmation moves to the history and a settled Session
+   * becomes active again. Appends `note` to the Work chat and returns it with the source
+   * chat's reopened receipt, or undefined when `seen` is no longer how the goal stands.
    */
-  reopenWorkGoal(handoffId: string, version: number, note: string): Promise<{ handoff: WorkHandoff; event: ThreadEvent; sourceEvent: ThreadEvent } | undefined>
+  reopenWorkGoal(seen: Pick<WorkHandoff, 'id' | 'version' | 'goalConfirmedAt'>, note: string): Promise<{ handoff: WorkHandoff; event: ThreadEvent; sourceEvent: ThreadEvent } | undefined>
+  /**
+   * Records why the open round has changed files and no result. The first record of a round
+   * returns a receipt that moves the card down; undefined when there was nothing to move.
+   */
+  leaveWorkUnpublished(handoffId: string, version: number, why: GoalUnpublished): Promise<ThreadEvent | undefined>
   /**
    * Stamps the user's confirmation. True only for the call that stamped it; a repeat keeps
    * the first time. New reports require their displayed version. Unreached goals throw.

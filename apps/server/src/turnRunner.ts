@@ -233,9 +233,12 @@ export interface TurnRequest {
   /**
    * Every turn of a Single Session opened from an accepted handoff, its goal open or
    * reached. `goal_reached` and its rule stay offered so the prompt prefix holds across
-   * the goal's edges; the broker refuses the call while no goal is open.
+   * the goal's edges; after a result the broker takes the call only from a turn that
+   * changed files.
    */
   readonly goalSession?: true
+  /** See `ActiveTurn.servesConfirm`. */
+  readonly servesConfirm?: true
   /**
    * A chain turn in a room that wakes: a `delegate_task` child it starts wakes this
    * persona when it ends. Routine, relay and child turns wait for one answer instead.
@@ -346,8 +349,12 @@ export interface ActiveTurn {
   goalScreenshots?: readonly GoalScreenshot[]
   /** The owner's turn in a Single goal Session, whose completion has no persona chain. */
   singleGoal?: true
-  /** The goal owner's turn while the goal is open: only then does `goal_reached` record. */
+  /** The goal owner's turn while the goal is open, or once its `goal_reached` opened a new round. */
   goalOpen?: true
+  /** The turn only finishes a result the user confirmed: its commit, or Manor's own merge trouble. */
+  servesConfirm?: true
+  /** The turn reads what background work brought back, see `TurnRequest.backgroundWake`. */
+  backgroundWake?: true
   /** Files this turn changed so far, for the terminal note of a turn that ends without `turn_result`. */
   measureFiles?: () => Promise<{ changedFiles?: string[]; fileChangesFailed?: true }>
   /**
@@ -945,6 +952,8 @@ export class TurnRunner {
       ...(turn.wakes === true ? { wakes: true as const } : {}),
       ...(turn.goal?.owner.id === agent.id && room?.mode === 'single' ? { singleGoal: true as const } : {}),
       ...(turn.goal?.owner.id === agent.id ? { goalOpen: true as const } : {}),
+      ...(turn.servesConfirm === true ? { servesConfirm: true as const } : {}),
+      ...(turn.backgroundWake === true ? { backgroundWake: true as const } : {}),
       ...(turn.reactTarget === undefined ? {} : { reactTarget: turn.reactTarget }),
       ...(quietRoutine ? { heldFiles: [] } : {}),
     }
@@ -987,7 +996,7 @@ export class TurnRunner {
       emit: this.options.emit,
       dm: room?.kind === 'dm',
       finishOnToolResult: (tool, outcome) => {
-        if (outcome === 'success' && turn.goal?.owner.id === agent.id && isManorTool(tool, GOAL_REACHED_TOOL)) goalReached = true
+        if (outcome === 'success' && state.goalOpen === true && isManorTool(tool, GOAL_REACHED_TOOL)) goalReached = true
         // A routine's handoff returns at once and its run keeps going.
         // Only the tool name counts: a ToolSearch whose detail is `select:mcp__manor__message_agent`
         // is loading the relay, not sending it, and must not end the turn.

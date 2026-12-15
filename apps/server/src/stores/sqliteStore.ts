@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { openSqlite, readTransaction, SqliteRecords, transaction } from './sqliteDatabase.js'
-import { CONFIRM_REQUEST_PREFIX, HOME_PROJECT_ID, HOME_PROJECT_NAME, PERSONA_TOOLS, SINGLE_CHAT_VOICE, modelTextOf, planProgress } from '@manor/contracts'
+import { CONFIRM_REQUEST_PREFIX, HOME_PROJECT_ID, HOME_PROJECT_NAME, PERSONA_TOOLS, SINGLE_CHAT_VOICE, modelTextOf, planProgress, workUnpublishedLine } from '@manor/contracts'
 import { completionFor, confirmTasks } from '@manor/client-runtime/confirm-tasks'
 import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
@@ -378,28 +378,30 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     return held.state === 'active' && room !== undefined && room.settledAt === null && room.archivedAt === null
   }
   /**
-   * The one way a published result reopens, for Request changes and for code changed after
+   * The one way a published result reopens, for Request changes and for files changed after
    * it: the result, its files and its completion go, the version moves so the old card
    * goes stale, and the source chat gets the reopened receipt.
    */
   const reopenGoal = (held: WorkHandoff, receipt: string, changed = false): { handoff: WorkHandoff; sourceEvent: ThreadEvent } => {
-    const { goalReachedAt: _reached, goalReport: _report, goalChangedFiles: _files, goalCompletion: _completion, ...previous } = held
-    const handoff = { ...previous, result: null, resultAt: null, version: held.version + 1 }
+    const { goalReachedAt: _reached, goalReport: _report, goalChangedFiles: _files, goalCompletion: _completion, goalConfirmedAt, ...previous } = held
+    const handoff: WorkHandoff = { ...previous, result: null, resultAt: null, version: held.version + 1,
+      // A confirmation the new round replaces stays readable, with what Git made of it.
+      ...(goalConfirmedAt === undefined ? {} : { goalConfirmations: [...(held.goalConfirmations ?? []), {
+        confirmedAt: goalConfirmedAt, version: held.version,
+        ...(held.goalCompletion === undefined ? {} : { completion: held.goalCompletion }),
+      }] }),
+      ...(changed ? { goalUnpublished: 'ended' as const } : {}),
+    }
     workHandoffs.set(held.id, handoff)
     const sourceEvent = operations.appendEvent(held.sourceChatId, {
       type: 'system_note', kind: 'info', text: receipt,
       workHandoffId: held.id, workHandoffVersion: handoff.version, workHandoffPhase: 'reopened',
-      ...(changed ? { workChangedAfterReady: true as const } : {}),
+      ...(changed && held.goalReachedAt !== undefined ? { workChangedAfterReady: true as const } : {}),
     })
     return { handoff, sourceEvent }
   }
   const reopenConfirmedGoal = (held: WorkHandoff): void => {
-    const { goalConfirmedAt, ...previous } = held
-    if (goalConfirmedAt === undefined) return
-    reopenGoal({ ...previous, goalConfirmations: [...(held.goalConfirmations ?? []), {
-      confirmedAt: goalConfirmedAt, version: held.version,
-      ...(held.goalCompletion === undefined ? {} : { completion: held.goalCompletion }),
-    }] }, `New work in “${held.title}”; the previous confirmation stays in its history.`)
+    reopenGoal(held, `New work in “${held.title}”; the previous confirmation stays in its history.`)
   }
   const operations: SyncStore = {
     subscribeHouseholdChanges: (onChange, onError) => {
@@ -1004,7 +1006,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         throw new Error(`Session handoff ${handoffId} has no Session chat`)
       if (handoff.goalReachedAt !== undefined)
         return undefined
-      const saved: WorkHandoff = { ...handoff, goalReachedAt: Date.now(),
+      const { goalUnpublished: _unpublished, ...open } = handoff
+      const saved: WorkHandoff = { ...open, goalReachedAt: Date.now(),
         ...(note.goalCompletion === undefined ? {} : { goalCompletion: note.goalCompletion }),
         ...(note.goalReport === undefined ? {} : {
           goalReport: note.goalReport, goalChangedFiles: changedFiles === undefined ? sessionChangedFiles(events.get(handoff.workChatId)) : [...changedFiles],
@@ -1047,12 +1050,30 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (event.type !== 'user_message') throw new Error('Could not store the feedback.')
       return { handoff, event, sourceEvents: [sourceEvent] }
     },
-    reopenWorkGoal(handoffId, version, note) {
+    reopenWorkGoal(seen, note) {
+      const held = workHandoffs.get(seen.id)
+      const room = held?.workChatId == null ? undefined : chats.get(held.workChatId)
+      if (held === undefined || room === undefined || room.archivedAt !== null || held.state === 'deleted' ||
+        held.version !== seen.version || held.goalConfirmedAt !== seen.goalConfirmedAt) return undefined
+      const settled = held.state === 'settled' || room.settledAt !== null
+      if (held.goalReachedAt === undefined && !settled) return undefined
+      if (settled) {
+        unsettledAt.set(room.id, Date.now())
+        chats.set(room.id, { ...room, settledAt: null })
+      }
+      const { handoff, sourceEvent } = reopenGoal({ ...held, state: 'active' }, `“${held.title}” reopened because files changed.`, true)
+      return { handoff, sourceEvent, event: operations.appendEvent(room.id, { type: 'system_note', kind: 'info', text: note }) }
+    },
+    leaveWorkUnpublished(handoffId, version, why) {
       const held = workHandoffs.get(handoffId)
-      if (held?.workChatId == null || held.goalConfirmedAt !== undefined || held.goalReachedAt === undefined ||
-        held.version !== version || !awaitingFeedback(held)) return undefined
-      const { handoff, sourceEvent } = reopenGoal(held, `“${held.title}” reopened because code changed after its result.`, true)
-      return { handoff, sourceEvent, event: operations.appendEvent(held.workChatId, { type: 'system_note', kind: 'info', text: note }) }
+      // A goal set inside its own chat has no card elsewhere to say it on.
+      if (held === undefined || held.version !== version || held.goalReachedAt !== undefined || !awaitingFeedback(held) ||
+        held.sourceChatId === held.workChatId) return undefined
+      workHandoffs.set(handoffId, { ...held, goalUnpublished: why })
+      return held.goalUnpublished !== undefined ? undefined : operations.appendEvent(held.sourceChatId, {
+        type: 'system_note', kind: 'info', text: workUnpublishedLine(why),
+        workHandoffId: held.id, workHandoffVersion: held.version, workHandoffPhase: 'reopened',
+      })
     },
     confirmWorkGoal(handoffId, version, completion, request, confirmRequest) {
       const handoff = workHandoffs.get(handoffId)

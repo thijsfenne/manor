@@ -2702,11 +2702,24 @@ const LOST_CONNECTION_TAIL = "'s turn lost its connection to the server, most li
 export const lostConnectionNote = (name: string): string => `${name}${LOST_CONNECTION_TAIL}`
 
 /**
- * What a Session says when code changed after its result and it works again. The Work
+ * What a Session says when files changed after its result and it works again. The Work
  * chat note and the card read the same line. Single has no persona to name, so it passes none.
  */
 export const workReopenedLine = (lead: string | undefined): string =>
   `Changed after it was ready. ${lead === undefined ? 'A new version is being prepared.' : `${lead} is preparing a new version.`}`
+
+/** Why a round with changed files ended without a result the user can confirm. */
+export const GoalUnpublishedSchema = z.enum(['ended', 'stopped', 'failed', 'unproven', 'checkout'])
+export type GoalUnpublished = z.infer<typeof GoalUnpublishedSchema>
+
+/** The card's one sentence for that: what is open and what the user does next. */
+export const workUnpublishedLine = (why: GoalUnpublished): string => ({
+  ended: 'Files changed but the Session ended without a result, so reply there to have it finish.',
+  stopped: 'Files changed but the turn was stopped before a result, so reply in the Session to continue.',
+  failed: 'Files changed but the turn failed before a result, so reply in the Session to try again.',
+  unproven: 'Files changed but the last change is not checked yet, so ask the Session to check it and report.',
+  checkout: 'Files changed but Manor could not use the Session\'s folder or branch, so open the Session to see what to restore.',
+})[why]
 
 /** A DM shows nothing for a turn that broke off, this note included (2026-10-12). */
 export const isLostConnectionNote = (text: string): boolean => text.endsWith(LOST_CONNECTION_TAIL)
@@ -2836,7 +2849,7 @@ export const SystemNoteEventSchema = z.object({
   workHandoffId: z.string().optional(),
   workHandoffVersion: z.number().int().nonnegative().optional(),
   workHandoffPhase: z.enum(['created', 'settled', 'reopened']).optional(),
-  // On a `reopened` receipt: Manor reopened the result because code changed after it
+  // On a `reopened` receipt: Manor reopened the result because files changed after it
   // was ready, not because the user asked for changes. The card says so in one line.
   workChangedAfterReady: z.literal(true).optional(),
   // The goal Session note in which the lead marked the goal reached, naming its
@@ -4061,8 +4074,11 @@ export const WorkHandoffSchema = z.object({
   // Each shared-checkout repo's branch at Accept. A result or Confirm on another branch
   // is refused, so Manor's commit lands where the Session started. Absent for worktrees.
   startBranches: z.array(z.object({ path: z.string(), branch: z.string() })).optional(),
-  // The current result. A new user message after Confirm reopens the goal.
+  // The current result. A new user message after Confirm reopens the goal, and so does a
+  // turn that changes files after any result, in a settled Session too.
   goalReachedAt: z.number().optional(),
+  // The open round has changed files and no result yet, and why. Reporting clears it.
+  goalUnpublished: GoalUnpublishedSchema.optional(),
   goalReport: GoalReportSchema.optional(),
   goalChangedFiles: z.array(z.string()).optional(),
   // Acceptance authorizes the lead's commit request; it does not prove it succeeded or settle.

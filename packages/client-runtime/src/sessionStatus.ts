@@ -24,10 +24,11 @@ export const QUIET_SESSION = { running: false, background: false, asking: false 
  * - `working`: a turn runs, or work it started does while it runs.
  * - `background`: the turn ended and background work it started still runs; its end wakes
  *   the Session. It reads Waiting, and owes the user nothing (2026-11-18).
- * - `waiting`: a question waits on the user.
+ * - `waiting`: a question waits on the user, or the round left changed files without a
+ *   result, so only the user's next message moves it (`goalUnpublished`).
  * - `ready`: a result waits for Confirm and nothing runs.
- * - `done`: nothing runs and nothing is asked; the turn ended or was stopped. It reads Done
- *   everywhere (2026-11-24).
+ * - `done`: nothing runs, nothing is asked and no changed files wait for a result. It reads
+ *   Done everywhere (2026-11-24).
  * - `confirmed`: The user confirmed the result and nothing is left to do. It counts as
  *   settled until the user unsettles it (`unsettledAt`); then it reads `done` and stays
  *   active until it is settled again (2026-10-12).
@@ -61,6 +62,7 @@ export function sessionStatus(handoff: WorkHandoff, chat: Chat | undefined, live
   }
   // A result stays open while the user's new instruction runs, but the Session is working, not ready.
   if (live.running) return live.background ? 'background' : 'working'
+  if (handoff.goalUnpublished !== undefined) return 'waiting'
   return handoff.goalReport !== undefined && handoff.goalReachedAt !== undefined ? 'ready' : 'done'
 }
 

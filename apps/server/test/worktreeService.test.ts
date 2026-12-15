@@ -306,6 +306,8 @@ describe('ManorService worktrees', () => {
     const chatId = (await h.store.listWorkHandoffs()).find((row) => row.id === handoff.id)!.workChatId!
     const [row] = await h.store.loadChatWorktrees(chatId)
     expect(row).toMatchObject({ branch: expect.stringMatching(/^manor\/[0-9a-f]{8}$/), baseBranch: 'main' })
+    // The kickoff is over before the edit lands, or its end would count the file as changed after the result.
+    await h.manor['orchestrator'].runExclusive(chatId, async () => undefined)
     writeFileSync(path.join(row!.worktreePath, 'mock-result.md'), 'export\n')
     await h.store.appendEvent(chatId, {
       type: 'turn_result', agentId: 'sage', turnId: 'edit',

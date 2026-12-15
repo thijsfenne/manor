@@ -435,6 +435,18 @@ describe('one status per Session, read by its card, its overview row and its pro
     expect(sitsSettled(stopped, stopped.chats.find((entry) => entry.id === 'session')!)).toBe(false)
     expect(inbox(stopped).unsettled.find((row) => row.chat.id === 'session')).toMatchObject({ waiting: false })
 
+    // The same quiet Session with changed files and no result is the user's move: its card
+    // says what is open, and a running turn or a question takes the sentence away.
+    const left = { ...accepted, goalUnpublished: 'stopped' as const }
+    const unpublished = reduce(stopped, { type: 'directory', projects: [project], chats: stopped.chats, workHandoffs: [left] })
+    expect(card(unpublished, 'h1')).toMatchObject({ unpublished: 'stopped' })
+    expect(threadWorkCard(card(unpublished, 'h1'))).toEqual({ shape: 'full' })
+    expect(standing(unpublished, 'session')).toEqual({ group: 'waiting', status: 'waiting', running: false, waiting: true })
+    for (const busy of [running, asking]) {
+      const state = reduce(busy, { type: 'directory', projects: [project], chats: busy.chats, workHandoffs: [left], runningTurns: busy === running ? { session: ['turn_1'] } : {}, awaitingInput: busy === asking ? { session: ['request_1'] } : {} })
+      expect(card(state, 'h1').unpublished).toBeUndefined()
+    }
+
     // Settled is the user's stamp, even with a turn still running.
     const settled = withChatSettled(running, 'session', true, 10)
     expect(workCardStatus(card(settled, 'h1'))?.text).toBe('Settled')

@@ -39,19 +39,19 @@ function changedCode(event: ThreadEvent): boolean {
   return sessionChangedFiles([event]).some((file) => !isProse(file))
 }
 
-/**
- * Written once per published result into the trace of the turn that changed only prose
- * after it; the user reads the same fact as Not included in the diff and on the bar row.
- * Confirm commits only the result's files: it refuses when one of them changed, and
- * leaves a new file out. Either way the change only lands after Request changes and a
- * new result. Code changed after the result reopens the goal instead (2026-10-06, an
- * Accept refused a reviewed commit nobody in the reached Session could republish).
- */
-export const CHANGED_AFTER_RESULT_NOTE =
-  'Changed after it was ready, so not part of it. Confirm leaves these files out; Request changes brings them into a new version.'
+/** The latest message that asked for work, a wake's own left out. */
+export const lastAsked = (events: readonly ThreadEvent[]): Extract<ThreadEvent, { type: 'user_message' }> | undefined =>
+  [...events].reverse().find((event) => event.type === 'user_message' && event.source === undefined) as Extract<ThreadEvent, { type: 'user_message' }> | undefined
+
+/** What happened since the user last asked for something, or undefined when a result answered it already. */
+export function openRequest(events: readonly ThreadEvent[], handoffId: string): readonly ThreadEvent[] | undefined {
+  const asked = lastAsked(events)
+  const since = asked === undefined ? events : events.slice(events.indexOf(asked) + 1)
+  return sinceResult(since, handoffId) === undefined ? since : undefined
+}
 
 /** The events after this handoff's latest reached note, or undefined when it has none. */
-function sinceResult(events: readonly ThreadEvent[], handoffId: string): readonly ThreadEvent[] | undefined {
+export function sinceResult(events: readonly ThreadEvent[], handoffId: string): readonly ThreadEvent[] | undefined {
   let reached = -1
   events.forEach((event, index) => {
     if (event.type === 'system_note' && event.workGoalHandoffId === handoffId) reached = index
@@ -59,18 +59,13 @@ function sinceResult(events: readonly ThreadEvent[], handoffId: string): readonl
   return reached < 0 ? undefined : events.slice(reached + 1)
 }
 
-/** Whether a turn changed files after this handoff's reached note, with no note saying so yet. */
+/**
+ * Whether a turn changed files, or left a checkout Manor could not measure, after this
+ * handoff's reached note. Prose counts too: Confirm commits only the result's own files.
+ */
 export function changedAfterResult(events: readonly ThreadEvent[], handoffId: string): boolean {
-  const since = sinceResult(events, handoffId)
-  if (since === undefined) return false
-  if (since.some((event) => event.type === 'system_note' && event.text === CHANGED_AFTER_RESULT_NOTE)) return false
-  return since.some((event) => (event.type === 'turn_result' || event.type === 'system_note') &&
-    (event.fileChangesFailed === true || sessionChangedFiles([event]).length > 0))
-}
-
-/** Whether a turn changed code, or left a checkout Manor could not measure, after this handoff's reached note. */
-export function codeChangedAfterResult(events: readonly ThreadEvent[], handoffId: string): boolean {
-  return sinceResult(events, handoffId)?.some(changedCode) === true
+  return sinceResult(events, handoffId)?.some((event) => (event.type === 'turn_result' || event.type === 'system_note') &&
+    (event.fileChangesFailed === true || sessionChangedFiles([event]).length > 0)) === true
 }
 
 /**

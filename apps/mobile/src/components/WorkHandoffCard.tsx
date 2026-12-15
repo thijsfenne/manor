@@ -8,7 +8,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { router } from 'expo-router'
-import { workReopenedLine, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
+import { workReopenedLine, workUnpublishedLine, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
 import { ProjectMark } from './ProjectMark'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentCount, workProposalInThread, workProposalMultipleBlock, workProposalRuntimeName, workProposalStart } from '@manor/client-runtime/work-proposals'
 import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
@@ -245,9 +245,11 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
           </View>
         )}
         {canAccept && goal !== undefined ? <ExpandableText style={styles.workTask} text={goal} /> : null}
-        {row.changedAfterReady === true
-          ? <Text style={styles.reopened}>{workReopenedLine(singleMode ? undefined : row.leadAgentName)}</Text>
-          : null}
+        {row.unpublished !== undefined
+          ? <Text style={[styles.reopened, styles.unpublished]}>{workUnpublishedLine(row.unpublished)}</Text>
+          : row.changedAfterReady === true
+            ? <Text style={styles.reopened}>{workReopenedLine(singleMode ? undefined : row.leadAgentName)}</Text>
+            : null}
       </View>
     </View>
   )
@@ -494,6 +496,7 @@ const styles = StyleSheet.create({
   sharedCheckoutLabel: { color: colors.warning, fontFamily: fonts.sans, fontSize: 11 },
   shrink: { flexShrink: 1 },
   workTask: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
+  unpublished: { color: colors.muted },
   reopened: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   resultIndent: { marginTop: spacing.xs },
   // Bleeds by its own inset, so the header line keeps its place folded and open; the
