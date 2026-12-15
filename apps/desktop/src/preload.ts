@@ -15,6 +15,7 @@ import type {
   DesktopPresenceBridge,
   DictationModelStatus,
 } from '@manor/contracts'
+import type { ManorSuggestions } from './composerSuggestion'
 
 /**
  * Written out rather than imported, and it has to stay that way. This file runs as a
@@ -23,7 +24,7 @@ import type {
  * `exposeInMainWorld` runs, `window.manorDesktop` is simply absent, and Manor
  * concludes there is no desktop host and hides the browser entirely. Type imports
  * are erased and therefore fine; a runtime one is not. `browserChannels.ts`,
- * `notifyChannels.ts`, `folderDialog.ts`, `localAccess.ts`, `systemPermissions.ts` and `dictationChannels.ts` hold the same strings for the main process, and
+ * `notifyChannels.ts`, `folderDialog.ts`, `localAccess.ts`, `systemPermissions.ts`, `composerSuggestion.ts` and `dictationChannels.ts` hold the same strings for the main process, and
  * `smoke:preload` fails if they disagree.
  */
 const BROWSER_STATE_CHANNEL = 'manor:browser:state'
@@ -39,6 +40,7 @@ const CHOOSE_FOLDER_CHANNEL = 'manor:choose-folder'
 const LOCAL_ACCESS_CHANNEL = 'manor:local-access'
 const PERMISSIONS_STATUS_CHANNEL = 'manor:permissions:status'
 const PERMISSIONS_OPEN_CHANNEL = 'manor:permissions:open'
+const COMPOSER_SUGGESTION_CHANNEL = 'manor:composer:suggest'
 const DICTATION_MODELS_CHANNEL = 'manor:dictation:models'
 const DICTATION_DOWNLOAD_CHANNEL = 'manor:dictation:download'
 const DICTATION_CANCEL_CHANNEL = 'manor:dictation:cancel'
@@ -243,3 +245,8 @@ const host: DesktopHostBridge = {
   claimZoomKeys: (claim) => ipcRenderer.send('manor:zoom-keys-claim', claim),
 }
 contextBridge.exposeInMainWorld('manorDesktop', host)
+
+const suggestions: ManorSuggestions = {
+  suggest: (input) => ipcRenderer.invoke(COMPOSER_SUGGESTION_CHANNEL, input),
+}
+contextBridge.exposeInMainWorld('manorSuggestions', suggestions)

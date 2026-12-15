@@ -1774,6 +1774,7 @@ export function Composer({ historyEvents, agents, commandContext, household, ove
             key={draftKey}
             ref={editorRef}
             value={value}
+            running={running}
             historyEvents={!menuOpen && !plusOpen && !recipientMenuOpen &&
               images.length + textFiles.length + documents.length + pageContexts.length + quotes.length + sessions.length === 0 &&
               replyTo === undefined && heldKey === draftKey ? historyEvents : undefined}

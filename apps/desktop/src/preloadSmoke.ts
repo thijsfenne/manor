@@ -2,6 +2,7 @@ import path from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { BROWSER_PREVIEW_CHANNEL, BROWSER_SHORTCUT_CHANNEL, BROWSER_STATE_CHANNEL } from './browserChannels'
 import { BROWSER_WEBVIEWS_CHANNEL } from './browserWebviews'
+import { COMPOSER_SUGGESTION_CHANNEL } from './composerSuggestion'
 import {
   DICTATION_CANCEL_CHANNEL, DICTATION_DOWNLOAD_CHANNEL, DICTATION_MICROPHONE_CHANNEL, DICTATION_MICROPHONE_SETTINGS_CHANNEL,
   DICTATION_MODELS_CHANNEL, DICTATION_REMOVE_CHANNEL, DICTATION_TRANSCRIBE_CHANNEL, DICTATION_WARM_CHANNEL,
@@ -122,6 +123,10 @@ app.whenReady().then(async () => {
     ipcMain.handle(PERMISSIONS_OPEN_CHANNEL, (_event, id: unknown) => `opened ${String(id)}`)
     if (await window.webContents.executeJavaScript(`globalThis.manorDesktop?.permissions?.open('accessibility')`) !== 'opened accessibility') {
       throw new Error('Permissions open channel mismatch.')
+    }
+    ipcMain.handle(COMPOSER_SUGGESTION_CHANNEL, (_event, input: { draft: string }) => `${input.draft} smoke`)
+    if (await window.webContents.executeJavaScript(`globalThis.manorSuggestions?.suggest({ messages: [], draft: 'a' })`) !== 'a smoke') {
+      throw new Error('Composer suggestion channel mismatch.')
     }
 
     // Dictation's channels are literals in the preload too. Drift is a microphone button

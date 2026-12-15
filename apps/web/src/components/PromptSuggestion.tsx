@@ -29,16 +29,24 @@ export function PromptSuggestion({ draft, suffix, dense }: { draft: string; suff
     const position = () => {
       ghost.style.visibility = 'hidden'
       ghost.style.left = '0px'
-      const point = caret()?.getBoundingClientRect()
-      if (!point?.height) return
+      const placeholder = box.querySelector<HTMLElement>('[data-composer-placeholder]')
+      if (placeholder) placeholder.style.visibility = ''
+      if (composing || editor.isComposing()) return
       const bounds = box.getBoundingClientRect()
       const field = root.getBoundingClientRect()
-      const right = field.right - parseFloat(getComputedStyle(root).paddingRight)
+      const style = getComputedStyle(root)
+      // Empty Lexical paragraphs have no text range. Use the same inset as the placeholder.
+      const point = !current().draft && !root.textContent
+        ? new DOMRect(field.left + parseFloat(style.paddingLeft), field.top + parseFloat(style.paddingTop), 0, parseFloat(style.lineHeight))
+        : caret()?.getBoundingClientRect()
+      if (!point?.height) return
+      const right = field.right - parseFloat(style.paddingRight)
       // Show only a complete suffix. Clipping would let Right accept unseen words.
       if (point.left + ghost.scrollWidth > right || point.top < Math.max(bounds.top, field.top) ||
           point.bottom > Math.min(bounds.bottom, field.bottom)) return
       ghost.style.left = `${point.left - bounds.left}px`
       ghost.style.top = `${point.top + point.height / 2 - bounds.top + box.scrollTop}px`
+      if (placeholder) placeholder.style.visibility = 'hidden'
       ghost.style.visibility = 'visible'
     }
     const start = () => { composing = true; position() }
@@ -67,6 +75,8 @@ export function PromptSuggestion({ draft, suffix, dense }: { draft: string; suff
     refresh.current = position
     return () => {
       refresh.current = undefined
+      const placeholder = box.querySelector<HTMLElement>('[data-composer-placeholder]')
+      if (placeholder) placeholder.style.visibility = ''
       unregister()
       resize.disconnect()
       controller.abort()

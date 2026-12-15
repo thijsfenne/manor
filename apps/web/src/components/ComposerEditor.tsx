@@ -47,6 +47,7 @@ import {
   type NodeKey,
 } from 'lexical'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
+import { useContextSuggestion } from '../useContextSuggestion'
 import { indexPrompts } from '../promptHistory'
 import { PromptSuggestion } from './PromptSuggestion'
 import { mentionSegments } from '../mentions'
@@ -538,6 +539,7 @@ export interface ComposerEditorHandle {
 }
 
 interface ComposerEditorProps {
+  running?: boolean
   historyEvents?: readonly ThreadEvent[]
   value: string
   caret: number
@@ -572,10 +574,26 @@ interface ComposerEditorProps {
   onPaste: ClipboardEventHandler<HTMLDivElement>
 }
 
-function ComposerEditorInner({ historyEvents, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
+function ComposerEditorInner({ historyEvents, running, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
   const [editor] = useLexicalComposerContext()
   const lookup = historyEvents && indexPrompts(historyEvents)
-  const suffix = lookup && caret === value.length ? lookup(value) : ''
+  const previous = lookup && caret === value.length ? lookup(value) : ''
+  const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    const root = editor.getRootElement()
+    if (!root || !window.manorSuggestions) return
+    const update = () => setFocused(document.activeElement === root)
+    update()
+    root.addEventListener('focus', update)
+    root.addEventListener('blur', update)
+    return () => {
+      root.removeEventListener('focus', update)
+      root.removeEventListener('blur', update)
+    }
+  }, [editor])
+  const predict = focused && !running && !previous && editable && caret === value.length
+  const predicted = useContextSuggestion(predict ? historyEvents : undefined, value)
+  const suffix = previous || predicted
   const snapshot = useRef({ value, caret })
   const applying = useRef(false)
   const focusedInitially = useRef(false)
@@ -679,7 +697,7 @@ function ComposerEditorInner({ historyEvents, value, caret, agents, skills, allo
         )}
         // Absolute sits on the padding box, so the placeholder starts below the scroller's
         // reach into the card, on the line the first word is typed on.
-        placeholder={<div className={`pointer-events-none absolute inset-x-0 top-[var(--composer-reach,0px)] bottom-0 truncate text-dim ${inset} [font-family:inherit]`}>{placeholder}</div>}
+        placeholder={<div data-composer-placeholder="" className={`pointer-events-none absolute inset-x-0 top-[var(--composer-reach,0px)] bottom-0 truncate text-dim ${inset} [font-family:inherit]`}>{placeholder}</div>}
         ErrorBoundary={LexicalErrorBoundary}
       />
       {suffix && <PromptSuggestion draft={value} suffix={suffix} dense={dense} />}
