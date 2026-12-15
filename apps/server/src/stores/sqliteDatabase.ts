@@ -50,6 +50,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '025_message_sender.sql', after: nameGuestMessages },
   { file: '026_grok_build.sql', after: moveCursorToGrok },
   { file: '027_shared_dm.sql' },
+  { file: '028_work_handoffs_index.sql' },
 ]
 
 /** The `user_version` the last migration sets. */

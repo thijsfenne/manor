@@ -1171,6 +1171,18 @@ describe('project thread sessions', () => {
     expect(await readFile(archive, 'utf8')).toBe(completed)
   })
 
+  it('skips notes reconciliation on turn start and end when notes.md did not change on disk', async () => {
+    const h = await harness()
+    await writeFile(h.paths.notes, '# Notes\n\n- [ ] Open task\n')
+    await h.threads.prime()
+    const listHandoffs = vi.spyOn(h.store, 'listWorkHandoffs')
+    try {
+      await h.threads.turnStarted('idle_turn')
+      await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'idle_turn', editedPaths: [] })
+      expect(listHandoffs).not.toHaveBeenCalled()
+    } finally { listHandoffs.mockRestore() }
+  })
+
   it('restores unauthorized checked rows before archiving even with overlapping turns', async () => {
     const h = await harness()
     const session = await threadSession(h)

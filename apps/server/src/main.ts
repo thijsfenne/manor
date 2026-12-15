@@ -45,6 +45,7 @@ import { gitBinary } from './gitBinary.js'
 import { createDirectoryChannel } from './directoryChannel.js'
 import { stopAllCliChildren } from './drivers/childTermination.js'
 import { RuntimeDiagnostics, handleDiagnostics } from './runtimeDiagnostics.js'
+import { watchPrepRegression } from './prepRegression.js'
 import { PairedDevices, handlePairingRequest, handlesPairingRequest, type DeviceScope } from './pairedDevices.js'
 import { createPhoneAccess, refusesForwarded } from './phoneAccess.js'
 import { guestMessage, SCOPE_REFUSAL, scopeOutbound, scopeRefusal, type ScopedSocket } from './deviceScope.js'
@@ -953,10 +954,14 @@ async function main(): Promise<void> {
       },
     } : {}),
   })
-  const diagnostics = new RuntimeDiagnostics(forceMock || resolved.config.kind === 'memory' ? undefined : (line) => {
+  // The stage log exists only where real turns run, and so does the check that reads it.
+  const prepWatch = forceMock || resolved.config.kind === 'memory' ? undefined : watchPrepRegression(paths.turnStages)
+  void prepWatch?.refresh()
+  const diagnostics = new RuntimeDiagnostics(prepWatch === undefined ? undefined : (line) => {
     // Best effort: a full disk or a missing folder must never touch a turn.
     void mkdir(path.dirname(paths.turnStages), { recursive: true })
       .then(() => appendFile(paths.turnStages, `${line}\n`, { mode: 0o600 }))
+      .then(() => prepWatch.refresh())
       .catch(() => undefined)
   })
   const usage = new ProviderUsageService({
@@ -1538,7 +1543,10 @@ async function main(): Promise<void> {
       return
     }
     if (request.method === 'GET' && request.url === '/diagnostics') {
-      void handleDiagnostics(request, response, ownerGate, () => diagnostics.report(drivers.byProvider, mcpServers(), browser.isReady()))
+      void handleDiagnostics(request, response, ownerGate, async () => ({
+        ...await diagnostics.report(drivers.byProvider, mcpServers(), browser.isReady()),
+        prepRegression: prepWatch?.latest(),
+      }))
       return
     }
     if (request.method === 'GET' && request.url === '/health') {

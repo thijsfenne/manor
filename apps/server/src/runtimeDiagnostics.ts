@@ -3,6 +3,52 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { TokenGate } from './auth.js'
 
 type Stage = 'inputPrepared' | 'processStarted' | 'processInitialized' | 'threadReady' | 'firstEvent' | 'firstVisibleText' | 'finished'
+
+/**
+ * The steps of turn preparation that are timed apart, in the order a turn starts them.
+ * Some run side by side, so they do not add up to `inputPrepared`.
+ */
+export type PrepStep =
+  | 'threadGuard'
+  | 'storeSetup'
+  | 'worktreeRestore'
+  | 'structuredMemory'
+  | 'autoRuntime'
+  | 'mcpOAuth'
+  | 'contextBundles'
+  | 'threadSessions'
+  | 'sessionCeiling'
+  | 'prepareAttempt'
+  | 'fileSnapshot'
+
+export type PrepStepsMs = Partial<Record<PrepStep, number>>
+
+/** Times the named steps of one turn's preparation. Durations only, never content. */
+export class PrepClock {
+  readonly stepsMs: PrepStepsMs = {}
+
+  /** Starts `step`; calling the returned function records how long it took. */
+  start(step: PrepStep): () => void {
+    const startedAt = performance.now()
+    return () => { this.stepsMs[step] = Math.round(performance.now() - startedAt) }
+  }
+
+  /** Times `work` as `step`, whether it settles or throws. */
+  async time<T>(step: PrepStep, work: () => T): Promise<Awaited<T>> {
+    const done = this.start(step)
+    try {
+      return await work()
+    } finally {
+      done()
+    }
+  }
+}
+
+export interface TurnStartMeta {
+  attempt?: number
+  prepStepsMs?: PrepStepsMs
+}
+
 interface TurnReport {
   provider: TurnInput['agent']['driver']
   model: string | null
@@ -12,11 +58,13 @@ interface TurnReport {
   observedSpeed: 'fast' | null
   resumed: boolean
   single: boolean
+  attempt?: number
   connections: string[]
   registeredSchemaChars: number
   enabledToolCount: number
   unmeasuredConnections: number
   stagesMs: Partial<Record<Stage, number>>
+  prepStepsMs?: PrepStepsMs
   outcome: 'running' | 'completed' | 'error' | 'stopped'
 }
 
@@ -30,17 +78,21 @@ export class RuntimeDiagnostics {
    */
   constructor(private readonly onFinished?: (line: string) => void) {}
 
-  start(input: TurnInput, startedAt: number) {
+  start(input: TurnInput, startedAt: number, meta?: TurnStartMeta) {
     const attachments = input.mcpServers ?? []
+    const prepSteps = meta?.prepStepsMs
     const report: TurnReport = {
       provider: input.agent.driver, model: input.agent.model ?? null, effort: input.agent.effort,
       speed: input.speed ?? 'standard', resumed: input.sessionId !== undefined, single: input.singleSession === true,
+      ...(meta?.attempt !== undefined && meta.attempt > 1 ? { attempt: meta.attempt } : {}),
       reportedModel: null, observedSpeed: null,
       connections: attachments.map(({ server }) => server.name),
       registeredSchemaChars: attachments.reduce((sum, { server }) => sum + server.schemaChars, 0),
       enabledToolCount: attachments.reduce((sum, { server, disabledTools }) => sum + server.tools.filter((tool) => !disabledTools.includes(tool)).length, 0),
       unmeasuredConnections: attachments.filter(({ server }) => server.schemaChars === 0).length,
-      stagesMs: {}, outcome: 'running',
+      stagesMs: {},
+      ...(prepSteps !== undefined && Object.keys(prepSteps).length > 0 ? { prepStepsMs: { ...prepSteps } } : {}),
+      outcome: 'running',
     }
     this.turns.push(report)
     if (this.turns.length > 50) this.turns.shift()
@@ -93,7 +145,11 @@ export class RuntimeDiagnostics {
         toolCount: server.tools.length, registeredSchemaChars: server.schemaChars,
       })),
       schemaMeasurement: 'Registered full schemas from existing probes; filtered provider delivery is not measured.',
-      turns: this.turns.map((turn) => ({ ...turn, stagesMs: { ...turn.stagesMs } })),
+      turns: this.turns.map((turn) => ({
+        ...turn,
+        stagesMs: { ...turn.stagesMs },
+        ...(turn.prepStepsMs === undefined ? {} : { prepStepsMs: { ...turn.prepStepsMs } }),
+      })),
     }
   }
 }

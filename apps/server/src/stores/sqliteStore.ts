@@ -311,6 +311,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   }
   const stmtSideChat = db.prepare("SELECT value FROM records WHERE collection = 'chats' AND json_extract(value, '$.kind') = 'side' AND json_extract(value, '$.parentChatId') = ? LIMIT 1")
   const stmtChatsForProject = db.prepare("SELECT value FROM records WHERE collection = 'chats' AND json_extract(value, '$.projectId') = ? ORDER BY ordinal")
+  const stmtWorkHandoffsByTarget = db.prepare("SELECT value FROM records WHERE collection = 'workHandoffs' AND json_extract(value, '$.workChatId') = ? ORDER BY ordinal")
+  /** One Session's handoffs through the index on `workChatId`, without parsing any other record. */
+  const handoffsForTarget = (workChatId: string): WorkHandoff[] =>
+    stmtWorkHandoffsByTarget.all(workChatId).map((row) => JSON.parse(String(row.value)) as WorkHandoff)
   const stmtSinglePins = db.prepare("SELECT key, value FROM records WHERE collection = 'pins' AND key LIKE ?")
   const singlePinSuffix = `::${SINGLE_CHAT_VOICE.id}`
   const participantsFromMeta = (meta: { participants: Record<string, number> } | undefined): string[] =>
@@ -357,8 +361,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       ...(progress === undefined ? {} : { planProgress: progress }),
     }
   }
-  const transcriptLine = (chatId: string, handoffsOf = handoffsByChat()) =>
-    transcriptLineFromMeta(chatId, events.summary(chatId), handoffsOf)
+  const transcriptLine = (chatId: string) =>
+    transcriptLineFromMeta(chatId, events.summary(chatId), handoffsForTarget)
   if (options.seed) {
     transaction(db, () => {
       for (const agent of options.agents ?? seedAgents)
@@ -777,7 +781,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return [...workHandoffs.values()].find((row) => row.sourceChatId === sourceChatId && row.sourceTurnId === sourceTurnId && row.version > 0)
     },
     workHandoffForTarget(workChatId) {
-      return [...workHandoffs.values()].find((row) => row.workChatId === workChatId)
+      return handoffsForTarget(workChatId)[0]
     },
     reserveWorkHandoff(draft) {
       const existing = [...workHandoffs.values()].find((row) => row.sourceChatId === draft.sourceChatId && row.sourceTurnId === draft.sourceTurnId && (row.assignmentKey ?? 'default') === (draft.assignmentKey ?? 'default'))
@@ -983,7 +987,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       dropChat(chatId)
     },
     acceptWorkHandoff(workChatId, startBranches) {
-      const handoff = [...workHandoffs.values()].find((row) => row.workChatId === workChatId)
+      const handoff = handoffsForTarget(workChatId)[0]
       if (handoff === undefined)
         throw new Error(`unknown Session handoff for ${workChatId}`)
       if (handoff.acceptedAt !== null)

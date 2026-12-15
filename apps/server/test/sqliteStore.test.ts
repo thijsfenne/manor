@@ -1511,4 +1511,27 @@ describe('durable Work proposals', () => {
     expect(await runtime.module.accept(pending.proposal.id)).toBe(target)
     expect(runtime.start).toHaveBeenCalledOnce()
   })
+
+  it('uses the workHandoffs target index across writes, deletes and external updates', async () => {
+    const { store, filename } = fixture()
+    const plan = store.db.prepare(
+      "EXPLAIN QUERY PLAN SELECT value FROM records WHERE collection = 'workHandoffs' AND json_extract(value, '$.workChatId') = ? ORDER BY ordinal",
+    ).all('chat-1').map((row) => String(row.detail)).join(' ')
+    expect(plan).toContain('idx_records_work_handoff_target')
+
+    const first = await pendingProposal(store, 'first')
+    const second = await pendingProposal(store, 'second')
+    const firstTarget = (await store.materializeWorkHandoff(first.id)).workChatId!
+    expect((await store.workHandoffForTarget(firstTarget))?.id).toBe(first.id)
+    expect((await store.acceptWorkHandoff(firstTarget)).acceptedAt).not.toBeNull()
+
+    await store.deleteChat(firstTarget)
+    expect(await store.workHandoffForTarget(firstTarget)).toBeUndefined()
+
+    const external = createSqliteStore({ filename })
+    opened.push(external)
+    const secondTarget = (await external.materializeWorkHandoff(second.id)).workChatId!
+    expect((await store.workHandoffForTarget(secondTarget))?.id).toBe(second.id)
+    expect((await store.getChat(secondTarget))?.id).toBe(secondTarget)
+  })
 })

@@ -1,4 +1,5 @@
-import { chmodSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -67,22 +68,71 @@ export function backupSqlite(
 /** Pre-migration copies kept beside the database; older ones go when a new one lands. */
 const PRE_MIGRATION_KEEP = 2
 
+export interface SnapshotOptions {
+  /** Replaces the file clone, so a test can make it fail. */
+  cloneFile?: (source: string, dest: string) => void
+}
+
+/**
+ * Clones a file with `/bin/cp -c`: copy-on-write on APFS, a plain copy on other macOS
+ * volumes. The copy runs in a child process because opening and closing the database
+ * file in this process would drop the POSIX locks SQLite holds on it.
+ */
+function cloneWithCp(source: string, dest: string): void {
+  execFileSync('/bin/cp', ['-c', source, dest], { stdio: 'ignore' })
+}
+
+/**
+ * Moves every WAL frame into the main database file and empties the WAL, so that file
+ * alone is the whole database. False when a reader kept the checkpoint from finishing.
+ */
+function checkpointFully(db: InstanceType<typeof DatabaseSync>, filename: string): boolean {
+  const row = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()
+  if (row === undefined || Number(row.busy) !== 0 || Number(row.log) !== Number(row.checkpointed)) return false
+  const wal = `${filename}-wal`
+  return !existsSync(wal) || statSync(wal).size === 0
+}
+
+/** Clones the checkpointed database to `dest`. False, with nothing left behind, when it cannot. */
+function cloneDatabase(
+  db: InstanceType<typeof DatabaseSync>,
+  filename: string,
+  dest: string,
+  cloneFile: NonNullable<SnapshotOptions['cloneFile']>,
+): boolean {
+  if (!checkpointFully(db, filename)) return false
+  try {
+    cloneFile(filename, dest)
+    return true
+  } catch {
+    rmSync(dest, { force: true })
+    return false
+  }
+}
+
 /**
  * Copies the database before a schema upgrade touches it. Each migration runs in a
  * transaction, so a crash mid-migration already rolls back; this covers the other
  * case, a migration that commits and turns out to have reshaped data wrongly. The
  * nightly backup can be up to a day old by then, and that day is usually release day.
+ *
+ * On macOS the copy is a file clone of the fully checkpointed database, which takes
+ * milliseconds whatever its size. `VACUUM INTO` writes it instead on another platform,
+ * while a reader holds the WAL open, or when the clone fails.
  */
 export function snapshotBeforeMigration(
   db: InstanceType<typeof DatabaseSync>,
   filename: string,
   fromVersion: number,
   now = Date.now(),
+  options: SnapshotOptions = {},
 ): string {
   const dir = path.join(path.dirname(filename), 'pre-migration')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const dest = path.join(dir, `manor-v${fromVersion}-${stamp(now)}.db`)
-  db.exec(`VACUUM INTO ${sqlString(dest)}`)
+  const cloneFile = options.cloneFile ?? (process.platform === 'darwin' ? cloneWithCp : undefined)
+  const cloned = cloneFile !== undefined && cloneDatabase(db, filename, dest, cloneFile)
+  if (!cloned) db.exec(`VACUUM INTO ${sqlString(dest)}`)
   chmodSync(dest, 0o600)
   const copies = readdirSync(dir)
     .filter((name) => name.startsWith('manor-v') && name.endsWith('.db'))

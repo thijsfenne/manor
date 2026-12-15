@@ -6,6 +6,7 @@ import type { ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { legacyNoteSources, loadNotesEvidence, notesContext, noteText, reconcileNotes, sourceNote } from '../src/projectNotes.js'
 import type { Store } from '../src/store.js'
+import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { landedNoteCommit, currentSessionCommits } from '../src/workCompletion.js'
 
 const now = Date.UTC(2026, 9, 17)
@@ -187,5 +188,54 @@ describe('Notes evidence', () => {
       const result = reconcileNotes([row('reverted')], [{ handoff: handoff('reverted'), settled: true }], { now, landed: new Map() })
       expect(result[0]).toMatch(/^- \[ \]/)
     } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it('loads Session events only for titles that wrote an unmarked row in notes.md', async () => {
+    const store = createMemoryStore()
+    const [project] = await store.listProjects()
+    const thread = await store.createChat({ projectId: project!.id, title: 'Project' })
+    const matched = await store.createChat({ projectId: project!.id, title: 'Matched task' })
+    const unrelated = await store.createChat({ projectId: project!.id, title: 'Unrelated task' })
+    const makeAccepted = async (title: string, workChatId: string, key: string) => {
+      const { handoff: created } = await store.reserveWorkHandoff({
+        sourceChatId: thread.id, sourceTurnId: `turn_${key}`, assignmentKey: key, projectId: project!.id,
+        projectName: project!.name, title, task: title, leadAgentId: 'sage', leadAgentName: 'Sage',
+        supportingAgentIds: [], supportingAgentNames: [],
+      })
+      await store.finalizeWorkHandoff(created.id, workChatId, { type: 'system_note', kind: 'info', text: title, workHandoffId: created.id })
+      await store.acceptWorkHandoff(workChatId)
+      return created
+    }
+    const matchedHandoff = await makeAccepted('Matched task', matched.id, 'matched')
+    await makeAccepted('Unrelated task', unrelated.id, 'unrelated')
+
+    const callEvent = await store.appendEvent(matched.id, {
+      type: 'tool_use', agentId: 'sage', turnId: 't1', toolCallId: 'c1', tool: 'manor__set_session_status',
+    })
+    await store.appendEvent(thread.id, {
+      type: 'system_note', kind: 'info', text: 'Updated notes.md',
+      projectFileWrite: { file: 'notes.md', action: 'add', line: '[ ] Matched task: in review', by: 'Matched task' },
+    })
+    await store.appendEvent(matched.id, {
+      type: 'tool_result', agentId: 'sage', turnId: 't1', toolCallId: 'c1', outcome: 'success',
+    })
+    expect(callEvent.ts).toBeGreaterThan(0)
+
+    const loadedChats: string[] = []
+    const originalLoadEvents = store.loadEvents.bind(store)
+    store.loadEvents = async (chatId) => {
+      loadedChats.push(chatId)
+      return originalLoadEvents(chatId)
+    }
+
+    const evidence = await loadNotesEvidence(store, thread.id, '# Notes\n\n- [ ] Matched task: in review\n- [ ] Human written note\n')
+    expect(loadedChats).toEqual([thread.id, matched.id])
+    expect(loadedChats).not.toContain(unrelated.id)
+    expect(evidence.sources.get('- [ ] Matched task: in review')?.handoffId).toBe(matchedHandoff.id)
+
+    // An already-stamped unlinked row (handoff=-) never triggers a cold thread scan.
+    loadedChats.length = 0
+    await loadNotesEvidence(store, thread.id, `# Notes\n\n${sourceNote('- [ ] Human written note', '-', now)}\n`)
+    expect(loadedChats).toEqual([])
   })
 })

@@ -1426,7 +1426,7 @@ export class ProjectThreads {
     await this.adoptWhenIdle()
   }
 
-  private async adoptWhenIdle(): Promise<void> {
+  private async adoptWhenIdle(options: { onlyChanged?: boolean } = {}): Promise<void> {
     for (const { project, file, target } of await this.ownedFiles()) {
       await withThreadFileLock(target, async () => {
         const current = await readThreadFile(target)
@@ -1435,6 +1435,8 @@ export class ProjectThreads {
           if (this.guarded.size === 0) this.known.set(target, current)
           return
         }
+        // A turn's start and end wait on this pass, and an untouched file has nothing new to adopt.
+        if (options.onlyChanged && this.known.get(target) === current) return
         const baseline = this.guarded.size === 0 ? current : this.known.get(target)
         if (baseline === undefined) return
         try {
@@ -1468,7 +1470,7 @@ export class ProjectThreads {
    * and adopt the remaining content, so a later undo keeps those accepted edits.
    */
   async turnStarted(turnId: string): Promise<void> {
-    if (this.guarded.size === 0) await this.adoptWhenIdle()
+    if (this.guarded.size === 0) await this.adoptWhenIdle({ onlyChanged: true })
     this.guarded.add(turnId)
   }
 
@@ -1513,7 +1515,7 @@ export class ProjectThreads {
       }
     } finally {
       this.guarded.delete(turn.turnId)
-      await this.adoptWhenIdle().catch(() => undefined)
+      await this.adoptWhenIdle({ onlyChanged: true }).catch(() => undefined)
     }
   }
 }

@@ -121,6 +121,7 @@ import { estimateContext } from './contextEstimate.js'
 import { offeredPrefix, prefixChanges, type PrefixParts } from './promptFingerprint.js'
 import { STALL_CONTINUE_NUDGE } from './stalledTurn.js'
 import { repeatNudge, type RepeatedCall } from './repeatedCalls.js'
+import { PrepClock } from './runtimeDiagnostics.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -1024,12 +1025,13 @@ export class TurnRunner {
     onStarted?.(turnId)
 
     try {
-      if (threadGuarded) await this.options.projectThreadTurns?.started(turnId).catch(() => undefined)
+      const prep = new PrepClock()
+      if (threadGuarded) await prep.time('threadGuard', () => this.options.projectThreadTurns?.started(turnId).catch(() => undefined))
       if (turn.expiry !== undefined && Date.now() > turn.expiry.at) {
         return await this.deliverExpired(turn, state, turn.expiry.note)
       }
       const result = await (turn.literal === undefined
-        ? this.driveTurn(turn, state, stream)
+        ? this.driveTurn(turn, state, stream, prep)
         : this.deliverLiteral(turn, state, turn.literal))
       if (result.kind !== 'answered') return result
       if (state.steered) return { ...result, steered: true }
@@ -1097,7 +1099,7 @@ export class TurnRunner {
    * Auto runtime, capabilities, standing memory, skills and the session to resume.
    * Undefined means the chat was deleted meanwhile and nothing may be written.
    */
-  private async prepareTurn(turn: TurnRequest, state: ActiveTurn) {
+  private async prepareTurn(turn: TurnRequest, state: ActiveTurn, prep: PrepClock) {
     const {
       chat, chatId, agent, skillIds, room, allowRoutineManagement, quietRoutine, allowWorkHandoff,
       relayContext, relayReturn, relayHandoff,
@@ -1120,6 +1122,7 @@ export class TurnRunner {
     const manorFollowUp = room?.kind === 'pair' || returnTurn
     const runtimeAgent = agent
     const folderProjectId = room?.projectId ?? null
+    const storeSetupDone = prep.start('storeSetup')
     const [cwd, project, overrides, storedSessions] = await Promise.all([
       this.options.ensureScratchDir(chatId),
       // Once per turn, not once per attempt: the folder set a turn can reach must not
@@ -1138,8 +1141,11 @@ export class TurnRunner {
     // An agent-linked project grants its current folders only. A DM has no checkout
     // mapping of its own and must never inherit one from some project chat.
     const mapping = room?.projectId == null ? [] : await this.options.store.loadChatWorktrees(chatId)
+    storeSetupDone()
     // A settled Session's merged folder may have left disk; it comes back on its kept branch.
+    const restoreDone = prep.start('worktreeRestore')
     const restored = await restoreWorktrees(mapping)
+    if (mapping.length > 0) restoreDone()
     if (!restored.ok) throw new Error(restored.message)
     const repoPaths = effectiveRepoPaths(project?.repoPaths ?? [], mapping)
     // A process this persona kept here past its last turn, because background work it
@@ -1174,7 +1180,7 @@ export class TurnRunner {
       : undefined
     const threadTurn = threadPaths !== undefined && project?.threadChatId === chatId
     const structuredMemoryPromise = !aside && (single || agent.memoryScope || room?.projectId != null)
-      ? (async () => {
+      ? prep.time('structuredMemory', async () => {
           const loadRecentEvents = async (): Promise<readonly ThreadEvent[]> => {
             if (room?.projectId == null) return []
             const newest = await this.options.store.loadNewestThread(chatId, 200)
@@ -1214,7 +1220,7 @@ export class TurnRunner {
               ...(threadPaths === undefined ? {} : { excludePaths: [threadPaths.preferences, threadPaths.notes] }),
             },
           )
-        })()
+        })
       : Promise.resolve<StructuredMemoryBundle>({ text: '', sources: [] })
     void structuredMemoryPromise.catch(() => undefined)
     /**
@@ -1232,6 +1238,7 @@ export class TurnRunner {
       (autoRequested(overrides[agent.id]) ?? agent.driver !== 'mock')
     if (autoWanted && !overrides[agent.id]?.autoResolved && !aside && room?.kind !== 'run' && room?.kind !== 'pair' && room?.kind !== 'dm' &&
       !browserRoom && liveSession === undefined) {
+      const autoDone = prep.start('autoRuntime')
       // Read again before claiming Auto; a manual pick may arrive during preparation.
       const current = (await this.options.store.loadChatOverrides(chatId))[agent.id]
       if (autoRequested(current) !== false && !current?.autoResolved && !state.aborted && !chat.discarded) {
@@ -1290,6 +1297,7 @@ export class TurnRunner {
       if (autoRequested(current) !== false && !current?.autoResolved) {
         this.options.emit({ type: 'chat_overrides', chatId, perAgent: latest })
       }
+      autoDone()
     }
     // A live session keeps its runtime whatever the pin says now. Applied before the
     // Single voice is built from that pin, so its driver, model and effort follow too.
@@ -1316,12 +1324,14 @@ export class TurnRunner {
     // engine stays persona-only until the user decides whether Single gets it by default.
     const registry = this.options.mcpServers()
     // A connector's token refresh can take seconds; Stop must not wait on it.
+    const oauthDone = prep.start('mcpOAuth')
     const resolvedMcp = await this.yieldToStop(state, () => withMcpOAuth(single
       ? registry.filter((server) => server.unavailable === undefined && server.name !== CODEX_COMPUTER_MCP_NAME &&
         (server.name !== COMPUTER_MCP_NAME ||
           (server.command === CUA_DRIVER_PATH && server.tools.some((tool) => COMPUTER_TOOLS.includes(tool)))))
         .map((server) => ({ server, disabledTools: [] }))
       : resolveAttachments(acting, registry)), [])
+    oauthDone()
     const unattended = room?.kind === 'run' || room?.kind === 'pair' || quietRoutine || returnTurn || relayHandoff === true
     const canApprove = !unattended
     // Another agent's message may inform what the receiver tells the user, never a connector write.
@@ -1448,6 +1458,7 @@ export class TurnRunner {
     // of thousands of characters of it, in a turn whose whole promise is that it is
     // cheap and knows only the conversation it was shown.
     const notesTracked = !aside && !single && agent.memoryScope
+    const bundlesDone = prep.start('contextBundles')
     const [
       projectMemory,
       structuredMemory,
@@ -1479,9 +1490,10 @@ export class TurnRunner {
             .then(([raw, ages]) => hydrateNotes(threadFileBody(raw), ages, Date.now()))
         : Promise.resolve(''),
       threadTurn && project !== undefined && threadPaths !== undefined
-        ? threadSessions(this.options.store, chatId).then(threadSessionsBlock)
+        ? prep.time('threadSessions', () => threadSessions(this.options.store, chatId).then(threadSessionsBlock))
         : Promise.resolve(''),
     ])
+    bundlesDone()
     // The notes as this turn found them, so a file-tool change it makes gets its chat line with View.
     // Undefined where the persona keeps no notes or the file cannot be read.
     const notesPath = notesTracked ? agentNotesPath(this.options.memoryTarget, agent.id) : undefined
@@ -1626,6 +1638,7 @@ export class TurnRunner {
       ? undefined
       : storedSession?.parentSeededThroughEventId
     const liveCompactRoom = wantsLiveCompact(room, project)
+    const ceilingDone = prep.start('sessionCeiling')
     if (
       sessionId !== undefined &&
       storedSession !== undefined &&
@@ -1667,6 +1680,7 @@ export class TurnRunner {
       }
       if (canLiveCompact && !state.aborted && !chat.discarded) state.steerable = wasSteerable
     }
+    if (storedSession !== undefined && liveSession === undefined) ceilingDone()
     const notedSkillIds = new Set<string>()
     const noteSkillsUsed = (skillIdsToNote: readonly string[]) => {
       if (runningOn === 'mock') return
@@ -1800,13 +1814,13 @@ export class TurnRunner {
     }
   }
 
-  private async driveTurn(turn: TurnRequest, state: ActiveTurn, stream: TurnStream): Promise<TurnResult> {
+  private async driveTurn(turn: TurnRequest, state: ActiveTurn, stream: TurnStream, prep: PrepClock): Promise<TurnResult> {
     const {
       chat, chatId, agent, room, quietRoutine, requireWorkHandoff, relayReturn,
       reviewHop = false, allowComputerTarget = false,
     } = turn
     const { turnId } = state
-    const setup = await this.prepareTurn(turn, state)
+    const setup = await this.prepareTurn(turn, state, prep)
     if (setup === undefined) return { kind: 'discarded' }
     const {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
@@ -1858,6 +1872,9 @@ export class TurnRunner {
     for (;;) {
       await settleSteering()
       attempt += 1
+      // What the turn prepared once counts toward its first attempt; a retry times only itself.
+      const attemptStartedAt = attempt === 1 ? state.startedAt : Date.now()
+      const attemptPrep = attempt === 1 ? prep : new PrepClock()
       const attemptSteeringVersion = state.steeringVersion
       // A skill selected by steering must join both the next prompt and its reader
       // capability. The previous provider attempt has ended before either changes.
@@ -1892,6 +1909,7 @@ export class TurnRunner {
         steeringCatchUpOverride === undefined && !recoveringProvider && !nudgeOnly && !workRetry && answering === undefined
       // Rebuilt per attempt because a fresh retry must receive the canonical thread
       // and side context from the top. Images are materialised only for the visible cut.
+      const attemptDone = attemptPrep.start('prepareAttempt')
       const [prepared, routes, worktreeBranch] = await Promise.all([
         this.turnContext.prepareAttempt({
           chatId,
@@ -1922,6 +1940,7 @@ export class TurnRunner {
         proofRouteOffer === undefined ? Promise.resolve<string[]>([]) : screenshotRoutes(repoPaths),
         mapping.length === 0 ? Promise.resolve<string | null>(null) : liveWorktreeBranch(mapping),
       ])
+      attemptDone()
       let { catchUp } = prepared
       const { catchUpSummary, isFullCatchUp, imagePaths, side } = prepared
       const seedCursor = catchUp.at(-1)?.id ?? catchUpSummary?.throughEventId
@@ -2075,7 +2094,9 @@ export class TurnRunner {
           ...(imagePaths.length === 0 ? {} : { imagePaths }),
           ...(contextBlock.length === 0 ? {} : { contextBlock }),
         }
+        const snapshotDone = attemptPrep.start('fileSnapshot')
         await files.capture()
+        if (!aside && repoPaths.length > 0 && attempt === 1) snapshotDone()
       }
       // Stopped or deleted while preparing, the worktree branch read and the file
       // snapshot included: checked after the last await, so from here to `startTurn`
@@ -2084,7 +2105,7 @@ export class TurnRunner {
       if (turnInput === undefined || chat.discarded || state.aborted) {
         outcome = NEVER_STARTED
       } else {
-        const diagnostic = this.options.diagnostics?.start(turnInput, state.startedAt)
+        const diagnostic = this.options.diagnostics?.start(turnInput, attemptStartedAt, { attempt, prepStepsMs: attemptPrep.stepsMs })
         if (diagnostic !== undefined) turnInput.onStage = diagnostic.stage
         state.helperWorkspace = {
           agent: acting, cwd: turnInput.cwd, repoPaths: turnInput.repoPaths,

@@ -135,6 +135,28 @@ export function legacyNoteSources(
   return sources
 }
 
+/** A row that names no Session and carries no stamp: only the thread's history can say who wrote it. */
+const isUnmarkedRow = (line: string) => noteHandoff(line) === undefined && noteStamp(line) === undefined
+
+/**
+ * Legacy provenance for the unmarked rows in `lines`. A Session can only be the source of
+ * a row it wrote, and the thread records each notes.md write with the writer's title, so
+ * only Sessions with such a title are read; reading every Session stalls a cold start.
+ */
+async function loadLegacyNoteSources(store: Store, threadChatId: string, lines: readonly string[], handoffs: readonly WorkHandoff[]) {
+  const threadEvents = await store.loadEvents(threadChatId)
+  const unmarked = new Set(lines.filter((line) => /^- \[[ xX]\] /.test(line) && isUnmarkedRow(line)).map(noteText))
+  const writers = new Set<string>()
+  for (const event of threadEvents) {
+    if (event.type !== 'system_note' || event.projectFileWrite?.file !== 'notes.md' || event.projectFileWrite.line === undefined) continue
+    if (unmarked.has(noteText(`- ${event.projectFileWrite.line}`))) writers.add(event.projectFileWrite.by)
+  }
+  const history = await Promise.all(handoffs.filter((handoff) => writers.has(handoff.title)).map(async (handoff) => ({
+    handoff, events: await store.loadEvents(handoff.workChatId!),
+  })))
+  return legacyNoteSources(threadEvents, history)
+}
+
 export async function loadNotesEvidence(
   store: Store, threadChatId: string, content: string, now = Date.now(),
   cachedSources?: ReturnType<typeof legacyNoteSources>,
@@ -143,12 +165,14 @@ export async function loadNotesEvidence(
   const proposals = (await store.listWorkHandoffs()).filter((handoff) => handoff.sourceChatId === threadChatId && handoff.version > 0 && handoff.state !== 'deleted')
   const handoffs = proposals.filter((handoff) => handoff.workChatId !== null && handoff.acceptedAt !== null)
   const sessions: NoteSession[] = proposals.filter((handoff) => handoff.acceptedAt === null).map((handoff) => ({ handoff, settled: false }))
-  const needsSources = cachedSources === undefined && content.split('\n').some((line) => /^- \[ \] /.test(line) && noteHandoff(line) === undefined)
-  const history = needsSources ? await Promise.all(handoffs.map(async (handoff) => ({
-    handoff, events: await store.loadEvents(handoff.workChatId!),
-  }))) : []
-  const sources = cachedSources ?? (needsSources ? legacyNoteSources(await store.loadEvents(threadChatId), history) : new Map())
-  const rows = content.split('\n').map((line) => {
+  const lines = content.split('\n')
+  // An open unmarked row asks for the history once; a stamped row never does again.
+  const sources: ReturnType<typeof legacyNoteSources> = cachedSources ?? (
+    lines.some((line) => /^- \[ \] /.test(line) && isUnmarkedRow(line))
+      ? await loadLegacyNoteSources(store, threadChatId, lines, handoffs)
+      : new Map()
+  )
+  const rows = lines.map((line) => {
     if (!/^- \[[ xX]\] /.test(line)) return line
     let source = sources.get(line)
     // An explicit, unique Session branch is an id reference too, never a title match.

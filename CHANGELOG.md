@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Project thread and Session follow-up turns start much faster when a project has many past Sessions, and database upgrades on macOS now copy the database almost instantly before migrating.
+
 - Agent faces on the Mac and phone now move with the task. Their eyes follow a line as they read and pause on a second look as they search. On the Mac, a resting face follows the pointer with its eyes when it comes close. Reduce Motion keeps the face still. The phone needs a new build of the app.
 
 - After a reply, the desktop and web composer can suggest one next message based on your last message and its answer, using a fast model on the same subscription. Your unsent draft stays local. Type to narrow the suggestion, press Tab or Right to accept, or keep typing to dismiss it.
