@@ -15,6 +15,11 @@ import {
 import { TURN_ENDED, isRecord, type JsonRecord } from './stdio.js'
 
 const UPSTREAM_PROTOCOL_VERSION = '2025-06-18'
+/** How long one request to an upstream may take. A hung upstream would otherwise hold the connector's queue for good. */
+const CALL_TIMEOUT_MS = 120_000
+
+/** What a message gets back once its turn has ended: a notification nothing, a request the refusal. */
+const turnEnded = (message: JsonRecord): unknown[] => message.id === undefined ? [] : [deniedResult(message.id, TURN_ENDED)]
 
 const initializedBy = (replies: unknown[], id: unknown): boolean =>
   replies.some((reply) => isRecord(reply) && reply.id === id && isRecord(reply.result))
@@ -152,6 +157,8 @@ export class HttpConnector {
   private loginRequested = false
   private secrets: Promise<NodeJS.ProcessEnv> | undefined
   private capability = ''
+  /** Aborts when the turn of the message being handled ends, as `capability` is that message's capability. */
+  private closed: AbortSignal | undefined
   private queue: Promise<unknown> = Promise.resolve()
   /** Whether the upstream saw an initialize from this connector. */
   private initialized = false
@@ -168,6 +175,7 @@ export class HttpConnector {
     private readonly emit: (message: unknown) => void,
     secretEnv?: NodeJS.ProcessEnv,
     private readonly beforeCall?: () => Promise<void>,
+    private readonly callTimeoutMs = CALL_TIMEOUT_MS,
   ) {
     if (upstream.url === undefined) throw new Error('HTTP effect proxy has no upstream URL.')
     if (upstream.allowTools !== undefined) throw new Error('A tool allowlist needs a stdio upstream.')
@@ -194,8 +202,9 @@ export class HttpConnector {
    */
   handle(message: JsonRecord, capability: string, closed?: AbortSignal): Promise<unknown[]> {
     const next = this.queue.then(() => {
-      if (closed?.aborted === true) return message.id === undefined ? [] : [deniedResult(message.id, TURN_ENDED)]
+      if (closed?.aborted === true) return turnEnded(message)
       this.capability = capability
+      this.closed = closed
       return this.handleNow(message, closed)
     })
     this.queue = next.catch(() => undefined)
@@ -220,6 +229,7 @@ export class HttpConnector {
         }
         await authorize(brokerUrl, capability, upstream.name, tool, callArguments)
       } catch (error: unknown) {
+        if (closed?.aborted === true) return turnEnded(message)
         return [deniedResult(message.id, error instanceof Error ? error.message : 'Connector call denied.')]
       }
     }
@@ -240,6 +250,7 @@ export class HttpConnector {
       }
       return replies
     } catch (error: unknown) {
+      if (closed?.aborted === true) return turnEnded(message)
       const detail = error instanceof Error ? error.message : 'HTTP connector failed.'
       if (this.asksLogin && !this.loginRequested && detail === `${upstream.name} requires login.`) {
         this.loginRequested = true
@@ -269,7 +280,7 @@ export class HttpConnector {
 
   private async forward(body: string): Promise<unknown[]> {
     this.secrets ??= takeBrokerEnv(this.brokerUrl, this.capability)
-    return forwardHttp(this.upstream, this.session, body, await this.secrets)
+    return forwardHttp(this.upstream, this.session, body, await this.secrets, this.callTimeoutMs, this.closed)
   }
 }
 
@@ -294,6 +305,8 @@ async function forwardHttp(
   session: HttpSession,
   body: string,
   secretEnv: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  closed?: AbortSignal,
 ): Promise<unknown[]> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -312,14 +325,22 @@ async function forwardHttp(
   if (session.id !== null) headers['Mcp-Session-Id'] = session.id
   if (session.protocolVersion !== null) headers['MCP-Protocol-Version'] = session.protocolVersion
 
-  const response = await fetch(upstream.url!, { method: 'POST', headers, body })
-  if (response.status === 401) throw new Error(`${upstream.name} requires login.`)
-  const nextSession = response.headers.get('mcp-session-id')
-  if (nextSession !== null && nextSession.length > 0) session.id = nextSession
-  const text = await response.text()
-  if (!response.ok) throw new Error(`${upstream.name} answered HTTP ${response.status}.`)
-  if (text.trim().length === 0) return []
-  return parseHttpMessages(text, response.headers.get('content-type') ?? '')
+  const deadline = AbortSignal.timeout(timeoutMs)
+  const signal = closed === undefined ? deadline : AbortSignal.any([closed, deadline])
+  try {
+    const response = await fetch(upstream.url!, { method: 'POST', headers, body, signal })
+    if (response.status === 401) throw new Error(`${upstream.name} requires login.`)
+    const nextSession = response.headers.get('mcp-session-id')
+    if (nextSession !== null && nextSession.length > 0) session.id = nextSession
+    const text = await response.text()
+    if (!response.ok) throw new Error(`${upstream.name} answered HTTP ${response.status}.`)
+    if (text.trim().length === 0) return []
+    return parseHttpMessages(text, response.headers.get('content-type') ?? '')
+  } catch (error: unknown) {
+    // An ended turn keeps its own abort; only the deadline gets a name the agent can read.
+    if (deadline.aborted && closed?.aborted !== true) throw new Error(`${upstream.name} timed out.`)
+    throw error
+  }
 }
 
 function parseHttpMessages(text: string, contentType: string): unknown[] {

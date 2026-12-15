@@ -10,6 +10,7 @@ import {
   choosePort,
   loginShellPath,
   serverElsewhere,
+  STABLE_AGENT_LABEL,
   stableAgentLoaded,
   manorAnswers,
   waitForManor,
@@ -134,7 +135,8 @@ describe('what the bundled server is started with', () => {
     const known = await stableAgentLoaded((command, args, _options, done) => { seen.push([command, ...args]); done(null) })
     expect(known).toBe(true)
     expect(seen[0]?.slice(0, 2)).toEqual(['/bin/launchctl', 'print'])
-    expect(seen[0]?.[2]).toMatch(/^gui\/\d+\/com\.thijsfenne\.manor$/)
+    expect(seen[0]?.[2]).toMatch(/^gui\/\d+\//)
+    expect(seen[0]?.[2]?.endsWith(`/${STABLE_AGENT_LABEL}`)).toBe(true)
     expect(await stableAgentLoaded((_command, _args, _options, done) => { done(new Error('Could not find service')) })).toBe(false)
   })
 })

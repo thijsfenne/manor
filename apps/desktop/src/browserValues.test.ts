@@ -14,11 +14,21 @@ import {
 describe('normalizeWebsiteUrl', () => {
   it('adds https to an ordinary hostname', () => {
     expect(normalizeWebsiteUrl('example.com/path')).toBe('https://example.com/path')
+    expect(normalizeWebsiteUrl('example.com:8080/path')).toBe('https://example.com:8080/path')
+  })
+
+  it('opens local and numeric hosts with ports over http', () => {
+    expect(normalizeWebsiteUrl('localhost:3000')).toBe('http://localhost:3000/')
+    expect(normalizeWebsiteUrl('localhost:3000/app?tab=1')).toBe('http://localhost:3000/app?tab=1')
+    expect(normalizeWebsiteUrl('127.0.0.1:5173/test')).toBe('http://127.0.0.1:5173/test')
+    expect(normalizeWebsiteUrl('[::1]:8080/hi')).toBe('http://[::1]:8080/hi')
+    expect(normalizeWebsiteUrl('app.local:4000')).toBe('http://app.local:4000/')
   })
 
   it('rejects protocols that do not load websites', () => {
     expect(() => normalizeWebsiteUrl('file:///tmp/private')).toThrow('Only http and https')
     expect(() => normalizeWebsiteUrl('javascript:alert(1)')).toThrow('Only http and https')
+    expect(() => normalizeWebsiteUrl('tel:1234')).toThrow('Only http and https')
   })
 })
 

@@ -2,10 +2,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { chmodSync } from 'node:fs'
 
 /**
  * MCP OAuth for HTTP servers (Figma first). Tokens live on the machine under
@@ -89,8 +88,15 @@ export async function writeMcpOAuthTokens(tokens: McpOAuthTokens, home?: string)
   const dir = oauthDir(home)
   await mkdir(dir, { recursive: true })
   const file = tokenPath(tokens.resource, home)
-  await writeFile(file, JSON.stringify(tokens), 'utf8')
-  chmodSync(file, 0o600)
+  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`
+  try {
+    // Owner-only from its first byte, then renamed: a reader never finds half a token file.
+    await writeFile(temporary, JSON.stringify(tokens), { mode: 0o600, flag: 'wx' })
+    await rename(temporary, file)
+  } catch (error: unknown) {
+    await rm(temporary, { force: true })
+    throw error
+  }
 }
 
 /**

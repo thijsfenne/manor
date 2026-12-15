@@ -1924,7 +1924,9 @@ async function main(): Promise<void> {
       if (limit !== undefined) {
         const data = message.data
         // In arrival order: every frame waits on the same promise.
-        void scopeReady.then((scope) => { if (scope !== undefined) handleScoped(scope, data) })
+        void scopeReady
+          .then((scope) => { if (scope !== undefined) handleScoped(scope, data) })
+          .catch((error: unknown) => console.error('[manor] could not handle a limited-device frame', error))
         return
       }
       if (message.data.type === 'ping') {
@@ -1938,7 +1940,11 @@ async function main(): Promise<void> {
           .catch((error: unknown) => console.error('[manor] could not send the running browser turns', error))
         if (message.data.computerStop === true) {
           const orphaned = desktopLease.attachHost(browserHost)
-          if (orphaned !== undefined) void service.handle({ type: 'stop', turnId: orphaned }, () => undefined)
+          if (orphaned !== undefined) {
+            void service
+              .handle({ type: 'stop', turnId: orphaned }, () => undefined)
+              .catch((error: unknown) => console.error('[manor] could not stop an orphaned computer turn', error))
+          }
         }
         return
       }

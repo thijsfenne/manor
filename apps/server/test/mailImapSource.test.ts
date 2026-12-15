@@ -360,4 +360,16 @@ describe('mailImapSourceFromEnv', () => {
     expect(mailImapSourceFromEnv({ MANOR_MAIL_IMAP_USER: 'you@home.example' })).toBeUndefined()
     expect(mailImapSourceFromEnv({ MANOR_MAIL_IMAP_USER: 'You@Home.example', MANOR_MAIL_IMAP_PASSWORD: 'x' })?.account()).toBe('you@home.example')
   })
+
+  it('logs out of a connection that failed to open', async () => {
+    let loggedOut = false
+    const broken = {
+      ...fakeServer({ gmail: true, messages: [] }).client,
+      async connect() { throw new Error('ECONNRESET') },
+      async logout() { loggedOut = true },
+    }
+    const source = new MailImapSource({ account: 'you@home.example', createClient: () => broken })
+    await expect(source.inboxStatus()).rejects.toThrow('ECONNRESET')
+    expect(loggedOut).toBe(true)
+  })
 })

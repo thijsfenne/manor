@@ -1,4 +1,4 @@
 appId: com.thijsfenne.manor
 ---
-- tapOn: "Open het menu"
+- tapOn: "Open menu"
 - tapOn: "Agents"

@@ -384,4 +384,26 @@ describe('update_mail_filter', () => {
     await expect(writer.call({ ...context, agentId: 'someone-else' }, 'Anything.')).rejects.toThrow('another agent reports')
     expect(current().mailWatch).toMatchObject({ on: true, description: MAIL_WATCH_DESCRIPTION_DEFAULT, blocked: [], reportAgentId: marlow.id })
   })
+
+  it('drops a row whose summary cannot be read and still reports the mail beside it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { store, watcher, deliver, rows, reports } = await setup()
+    // The first check only sets the cursor.
+    await watcher.tick()
+    const unreadable = { source: MAIL_WATCH_SOURCE, receivedAt: THURSDAY_1300 }
+    await store.recordTriggerEvents([
+      { ...unreadable, sourceKey: 'not-json', summary: '{not valid json' },
+      { ...unreadable, sourceKey: 'half-a-summary', summary: JSON.stringify({ threadId: 't-partial' }) },
+    ])
+    deliver({ subject: 'Invoice 42', from: 'billing@client.example', text: 'Please pay by Friday.' })
+    await watcher.tick()
+    const all = await rows()
+    for (const sourceKey of ['not-json', 'half-a-summary']) {
+      expect(all.find((row) => row.sourceKey === sourceKey)).toMatchObject({ status: 'filtered', filterReason: 'Invalid summary' })
+    }
+    expect(all.filter((row) => row.status === 'dispatched')).toHaveLength(1)
+    expect(reports).toHaveLength(1)
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
+  })
 })

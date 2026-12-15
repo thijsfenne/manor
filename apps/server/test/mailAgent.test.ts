@@ -391,18 +391,29 @@ describe('what the draft turn knows about the user', () => {
       warn.mockRestore()
     }
 
-    const { socket, recorder } = await setup({ driver: instantDriver, extras: { calendar: () => new Promise(() => undefined) } })
+    let seenSignal: AbortSignal | undefined
+    const { socket, recorder } = await setup({
+      driver: instantDriver,
+      extras: {
+        calendar: (signal) => new Promise((_resolve, reject) => {
+          seenSignal = signal
+          signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+        }),
+      },
+    })
     const asker = socket('a')
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       const drafted = asker.send({ type: 'mail_draft_start', draftId: 'd1', threadId: FIXTURE_THREAD.interview })
       await vi.advanceTimersByTimeAsync(MAIL_CALENDAR_WAIT_MS - 1)
       expect(recorder.inputs).toHaveLength(0)
+      expect(seenSignal?.aborted).toBe(false)
       await vi.advanceTimersByTimeAsync(1)
       await drafted
     } finally {
       vi.useRealTimers()
     }
+    expect(seenSignal?.aborted).toBe(true)
     expect(promptOf(recorder.inputs[0]!)).not.toContain(MAIL_CALENDAR_OPEN)
     expect(asker.frames().at(-1)).toMatchObject({ status: 'done', text: 'Thank you, that works.' })
   })

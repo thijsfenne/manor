@@ -221,7 +221,9 @@ export class MailWatch {
     if (fresh) await mail.refresh()
     let relabelled = false
     for (const event of await store.listTriggerEvents(MAIL_WATCH_SOURCE, { open: true })) {
-      const summary = JSON.parse(event.summary) as MailWatchSummary
+      const summary = parseSummary(event.summary)
+      // An unreadable row is settled, and reported, when the window opens.
+      if (summary === undefined) continue
       const verdict = mailRuleVerdict(summary, settings)
       if (verdict.pass || mail.label(summary.threadId) === 'other') continue
       relabelled = mail.setAgentLabel(summary.threadId, 'other', verdict.reason) || relabelled
@@ -281,7 +283,12 @@ export class MailWatch {
     const kept: { event: TriggerEvent; summary: MailWatchSummary; important: boolean }[] = []
     let relabelled = false
     for (const event of events) {
-      const summary = JSON.parse(event.summary) as MailWatchSummary
+      const summary = parseSummary(event.summary)
+      if (summary === undefined) {
+        console.warn(`[manor] mail watch dropped trigger event ${event.id}: its summary could not be read`)
+        await store.settleTriggerEvent(event.id, { status: 'filtered', filterReason: 'Invalid summary' })
+        continue
+      }
       // Archived before the window opened, here or on another device: already handled.
       if (mail.cache?.inboxThread(summary.threadId) === undefined) {
         await store.settleTriggerEvent(event.id, { status: 'filtered', filterReason: 'Left the Inbox' })
@@ -347,6 +354,34 @@ export class MailWatch {
     } catch (error: unknown) {
       console.warn(`[manor] the mail watch report did not run: ${reason(error, 'unknown error')}`)
     }
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/** The summary a row was recorded with, or undefined when the stored text is not one. */
+function parseSummary(raw: string): MailWatchSummary | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+  if (!isRecord(parsed)) return undefined
+  const { threadId, from, subject, at, bulk } = parsed
+  if (typeof threadId !== 'string' || typeof subject !== 'string' || typeof at !== 'number' || !Number.isFinite(at)) return undefined
+  if (!isRecord(from) || !isRecord(bulk)) return undefined
+  const { name, address } = from
+  const { listUnsubscribe, listId, precedence } = bulk
+  if (typeof name !== 'string' || typeof address !== 'string') return undefined
+  if (typeof listUnsubscribe !== 'boolean' || typeof listId !== 'boolean') return undefined
+  if (precedence !== undefined && typeof precedence !== 'string') return undefined
+  return {
+    threadId,
+    from: { name, address },
+    subject,
+    at,
+    bulk: { listUnsubscribe, listId, ...(precedence === undefined ? {} : { precedence }) },
   }
 }
 

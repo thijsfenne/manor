@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, openSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -53,9 +53,12 @@ export async function waitForManor(origin: string, timeoutMs: number, fetchFn: t
  */
 type RunLaunchctl = (command: string, args: string[], options: { timeout: number }, done: (error: Error | null) => void) => unknown
 
+/** The launchd label installed by `install-stable-agent.sh`. */
+export const STABLE_AGENT_LABEL = 'com.thijsfenne.manor'
+
 export function stableAgentLoaded(run: RunLaunchctl = execFile): Promise<boolean> {
   return new Promise((resolve) => {
-    run('/bin/launchctl', ['print', `gui/${os.userInfo().uid}/com.thijsfenne.manor`], { timeout: 2_000 }, (error) => resolve(error === null))
+    run('/bin/launchctl', ['print', `gui/${os.userInfo().uid}/${STABLE_AGENT_LABEL}`], { timeout: 2_000 }, (error) => resolve(error === null))
   })
 }
 
@@ -177,14 +180,19 @@ export async function startBundledServer(options: {
   const port = options.port ?? await choosePort()
   const logs = path.join(home, 'Library', 'Logs')
   mkdirSync(logs, { recursive: true })
-  const child = spawn(options.execPath, ['--optimize-for-size', options.entry], {
-    cwd: home,
-    env: bundledServerEnv({
-      env, home, path: await loginShellPath(env, home), port, resourcesPath: options.resourcesPath,
-      ...(options.computer === undefined ? {} : { computer: options.computer }),
-    }),
-    stdio: ['ignore', openSync(path.join(logs, 'manor.log'), 'a'), openSync(path.join(logs, 'manor.err.log'), 'a')],
+  const childEnv = bundledServerEnv({
+    env, home, path: await loginShellPath(env, home), port, resourcesPath: options.resourcesPath,
+    ...(options.computer === undefined ? {} : { computer: options.computer }),
   })
+  const logFds: number[] = []
+  let child: ChildProcess
+  try {
+    for (const name of ['manor.log', 'manor.err.log']) logFds.push(openSync(path.join(logs, name), 'a'))
+    child = spawn(options.execPath, ['--optimize-for-size', options.entry], { cwd: home, env: childEnv, stdio: ['ignore', ...logFds] })
+  } finally {
+    // The child holds its own copies of the log descriptors.
+    for (const fd of logFds) closeSync(fd)
+  }
   const origin = `http://localhost:${port}`
   let exited: number | null | undefined
   child.once('exit', (code) => { exited = code })

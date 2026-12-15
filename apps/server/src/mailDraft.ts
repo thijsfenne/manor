@@ -35,7 +35,7 @@ export interface MailAgentRuntime {
   resolveDriver: (agent: AgentConfig) => Driver
   ensureScratchDir: (threadId: string) => Promise<string>
   /** The user's calendar for a draft; undefined where none is configured. Absent reads none. */
-  calendar?: () => Promise<MailCalendar | undefined>
+  calendar?: (signal?: AbortSignal) => Promise<MailCalendar | undefined>
   /** Where the standing files live, read for a draft when the default agent has memory on. */
   memoryTarget?: MemoryTarget
   /** The house's model for drafts, from Settings. The triage run ignores it. */
@@ -54,24 +54,26 @@ export interface MailDraftModel {
  * days, for a draft. Undefined without both credentials, before any network is touched.
  * A failed read throws a `safeCalDavError`, which quotes no CalDAV body.
  */
-export async function readMailCalendar(now = Date.now()): Promise<MailCalendar | undefined> {
+export async function readMailCalendar(signal?: AbortSignal, now = Date.now()): Promise<MailCalendar | undefined> {
   if (CALENDAR_ENV_KEYS.some((key) => !process.env[key])) return undefined
   const from = dateKey(wallTime(now))
   const to = addDays(from, MAIL_CALENDAR_DAYS - 1)
-  return { from, to, events: await fetchOccurrences(parseRange(from, to, MAIL_CALENDAR_DAYS)) }
+  return { from, to, events: await fetchOccurrences(parseRange(from, to, MAIL_CALENDAR_DAYS), undefined, signal) }
 }
 
 /** The calendar for one draft, or none: a failed or slow read leaves the draft as it was before calendars. */
 async function draftCalendar(read: MailAgentRuntime['calendar']): Promise<MailCalendar | undefined> {
   if (read === undefined) return undefined
-  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new AbortController()
+  const timer = setTimeout(() => deadline.abort(), MAIL_CALENDAR_WAIT_MS)
   try {
     return await Promise.race([
-      read(),
-      new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), MAIL_CALENDAR_WAIT_MS) }),
+      read(deadline.signal),
+      // A read that ignores the signal still may not hold the draft up.
+      new Promise<undefined>((resolve) => deadline.signal.addEventListener('abort', () => resolve(undefined), { once: true })),
     ])
   } catch {
-    console.warn('[manor] the calendar could not be read for a mail draft; drafting without it')
+    if (!deadline.signal.aborted) console.warn('[manor] the calendar could not be read for a mail draft; drafting without it')
     return undefined
   } finally {
     clearTimeout(timer)

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -46,6 +46,20 @@ describe('mcp oauth token file', () => {
     )
     const stored = await readMcpOAuthTokens('https://mcp.figma.com/mcp', home)
     expect(stored?.accessToken).toBe('tok')
+  })
+
+  it('replaces the token file whole, owner-only and with no temporary file left', async () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'manor-oauth-'))
+    const resource = 'https://mcp.figma.com/mcp'
+    const tokens = { resource, clientId: 'c', clientSecret: 's', tokenEndpoint: 'https://example.com/token', refreshToken: 'ref', expiresAt: Date.now() + 60_000 }
+    await writeMcpOAuthTokens({ ...tokens, accessToken: 'tok1' }, home)
+    await writeMcpOAuthTokens({ ...tokens, accessToken: 'tok2' }, home)
+    const dir = path.join(home, '.manor', 'mcp-oauth')
+    const [file, ...leftovers] = readdirSync(dir)
+    expect(file).toMatch(/\.json$/)
+    expect(leftovers).toEqual([])
+    expect(statSync(path.join(dir, file!)).mode & 0o777).toBe(0o600)
+    expect((await readMcpOAuthTokens(resource, home))?.accessToken).toBe('tok2')
   })
 
   it('spends a rotating refresh token once when two connectors share a server', async () => {

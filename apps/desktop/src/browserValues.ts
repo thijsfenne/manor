@@ -1,10 +1,21 @@
 import type { BrowserPageSettings, BrowserViewportBounds, PageContextAttachment } from '@manor/contracts'
 
+/** `host:port` typed without a scheme, which would otherwise read as a scheme of its own. */
+const HOST_PORT_PREFIX = /^(?:localhost|[^/:]+\.[^/:]+|\[[^\]]+\]):\d+(?:[/?#]|$)/i
+/** Hosts that seldom serve https: this Mac, names on the local network and bare IP addresses. */
+const PLAIN_HTTP_HOST = /^(?:localhost|.+\.(?:localhost|local)|\d{1,3}(?:\.\d{1,3}){3}|\[.+\])\.?$/i
+
+function defaultScheme(value: string): 'http' | 'https' {
+  const host = (value.split(/[/?#]/, 1)[0] ?? '').replace(/:\d+$/, '')
+  return PLAIN_HTTP_HOST.test(host) ? 'http' : 'https'
+}
+
 export function normalizeWebsiteUrl(raw: string): string {
   const value = raw.trim()
   if (value === '') throw new Error('Enter a website URL.')
 
-  const candidate = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`
+  const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(value) && !HOST_PORT_PREFIX.test(value)
+  const candidate = hasScheme ? value : `${defaultScheme(value)}://${value}`
   const url = new URL(candidate)
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error('Only http and https pages can open in the browser.')

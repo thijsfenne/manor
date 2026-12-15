@@ -244,6 +244,35 @@ describe('McpHttpHost', () => {
     expect(await endpoint({ ...call, id: 8 }, 'next-turn', open)).toMatchObject({ id: 8, result: { content: [] } })
     expect(seen).toEqual(['initialize:-', 'notifications/initialized:s1', 'tools/call:s1', 'tools/call:s1'])
   })
+
+  /** A connector on an upstream that takes every request and never answers, behind a broker that approves. */
+  async function connectorOnSilentUpstream(callTimeoutMs: number, onRequest = (): void => undefined): Promise<HttpConnector> {
+    const upstream = createServer(onRequest)
+    const broker = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ env: {}, approved: true }))
+    })
+    servers.push(upstream, broker)
+    const attached: AttachedMcpServer = { server: gmail(`${await listen(upstream)}/mcp`), disabledTools: [], runtimeEnv: { [CAPABILITY_ENV]: 'silent' } }
+    return new HttpConnector(effectProxyUpstream(attached), await listen(broker), () => undefined, undefined, undefined, callTimeoutMs)
+  }
+  const silentCall = { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'get_message', arguments: {} } }
+
+  it('drops a request the upstream has not answered when its turn ends', async () => {
+    let arrived!: () => void
+    const reached = new Promise<void>((resolve) => { arrived = resolve })
+    const connector = await connectorOnSilentUpstream(5_000, arrived)
+    const closed = new AbortController()
+    const pending = connector.handle(silentCall, 'silent', closed.signal)
+    await reached
+    closed.abort()
+    expect(await pending).toEqual([{ jsonrpc: '2.0', id: 11, result: { isError: true, content: [{ type: 'text', text: 'This turn has ended.' }] } }])
+  })
+
+  it('gives up on an upstream that never answers, so the next message is not held up', async () => {
+    const connector = await connectorOnSilentUpstream(40)
+    expect(await connector.handle(silentCall, 'silent')).toEqual([{ jsonrpc: '2.0', id: 11, error: { code: -32000, message: 'gmail timed out.' } }])
+  })
 })
 
 describe('toolServerRpc', () => {

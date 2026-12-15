@@ -157,8 +157,8 @@ export class MailImapSource implements MailSource {
 
   private async withClient<T>(run: (client: MailImapClient) => Promise<T>): Promise<T> {
     const client = await this.options.createClient()
-    await client.connect()
     try {
+      await client.connect()
       return await run(client)
     } finally {
       await client.logout().catch(() => undefined)
@@ -414,6 +414,9 @@ export class MailImapSource implements MailSource {
   }
 }
 
+/** A stalled socket would otherwise hold the serial mail queue for minutes. */
+const IMAP_TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 }
+
 /**
  * The IMAP source for the connector's own mailbox keys, or undefined when either key is
  * missing and the Mail door stays off. Host and port default to Gmail.
@@ -434,6 +437,7 @@ export function mailImapSourceFromEnv(env: NodeJS.ProcessEnv = process.env, pref
         secure: true,
         auth: { user, pass },
         logger: false,
+        ...IMAP_TIMEOUTS,
       })
       // A dropped socket is reported through the command that was waiting on it; an
       // unheard 'error' event would instead take the whole server down.
