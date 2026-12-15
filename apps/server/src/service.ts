@@ -44,6 +44,7 @@ import { AgentNotesWriter, type AgentNotesInput } from './agentNotes.js'
 import { interviewInstruction } from './agentInterview.js'
 import { ChatModule } from './chatModule.js'
 import type { GuestMessage } from './deviceScope.js'
+import type { ReplyPredictions } from './replyPredictions.js'
 import type { GenerateChatTitle } from './chatTitle.js'
 import type { AdvanceChatSummary } from './chatSummary.js'
 import { ConnectionModule } from './connectionModule.js'
@@ -257,6 +258,7 @@ export interface ManorServiceOptions {
   onChatFinished?: (chatId: string, startedAt: number, notice?: { alert?: boolean }) => void | Promise<void>
   /** Names a default chat once its first user message has made the subject clear. */
   generateTitle?: GenerateChatTitle
+  replyPredictions?: ReplyPredictions
   /** Title generation is auxiliary and reports errors here instead of breaking chat. */
   onTitleError?: (error: unknown) => void
   /** Manor-owned summary advance, scheduled after settled turns. */
@@ -744,7 +746,7 @@ export class ManorService {
 
   /** Scratch resources the hourly lifecycle sweep must leave alone. */
   activeScratchThreadIds(): string[] {
-    return [...this.chatModule.activeScratchThreadIds(), ...this.hostModule.activeScratchThreadIds()]
+    return [...this.chatModule.activeScratchThreadIds(), ...this.hostModule.activeScratchThreadIds(), ...(this.options.replyPredictions?.active ?? [])]
   }
 
   recordUserInputRequest(
@@ -1650,6 +1652,13 @@ export class ManorService {
       case 'search':
         await this.searchModule.handle(message, reply)
         return
+      case 'predict_reply': {
+        const { chatId, turnId, requestId } = message
+        const busy = () => this.orchestrator.activeTurn(chatId) !== undefined
+        const suggestion = guest || busy() ? null : await this.options.replyPredictions?.get(chatId, turnId).catch(() => null)
+        reply({ type: 'reply_prediction', requestId, suggestion: busy() ? null : suggestion ?? null })
+        return
+      }
       case 'find_in_chat':
         await this.searchModule.find(message, reply)
         return

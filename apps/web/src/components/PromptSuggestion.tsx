@@ -2,7 +2,7 @@ import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext
 import { $addUpdateTag, $getSelection, $isRangeSelection, COMMAND_PRIORITY_HIGH, HISTORY_PUSH_TAG, KEY_DOWN_COMMAND } from 'lexical'
 import { useLayoutEffect, useRef } from 'react'
 import { useStableCallback } from '../useStableCallback'
-import { acceptsPrompt } from '../promptHistory'
+import { acceptsPrompt } from '../useContextSuggestion'
 
 /** Outside the editable so the suggestion cannot wrap a line, be copied or be sent. */
 export function PromptSuggestion({ draft, suffix, dense }: { draft: string; suffix: string; dense: boolean }) {

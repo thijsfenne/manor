@@ -15,7 +15,7 @@ export * from './quoteRefs.js'
 export * from './sessionRefs.js'
 export * from './noteMarker.js'
 export * from './userMessage.js'
-export * from './promptHistory.js'
+export * from './replyPrediction.js'
 export * from './chatCommands.js'
 export * from './reactions.js'
 export * from './mail.js'
@@ -4953,6 +4953,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   /** An agent's standing notes as its turns receive them, for its Agent settings Notes page. */
   z.object({ type: z.literal('get_agent_notes'), agentId: z.string(), ...optionalRequestId }),
   /** Every file of one DM, newest first, for the Files page of its Agent settings. */
+  z.object({ type: z.literal('predict_reply'), requestId: RequestIdSchema, chatId: z.string().min(1).max(200), turnId: z.string().min(1).max(200) }),
   z.object({ type: z.literal('get_dm_files'), chatId: z.string(), ...optionalRequestId }),
   /** The designs made in a chat, answered as `canvas_designs`. */
   z.object({ type: z.literal('get_canvas_designs'), chatId: z.string().max(200), ...optionalRequestId }),
@@ -5842,6 +5843,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
       content: z.string(),
     }).optional(),
   }),
+  z.object({ type: z.literal('reply_prediction'), requestId: RequestIdSchema, suggestion: z.string().max(200).nullable() }),
   /** Reply to get_dm_files, to the socket that asked. Newest first. */
   z.object({ type: z.literal('dm_files'), ...optionalRequestId, chatId: z.string(), files: z.array(DmFileSchema) }),
   /**
@@ -6299,6 +6301,8 @@ export interface TurnInput {
    * artifact, not a reply to the user, so the house style pin is left out of the prompt.
    */
   infrastructure?: boolean
+  /** A disposable reply prediction. Disable Codex environment access before the turn starts. */
+  replyPrediction?: true
   /** Nobody is there for this turn: a routine, a mail watch, or another agent's message. */
   unattended?: true
   /** The household code reviewer's turn. */

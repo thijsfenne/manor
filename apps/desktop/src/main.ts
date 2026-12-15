@@ -30,7 +30,6 @@ import { BROWSER_PROFILE_PARTITION, BrowserManager } from './browserManager'
 import { guardWebviewAttachments } from './browserWebviews'
 import { chromeUserAgent, externalOpenUrl } from './browserValues'
 import { createFileDmTabMemory, type DmTabMemory } from './dmTabMemory'
-import { ComposerSuggester, composerSuggestionHelper, registerComposerSuggestionIpc } from './composerSuggestion'
 import { DICTATION_CATALOG } from './dictationCatalog'
 import { pushDictationModels, registerDictationIpc } from './dictationIpc'
 import { DictationModelStore } from './dictationModels'
@@ -166,15 +165,6 @@ app.whenReady().then(async () => {
   })
   registerChromeIpc()
   registerDictation()
-  const suggester = new ComposerSuggester(composerSuggestionHelper({
-    platform: process.platform,
-    systemVersion: process.getSystemVersion(),
-    packaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    distPath: __dirname,
-  }))
-  registerComposerSuggestionIpc(() => mainWindow, suggester)
-  app.on('will-quit', () => suggester.stop())
   // The browser stores, adblock engine, and browser Chromium partition stay uninitialized
   // until the first browser IPC needs them, saving ~25 MB of idle main-process memory.
   // Consent-off snapshot cleanup still runs on launch, serialized on the profile queue

@@ -1,9 +1,10 @@
+import type { PredictionTarget } from '../useContextSuggestion'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type ReactNode } from 'react'
 import { ArrowUp01Icon, Attachment01Icon, BotIcon, BoxIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { DEFAULT_HOUSE_SETTINGS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_QUOTES, MAX_MESSAGE_SESSIONS, MAX_PAGE_CONTEXT_ATTACHMENTS, addsAgentMention, compactQuoteRefs, compactSessionRefs, formatImageRef, imageRefSpans, quoteRefSpans, renumberImageRefs, sessionRefSpans, snapRefDeletion } from '@manor/contracts'
 import { activeSessionMention, insertSessionRef, matchSessions, type SessionMentionRow } from '@manor/client-runtime/session-mentions'
 import { insertQuote } from '@manor/client-runtime/message-quotes'
-import type { AgentConfig, ChatCommandContext, ChatOverride, ImageAttachment, InlineQuote, MessageReply, PageContextAttachment, SessionMention, SkillConfig, ThreadEvent } from '@manor/contracts'
+import type { AgentConfig, ChatCommandContext, ChatOverride, ImageAttachment, InlineQuote, MessageReply, PageContextAttachment, SessionMention, SkillConfig } from '@manor/contracts'
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from 'motion/react'
 import { accentStyle } from '../accent'
 import {
@@ -121,8 +122,7 @@ type MentionRow =
   | { kind: 'command'; command: ChatCommandRow }
 
 interface ComposerProps {
-  /** Omit to disable history. An empty thread is a new chat. */
-  historyEvents?: readonly ThreadEvent[]
+  prediction?: PredictionTarget | undefined
   /** The personas this room can seat: the `@` picker offers these. */
   agents: AgentConfig[]
   /** Read only when a draft opens with `/`, because it walks the transcript. Absent sends commands unchecked. */
@@ -336,7 +336,7 @@ interface ComposerProps {
 const CARD_REACH = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:12px]'
 const CARD_REACH_DENSE = '[&:not(:has([data-composer-above]:not(:empty)))]:[--composer-reach:8px]'
 
-export function Composer({ historyEvents, agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
+export function Composer({ prediction, agents, commandContext, household, overrides = NO_OVERRIDES, files = NO_FILES, filesTruncated = false, skills = NO_SKILLS, sessionMentions = NO_SESSION_ROWS, fallbackTargets, allowAgentMentions = true, referenceMentions = false, onAgentMention, allowWorkDestination = true, allowBrowserMentions = true, allowComputerMentions, allowAttachments = true, allowSkills = true, allSkillsAvailable = false, showRecipients = false, memberIds, recipientsUnknown = false, steeredAgent, placeholder, draftKey, onSend, pageContexts = NO_PAGE_CONTEXTS, onRemovePageContext, replyTo, onRemoveReply, canSend, blockedNote, autoFocus = false, controls, contextMeter, promptCache, checkout, onStop, running = false, touchMode = false, compact = false, heights, oneRow = false, boxRef, travelFrom = null, focusMode = false, onEscapeIdle, dictation }: ComposerProps) {
   const hostAuto = useHostAuto()
   const canMentionComputer = (allowComputerMentions ?? desktopComputer() !== undefined) && !touchMode
   const reduceMotion = useReducedMotion()
@@ -1774,10 +1774,9 @@ export function Composer({ historyEvents, agents, commandContext, household, ove
             key={draftKey}
             ref={editorRef}
             value={value}
-            running={running}
-            historyEvents={!menuOpen && !plusOpen && !recipientMenuOpen &&
+            prediction={canSend && !running && !reading && !menuOpen && !plusOpen && !recipientMenuOpen &&
               images.length + textFiles.length + documents.length + pageContexts.length + quotes.length + sessions.length === 0 &&
-              replyTo === undefined && heldKey === draftKey ? historyEvents : undefined}
+              replyTo === undefined && heldKey === draftKey ? prediction : undefined}
             caret={caret}
             agents={mentionableAgents}
             skills={allowSkills ? skills : []}

@@ -298,6 +298,7 @@ function shortReplyFor(input: TurnInput): string | undefined {
   if (last?.type !== 'user_message') return undefined
   const scripted = scriptedReply(last.text.trim()) ?? scriptedReply(modelTextOf(last).trim())
   if (scripted !== undefined) return scripted
+  if (input.agent.id === 'manor-reply-predictor') return 'NONE'
   const question = /^mock question:\s*(.+)$/is.exec(last.text.trim())
   if (question !== null) return question[1]!
   if (last.reactionTo === undefined) return undefined

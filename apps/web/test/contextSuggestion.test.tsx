@@ -1,115 +1,138 @@
 // @vitest-environment jsdom
-import { ComposerEditor } from '../src/components/ComposerEditor'
-import type { ThreadEvent } from '@manor/contracts'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { canSuggest, recentMessages, suggestionSuffix, useContextSuggestion } from '../src/useContextSuggestion'
+import { ComposerEditor } from '../src/components/ComposerEditor'
+import { acceptsPrompt, PredictionContext, useContextSuggestion, type RequestPrediction } from '../src/useContextSuggestion'
 
-const user = (text: string): ThreadEvent => ({ id: 'm', ts: 1, type: 'user_message', text, mentions: [] })
-const reply = (text: string): ThreadEvent => ({ id: 'r', ts: 2, type: 'agent_message', agentId: 'sage', turnId: 't', text })
-const events = [user('Compare the two layouts'), reply('Which layout do you prefer?')]
-const messages = recentMessages(events)
-
-it('offers a neutral follow-up after a question and completes from the first word', () => {
-  expect(canSuggest(messages, '')).toBe(true)
-  expect(canSuggest(messages, 'Which')).toBe(true)
-  expect(canSuggest(recentMessages([reply('Done.')]), '')).toBe(false)
-  expect(canSuggest(recentMessages([reply('Zal ik dit versturen?')]), '')).toBe(false)
-  expect(canSuggest(recentMessages([reply('Do you want me to proceed?')]), '')).toBe(false)
-  expect(canSuggest(recentMessages([reply('What is your password?')]), 'My')).toBe(false)
-  expect(canSuggest(recentMessages([reply('Done.'), user('Which?')]), '')).toBe(false)
-  expect(canSuggest([], 'Which')).toBe(false)
-  for (const draft of [' ', '/go', '@sage', 'line one\nline two', 'a'.repeat(201)]) expect(canSuggest(messages, draft)).toBe(false)
-})
-
-it('limits local context and never revives a question behind skipped messages', () => {
-  const long = recentMessages([...events, ...Array.from({ length: 7 }, () => reply('a'.repeat(900)))])
-  expect(long).toHaveLength(6)
-  expect(long[0]?.text).toHaveLength(600)
-  const generated = { type: 'user_message', id: 'm', ts: 1, mentions: [], text: 'hidden' } as const
-  for (const extra of [{ source: 'routine' as const }, { sender: { name: 'Guest', guest: true as const } }]) {
-    expect(recentMessages([...events, { ...generated, mentions: [], ...extra }])).toEqual([])
+it('leaves navigation, menu keys, modified keys and IME alone', () => {
+  for (const key of ['End', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft'])
+    expect(acceptsPrompt(new KeyboardEvent('keydown', { key }))).toBe(false)
+  for (const key of ['ArrowRight', 'Tab']) {
+    expect(acceptsPrompt(new KeyboardEvent('keydown', { key }))).toBe(true)
+    for (const flag of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey', 'isComposing'])
+      expect(acceptsPrompt(new KeyboardEvent('keydown', { key, [flag]: true }))).toBe(false)
   }
-})
-
-it('keeps the typed casing and refuses rewrites, echoes, commands and assumed consent', () => {
-  const input = { messages, draft: '' }
-  expect(suggestionSuffix(input, 'What would you recommend?')).toBe('What would you recommend?')
-  for (const answer of ['Yes, please?', 'Ja, doe maar.', 'Which layout do you prefer?', '/go?', '@someone?', 'a\nb?', null])
-    expect(suggestionSuffix(input, answer)).toBe('')
-  expect(suggestionSuffix({ messages, draft: 'which ' }, 'Which one is clearer?')).toBe('one is clearer?')
-  expect(suggestionSuffix({ messages, draft: 'No' }, 'Yes')).toBe('')
 })
 
 afterEach(() => {
-  delete window.manorSuggestions
-  vi.useRealTimers()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
+  document.body.replaceChildren()
 })
 
-it('debounces typing and discards late answers across drafts and chats', async () => {
-  vi.useFakeTimers()
+it('only accepts visible text at a collapsed end caret', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const pending: ((text: string) => void)[] = []
-  const suggest = vi.fn(() => new Promise<string>(resolve => pending.push(resolve)))
-  window.manorSuggestions = { suggest }
-  function Probe({ draft, thread }: { draft: string; thread: ThreadEvent[] }) {
-    return useContextSuggestion(thread, draft)
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  Range.prototype.getBoundingClientRect = () => new DOMRect(30, 4, 0, 18)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 30))
+  const host = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(host)
+  const request: RequestPrediction = (_chatId, turnId, receive) => {
+    receive(turnId)
+    return () => {}
+  }
+  const render = (prompt?: string, value = 'Write this') => act(async () => root.render(
+    <PredictionContext.Provider value={request}>
+    <ComposerEditor prediction={prompt ? { chatId: 'room', turnId: prompt } : undefined} value={value} caret={value.length} agents={[]} skills={[]}
+      allowBrowser allowComputer allowWork placeholder="Message" autoFocus={false} dense={false}
+      onChange={() => {}} onCommand={() => false} onPaste={() => {}} />
+    </PredictionContext.Provider>,
+  ))
+  try {
+    await render('Write this down', '')
+    const field = host.querySelector<HTMLElement>('[data-composer-editor]')!
+    await act(async () => field.focus())
+    await render('Write this down')
+    field.style.paddingRight = '4px'
+    const text = field.querySelector('[data-lexical-text]')!.firstChild!
+    const select = (from: number, to = from) => act(async () => {
+      field.focus()
+      document.getSelection()!.setBaseAndExtent(text, from, text, to)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+    const visible = () => host.querySelector<HTMLElement>('span[aria-hidden="true"]')?.style.visibility === 'visible'
+    const press = (key: string, ctrlKey = false) => act(async () => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, bubbles: true, cancelable: true }))
+    })
+    await select(10)
+    expect(visible()).toBe(true)
+    await render()
+    expect(visible()).toBe(false)
+    await press('ArrowRight')
+    expect(field.textContent).toBe('Write this')
+    await render('Write this down')
+    await select(2)
+    expect(visible()).toBe(false)
+    await select(1, 10)
+    expect(visible()).toBe(false)
+    await press('ArrowRight')
+    expect(field.textContent).toBe('Write this')
+    for (const key of ['ArrowRight', 'Tab']) {
+      await select(10)
+      expect(visible()).toBe(true)
+      await press('End')
+      expect(field.textContent).toBe('Write this')
+      await press(key)
+      expect(field.textContent).toBe('Write this down')
+      await press('z', true)
+      expect(field.textContent).toBe('Write this')
+    }
+    await act(async () => { field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })) })
+    expect(visible()).toBe(false)
+    await render()
+    expect(visible()).toBe(false)
+  } finally {
+    act(() => root.unmount())
+  }
+})
+
+it('matches only the current answer without requesting again for typing or exposing a draft', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const pending = new Map<string, (text: string | null) => void>()
+  const request = vi.fn<RequestPrediction>((chat, turn, receive) => {
+    pending.set(chat + turn, receive)
+    return () => { pending.delete(chat + turn) }
+  })
+  function Probe({ chat, turn, draft }: { chat: string; turn: string; draft: string }) {
+    return useContextSuggestion({ chatId: chat, turnId: turn }, draft)
   }
   const host = document.createElement('div')
   const root = createRoot(host)
-  const render = (draft: string, thread = events) => act(() => root.render(<Probe draft={draft} thread={thread} />))
-  const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(250) })
-  try {
-    render('')
-    await tick()
-    render('W')
-    render('What')
-    await tick()
-    expect(suggest).toHaveBeenCalledTimes(2)
-    await act(async () => pending[0]!('What about space?'))
-    expect(host.textContent).toBe('')
-    await act(async () => pending[1]!('What are the tradeoffs?'))
-    expect(host.textContent).toBe(' are the tradeoffs?')
-    render('What', [])
-    expect(host.textContent).toBe('')
-  } finally {
-    act(() => root.unmount())
-  }
-})
-
-it('only predicts in the focused idle editor and keeps history during a turn', async () => {
-  vi.useFakeTimers()
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-  vi.stubGlobal('scrollBy', vi.fn())
-  Range.prototype.getBoundingClientRect = () => new DOMRect(30, 4, 0, 18)
-  const suggest = vi.fn(async () => null)
-  window.manorSuggestions = { suggest }
-  const host = document.body.appendChild(document.createElement('div'))
-  const root = createRoot(host)
-  const render = (running: boolean, value = '') => act(async () => root.render(
-    <ComposerEditor historyEvents={events} running={running} value={value} caret={value.length}
-      agents={[]} skills={[]} allowBrowser allowComputer allowWork placeholder="Message"
-      autoFocus={false} dense={false} onChange={() => {}} onCommand={() => false} onPaste={() => {}} />,
+  const render = (draft: string, chat = 'a', turn = '1') => act(async () => root.render(
+    <PredictionContext.Provider value={request}>
+      <Probe chat={chat} turn={turn} draft={draft} />
+    </PredictionContext.Provider>,
   ))
-  const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(250) })
   try {
-    await render(false)
-    await tick()
-    expect(suggest).not.toHaveBeenCalled()
-    const field = host.querySelector<HTMLElement>('[data-composer-editor]')!
-    await act(async () => field.focus())
-    await tick()
-    expect(suggest).toHaveBeenCalledWith({ messages, draft: '' })
-    await render(true, 'What')
-    await tick()
-    expect(suggest).toHaveBeenCalledTimes(1)
-    await render(true, 'Compare the')
-    expect(host.querySelector('span[aria-hidden="true"]')?.textContent).toBe(' two layouts')
+    await render('')
+    const prediction = 'Ja is goed. Zet de drie punten in één Session.'
+    await act(async () => pending.get('a1')!(prediction))
+    expect(host.textContent).toBe(prediction)
+    for (const prefix of ['j', 'JA', 'ja is goed.', 'Ja is goed. ']) {
+      await render(prefix)
+      expect(host.textContent).toBe(prediction.slice(prefix.length))
+    }
+    for (const mismatch of ['Ja is goed. Vraag me', 'de drie', prediction]) {
+      await render(mismatch)
+      expect(host.textContent).toBe('')
+    }
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('a', '1', expect.any(Function))
+    await render('', 'b')
+    expect(host.textContent).toBe('')
+    expect(pending.has('a1')).toBe(false)
+    await render('Restored', 'b', '2')
+    expect(pending.size).toBe(0)
+    await render('', 'b', '2')
+    await render('Begin', 'b', '2')
+    expect(pending.has('b1')).toBe(false)
+    await act(async () => pending.get('b2')!('Begin met de meting.'))
+    expect(host.textContent).toBe(' met de meting.')
+    await render('', 'b', '3')
+    await act(async () => pending.get('b3')!(null))
+    expect(host.textContent).toBe('')
   } finally {
     act(() => root.unmount())
-    host.remove()
   }
 })

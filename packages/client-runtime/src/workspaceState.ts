@@ -1663,6 +1663,7 @@ export function reduce(
 
     // Reply-only and held by the palette or find bar that asked, never by workspace state.
     case 'search_results':
+    case 'reply_prediction':
     case 'chat_find_results':
       return state
 

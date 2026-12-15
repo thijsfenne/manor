@@ -368,6 +368,19 @@ describe('Codex app-server requests', () => {
     expect(standard).toEqual(expect.arrayContaining(['-c', 'tools.update_plan={enabled=true}']))
   })
 
+  it('keeps reply prediction away from the filesystem and web', () => {
+    const input = turnInput({ ...sage, allowedTools: [] }, { infrastructure: true, replyPrediction: true })
+    const args = buildCodexAppServerArgs(input)
+    for (const feature of ['shell_tool', 'unified_exec', 'view_image', 'image_generation']) {
+      expect(args[args.indexOf(feature) - 1]).toBe('--disable')
+    }
+    expect(args).toContain('web_search="disabled"')
+    expect(args).toContain('agents.enabled=false')
+    expect(buildCodexThreadRequest(input, scratch).params).toMatchObject({
+      sandbox: 'read-only', environments: [], baseInstructions: input.agent.character,
+    })
+  })
+
   it('disables personal Agent Skills outside CODEX_HOME', () => {
     const args = buildCodexAppServerArgs(turnInput(sage), [
       '/Users/test/.agents/skills/zeta/SKILL.md',
@@ -488,8 +501,6 @@ describe('createCodexDriver', () => {
   it('spawns the active managed Codex release by absolute path', async () => {
     const child = new FakeChild()
     let command = ''
-    let spawnedResolve: () => void = () => undefined
-    const spawned = new Promise<void>((resolve) => { spawnedResolve = resolve })
     const active = '/tools/codex/0.164.0/bin/codex'
     // A first install that outlasts the idle window must not end the turn waiting on it.
     const installation = { ensure: () => new Promise((resolve) => setTimeout(() => resolve(active), 120)) } as unknown as CodexInstallation
@@ -498,16 +509,21 @@ describe('createCodexDriver', () => {
       agents: () => [sage], personalSkillManifests: async () => [], timeoutMs: 5_000, idleTimeoutMs: 40, installation,
       spawnFn: (spawnedCommand) => {
         command = spawnedCommand
-        spawnedResolve()
         queueMicrotask(() => child.emit('close', 0))
         return child
       },
     })
     // The override is read once, when the driver is made.
     vi.unstubAllEnvs()
-    const events = drain(driver.startTurn(turnInput(sage)).events)
-    await spawned
-    await events
+    // Advance only the install delay. Workspace I/O must not race the 40 ms idle clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const events = drain(driver.startTurn(turnInput(sage)).events)
+      await vi.advanceTimersByTimeAsync(120)
+      await events
+    } finally {
+      vi.useRealTimers()
+    }
     expect(command).toBe(active)
   })
 

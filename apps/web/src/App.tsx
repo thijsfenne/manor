@@ -72,6 +72,7 @@ import { useWorkspaceLists } from './useWorkspaceLists'
 import { useWorkspaceNav } from './useWorkspaceNav'
 import { resolveWebSocketUrl } from './webSocketUrl'
 import { isPhoneLayout } from './phoneLayout'
+import { PredictionContext } from './useContextSuggestion'
 import { LiveWorkspaceProvider } from './liveThread'
 
 /** Dev may point elsewhere. A built app talks back to whichever origin served it. */
@@ -818,6 +819,7 @@ function Workspace({
 
   return (
     <LiveWorkspaceProvider live={manor.live}>
+    <PredictionContext.Provider value={manor.requestPrediction}>
     <ExternalLinkProvider open={openWebsiteUrl} route={linkMenuRoute}>
     <AutoRulesConfigProvider open={openAutoRules}>
       <FileMarkSprite />
@@ -1085,6 +1087,7 @@ function Workspace({
       </RepoFileLinkProvider>
     </AutoRulesConfigProvider>
     </ExternalLinkProvider>
+    </PredictionContext.Provider>
     </LiveWorkspaceProvider>
   )
 }

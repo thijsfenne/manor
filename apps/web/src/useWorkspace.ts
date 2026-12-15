@@ -57,6 +57,7 @@ import { canvasPictureAnswer } from './canvas/framePicture'
 import { doneCount, eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/client-runtime/notices'
 import { noticeStore, toast } from './notices'
 import { animationFrames, createFrameQueue, type FrameQueue } from '@manor/client-runtime/frame-queue'
+import type { RequestPrediction } from './useContextSuggestion'
 import type { RequestEvents, RequestResponse } from './useRequest'
 import {
   askRepoWrite,
@@ -175,6 +176,7 @@ export interface Manor {
   findInChat: (chatId: string, query: string, requestId: string) => boolean
   /** Direct replies for request-scoped UI lifecycles; broadcasts remain workspace state. */
   requestEvents: RequestEvents
+  requestPrediction: RequestPrediction
   /**
    * Which agent, if any, holds each chat's shared browser this instant. Host-local
    * rather than workspace state: only the Electron window has a browser, and only it
@@ -700,6 +702,16 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     applyWorkspace(change)
   }, [])
   const socketRef = useRef<WorkspaceConnection | null>(null)
+  const requestPrediction = useCallback<RequestPrediction>((chatId, turnId, receive) => {
+    const requestId = crypto.randomUUID()
+    const unsubscribe = requestEventsRef.current!.subscribe(response => {
+      if (response.type !== 'reply_prediction' || response.requestId !== requestId) return
+      unsubscribe()
+      receive(response.suggestion)
+    })
+    if (!socketRef.current?.send({ type: 'predict_reply', chatId, turnId, requestId })) unsubscribe()
+    return unsubscribe
+  }, [])
   const externalBrowserRef = useRef<'dia' | null>(null)
   /**
    * Who is driving each chat's shared browser this instant. Deliberately outside
@@ -893,7 +905,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         browserCursors.receive(parsed)
         workAcceptance.current.receive(parsed)
         // The palette's and find bar's answers go to whoever asked; workspace state never holds them.
-        if (parsed.type === 'search_results' || parsed.type === 'chat_find_results') {
+        if (parsed.type === 'search_results' || parsed.type === 'chat_find_results' || parsed.type === 'reply_prediction') {
           for (const listener of requestListeners.current) listener(parsed)
           return
         }
@@ -1855,6 +1867,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     live: store,
     status,
     requestEvents: requestEventsRef.current,
+    requestPrediction,
     getProjectMemory,
     getChatSummary,
     getAgentNotes,

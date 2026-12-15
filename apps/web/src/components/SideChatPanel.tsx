@@ -1,3 +1,4 @@
+import { predictionTarget } from '../useContextSuggestion'
 import { NO_CHAT_COMMANDS } from '@manor/client-runtime/chat-commands'
 import { useEffect, useMemo, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react'
 import { Cancel01Icon, Delete02Icon } from '@hugeicons/core-free-icons'
@@ -232,7 +233,7 @@ export function SideChatPanel({
             question that scrolled away would block the turn out of sight. */}
         <AskDock rows={rows} agents={agents} connected={connected} onAnswer={onAnswer} />
         <Composer
-          historyEvents={thread.events}
+          prediction={ready && thread.pending.length === 0 ? predictionTarget(chatId, thread.events) : undefined}
           agents={agents}
           commandContext={noChatCommands}
           // Nothing here addresses a persona, attaches a picture or runs a skill. One

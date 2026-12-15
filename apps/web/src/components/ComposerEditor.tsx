@@ -9,7 +9,7 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { $isListItemNode, $isListNode, ListItemNode, ListNode } from '@lexical/list'
 import { $convertFromMarkdownString, $convertToMarkdownString, ORDERED_LIST, UNORDERED_LIST, type Transformer } from '@lexical/markdown'
-import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig, type ThreadEvent } from '@manor/contracts'
+import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import {
   $applyNodeReplacement,
   $createLineBreakNode,
@@ -47,8 +47,7 @@ import {
   type NodeKey,
 } from 'lexical'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEventHandler, type ForwardedRef, type ReactElement } from 'react'
-import { useContextSuggestion } from '../useContextSuggestion'
-import { indexPrompts } from '../promptHistory'
+import { useContextSuggestion, type PredictionTarget } from '../useContextSuggestion'
 import { PromptSuggestion } from './PromptSuggestion'
 import { mentionSegments } from '../mentions'
 import { useStableCallback } from '../useStableCallback'
@@ -539,8 +538,7 @@ export interface ComposerEditorHandle {
 }
 
 interface ComposerEditorProps {
-  running?: boolean
-  historyEvents?: readonly ThreadEvent[]
+  prediction?: PredictionTarget | undefined
   value: string
   caret: number
   agents: readonly AgentConfig[]
@@ -574,14 +572,12 @@ interface ComposerEditorProps {
   onPaste: ClipboardEventHandler<HTMLDivElement>
 }
 
-function ComposerEditorInner({ historyEvents, running, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
+function ComposerEditorInner({ prediction, value, caret, agents, skills, allowBrowser, allowComputer, allowWork, imageCount = 0, quotes = NO_QUOTES, sessions = NO_SESSIONS, placeholder, autoFocus, dense, fill, ariaLabel, editable = true, onChange, onCommand, onPaste }: ComposerEditorProps, ref: ForwardedRef<ComposerEditorHandle>) {
   const [editor] = useLexicalComposerContext()
-  const lookup = historyEvents && indexPrompts(historyEvents)
-  const previous = lookup && caret === value.length ? lookup(value) : ''
   const [focused, setFocused] = useState(false)
   useEffect(() => {
     const root = editor.getRootElement()
-    if (!root || !window.manorSuggestions) return
+    if (!root) return
     const update = () => setFocused(document.activeElement === root)
     update()
     root.addEventListener('focus', update)
@@ -591,9 +587,7 @@ function ComposerEditorInner({ historyEvents, running, value, caret, agents, ski
       root.removeEventListener('blur', update)
     }
   }, [editor])
-  const predict = focused && !running && !previous && editable && caret === value.length
-  const predicted = useContextSuggestion(predict ? historyEvents : undefined, value)
-  const suffix = previous || predicted
+  const suffix = useContextSuggestion(focused && editable ? prediction : undefined, value)
   const snapshot = useRef({ value, caret })
   const applying = useRef(false)
   const focusedInitially = useRef(false)

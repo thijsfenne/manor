@@ -332,10 +332,12 @@ export function buildCodexAppServerArgs(
     'remote_plugin',
     '--disable',
     'apps',
-    // The plan tool `turn/plan/updated` reports. Measured on codex 0.163: off by default,
-    // and the model is then told update_plan is unavailable.
-    '-c',
-    'tools.update_plan={enabled=true}',
+    // A read-only sandbox alone still lets a prediction read unrelated local files.
+    ...(input.replyPrediction ? [
+      '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'view_image',
+      '--disable', 'image_generation', '--enable', 'skip_host_skill_discovery',
+      '-c', 'agents.enabled=false', '-c', 'web_search="disabled"', '-c', 'tools.update_plan={enabled=false}',
+    ] : ['-c', 'tools.update_plan={enabled=true}']),
     // Codex otherwise reads only 32 KiB of the generated AGENTS.md, dropping
     // memory and rules at its tail. Count UTF-8 bytes and the writer's newline.
     '-c',
@@ -447,6 +449,9 @@ export function buildCodexThreadRequest(
         params: {
           ...common,
           serviceName: 'manor',
+          // Empty means no execution environment. Supply instructions directly since
+          // this turn must not depend on reading files from the working directory.
+          ...(input.replyPrediction ? { environments: [], baseInstructions: input.agent.character } : {}),
           ...(invocation.ephemeral === true ? { ephemeral: true } : {}),
         },
       }
@@ -2169,7 +2174,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
               method: 'initialize',
               params: {
                 clientInfo: { name: 'manor', title: 'Manor', version: '0.1.0' },
-                capabilities: null,
+                capabilities: input.replyPrediction ? { experimentalApi: true } : null,
               },
             })
           } catch (error: unknown) {

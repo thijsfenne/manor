@@ -1,3 +1,4 @@
+import { predictionTarget } from '../useContextSuggestion'
 import { chatCommandContext } from '@manor/client-runtime/chat-commands'
 import { projectSessionMentions } from '@manor/client-runtime/session-mentions'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -557,7 +558,8 @@ export function ChatPane({
   ) : undefined
   const composer = (
     <Composer
-      historyEvents={phone ? undefined : thread.events}
+      prediction={phone || waiting || thread.refreshing || thread.pending.length > 0
+        ? undefined : predictionTarget(chat.id, thread.events)}
       agents={composerAgents}
       commandContext={() => chatCommandContext(chat, project, thread.events, workspace.workHandoffs,
         runningTurnIds.length > 0 || sessionLive(chat.id).running || waiting || thread.pending.length > 0)}

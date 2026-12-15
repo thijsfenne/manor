@@ -186,6 +186,7 @@ import { memoryRoot, memoryDirPinned, memoryTargetNotice, resolveMemoryTarget } 
 import { ensureMemoryFolder } from './memoryScaffold.js'
 import { validateRepoPath } from './repo.js'
 import { createMemoryWriter, MEMORY_WRITER_FALLBACK_MODEL, MEMORY_WRITER_MODEL } from './memoryWriter.js'
+import { ReplyPredictions } from './replyPredictions.js'
 import { liveAttempts, type SideAttempt } from './sideAttempts.js'
 import { checkoutServerDir, hasCheckoutServerDir, readBuildInfo, SERVER_ROOT, serverFile } from './serverRoot.js'
 import { createMemoryCompressor, MEMORY_COMPRESS_INTERVAL_MS } from './memoryCompress.js'
@@ -207,7 +208,7 @@ import { createMyMindClient, MYMIND_THUMBNAIL_PREFIX, type MyMindClient } from '
 import { dataPaths } from './paths.js'
 import { ProviderUsageService } from './providerUsage.js'
 import { createRateLoader } from './usageRates.js'
-import { mockAntigravityUsage, mockProviderUsage } from './drivers/mockDriver.js'
+import { createMockDriver, mockAntigravityUsage, mockProviderUsage } from './drivers/mockDriver.js'
 import { ProviderUpdateService } from './providerUpdates.js'
 import { connectedUsage } from '@manor/client-runtime/usage'
 import { ProviderConnectionService } from './providerConnections.js'
@@ -1188,6 +1189,12 @@ async function main(): Promise<void> {
     broadcast,
     onChatFinished: (chatId, startedAt, notice) => push.notifyChatFinished(chatId, startedAt, notice),
     generateTitle,
+    replyPredictions: new ReplyPredictions(store, forceMock
+      ? [{ driver: createMockDriver(), runtime: 'mock', model: 'mock' }]
+      : side([
+          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: CHAT_TITLE_MODEL },
+          { driver: createGroupTurnRouterDriver(agents), runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL },
+        ]), (id) => scratch.ensure(id)),
     editNote: createNoteEditor({ resolve: drivers.resolve, ensureScratchDir: (threadId) => scratch.ensure(threadId) }),
     onTitleError: () => console.warn('[manor] could not save a generated chat title'),
     advanceChatSummary,

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer, plusMentionLabel } from '../src/components/Composer'
+import { ComposerEditor } from '../src/components/ComposerEditor'
 import { RuntimeControls } from '../src/components/RuntimeControls'
 import { clearDrafts, writeDraft } from '../src/composerDrafts'
 
@@ -568,18 +569,26 @@ describe('the desktop computer suggestion', () => {
   })
 })
 
-it('suppresses history under command and mention menus and beside a staged chip', () => {
-  const hasSuggestion = (text: string, chip = false) => {
-    writeDraft('history', { text, images: [], files: [], quotes: chip ? [{ kind: 'note', path: 'a.md', text: 'a' }] : [] })
-    return renderToStaticMarkup(
-      <Composer draftKey="history" agents={ROSTER} commandContext={() => stageCommandContext(true)}
-        historyEvents={[{ type: 'user_message', id: 'm', ts: 1, text: text + ' remaining words', mentions: [] }]}
-        onSend={() => true} canSend blockedNote="" />,
-    ).includes('remaining words')
+it('only enables predictions in idle composers without menus or staged chips', () => {
+  const enabled = (text: string, chip = false, running = false) => {
+    writeDraft('room', { text, images: [], files: [], quotes: chip ? [{ kind: 'note', path: 'a.md', text: 'a' }] : [] })
+    let view!: ReactTestRenderer
+    act(() => {
+      view = create(
+        <Composer draftKey="room" agents={ROSTER} commandContext={() => stageCommandContext(true)}
+          prediction={{ chatId: 'room', turnId: 'last' }} running={running}
+          onSend={() => true} canSend blockedNote="" />,
+      )
+    })
+    const allowed = view.root.findByType(ComposerEditor).props.prediction !== undefined
+    act(() => view.unmount())
+    return allowed
   }
-  expect(hasSuggestion('Check the list')).toBe(true)
-  expect(hasSuggestion('Check the list', true)).toBe(false)
-  expect(hasSuggestion('Check with @Sa')).toBe(false)
-  expect(hasSuggestion('/compact')).toBe(false)
+  expect(enabled('')).toBe(true)
+  expect(enabled('Check the list')).toBe(true)
+  expect(enabled('Check the list', true)).toBe(false)
+  expect(enabled('Check the list', false, true)).toBe(false)
+  expect(enabled('Check with @Sa')).toBe(false)
+  expect(enabled('/compact')).toBe(false)
   clearDrafts()
 })
