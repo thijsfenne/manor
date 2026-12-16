@@ -228,11 +228,11 @@ describe('the working loop', () => {
   }, SWEEP_TIMEOUT_MS)
 
   // A level pair on the middle of its head carries each eye a little nearer the edge than a
-  // seeded one did, so a clover draws the moves in by one step. A triangle's eyes sit where it
-  // is narrower, and a heart's sit under its notch.
+  // seeded one did, so a clover and a round head, with no corner to spare, draw the moves in by
+  // one step. A triangle's eyes sit where it is narrower, and a heart's sit under its notch.
   it('plays the approved moves at or near full size on the bodies they were measured on', () => {
-    for (const shape of ['droplet', 'round']) expect(heads.find((each) => each.shape === shape)!.head.snug, shape).toBe(1)
-    expect(heads.find((each) => each.shape === 'clover')!.head.snug).toBeGreaterThanOrEqual(0.95)
+    expect(heads.find((each) => each.shape === 'droplet')!.head.snug).toBe(1)
+    for (const shape of ['round', 'clover']) expect(heads.find((each) => each.shape === shape)!.head.snug, shape).toBeGreaterThanOrEqual(0.95)
     for (const { shape, head } of heads) expect(head.snug, shape).toBeGreaterThanOrEqual(shape === 'triangle' || shape === 'heart' ? 0.7 : 0.75)
   })
 

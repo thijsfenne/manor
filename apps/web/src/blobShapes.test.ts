@@ -26,6 +26,20 @@ describe('blobatar shapes', () => {
     }
   })
 
+  it('draws the round head as a true circle, with and without the shared proportions', () => {
+    for (const name of ['Jeeves', 'Smith', 'Wren']) {
+      for (const traits of [BLOB_FACE_TRAITS, undefined]) {
+        const options = { shape: 'round', ...(traits === undefined ? {} : { traits }) }
+        const { cx, cy } = _layout(name, options).body
+        const outline = outlinePoints([blobatar(name, options).match(/<path d="([^"]+)"/)?.[1] ?? ''], [])
+        const radii = outline.map(([x, y]) => Math.hypot(x - cx, y - cy))
+
+        expect(outline.length).toBeGreaterThan(8)
+        expect(Math.max(...radii) - Math.min(...radii), name).toBeLessThan(0.05)
+      }
+    }
+  })
+
   it('seats the eyes of a triangle on its axis, four tenths down from the apex', () => {
     for (const name of ['Jeeves', 'Smith', 'Wren']) {
       const { body, eyes: [left, right] } = _layout(name, { traits: BLOB_FACE_TRAITS, shape: 'triangle' })

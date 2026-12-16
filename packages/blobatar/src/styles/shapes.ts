@@ -9,8 +9,8 @@
  * table, not of the silhouette itself. See `blob.ts`.
  *
  * Shapes that are parameterizations of another share its implementation rather
- * than restating it: `boxy` is `round` with a squarer `n` and a tilt, `cloud` is
- * `organic` with lobes. They share it by naming the same function (`path: spline`), never by spreading the parent
+ * than restating it: `round` and `boxy` are the default path at a different `n`, and
+ * the lobed shapes are one function with different numbers. They share it by naming the same function (`path: spline`), never by spreading the parent
  * value — `{ ...round, core: 0.86 }` reads better and defeats tree-shaking
  * completely, measured at ~920 B for a single shape. See ADR-0007.
  *
@@ -77,13 +77,20 @@ const pill = (b: Body) => stadium(b.cx, b.cy, b.rx, b.ry);
 
 // ---------------------------------------------------------------------------
 
-export const round: Shape = { name: "round", core: 1 };
+/**
+ * A true circle, whatever proportion and squareness the traits ask of a body. Slightly
+ * larger than the core it replaced, which was taller than wide, so it looks as big.
+ */
+export const round: Shape = {
+  name: "round", core: 1.04,
+  body: (_t, b) => { b.ry = b.rx; b.n = 2; },
+};
 
 export const organic: Shape = {
   name: "organic", core: 0.98, path: spline, face: splineFace,
 };
 
-/** `round`, squared off and tilted. Same path, different parameters. */
+/** The default path, squared off and tilted. */
 export const boxy: Shape = {
   name: "boxy", core: 0.86,
   body: (t, b) => {
