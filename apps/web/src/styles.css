@@ -1765,7 +1765,7 @@ input:focus-visible + .checkbox-box {
   animation: none;
 }
 
-/* A face answers the mouse with its eyes alone, so the library's lift on hover is off.
+/* A face answers the mouse by looking at it, so the library's lift on hover is off.
    It would also push a working face that leans past the edge of its slot. */
 [data-avatar='blobatar'] .mo-root:hover {
   transform: none;

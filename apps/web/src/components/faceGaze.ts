@@ -4,16 +4,16 @@ import { useLayoutEffect, type RefObject } from 'react'
 import { headParts } from './busyFace'
 
 /**
- * A resting face that looks at the mouse. The eyes go to where the pointer is, anywhere
- * on the face, and stop just short of the edge of the head when it is further out. Only
- * the nearest face looks, after a short pause, and the body never moves.
+ * A resting face that looks at the mouse, as a head that turns a little: the whole head
+ * slides a touch toward the pointer, and the eyes go further and lean with the turn. They
+ * stay well inside the face. Only the nearest face looks, after a short pause.
  *
  * Every face on the page shares one set of listeners. Faces are searched at
  * most every `LOOK_MS` while the mouse moves, and frames are asked for only while a pair of eyes is on
  * its way somewhere, so a mouse that rests or a page without resting faces costs nothing.
  *
- * The pair moves as a whole, on the library's own eye group. A blink plays on the shapes
- * inside each eye and a pose on the eyes themselves, so both go on untouched.
+ * The head moves on the library's bob group and the pair on its eye group. A blink plays
+ * on the shapes inside each eye and a pose on the eyes themselves, so both go on untouched.
  */
 
 type Point = readonly [number, number]
@@ -27,6 +27,13 @@ const LOOK_MS = 30
 /** How fast the eyes close in on the mouse and come home, per second: there in about a quarter of a second, home in over half of one. */
 const GAZE_RATE = 18
 const HOME_RATE = 8
+/** How far a full turn takes the head, and the eyes on top of that, in the face's own units of a hundredth of its slot. */
+const HEAD = 3.5
+const EYES = 11
+/** How far each eye leans in a full turn, in degrees: the top stays behind. */
+const LEAN = 8
+/** How far off the mouse has to be for about two thirds of a turn. Further out adds less and less. */
+const NEAR = 22
 /** The room the eyes keep to the edge of the core, in the face's own units; a tight face settles for less. */
 export const ROOM = 1.5
 const ROOMS = [ROOM, 1, 0.5, 0.2]
@@ -84,24 +91,14 @@ export function reachOf(core: readonly Point[], eyes: ReadonlyArray<readonly Poi
   return undefined
 }
 
-/** The offset closest to `want` that the eyes can have. */
-export function within(reach: readonly Point[], want: Point): Point {
-  if (inside(reach, want)) return want
-  let best = HOME
-  let least = Infinity
-  reach.forEach(([ax, ay], i) => {
-    const [bx, by] = reach[(i + 1) % reach.length]!
-    const [ex, ey] = [bx - ax, by - ay]
-    const length = ex * ex + ey * ey
-    const u = length === 0 ? 0 : Math.max(0, Math.min(1, ((want[0] - ax) * ex + (want[1] - ay) * ey) / length))
-    const at: Point = [ax + u * ex, ay + u * ey]
-    const far = Math.hypot(want[0] - at[0], want[1] - at[1])
-    if (far < least) [best, least] = [at, far]
-  })
-  return best
+/** How a face turns for a mouse that far from its eyes: the way it looks, as long as the share of a full turn it makes. */
+export function turnFor([dx, dy]: Point): Point {
+  const far = Math.hypot(dx, dy)
+  const share = far === 0 ? 0 : (1 - Math.exp(-far / NEAR)) / far
+  return [dx * share, dy * share]
 }
 
-/** A place on the way, brought back inside straight toward home, so a way round a notch never gets stuck in it. */
+/** An offset brought back inside straight toward home, so the eyes of a tight face go as far as they can. */
 function hold(reach: readonly Point[], at: Point): Point {
   if (inside(reach, at)) return at
   const far = Math.hypot(at[0], at[1])
@@ -117,6 +114,12 @@ interface Space {
   /** The middle of the pair at rest. */
   middle: Point
   reach: readonly Point[]
+}
+
+/** Where a turn puts the head, and the eyes on it. The pair leans about its own middle, by as much as it really went sideways. */
+export function poseOf({ reach }: Space, [u, v]: Point) {
+  const eyes = hold(reach, [u * EYES, v * EYES])
+  return { head: [u * HEAD, v * HEAD] as const, eyes, lean: (eyes[0] / EYES) * LEAN }
 }
 
 /** Measuring takes a few milliseconds and every face of one silhouette measures the same. */
@@ -154,6 +157,8 @@ export function spaceOf(host: Element): Space | null {
 
 interface Gaze {
   host: HTMLElement
+  /** The head with the eyes on it, and the eyes alone. */
+  head: SVGGElement
   eyes: SVGGElement
   /** Whether the face may look. One that may not is only here until its eyes are home. */
   live: boolean
@@ -161,7 +166,7 @@ interface Gaze {
   away: boolean
   /** Measured the first time the mouse comes near. */
   space?: Space | null
-  /** Where the pair is and how fast it goes, in the face's own units. */
+  /** The turn it has made, as `turnFor` gives it, and how fast that changes. */
   at: Point
   speed: Point
   onAway: (away: boolean) => void
@@ -276,7 +281,7 @@ function unlisten() {
 
 const isLive = () => [...gazes.values()].some((gaze) => gaze.live)
 
-// ── The eyes on their way ───────────────────────────────────────────────────────────────
+// ── The face on its way ───────────────────────────────────────────────────────────────
 
 function ease() {
   if (frame === 0) frame = requestAnimationFrame(tick)
@@ -296,13 +301,22 @@ function rest(gaze: Gaze) {
   gaze.away = false
   gaze.at = HOME
   gaze.speed = HOME
-  gaze.eyes.style.removeProperty('translate')
-  if (gaze.eyes.getAttribute('style') === '') gaze.eyes.removeAttribute('style')
+  gaze.head.style.removeProperty('translate')
+  gaze.eyes.style.removeProperty('transform')
+  for (const part of [gaze.head, gaze.eyes]) if (part.getAttribute('style') === '') part.removeAttribute('style')
   if (!gaze.live && gazes.get(gaze.host) === gaze) gazes.delete(gaze.host)
   gaze.onAway(false)
 }
 
-/** Moves one pair a frame further and says whether it still has a way to go. */
+function draw({ head, eyes, at }: Gaze, space: Space) {
+  const pose = poseOf(space, at)
+  const [mx, my] = space.middle
+  const px = (value: number) => `${value.toFixed(2)}px`
+  head.style.setProperty('translate', `${px(pose.head[0])} ${px(pose.head[1])}`)
+  eyes.style.setProperty('transform', `translate(${px(mx + pose.eyes[0])}, ${px(my + pose.eyes[1])}) skewX(${pose.lean.toFixed(2)}deg) translate(${px(-mx)}, ${px(-my)})`)
+}
+
+/** Turns one face a frame further and says whether it still has a way to go. */
 function step(gaze: Gaze, seconds: number): boolean {
   if (!gaze.away) return false
   // A face that left the page, or was drawn anew, has no eyes to bring home.
@@ -310,14 +324,14 @@ function step(gaze: Gaze, seconds: number): boolean {
     rest(gaze)
     return false
   }
-  const { middle, reach } = gaze.space
+  const { middle } = gaze.space
   const aimed = looking && gaze === target
   let goal = HOME
   if (aimed && mouse !== undefined) {
     const box = gaze.host.getBoundingClientRect()
     if (box.width > 0) {
       const spot = onFace(box, mouse)
-      goal = within(reach, [spot[0] - middle[0], spot[1] - middle[1]])
+      goal = turnFor([spot[0] - middle[0], spot[1] - middle[1]])
     }
   }
   // A spring without a bounce: it starts and lands softly, and takes a goal that moves in its stride.
@@ -329,14 +343,14 @@ function step(gaze: Gaze, seconds: number): boolean {
     return { at: goal[axis]! + (off + push * seconds) * fade, speed: (gaze.speed[axis]! - rate * push * seconds) * fade }
   })
   const [x, y] = [next[0]!, next[1]!]
-  const there = Math.hypot(x.at - goal[0], y.at - goal[1]) < 0.05 && Math.hypot(x.speed, y.speed) < 0.5
+  const there = Math.hypot(x.at - goal[0], y.at - goal[1]) < 0.005 && Math.hypot(x.speed, y.speed) < 0.05
   if (there && !aimed) {
     rest(gaze)
     return false
   }
-  gaze.at = there ? goal : hold(reach, [x.at, y.at])
+  gaze.at = there ? goal : [x.at, y.at]
   gaze.speed = there ? HOME : [x.speed, y.speed]
-  gaze.eyes.style.setProperty('translate', `${gaze.at[0].toFixed(2)}px ${gaze.at[1].toFixed(2)}px`)
+  draw(gaze, gaze.space)
   return !there
 }
 
@@ -346,13 +360,14 @@ function step(gaze: Gaze, seconds: number): boolean {
  * they are back.
  */
 export function startGaze(host: HTMLElement, onAway: (away: boolean) => void): (() => void) | undefined {
+  const head = host.querySelector<SVGGElement>('.mo-bob')
   const eyes = host.querySelector<SVGGElement>('.mo-eyes')
-  if (eyes === null || still()) return undefined
+  if (head === null || eyes === null || still()) return undefined
   if (!isLive()) listen()
   // Eyes still on their way home turn round where they are, unless the face was drawn anew.
   const known = gazes.get(host)
   if (known !== undefined && known.eyes !== eyes) rest(known)
-  const gaze: Gaze = known?.eyes === eyes ? known : { host, eyes, live: true, away: false, at: HOME, speed: HOME, onAway }
+  const gaze: Gaze = known?.eyes === eyes ? known : { host, head, eyes, live: true, away: false, at: HOME, speed: HOME, onAway }
   gaze.live = true
   gaze.onAway = onAway
   gazes.set(host, gaze)
