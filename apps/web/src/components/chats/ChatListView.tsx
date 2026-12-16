@@ -39,6 +39,7 @@ interface ChatListViewProps {
   armed: string | null
   onArm: (key: string | null) => void
   onOpenChat: (chatId: string) => void
+  onPrefetchChat?: (chatId: string) => void
   /** A persona with no DM yet: the stage opens addressed to them, the chat waits. */
   onOpenDm: (agentId: string) => void
   /** Opens the persona form behind a row, whether or not a chat exists yet. */
@@ -99,6 +100,7 @@ export function ChatListView({
   armed,
   onArm,
   onOpenChat,
+  onPrefetchChat,
   onOpenDm,
   onEditAgent,
   onEditGroup,
@@ -168,6 +170,7 @@ export function ChatListView({
       onGrab={dragOf(row)}
       onArm={onArm}
       onOpen={() => (row.chat !== null ? onOpenChat(row.chat.id) : onOpenDm(agent.id))}
+      {...(onPrefetchChat === undefined || row.chat === null ? {} : { onPrefetch: () => onPrefetchChat(row.chat!.id) })}
       pinItems={pinMenuItems(agent, agents, onSetPins)}
       onEditAgent={() => onEditAgent(agent.id)}
     />
@@ -207,6 +210,7 @@ export function ChatListView({
                   now={now}
                   onArm={onArm}
                   onOpenChat={onOpenChat}
+                  {...(onPrefetchChat === undefined ? {} : { onPrefetchChat })}
                   onOpenDm={onOpenDm}
                   onEditAgent={onEditAgent}
                   onEditGroup={onEditGroup}
@@ -259,6 +263,7 @@ function HeadCard({
   onGrab,
   onArm,
   onOpen,
+  onPrefetch,
   pinItems,
   onEditAgent,
 }: {
@@ -271,6 +276,7 @@ function HeadCard({
   onGrab: ((event: PointerEvent<HTMLElement>) => void) | undefined
   onArm: (key: string | null) => void
   onOpen: () => void
+  onPrefetch?: () => void
   pinItems: ContextMenuItem[]
   onEditAgent: () => void
 }) {
@@ -295,6 +301,9 @@ function HeadCard({
         className="relative flex size-full cursor-pointer flex-col items-center gap-0.5 rounded-2xl border-0 bg-transparent px-2.5 py-3 [font:inherit]"
         data-sidebar-section="chats"
         aria-current={selected ? 'page' : undefined}
+        onPointerDown={(event) => {
+          if (event.button === 0) onPrefetch?.()
+        }}
         onClick={onOpen}
       >
         <DmAvatar chatId={row.chat?.id ?? null} name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE} center working={row.running && !row.waiting} />
@@ -341,6 +350,7 @@ interface ChatRowProps {
   now: number
   onArm: (key: string | null) => void
   onOpenChat: (chatId: string) => void
+  onPrefetchChat?: (chatId: string) => void
   onOpenDm: (agentId: string) => void
   onEditAgent: (agentId: string) => void
   onEditGroup: (chatId: string) => void
@@ -362,6 +372,7 @@ function ChatRow({
   now,
   onArm,
   onOpenChat,
+  onPrefetchChat,
   onOpenDm,
   onEditAgent,
   onEditGroup,
@@ -407,6 +418,9 @@ function ChatRow({
         className="relative flex w-full cursor-pointer items-center gap-1.5 rounded-xl border-0 bg-transparent px-2.5 py-2 text-left [font:inherit]"
         data-sidebar-section="chats"
         aria-current={selected ? 'page' : undefined}
+        onPointerDown={(event) => {
+          if (event.button === 0 && chat !== null) onPrefetchChat?.(chat.id)
+        }}
         onClick={open}
       >
         <span className="flex flex-none justify-center" style={{ width: FACE_WIDTH }}>

@@ -53,7 +53,9 @@
     "./search-ranking": "./src/searchRanking.ts",
     "./provider-switches": "./src/providerSwitches.ts",
     "./date-dividers": "./src/dateDividers.ts",
-    "./notices": "./src/notices.ts"
+    "./notices": "./src/notices.ts",
+    "./thread-disk-cache": "./src/threadDiskCache.ts",
+    "./thread-opener": "./src/threadOpener.ts"
   },
   "scripts": {
     "generate:solid-icons": "node scripts/generate-solid-icons.mjs",

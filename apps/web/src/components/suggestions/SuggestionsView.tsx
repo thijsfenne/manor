@@ -15,6 +15,7 @@ import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
+import { useMovedWithin } from '../ui/dockPanel'
 export { suggestionPrompt } from '../../suggestionPrompt'
 export { OCCURRENCE_BAR, occurrenceCount } from '@manor/client-runtime/suggestions'
 
@@ -226,6 +227,7 @@ export function SuggestionsView({ ledger, canDiscuss, onRefresh, onDiscuss }: Su
   const previousIndex = useRef(0)
   const index = selectedId === null ? 0 : order.indexOf(selectedId)
   const travellingDown = index >= previousIndex.current
+  const movedWithin = useMovedWithin(selectedId ?? '')
   useEffect(() => {
     previousIndex.current = index
   }, [index])
@@ -362,10 +364,10 @@ export function SuggestionsView({ ledger, canDiscuss, onRefresh, onDiscuss }: Su
               <motion.article
                 key={selected.id}
                 className="max-w-[620px]"
-                initial={reduceMotion ? false : { opacity: 0, y: travellingDown ? 8 : -8, filter: 'blur(3px)' }}
+                initial={reduceMotion || !movedWithin ? false : { opacity: 0, y: travellingDown ? 8 : -8, filter: 'blur(3px)' }}
                 animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                 transition={
-                  reduceMotion ? INSTANT : { duration: 0.18, ease: EASE_TRAVEL, opacity: { duration: 0.12 } }
+                  reduceMotion || !movedWithin ? INSTANT : { duration: 0.18, ease: EASE_TRAVEL, opacity: { duration: 0.12 } }
                 }
               >
                 <CandidateDetail suggestion={selected} canDiscuss={canDiscuss} onDiscuss={onDiscuss} />

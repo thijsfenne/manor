@@ -24,6 +24,7 @@ import {
   type SocketAdapter,
   type WorkspaceConnection,
 } from '@manor/client-runtime/connection'
+import { createThreadOpener, type ThreadOpener } from '@manor/client-runtime/thread-opener'
 import { createFrameQueue, type FrameQueue } from '@manor/client-runtime/frame-queue'
 import { eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/client-runtime/notices'
 import { forgetClosedWorkChanges } from '@manor/client-runtime/work-changes'
@@ -73,6 +74,7 @@ import {
 import { AppState } from 'react-native'
 import { createBootRecorder, threadMessage } from '@/lib/bootSnapshot'
 import { bootSnapshot } from '@/lib/bootSnapshotFile'
+import { clearThreadDiskCache, openThreadDiskCache } from '@/lib/threadDiskCacheFile'
 import { noticeStore } from '@/lib/notices'
 import { benchMark } from '@/lib/bench'
 
@@ -126,6 +128,8 @@ export interface WorkspaceActions {
   /** The usage sheet came on screen, so the Mac should read the limits that are old. */
   usageOpened: () => boolean
   openChat: (chatId: string) => boolean
+  /** A press went down on a chat's row: gets its thread under way before the screen opens. */
+  prefetchChat: (chatId: string) => void
   /** The chat's screen lost focus; drops the selection while it is still this chat. */
   leaveChat: (chatId: string) => void
   /**
@@ -363,6 +367,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [createdChat, setCreatedChat] = useState<{ chatId: string; requestId?: string } | null>(null)
   const [createdProject, setCreatedProject] = useState<{ projectId: string; requestId?: string } | null>(null)
   const connectionRef = useRef<WorkspaceConnection | null>(null)
+  const openerRef = useRef<ThreadOpener | null>(null)
   /** Kept while the app is closed or reconnecting; a socket opening re-registers it. */
   const pushTokenRef = useRef<string | null>(null)
   const pushRefreshRef = useRef<() => void>(() => {})
@@ -464,12 +469,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // The Connect screen covers this state; a connection that becomes ready opens on connecting.
       setStatus('connecting')
       /* eslint-enable react-hooks/set-state-in-effect */
-      // A Mac forgotten takes its cached listing with it; a start still reading the keychain keeps it.
-      if (deviceReady) bootSnapshot.clear()
+      // A Mac forgotten takes its cached listing and thread copies with it; a start still reading the keychain keeps them.
+      if (deviceReady) {
+        bootSnapshot.clear()
+        clearThreadDiskCache()
+      }
       return
     }
 
     const url = webSocketUrlFor(origin ?? '')
+    const opener = createThreadOpener({
+      cache: openThreadDiskCache(url),
+      store,
+      setWorkspace,
+      connection: () => connectionRef.current,
+      send,
+      requireFresh: false,
+    })
+    openerRef.current = opener
     const boot = bootSnapshot.take(url)
     // A restored chat brings back its events only: restoring opens nothing and marks nothing read.
     if (boot !== null) {
@@ -480,6 +497,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
     benchMark('boot', { restored: boot?.messages.length ?? 0 })
     const recorder = createBootRecorder()
+    // What the start restored counts as heard, so an app that leaves before the socket repeats it still saves it.
+    if (boot !== null) {
+      for (const message of boot.messages) {
+        if (message.type !== 'device_scope' || deviceRef.current.credential !== null) recorder.record(message)
+      }
+    }
     benchMark('socket')
     let connection: WorkspaceConnection
     connection = createWorkspaceConnection({
@@ -578,7 +601,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             setWorkspace((current) => settleChatOverride(current, chatId, settledRequest))
           }
         }
+        opener.heard(message)
         frames.push(message)
+        // The snapshot the screen waits for is drawn now, not a frame later.
+        const { pendingChatId, openChatId } = store.get()
+        if (message.type === 'snapshot' && (message.chatId === pendingChatId || message.chatId === openChatId)) frames.flush()
       },
     })
     connectionRef.current = connection
@@ -598,6 +625,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (state !== 'background') return
       const { openChatId, threads } = store.get()
       const thread = openChatId === null ? undefined : threads[openChatId]
+      if (openChatId !== null) opener.save(openChatId)
       const open = openChatId === null || thread === undefined
         ? []
         : [threadMessage(openChatId, { events: thread.events, usage: thread.usage, overrides: thread.overrideBase, ...(thread.older === undefined ? {} : { older: thread.older }) }, connection.syncOf(openChatId))]
@@ -605,6 +633,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     })
 
     return () => {
+      opener.dispose()
+      if (openerRef.current === opener) openerRef.current = null
       unbindConnection()
       saveOnLeave.remove()
       stopWatchingForeground()
@@ -614,7 +644,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       connection.dispose()
       if (connectionRef.current === connection) connectionRef.current = null
     }
-  }, [connected, connectionKey, deviceReady, frames, origin, setWorkspace, store])
+  }, [connected, connectionKey, deviceReady, frames, origin, send, setWorkspace, store])
 
   useEffect(() => {
     if (!deviceReady || !connected) return
@@ -676,15 +706,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return retainerRef.current
   }, [setWorkspace])
 
+  const prefetchChat = useCallback((chatId: string) => openerRef.current?.prefetch(chatId), [])
+
   const openChat = useCallback((chatId: string) => {
     const activeRetainer = retainerRef.current
     const clearedHandoff = activeRetainer?.clearHandoff() === true
-    setWorkspace((current) => {
-      const selected = selectChat(current, chatId)
+    const select = (state: WorkspaceState) => {
+      const selected = selectChat(state, chatId)
       return clearedHandoff ? applyRetainedChats(selected, activeRetainer!.ids()) : selected
-    })
-    return send(openChatRequest(chatId, store.get().threads[chatId], connectionRef.current?.holds(chatId) === true, connectionRef.current?.syncOf(chatId)))
-  }, [send, setWorkspace, store])
+    }
+    const opener = openerRef.current
+    if (opener !== null) return opener.open(chatId, select)
+    setWorkspace(select)
+    return false
+  }, [setWorkspace])
 
   const openThreadInBackground = useCallback((chatId: string) => {
     setWorkspace((current) => askThreadInBackground(current, chatId))
@@ -959,6 +994,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       clearCreatedChat,
       clearCreatedProject,
       openChat,
+      prefetchChat,
       leaveChat,
       retainChats,
       prepareSubagentRetain,
@@ -1012,7 +1048,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       listArtifacts,
       loadMoreArtifacts,
     }),
-    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
+    [acceptWorkHandoff, answerSecretRequest, answerUserInput, changeSessionAnswer, askCheckoutStatus, askProjectCheckout, usageOpened, clearCreatedChat, clearCreatedProject, closeDirs, confirmWorkGoal, acceptWorkResult, reviseWorkResult, retryWorkResult, approveMergeFix, createChat, addFolder, removeFolder, undoMemoryWrite, setReaction, deleteProject, discardOutboundDraft, ignoreOutboundDraft, listWorkflowSuggestions, listArtifacts, getDmFiles, findRepoIcon, listDirs, listRepoFiles, listVault, loadMoreArtifacts, openChat, prefetchChat, leaveChat, retainChats, prepareSubagentRetain, openThreadInBackground, openSubagentThread, readOutboundThread, readRepoFile, readVaultFile, rejectWorkHandoff, search, restoreOutboundDraft, runRoutine, sendMessage, setChatOverride, setChatSettled, forget, snoozeOutboundDraft, stopBackground, stopSubagent, stopTurn, submitOutboundDraft, updateProject, saveAgent],
   )
 
   const created = useMemo<WorkspaceCreated>(

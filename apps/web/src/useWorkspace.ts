@@ -56,6 +56,8 @@ import { BrowserCursorLifecycle } from './browserCursorLifecycle'
 import { canvasPictureAnswer } from './canvas/framePicture'
 import { doneCount, eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/client-runtime/notices'
 import { noticeStore, toast } from './notices'
+import { createThreadOpener, type ThreadOpener } from '@manor/client-runtime/thread-opener'
+import { openThreadDiskCache } from './threadDiskCache'
 import { animationFrames, createFrameQueue, type FrameQueue } from '@manor/client-runtime/frame-queue'
 import type { RequestPrediction } from './useContextSuggestion'
 import type { RequestEvents, RequestResponse } from './useRequest'
@@ -193,6 +195,8 @@ export interface Manor {
   /** Installed host apps that can receive a repository file. Empty off the local Mac host. */
   repoFileApps: readonly RepoFileApp[]
   openChat: (chatId: string) => void
+  /** A press went down on a chat's row: gets its thread under way before the click lands. */
+  prefetchChat: (chatId: string) => void
   clearChat: () => void
   /**
    * Asks for a thread snapshot without moving the stage onto it. A split's right
@@ -702,6 +706,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     applyWorkspace(change)
   }, [])
   const socketRef = useRef<WorkspaceConnection | null>(null)
+  const openerRef = useRef<ThreadOpener | null>(null)
   const requestPrediction = useCallback<RequestPrediction>((chatId, turnId, receive) => {
     const requestId = crypto.randomUUID()
     const unsubscribe = requestEventsRef.current!.subscribe(response => {
@@ -841,6 +846,15 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   )
 
   useEffect(() => {
+    const opener = createThreadOpener({
+      cache: openThreadDiskCache(url),
+      store,
+      setWorkspace,
+      connection: () => socketRef.current,
+      send,
+      requireFresh: true,
+    })
+    openerRef.current = opener
     const browserCursors = new BrowserCursorLifecycle(desktopBrowser, (chatId) => {
       setBrowserUse((current) => omit(current, chatId))
     }, (chatId) => chatsRef.current.find((chat) => chat.id === chatId)?.kind === 'browser' ? BROWSER_HOME_SESSION_ID : chatId)
@@ -1062,13 +1076,19 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           send(openChatRequest(parsed.chatId, undefined, false))
           return
         }
+        opener.heard(parsed)
         framesRef.current?.push(parsed)
+        // The snapshot the stage waits for is drawn now, not a frame later.
+        const { pendingChatId, openChatId } = store.get()
+        if (parsed.type === 'snapshot' && (parsed.chatId === pendingChatId || parsed.chatId === openChatId)) framesRef.current?.flush()
       },
     })
     socketRef.current = connection
     const unbindConnection = bindWorkspaceConnection(store, connection)
 
     return () => {
+      opener.dispose()
+      if (openerRef.current === opener) openerRef.current = null
       unbindConnection()
       if (socketRef.current === connection) socketRef.current = null
       workAcceptance.current.cancel()
@@ -1083,13 +1103,16 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     }
   }, [url, sessionKey, send])
 
+  const prefetchChat = useCallback((chatId: string) => openerRef.current?.prefetch(chatId), [])
+
   const openChat = useCallback(
     (chatId: string) => {
       const alreadyOpen = openIdRef.current === chatId && pendingIdRef.current === null
-      setWorkspace((current) => selectChat(current, chatId))
-      if (!alreadyOpen) send(openChatRequest(chatId, store.get().threads[chatId], socketRef.current?.holds(chatId) === true, socketRef.current?.syncOf(chatId)))
+      const select = (state: WorkspaceState) => selectChat(state, chatId)
+      if (openerRef.current === null) setWorkspace(select)
+      else openerRef.current.open(chatId, select, !alreadyOpen)
     },
-    [send, store],
+    [setWorkspace],
   )
 
   const loadChat = useCallback(
@@ -1882,6 +1905,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     consumeCanvasAttention: clearCanvasAttention,
     externalBrowser,
     openChat,
+    prefetchChat,
     clearChat,
     loadChat,
     createBrowserSession,

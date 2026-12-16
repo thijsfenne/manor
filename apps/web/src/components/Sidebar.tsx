@@ -101,6 +101,7 @@ interface SidebarProps {
   /** Opens the search palette over the workspace; the dialog itself lives above this panel. */
   onOpenSearch: () => void
   onOpenChat: (chatId: string) => void
+  onPrefetchChat?: (chatId: string) => void
   onOpenRight?: (chatId: string) => void
   occupiedChatIds?: ReadonlySet<string>
   /** A persona with no DM yet: the stage opens addressed to them, the chat waits. */
@@ -197,6 +198,7 @@ function SidebarNav({
   onStartChat,
   onOpenSearch,
   onOpenChat,
+  onPrefetchChat,
   onOpenRight,
   occupiedChatIds,
   onOpenDm,
@@ -291,6 +293,7 @@ function SidebarNav({
       showSelection={activeView === 'chat'}
       {...(occupiedChatIds === undefined ? {} : { occupiedChatIds })}
       onOpen={onOpenChat}
+      {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
       onCreate={onCreateProjectThread}
       onNewProject={onNewProjectThread}
       onEdit={onEditProject}
@@ -312,6 +315,7 @@ function SidebarNav({
       armed={armed}
       onArm={setArmed}
       onOpenChat={onOpenChat}
+      {...(onPrefetchChat === undefined ? {} : { onPrefetchChat })}
       {...(onOpenRight === undefined ? {} : { onOpenRight })}
       {...(occupiedChatIds === undefined ? {} : { occupiedChatIds })}
       onDeleteChat={onDeleteChat}
@@ -336,6 +340,7 @@ function SidebarNav({
       armed={armed}
       onArm={setArmed}
       onOpenChat={onOpenChat}
+      {...(onPrefetchChat === undefined ? {} : { onPrefetchChat })}
       onOpenDm={onOpenDm}
       onEditAgent={onEditAgent}
       onEditGroup={onEditGroup}

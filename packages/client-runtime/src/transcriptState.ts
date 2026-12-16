@@ -1634,7 +1634,7 @@ export function projectWorkHandoffs(
       projected.push(row)
       continue
     }
-    if (anchor.get(handoff.id)?.id !== row.event.id) continue
+    if (anchor.get(handoff.id) !== row.event) continue
     projected.push(cachedWorkHandoffRow(handoff, row.event, chats, projects, agents, handoffs, checkoutStatus, live))
   }
   const shown = changed ? projected : rows as Row[]

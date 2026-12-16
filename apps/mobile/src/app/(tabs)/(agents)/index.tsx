@@ -53,7 +53,7 @@ function DirectOrLimited() {
 function DirectList() {
   const listed = useWorkspaceListed()
   const status = useWorkspaceStatus()
-  const { openChat, createChat, clearCreatedChat } = useWorkspaceActions()
+  const { openChat, prefetchChat, createChat, clearCreatedChat } = useWorkspaceActions()
   const { createdChat } = useWorkspaceCreated()
   const notice = useWorkspaceSelector((workspace) => workspace.notice)
   const agents = listed.agents
@@ -121,6 +121,10 @@ function DirectList() {
     router.push({ pathname: '/chat/[id]', params: { id: confirmedChatId } })
   }, [clearCreatedChat, confirmedChatId, openChat])
 
+  const prefetch = useCallback((row: ChatListRow) => {
+    if (row.chat !== null) prefetchChat(row.chat.id)
+  }, [prefetchChat])
+
   const enter = useCallback((row: ChatListRow) => {
     if (row.chat !== null) {
       openChat(row.chat.id)
@@ -155,6 +159,7 @@ function DirectList() {
                   focused={focused}
                   disabled={pending !== null && row.chat === null}
                   onEnter={enter}
+                  onPrefetch={prefetch}
                   row={row}
                 />
               ))}
@@ -165,6 +170,7 @@ function DirectList() {
               disabled={pending !== null && item.chat === null}
               focused={focused}
               onEnter={enter}
+              onPrefetch={prefetch}
               row={item}
               roster={agents}
             />
@@ -209,12 +215,13 @@ function RowFace({ row, agent, size, focused }: { row: ChatListRow; agent: Agent
 }
 
 /** A persona pinned above the list, usually the chief of staff. */
-const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused, onEnter }: { row: ChatListRow; agent: AgentConfig; compact: boolean; disabled: boolean; focused: boolean; onEnter: (row: ChatListRow) => void }) {
+const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused, onEnter, onPrefetch }: { row: ChatListRow; agent: AgentConfig; compact: boolean; disabled: boolean; focused: boolean; onEnter: (row: ChatListRow) => void; onPrefetch: (row: ChatListRow) => void }) {
   return (
     <Pressable
       accessibilityLabel={`Open conversation with ${agent.name}`}
       accessibilityRole="button"
       disabled={disabled}
+      onPressIn={() => onPrefetch(row)}
       onPress={() => onEnter(row)}
       style={({ pressed }) => [styles.chief, compact && styles.chiefCompact, pressed && styles.chiefPressed, disabled && styles.disabled]}
     >
@@ -243,6 +250,7 @@ const ConversationRow = memo(function ConversationRow({
   disabled,
   focused,
   onEnter,
+  onPrefetch,
 }: {
   row: ChatListRow
   agent: AgentConfig | undefined
@@ -250,11 +258,13 @@ const ConversationRow = memo(function ConversationRow({
   disabled: boolean
   focused: boolean
   onEnter: (row: ChatListRow) => void
+  onPrefetch: (row: ChatListRow) => void
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       disabled={disabled}
+      onPressIn={() => onPrefetch(row)}
       onPress={() => onEnter(row)}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed, disabled && styles.disabled]}
     >

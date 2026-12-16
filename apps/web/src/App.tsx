@@ -936,6 +936,7 @@ function Workspace({
         onStartChat={startChat}
         onOpenSearch={openSearch}
         onOpenChat={openChatFromSidebar}
+        onPrefetchChat={manor.prefetchChat}
         subagentGroups={sidebarSubagents}
         activeSubagents={Object.fromEntries(Object.entries(activeSubagents).filter(([chatId]) => occupiedChatIds.has(chatId)))}
         onOpenSubagent={openSubagent}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import {
   Cancel01Icon,
@@ -290,6 +290,23 @@ function DeliveredPage({ file }: { file: DeliveredFile }) {
 }
 
 /**
+ * What each page measured last, by address, so a page that mounts again (its chat opened
+ * again, its row scrolled back in) takes its place at once instead of growing into it.
+ * In memory only: an address is a signed link.
+ */
+const measuredPages = new Map<string, { size: PageSize; fixedWidth: number | undefined }>()
+const MEASURED_PAGES_LIMIT = 200
+
+function rememberPage(url: string, size: PageSize, fixedWidth: number | undefined): void {
+  measuredPages.delete(url)
+  measuredPages.set(url, { size, fixedWidth })
+  if (measuredPages.size > MEASURED_PAGES_LIMIT) measuredPages.delete(measuredPages.keys().next().value!)
+}
+
+/** The width the last frame had to draw in. The next one starts its scale from it, before it is measured. */
+let lastFrameWidth = 0
+
+/**
  * The live frame, sized from what the page reports through the server's injected size
  * script (`postMessage` to this window; the sandbox and CSP stay closed). Only messages
  * from this frame's own page count, and every number is clamped, because the page is
@@ -307,23 +324,28 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
   const boxRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLIFrameElement>(null)
   usePageLinks(frameRef)
-  const [available, setAvailable] = useState(0)
-  const [near, setNear] = useState(false)
+  const [available, setAvailable] = useState(lastFrameWidth)
+  // Live from the first frame: a page in view must not wait for the observer's first
+  // report, which takes the frames far off screen down again.
+  const [near, setNear] = useState(true)
   const [loaded, setLoaded] = useState(false)
-  const [size, setSize] = useState<PageSize>()
+  const [size, setSize] = useState(() => measuredPages.get(url)?.size)
   // Sticky: a page with a min-width would otherwise flip between both layouts forever.
-  const [fixedWidth, setFixedWidth] = useState<number>()
+  const [fixedWidth, setFixedWidth] = useState(() => measuredPages.get(url)?.fixedWidth)
   const layoutHeight = useRef(0)
   // Kept for the frame's life, so a new `pageWidth` keeps the growth state.
   const [sizer] = useState(() => createPageSizer(setSize))
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const box = boxRef.current
     if (box === null) return
-    const resize = new ResizeObserver(([entry]) => {
-      const width = entry?.contentRect.width ?? box.clientWidth
-      setAvailable((current) => (current === width ? current : width))
-    })
+    const fit = (width: number) => {
+      if (width > 0) lastFrameWidth = width
+      setAvailable(width)
+    }
+    // Before the first paint, so the page is never drawn at another frame's width.
+    if (box.clientWidth > 0) fit(box.clientWidth)
+    const resize = new ResizeObserver(([entry]) => fit(entry?.contentRect.width ?? box.clientWidth))
     resize.observe(box)
     const intersect = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting === true), { rootMargin: LIVE_MARGIN })
     intersect.observe(box)
@@ -353,6 +375,10 @@ function FittedFrame({ url, title, theme, pageWidth, framed }: {
     setLoaded(false)
     sizer.reset()
   }, [url, sizer])
+
+  useEffect(() => {
+    if (size !== undefined) rememberPage(url, size, fixedWidth)
+  }, [url, size, fixedWidth])
 
   const layoutWidth = pageWidth ?? fixedWidth ?? available
   const scale = fitScale(available, layoutWidth)

@@ -56,6 +56,11 @@ export interface WorkspaceConnection {
    * follows, because the server then also names what was rewritten meanwhile.
    */
   syncOf(chatId: string): EventSync | undefined
+  /**
+   * Takes the rewrite position of a copy read back from disk, so the chat's next open
+   * asks only for what follows that copy. A position this connection already has stays.
+   */
+  restoreSync(chatId: string, sync: EventSync): void
   /** Drops socket-side tracking and any pending history fill for an evicted chat. */
   forget(chatId: string): void
   /**
@@ -114,7 +119,11 @@ export const OFFLINE_AFTER_MS = 10_000
  */
 export const FILL_FIRST_PAUSE_MS = 500
 export const FILL_PAUSE_MS = 100
-/** An open still unanswered after this long is sent again rather than shared, in case its answer was lost. */
+/**
+ * How long after the last open an unanswered one still counts as in flight. After it
+ * the same open is sent again rather than shared, in case its answer was lost, and
+ * fills stop waiting for it.
+ */
 const OPEN_SHARED_MS = 2_000
 
 /** Marks the probe a resume sends, so its ack stays inside this module. */
@@ -308,8 +317,25 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
   const waitingOlder = new Map<string, { timer: ReturnType<typeof setTimeout>; before: string; first: boolean }>()
   const pausedOlder = new Map<string, { before: string; first: boolean }>()
   let activeFills: ReadonlySet<string> | null = null
+  // The open each chat has in flight on this socket. The same open again (a list asks as
+  // it navigates, the screen again as it takes focus) shares the first one's answer
+  // rather than having the thread sent and drawn twice.
+  const opening = new Map<string, string>()
+  let openingExpiry: ReturnType<typeof setTimeout> | undefined
+  // A fill holds off for a chat nobody looks at, and for any open still waiting for its
+  // answer: a stretch of megabytes must not compete with the thread about to be drawn.
+  const fillHeld = (chatId: string) => (activeFills !== null && !activeFills.has(chatId)) || opening.size > 0
+  /** Takes back an ask still waiting for its pause. It is asked again once fills resume. */
+  const pauseWaiting = (chatId: string) => {
+    const waiting = waitingOlder.get(chatId)
+    if (waiting === undefined) return
+    clearTimeout(waiting.timer)
+    waitingOlder.delete(chatId)
+    askedOlder.delete(chatId)
+    pausedOlder.set(chatId, { before: waiting.before, first: waiting.first })
+  }
   const askOlder = (socket: SocketAdapter, chatId: string, before: string, first: boolean) => {
-    if (activeFills !== null && !activeFills.has(chatId)) {
+    if (fillHeld(chatId)) {
       pausedOlder.set(chatId, { before, first })
       return
     }
@@ -320,7 +346,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     const message: ClientMessage = { type: 'load_older', chatId, before }
     const timer = setTimeout(() => {
       waitingOlder.delete(chatId)
-      if (activeFills !== null && !activeFills.has(chatId)) {
+      if (fillHeld(chatId)) {
         askedOlder.delete(chatId)
         pausedOlder.set(chatId, { before, first })
         return
@@ -329,10 +355,14 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     }, first ? FILL_FIRST_PAUSE_MS : FILL_PAUSE_MS)
     waitingOlder.set(chatId, { timer, before, first })
   }
-  // The open each chat has in flight on this socket. The same open again (a list asks as
-  // it navigates, the screen again as it takes focus) shares the first one's answer
-  // rather than having the thread sent and drawn twice.
-  const opening = new Map<string, { payload: string; at: number }>()
+  const resumePausedOlder = (socket: SocketAdapter | null) => {
+    if (disposed || socket === null || socket.readyState !== options.sockets.openState) return
+    for (const [chatId, paused] of [...pausedOlder]) {
+      if (fillHeld(chatId)) continue
+      pausedOlder.delete(chatId)
+      askOlder(socket, chatId, paused.before, paused.first)
+    }
+  }
   // Not cleared with the socket: a position is what makes a copy from before a reconnect usable.
   const synced = new Map<string, EventSync>(options.restored?.synced)
   // The last whole listing delivered, kept across sockets for the same reason. The server
@@ -536,6 +566,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         held.add(message.chatId)
         if (message.sync === undefined) synced.delete(message.chatId)
         else synced.set(message.chatId, message.sync)
+        resumePausedOlder(socket)
       }
       // A broadcast for a chat this socket did not send whole lands on a copy that may
       // have missed events before it. Its position no longer describes that copy.
@@ -571,9 +602,15 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       if (socket === null || socket.readyState !== options.sockets.openState) return false
       const payload = JSON.stringify(message)
       if (message.type === 'open_chat') {
-        const asked = opening.get(message.chatId)
-        if (asked?.payload === payload && Date.now() - asked.at < OPEN_SHARED_MS) return true
-        opening.set(message.chatId, { payload, at: Date.now() })
+        if (opening.get(message.chatId) === payload) return true
+        opening.set(message.chatId, payload)
+        for (const chatId of waitingOlder.keys()) pauseWaiting(chatId)
+        // An open that gets no answer, a refused one for instance, must not hold fills for good.
+        clearTimeout(openingExpiry)
+        openingExpiry = setTimeout(() => {
+          opening.clear()
+          resumePausedOlder(activeSocket)
+        }, OPEN_SHARED_MS)
         if (message.from === undefined) continuedFrom.delete(message.chatId)
         else continuedFrom.set(message.chatId, message.from)
       }
@@ -582,6 +619,9 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     },
     holds: (chatId) => activeSocket !== null && held.has(chatId),
     syncOf: (chatId) => synced.get(chatId),
+    restoreSync(chatId, sync) {
+      if (!synced.has(chatId)) synced.set(chatId, sync)
+    },
     forget(chatId) {
       held.delete(chatId)
       synced.delete(chatId)
@@ -594,24 +634,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     },
     setActiveFills(chatIds) {
       activeFills = chatIds === null ? null : new Set(chatIds)
-      if (activeFills !== null) {
-        for (const [chatId, entry] of waitingOlder) {
-          if (!activeFills.has(chatId)) {
-            clearTimeout(entry.timer)
-            waitingOlder.delete(chatId)
-            askedOlder.delete(chatId)
-            pausedOlder.set(chatId, { before: entry.before, first: entry.first })
-          }
-        }
-      }
-      const socket = activeSocket
-      if (disposed || socket === null || socket.readyState !== options.sockets.openState) return
-      for (const [chatId, paused] of [...pausedOlder.entries()]) {
-        if (activeFills === null || activeFills.has(chatId)) {
-          pausedOlder.delete(chatId)
-          askOlder(socket, chatId, paused.before, paused.first)
-        }
-      }
+      for (const chatId of waitingOlder.keys()) if (fillHeld(chatId)) pauseWaiting(chatId)
+      resumePausedOlder(activeSocket)
     },
     reconnect() {
       if (disposed) return
@@ -654,6 +678,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
       clearTimeout(offlineTimer)
+      clearTimeout(openingExpiry)
       pausedOlder.clear()
       for (const entry of waitingOlder.values()) clearTimeout(entry.timer)
       waitingOlder.clear()

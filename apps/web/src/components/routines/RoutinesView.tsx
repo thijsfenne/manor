@@ -28,6 +28,7 @@ import { Icon } from '../Icon'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
+import { useMovedWithin } from '../ui/dockPanel'
 import { RoutineDetail } from './RoutineDetailView'
 import { RoutineDialog } from './RoutineDialog'
 import { RoutineDot } from './RoutineDot'
@@ -132,10 +133,12 @@ export function RoutinesView({
   const earlierShown = nextFold.open
   const visible = kind === 'once' && !earlierShown ? sections.upcoming : order
 
-  // The record arrives from the side the selection came from.
+  // The record arrives from the side the selection came from. Only animate after the
+  // user picks another task inside this page; opening Scheduled itself lands still.
   const previousIndex = useRef(0)
   const index = selected === undefined ? 0 : visible.indexOf(selected)
   const travellingDown = index >= previousIndex.current
+  const movedWithin = useMovedWithin(selected?.id ?? '')
   useEffect(() => {
     previousIndex.current = index
   }, [index])
@@ -278,9 +281,9 @@ export function RoutinesView({
           <div className="h-fit max-h-full min-h-0 overflow-y-auto rounded-xl bg-surface px-6 py-5 max-[720px]:px-5">
             <motion.article
               key={selected.id}
-              initial={reduceMotion ? false : { opacity: 0, y: travellingDown ? 8 : -8, filter: 'blur(3px)' }}
+              initial={reduceMotion || !movedWithin ? false : { opacity: 0, y: travellingDown ? 8 : -8, filter: 'blur(3px)' }}
               animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-              transition={reduceMotion ? INSTANT : { duration: 0.18, ease: EASE_TRAVEL, opacity: { duration: 0.12 } }}
+              transition={reduceMotion || !movedWithin ? INSTANT : { duration: 0.18, ease: EASE_TRAVEL, opacity: { duration: 0.12 } }}
             >
               <RoutineDetail
                 routine={selected}

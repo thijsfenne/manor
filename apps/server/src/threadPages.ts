@@ -8,8 +8,8 @@ import type { ThreadEvent } from '@manor/contracts'
  * backlog cap, so a live frame sent while one drains never trips it.
  */
 
-/** About what the newest stretch may weigh on the wire: well over a phone screen of turns. */
-export const NEWEST_BYTES = 512 * 1024
+/** About what the newest stretch may weigh on the wire: a few screens of turns, small enough to parse at once on a busy Mac or a phone. */
+export const NEWEST_BYTES = 64 * 1024
 /** About what each older stretch may weigh; few of them make a long thread whole. */
 export const OLDER_BYTES = 2 * 1024 * 1024
 /** How many events the read for an older stretch starts with; it reads further back when they fall short. */
@@ -20,13 +20,19 @@ export const MAX_STRETCH_BYTES = 4 * 1024 * 1024
 /** A picture travels as a signed link in its place; this is more than one weighs. */
 const LINK_BYTES = 256
 
+/** Sizes by event object: an event is never changed in place, and every open of a chat sizes the same ones. */
+const wireSizes = new WeakMap<ThreadEvent, number>()
+
 /** An event's size on the wire in bytes, where each picture is a link rather than its data. */
 export function wireSize(event: ThreadEvent): number {
+  const known = wireSizes.get(event)
+  if (known !== undefined) return known
   let size = Buffer.byteLength(JSON.stringify(event))
   // A data URL is ASCII, so its length is its size in bytes.
   if (event.type === 'user_message' || event.type === 'agent_message') {
     for (const image of event.images ?? []) if (image.dataUrl !== undefined) size += LINK_BYTES - image.dataUrl.length
   }
+  wireSizes.set(event, size)
   return size
 }
 

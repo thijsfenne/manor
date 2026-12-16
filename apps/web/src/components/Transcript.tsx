@@ -2,7 +2,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, 
 import { clockLabel, dateDividers, isUserBubble, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
 import { providerSwitches } from '@manor/client-runtime/provider-switches'
 import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
-import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from '@manor/client-runtime/history-window'
+import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey, pageStart } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
@@ -107,6 +107,18 @@ function waitingOnByTurnOf(rows: readonly Row[]): Map<string, string> {
 /** How far off the bottom still counts as "reading the latest". */
 const BOTTOM_SLACK_PX = 48
 const JUMP_DURATION_MS = 200
+/** How long the short first frame stands before the rest of its page goes in above it: a frame, then this, so the frame is on screen first. */
+const FILL_PAGE_DELAY_MS = 60
+/** How far above the scroller's top the first row must start for the rows drawn to count as covering the screen. */
+const COVER_SPARE_PX = 40
+
+/** Whether the rows drawn reach past the top of the scroller, so rows that go in above them stay out of view. */
+function coversScreen(scroller: HTMLElement): boolean {
+  // Not by `scrollHeight` alone: the column stretches, so it can exceed the scroller with few rows in it.
+  if (scroller.scrollHeight <= scroller.clientHeight) return false
+  const first = scroller.querySelector('[data-transcript-row]')
+  return first !== null && first.getBoundingClientRect().top <= scroller.getBoundingClientRect().top - COVER_SPARE_PX
+}
 /** How long a message found from the palette stays marked; matches `search-hit` in styles.css. */
 const SEARCH_HIT_MS = 1500
 /** The CSS highlight find in thread marks its words with; styled as `::highlight(thread-find)` in styles.css. */
@@ -281,6 +293,8 @@ interface TranscriptProps {
   onEventRevealed?: (id: number) => void
   /** Filled with what the chat's find bar steers this transcript by. */
   findRef?: MutableRefObject<TranscriptFind | null>
+  /** Filled with a call that puts a followed thread back at its bottom at once, for a change the parent makes before paint. */
+  repinRef?: MutableRefObject<(() => void) | null>
   /**
    * Hears which open Session cards show in the visible part of the thread, by row key,
    * whenever that changes. The bar above the composer leaves those out.
@@ -350,6 +364,7 @@ export function Transcript({
   revealEvent,
   onEventRevealed,
   findRef,
+  repinRef,
   onWorkCardsInView,
   answerChange,
 }: TranscriptProps) {
@@ -376,7 +391,9 @@ export function Transcript({
   const visibleRows = rows.filter((row) => row.kind === 'event'
     ? consultationMarkers.get(row.event.id)?.length !== 0 && exchanges.get(row.event.id) !== null && !isUnseenUserRow(row) && !(bubbleReplies && row.event.type === 'user_message' && row.event.source === 'background_wake')
     : !(bubbleReplies && row.kind === 'turn' && (onlyConsulted(row) || endedQuietly(row))))
-  const [firstKey, setFirstKey] = useState<string | undefined>(() => visibleRows[historyStart(visibleRows, undefined)]?.key)
+  // The page's first row. Unset for the short first frame, which holds only the newest
+  // rows that fill the screen, so rows that arrive after the mount still start short.
+  const [firstKey, setFirstKey] = useState<string>()
   /** The last rendered row while a jump holds the page away from the newest rows; undefined follows the thread. */
   const [lastKey, setLastKey] = useState<string>()
   const arrivals = useRef<RowArrivals>({ ready: false, known: new Set() })
@@ -421,7 +438,9 @@ export function Transcript({
   }
   // A project thread keeps a finished turn's actions quiet until hover or focus.
   const inThread = threadProject !== undefined
-  const start = historyStart(visibleRows, firstKey)
+  const firstFrame = firstKey === undefined
+  const newestPageStart = historyStart(visibleRows, undefined)
+  const start = pageStart(visibleRows, firstKey)
   const bounded = historyEnd(visibleRows, lastKey)
   // A first row that went away puts the start back at the newest page; the end then follows it there.
   const end = bounded > start ? bounded : visibleRows.length
@@ -437,23 +456,35 @@ export function Transcript({
     ? undefined
     : personaOf(agents, working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : dmAgentId ?? 'unknown')
 
+  /** Remembers where the first row stands, so rows that go in above it leave it in place. */
+  const holdFirstRow = () => {
+    // The content itself: a newly preceding user bubble can change its compact margin,
+    // and the first date separator may disappear after the rows above arrive.
+    const element = scrollerRef.current?.querySelector('[data-transcript-row]')?.firstElementChild
+    if (element) prependAnchor.current = { element, top: element.getBoundingClientRect().top }
+  }
+  /** Ends the short first frame with the whole newest page. A page the reader moved meanwhile stays. */
+  const fillPage = () => setFirstKey((current) => current ?? visibleRows[newestPageStart]?.key)
+
   useLayoutEffect(() => {
     // Keep the oldest rendered key stable when new replies arrive at the end.
-    setFirstKey(visibleRows[start]?.key)
-    const anchor = prependAnchor.current
+    if (!firstFrame) setFirstKey(visibleRows[start]?.key)
     const scroller = scrollerRef.current
-    if (anchor && scroller) {
-      scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
-      prependAnchor.current = null
-    }
-  }, [visibleRows, start])
+    if (!scroller) return
+    const anchor = prependAnchor.current
+    prependAnchor.current = null
+    // Rows that went in above a thread at its bottom leave every row where it was once
+    // the bottom is the bottom again. Anywhere else the held row goes back to its place.
+    if (atBottomRef.current && !heldRef.current) scroller.scrollTop = scroller.scrollHeight
+    else if (anchor) scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
+    // A first frame that came out short of the screen takes the whole page before it is
+    // drawn, so the rest never arrives in view.
+    if (firstFrame && hasSnapshot && !detached && start > newestPageStart && scroller.clientHeight > 0 && !coversScreen(scroller)) fillPage()
+  }, [visibleRows, start, firstFrame, hasSnapshot, detached])
 
   const loadOlder = () => {
     if (start === 0 || prependAnchor.current) return
-    // Anchor the content itself: a newly preceding user bubble can change its
-    // compact margin, and the first date separator may disappear after prepend.
-    const element = scrollerRef.current?.querySelector('[data-transcript-row]')?.firstElementChild
-    if (element) prependAnchor.current = { element, top: element.getBoundingClientRect().top }
+    holdFirstRow()
     setPinned(false)
     setFirstKey(olderHistoryKey(visibleRows, start))
   }
@@ -475,6 +506,36 @@ export function Transcript({
     if (!scroller || !atBottomRef.current || held) return
     scroller.scrollTop = scroller.scrollHeight
   }, [rows])
+
+  useLayoutEffect(() => {
+    if (repinRef === undefined) return
+    repinRef.current = () => {
+      const scroller = scrollerRef.current
+      if (scroller && atBottomRef.current && !heldRef.current) scroller.scrollTop = scroller.scrollHeight
+    }
+    return () => { repinRef.current = null }
+  }, [repinRef])
+
+  // Once the short first frame has been drawn, the rest of its page goes in above it.
+  useEffect(() => {
+    if (!firstFrame || detached || !hasSnapshot || visibleRows.length === 0) return
+    if (start <= newestPageStart) {
+      fillPage()
+      return
+    }
+    if (typeof requestAnimationFrame !== 'function') return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        holdFirstRow()
+        fillPage()
+      }, FILL_PAGE_DELAY_MS)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [firstFrame, hasSnapshot, visibleRows, start, detached])
 
   // Which open Session cards show, measured against the part of the thread the header,
   // the composer and the bar above it leave visible. Rows rendered above the page are
@@ -892,7 +953,7 @@ export function Transcript({
     // nothing rendered in between to travel through.
     if (detached) {
       setLastKey(undefined)
-      setFirstKey(undefined)
+      setFirstKey(visibleRows[newestPageStart]?.key)
       requestAnimationFrame(() => {
         scroller.scrollTop = scroller.scrollHeight
         setPinned(true)

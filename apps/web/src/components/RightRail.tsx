@@ -17,6 +17,7 @@ import { AiBotHeadLookingIcon, AiBotHeadLookingSolidIcon, SessionListIcon, Sessi
 import { Icon } from './Icon'
 import { IconButton } from './ui/IconButton'
 import { Menu, MenuItem, useMenu } from './ui/Menu'
+import { preloadRightPanel } from '../preloadScreens'
 
 export interface RailItem {
   id: RightPanelId
@@ -232,6 +233,9 @@ export function RightRail({ items, layout, onSelect }: RightRailProps) {
             aria-expanded={open}
             // `aria-disabled` rather than `disabled`, so the title still explains on hover.
             aria-disabled={blocked || undefined}
+            onPointerEnter={() => {
+              if (!blocked) preloadRightPanel(item.id)
+            }}
             onClick={() => {
               if (!blocked) onSelect(item.id)
             }}

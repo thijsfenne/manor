@@ -22,6 +22,7 @@ interface ProjectThreadsSectionProps {
   showSelection: boolean
   occupiedChatIds?: ReadonlySet<string>
   onOpen: (chatId: string) => void
+  onPrefetch?: (chatId: string) => void
   onCreate: (projectId: string) => void
   onNewProject: () => void
   /** The row's menu: the Edit project dialog, plain or already asking to delete. */
@@ -44,6 +45,7 @@ export function ProjectThreadsSection({
   showSelection,
   occupiedChatIds,
   onOpen,
+  onPrefetch,
   onCreate,
   onNewProject,
   onEdit,
@@ -100,6 +102,9 @@ export function ProjectThreadsSection({
                   aria-label={`Open project thread ${row.project.name}`}
                   aria-current={selected ? 'page' : undefined}
                   data-sidebar-section="projects"
+                  onPointerDown={(event) => {
+                    if (event.button === 0) onPrefetch?.(row.chat.id)
+                  }}
                   onClick={() => onOpen(row.chat.id)}
                 >
                   <ProjectMark icon={row.project.icon} color={row.project.color} src={row.project.repoIconSrc} letters={markLetters(row.project)} size={16} />

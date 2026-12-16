@@ -37,6 +37,7 @@ import {
   sitsSettled,
   openThreadQuestion,
   openSubagentQuestion,
+  openWorkDecisions,
   subagentSummaryOf,
   changeableAnswers,
   type ChangeableAnswer,
@@ -89,12 +90,16 @@ const COVERED = { inert: '' } as const
 
 const NO_OVERRIDE: ChatOverride = {}
 
+/** The composers a chat can have, by what sets their height: a DM's one row, a room's, a Single Session's, the lock line. */
+type ComposerShape = 'dm' | 'room' | 'single' | 'locked'
+
 /**
- * The composer height last measured in any pane. A newly opened chat starts its padding
- * from it: the transcript pins to the bottom before this pane's own composer is measured,
- * and a padding that grows afterwards would leave the newest message under the composer.
+ * The composer height last measured in any pane, for each shape, starting from what an
+ * empty one measures. A chat that opens starts its padding from its own shape's: the
+ * transcript pins to the bottom before this pane's composer is measured, and a padding
+ * that changes afterwards would move the newest message.
  */
-let lastComposerDock = 0
+const composerDockByShape: Record<ComposerShape, number> = { dm: 88, room: 112, single: 148, locked: 56 }
 
 export interface ChatPaneSend {
   (
@@ -292,6 +297,7 @@ export function ChatPane({
   // it loses its memo, and the rows below must keep theirs while a reply streams.
   const stageRef = useRef<HTMLDivElement>(null)
   const revealRowRef = useRef<((rowKey: string, focus?: string) => void) | null>(null)
+  const repinRef = useRef<(() => void) | null>(null)
   const revealRow = (rowKey: string, focus?: string) => revealRowRef.current?.(rowKey, focus)
   const findRef = useRef<TranscriptFind | null>(null)
   /** The open find bar; `summon` counts ⌘F presses so a repeat refocuses its field. */
@@ -304,10 +310,17 @@ export function ChatPane({
   const workCardsInView = cardsInView?.chatId === chatId ? cardsInView.keys : null
   const footerRef = useRef<HTMLElement>(null)
   const workDockRef = useRef<HTMLDivElement>(null)
+  const dmAgent = chat.kind === 'dm' ? workspace.agents.find((agent) => agent.id === chat.memberIds[0]) : undefined
+  // A Session persona's old DM stays readable; it no longer takes messages.
+  const sessionDm = dmAgent?.placement === 'session'
+  const composerShape: ComposerShape = chat.kind === 'pair' || sessionDm ? 'locked' : chat.kind === 'dm' ? 'dm' : chat.mode === 'single' ? 'single' : 'room'
+  // Read once: the pane lives as long as its chat. The effect below writes the measured
+  // height from then on, and a later render must not put back what another pane of the
+  // same shape measured since.
+  const [dockEstimate] = useState(() => composerDockByShape[composerShape])
   // The thread runs under the composer so the card's frost has something to show.
   // The footer's height goes out as `--composer-dock`, which the transcript pads by;
   // written straight to the style so a growing draft does not re-render the pane.
-  const [initialDock] = useState(() => lastComposerDock)
   useLayoutEffect(() => {
     const stage = stageRef.current
     const footer = footerRef.current
@@ -315,17 +328,28 @@ export function ChatPane({
     // The Session bar floats above the footer rather than in it, so its rows coming and
     // going never move the thread; it goes out as `--work-dock` for what sits above it.
     const workDock = workDockRef.current
-    const write = () => {
-      lastComposerDock = footer.offsetHeight
-      stage.style.setProperty('--composer-dock', `${footer.offsetHeight}px`)
-      stage.style.setProperty('--work-dock', `${workDock?.offsetHeight ?? 0}px`)
+    /** Writes a height the stage does not have yet; true when it did. */
+    const setPx = (name: string, px: number) => {
+      const value = `${px}px`
+      if (stage.style.getPropertyValue(name) === value) return false
+      stage.style.setProperty(name, value)
+      return true
     }
-    write()
+    const write = () => {
+      composerDockByShape[composerShape] = footer.offsetHeight
+      const dockMoved = setPx('--composer-dock', footer.offsetHeight)
+      const workMoved = setPx('--work-dock', workDock?.offsetHeight ?? 0)
+      return dockMoved || workMoved
+    }
+    // The transcript pinned to the bottom in its own layout effect, which ran before this
+    // one, against the estimate. A height that came out different moved the bottom, so the
+    // thread follows it before the frame is drawn.
+    if (write()) repinRef.current?.()
     const observer = new ResizeObserver(write)
     observer.observe(footer)
     if (workDock !== null) observer.observe(workDock)
     return () => observer.disconnect()
-  }, [])
+  }, [chatId, composerShape, focusMode])
   const [changing, setChanging] = useState<string | null>(null)
   // The quiet thread: it holds still while a reply streams, and so does this pane. Only
   // the transcript reads the streamed text, through `liveRows` below.
@@ -395,6 +419,8 @@ export function ChatPane({
     : () => onOpenProjectThread(startedByThreadId)
   // A Session's bar carries its result's own two actions, wherever the card sits (2026-10-14).
   const dockRows = sessionReady === undefined ? rows : [sessionReady]
+  // Without a card that waits there is no bar, and the transcript need not measure for it.
+  const hasOpenWorkDecisions = openWorkDecisions(dockRows).length > 0
   const { sessionRepos, chats } = workspace
   const readiness: SessionReadiness | undefined = askSessionRepo === undefined ? undefined : {
     excluded: (sessionId) => sessionRepos[sessionId]?.excluded,
@@ -427,9 +453,6 @@ export function ChatPane({
   const liveContext = liveSessionContext(thread.liveTurns)
   // Single Work's meter only: the project thread rolls over like a DM and, like a DM, has no ring.
   const contextMeter = singleChat && !projectThread ? singleWorkContext(thread.events, openSingleOverride, workspace.agents, liveContext) : undefined
-  const dmAgent = chat.kind === 'dm' ? workspace.agents.find((agent) => agent.id === chat.memberIds[0]) : undefined
-  // A Session persona's old DM stays readable; it no longer takes messages.
-  const sessionDm = dmAgent?.placement === 'session'
   // A DM fills the user's bubbles with her face's colour and a project thread with the
   // project's icon colour; every other room, its Sessions included, keeps the plain cloud.
   const projectColor = projectThread ? project?.color : undefined
@@ -621,7 +644,7 @@ export function ChatPane({
       <div
         ref={stageRef}
         className="relative grid h-full min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] bg-bg"
-        style={{ '--composer-dock': `${initialDock}px` } as CSSProperties}
+        style={{ '--composer-dock': `${dockEstimate}px` } as CSSProperties}
       >
         <WorkspaceHeader
           title={level === undefined ? sessionTitle : subagentTask(level.subagent.step)}
@@ -748,7 +771,8 @@ export function ChatPane({
             {...(revealEvent === undefined ? {} : { revealEvent })}
             {...(onEventRevealed === undefined ? {} : { onEventRevealed })}
             {...(answerChange === undefined ? {} : { answerChange })}
-            onWorkCardsInView={onWorkCardsInView}
+            repinRef={repinRef}
+            {...(hasOpenWorkDecisions ? { onWorkCardsInView } : {})}
           />
           </NotesActionsContext.Provider>
         </main>

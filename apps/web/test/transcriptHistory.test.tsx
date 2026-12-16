@@ -2,7 +2,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRef } from 'react'
 import { Transcript, type TranscriptFind } from '../src/components/Transcript'
-import type { Row } from '../src/state'
+import type { ThreadEvent } from '@manor/contracts'
+import { HISTORY_PAGE_SIZE } from '@manor/client-runtime/history-window'
+import { emptyThread, rowsOf, type Row } from '../src/state'
 
 const rows: Row[] = Array.from({ length: 100 }, (_, index) => ({
   kind: 'pending', key: `message-${index}`, text: `Message ${index}`, images: [], files: [], pageContexts: [],
@@ -13,19 +15,52 @@ const rendered = () => JSON.stringify(view.toJSON())
 afterEach(() => { act(() => view?.unmount()); vi.unstubAllGlobals() })
 
 describe('reading transcript history', () => {
+  it('draws the first frame of a rich thread with fewer rows than a page, then fills the page above it', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>))
+    try {
+      const events: ThreadEvent[] = Array.from({ length: 60 }, (_, index): ThreadEvent[] => [
+        { id: `u-${index}`, ts: index * 2000, type: 'user_message', text: `Question ${index} with enough detail to take two lines on screen.`, mentions: [] },
+        { id: `a-${index}`, ts: index * 2000 + 500, type: 'agent_message', agentId: 'smith', turnId: `t-${index}`, messageId: `m-${index}`, text: `Answer ${index} with enough explanation to wrap across lines.\nA second line.\nA third line.` },
+        { id: `r-${index}`, ts: index * 2000 + 900, type: 'turn_result', agentId: 'smith', turnId: `t-${index}` },
+      ]).flat()
+      act(() => { view = create(render(rowsOf({ ...emptyThread, events }, 'project'))) })
+      const drawn = () => view.root.findAll((node) => node.type === 'div' && typeof node.props['data-transcript-row'] === 'string').length
+      expect(drawn()).toBeGreaterThanOrEqual(10)
+      expect(drawn()).toBeLessThan(HISTORY_PAGE_SIZE)
+      act(() => { vi.advanceTimersByTime(100) })
+      expect(drawn()).toBe(HISTORY_PAGE_SIZE)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('opens at the latest page, prepends on demand, and keeps new messages without evicting history', () => {
-    act(() => { view = create(render(rows)) })
-    expect(rendered()).toContain('Message 70')
-    expect(rendered()).not.toContain('Message 69')
-    act(() => view.root.findAllByType('button').find(button => button.props.children === 'Load earlier messages')!.props.onClick())
-    expect(rendered()).toContain('Message 40')
-    expect(rendered()).not.toContain('Message 39')
-    act(() => view.update(render([...rows, { ...rows[99]!, key: 'new', kind: 'pending', text: 'New reply', images: [], files: [], pageContexts: [] }])))
-    expect(rendered()).toContain('Message 40')
-    expect(rendered()).toContain('New reply')
-    act(() => view.update(render(rows, 'b')))
-    expect(rendered()).not.toContain('Message 40')
-    expect(rendered()).toContain('Message 70')
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>))
+    try {
+      act(() => { view = create(render(rows)) })
+      expect(rendered()).toContain('Message 99')
+      expect(rendered()).not.toContain('Message 69')
+      // After first paint settles, the rest of the 30-row page prepends off-screen.
+      act(() => { vi.advanceTimersByTime(100) })
+      expect(rendered()).toContain('Message 70')
+      expect(rendered()).not.toContain('Message 69')
+      act(() => view.root.findAllByType('button').find(button => button.props.children === 'Load earlier messages')!.props.onClick())
+      expect(rendered()).toContain('Message 40')
+      expect(rendered()).not.toContain('Message 39')
+      act(() => view.update(render([...rows, { ...rows[99]!, key: 'new', kind: 'pending', text: 'New reply', images: [], files: [], pageContexts: [] }])))
+      expect(rendered()).toContain('Message 40')
+      expect(rendered()).toContain('New reply')
+      act(() => view.update(render(rows, 'b')))
+      act(() => { vi.advanceTimersByTime(100) })
+      expect(rendered()).not.toContain('Message 40')
+      expect(rendered()).toContain('Message 70')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -102,33 +137,40 @@ describe('staying at the bottom', () => {
 
 describe('jumping to a find match', () => {
   it('renders only a page around an old match, pages down from there, and returns to the newest page', () => {
-    vi.stubGlobal('requestAnimationFrame', () => 0)
-    const said: Row[] = Array.from({ length: 200 }, (_, index) => ({
-      kind: 'event', key: `e-${index}`, event: { id: `e-${index}`, ts: index, type: 'user_message', text: `Message ${index}.`, mentions: [] },
-    }))
-    const find = createRef<TranscriptFind>() as { current: TranscriptFind | null }
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-    const scroller = { scrollHeight: 1_000, clientHeight: 400, scrollTop: 600, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, bottom: 400 }), contains: () => false }
-    act(() => {
-      view = create(<Transcript rows={said} agents={[]} skills={[]} hasSnapshot findRef={find} />, { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) })
-    })
-    const has = (index: number) => rendered().includes(`Message ${index}.`)
-    const button = (label: string) => view.root.findAllByType('button').find((node) => node.props.children === label)
-    expect(has(170) && !has(169)).toBe(true)
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>))
+    try {
+      const said: Row[] = Array.from({ length: 200 }, (_, index) => ({
+        kind: 'event', key: `e-${index}`, event: { id: `e-${index}`, ts: index, type: 'user_message', text: `Message ${index}.`, mentions: [] },
+      }))
+      const find = createRef<TranscriptFind>() as { current: TranscriptFind | null }
+      vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+      const scroller = { scrollHeight: 1_000, clientHeight: 400, scrollTop: 600, querySelector: () => null, querySelectorAll: () => [], getBoundingClientRect: () => ({ top: 0, bottom: 400 }), contains: () => false }
+      act(() => {
+        view = create(<Transcript rows={said} agents={[]} skills={[]} hasSnapshot findRef={find} />, { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) })
+      })
+      act(() => { vi.advanceTimersByTime(100) })
+      const has = (index: number) => rendered().includes(`Message ${index}.`)
+      const button = (label: string) => view.root.findAllByType('button').find((node) => node.props.children === label)
+      expect(has(170) && !has(169)).toBe(true)
 
-    expect(find.current?.show('missing', ['message'])).toBe(false)
-    let shown = false
-    act(() => { shown = find.current!.show('e-20', ['message']) })
-    expect(shown).toBe(true)
-    // A page either side of the match, and none of the history between it and the newest page.
-    expect([has(0), has(20), has(50)]).toEqual([true, true, true])
-    expect([has(51), has(120), has(199)]).toEqual([false, false, false])
+      expect(find.current?.show('missing', ['message'])).toBe(false)
+      let shown = false
+      act(() => { shown = find.current!.show('e-20', ['message']) })
+      expect(shown).toBe(true)
+      // A page either side of the match, and none of the history between it and the newest page.
+      expect([has(0), has(20), has(50)]).toEqual([true, true, true])
+      expect([has(51), has(120), has(199)]).toEqual([false, false, false])
 
-    act(() => button('Load later messages')!.props.onClick())
-    expect([has(80), has(81)]).toEqual([true, false])
+      act(() => button('Load later messages')!.props.onClick())
+      expect([has(80), has(81)]).toEqual([true, false])
 
-    act(() => view.root.findAll((node) => node.props['data-jump-latest'] !== undefined)[0]!.props.onClick())
-    expect([has(199), has(170), has(169), has(20)]).toEqual([true, true, false, false])
-    expect(button('Load later messages')).toBeUndefined()
+      act(() => view.root.findAll((node) => node.props['data-jump-latest'] !== undefined)[0]!.props.onClick())
+      expect([has(199), has(170), has(169), has(20)]).toEqual([true, true, false, false])
+      expect(button('Load later messages')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

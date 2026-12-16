@@ -6,6 +6,95 @@ export function historyStart(rows: readonly { key: string }[], firstKey: string 
   return index < 0 ? Math.max(0, rows.length - HISTORY_PAGE_SIZE) : index
 }
 
+/**
+ * What the first-frame estimate reads of a transcript row. Structural, so the rows of the
+ * web and of the phone transcript both fit without this module knowing either.
+ */
+interface SizedRow {
+  readonly key: string
+  readonly kind?: string
+  readonly event?: { readonly type?: string; readonly text?: string; readonly images?: readonly unknown[] }
+  readonly answer?: readonly { readonly text?: string; readonly images?: readonly unknown[] }[]
+  readonly activities?: readonly unknown[]
+  readonly files?: readonly unknown[]
+  readonly asks?: readonly unknown[]
+  readonly drafts?: readonly unknown[]
+  /** A quiet live message has no text, only `written`. */
+  readonly live?: { readonly messages?: readonly { readonly text?: string; readonly written?: boolean }[] }
+}
+
+const LINE_PX = 18
+/** What a row takes besides its text: padding and the gap to the next row. */
+const ROW_CHROME_PX = 32
+const PICTURES_PX = 140
+const FILE_CARD_PX = 180
+/** A reply wraps wider than the user's own bubble. */
+const REPLY_COLUMNS = 96
+const BUBBLE_COLUMNS = 84
+/** A live message whose text the quiet view left out counts as one line. */
+const QUIET_MESSAGE_CHARS = 80
+
+const wrappedLines = (chars: number, columns: number) => Math.max(1, Math.ceil(chars / columns))
+const lineBreaks = (text: string) => text.split('\n').length - 1
+/** The height of a text, capped: past the cap it has filled its share of the screen anyway. */
+const textPx = (text: string, columns: number, capPx: number) =>
+  Math.min(capPx, (wrappedLines(text.length, columns) + lineBreaks(text)) * LINE_PX)
+
+/**
+ * The least height in pixels a transcript row can take. It only decides how many of the
+ * newest rows mount on the first frame, so it must never come out taller than the row
+ * draws: an estimate too high leaves a gap above the first rows.
+ */
+function minRowHeightPx(row: SizedRow): number {
+  if (row.kind === 'thread_bundle') return 28
+  if (row.kind === 'work_handoff') return 52
+  if (row.kind === 'turn') {
+    let height = ROW_CHROME_PX
+    for (const reply of row.answer ?? []) {
+      height += textPx(reply.text ?? '', REPLY_COLUMNS, 360)
+      if ((reply.images?.length ?? 0) > 0) height += PICTURES_PX
+    }
+    for (const message of row.live?.messages ?? []) {
+      height += Math.min(280, wrappedLines(message.text?.length ?? QUIET_MESSAGE_CHARS, REPLY_COLUMNS) * LINE_PX)
+    }
+    if ((row.activities?.length ?? 0) > 0) height += 24
+    if ((row.files?.length ?? 0) > 0) height += FILE_CARD_PX
+    if ((row.asks?.length ?? 0) > 0 || (row.drafts?.length ?? 0) > 0) height += 100
+    return height
+  }
+  if (row.kind === 'event' && row.event !== undefined) {
+    if (row.event.type === 'file_delivery') return FILE_CARD_PX
+    const pictures = (row.event.images?.length ?? 0) > 0 ? PICTURES_PX : 0
+    return ROW_CHROME_PX + textPx(row.event.text ?? '', BUBBLE_COLUMNS, 240) + pictures
+  }
+  return 36
+}
+
+/** Taller than any Mac window or phone screen the transcript is drawn in. */
+const FIRST_FRAME_PX = 1400
+const FIRST_FRAME_MIN_ROWS = 10
+
+/**
+ * Where the first frame of a thread starts: the fewest newest rows that surely fill the
+ * screen, at least `FIRST_FRAME_MIN_ROWS` and at most a page. The rest of the page goes
+ * in above them once that frame has been drawn.
+ */
+function initialHistoryStart(rows: readonly SizedRow[]): number {
+  const pageStart = Math.max(0, rows.length - HISTORY_PAGE_SIZE)
+  let start = rows.length
+  let height = 0
+  while (start > pageStart && (rows.length - start < FIRST_FRAME_MIN_ROWS || height < FIRST_FRAME_PX)) {
+    start -= 1
+    height += minRowHeightPx(rows[start]!)
+  }
+  return start
+}
+
+/** Where the page starts: at `firstKey` once it has one, on the short first frame before. */
+export function pageStart(rows: readonly SizedRow[], firstKey: string | undefined): number {
+  return firstKey === undefined ? initialHistoryStart(rows) : historyStart(rows, firstKey)
+}
+
 export function olderHistoryKey(rows: readonly { key: string }[], start: number): string | undefined {
   return rows[Math.max(0, start - HISTORY_PAGE_SIZE)]?.key
 }

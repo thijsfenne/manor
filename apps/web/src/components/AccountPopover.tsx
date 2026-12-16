@@ -8,6 +8,7 @@ import { ProviderMark } from './ProviderMark'
 import { ThemeChoice } from './ui/ThemeChoice'
 import { Popover } from './ui/Popover'
 import { useDismiss } from './ui/useDismiss'
+import { preloadSettings, preloadUsage } from '../preloadScreens'
 
 /** The bundled photo, until a profile picture replaces it. */
 export const DEFAULT_PROFILE_PHOTO = './images/profile.svg'
@@ -104,6 +105,7 @@ export function AccountPopover({ name, photo, providerUsage, connections, theme,
           type="button"
           className={row}
           aria-label={left.length === 0 ? 'Usage' : `Usage, ${usageReading}`}
+          onPointerEnter={preloadUsage}
           onClick={() => go(onOpenUsage)}
         >
           <span className="flex-1">Usage</span>
@@ -129,7 +131,7 @@ export function AccountPopover({ name, photo, providerUsage, connections, theme,
         </div>
 
         <div className="mx-1 my-1 h-px bg-line" aria-hidden="true" />
-        <button type="button" className={row} onClick={() => go(onOpenSettings)}>
+        <button type="button" className={row} onPointerEnter={preloadSettings} onClick={() => go(onOpenSettings)}>
           <Icon icon={Settings02Icon} size={16} className="flex-none text-muted" />
           <span className="flex-1">Settings</span>
           <kbd className="font-sans text-label text-dim">⌘,</kbd>

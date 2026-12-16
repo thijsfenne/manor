@@ -350,6 +350,8 @@ export interface ManorServiceOptions {
   usageRates?: () => Promise<RateSnapshot>
 }
 
+const BLOCKED_RECHECK_MS = 2_000
+
 /**
  * The protocol, minus the socket. Every client message is handled here, which is
  * what makes create/delete and turn-taking testable without standing up a server;
@@ -386,6 +388,18 @@ export class ManorService {
   readonly mailFilter: MailFilterWriter
   /** Undo requests in flight by write id, so a second click cannot apply the same reverse twice. */
   private readonly undoingWrites = new Set<string>()
+  private blockedRecheckedAt = 0
+
+  /**
+   * Reads Git again for blocked Sessions, at most once per `BLOCKED_RECHECK_MS`: a quick
+   * run through several chats must not queue a Git process behind each open.
+   */
+  private recheckBlockedSoon(): void {
+    const now = Date.now()
+    if (now - this.blockedRecheckedAt < BLOCKED_RECHECK_MS) return
+    this.blockedRecheckedAt = now
+    void this.workModule.recheckBlocked().catch(() => undefined)
+  }
 
   stopActiveTurns(): number {
     return this.orchestrator.stopActiveTurns()
@@ -1333,9 +1347,9 @@ export class ManorService {
         return
       }
       case 'open_chat':
-        // Opening a chat shows its Session cards; a blocked one reads Git again first.
-        void this.workModule.recheckBlocked().catch(() => undefined)
         await this.chatModule.handle(message, reply, ack)
+        // Opening a chat shows its Session cards; a blocked one reads Git again, after the thread went out.
+        this.recheckBlockedSoon()
         return
       case 'load_older':
         await this.chatModule.handle(message, reply, ack)

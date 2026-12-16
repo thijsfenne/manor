@@ -64,6 +64,7 @@ interface InboxViewProps {
   armed: string | null
   onArm: (key: string | null) => void
   onOpenChat: (chatId: string) => void
+  onPrefetchChat?: (chatId: string) => void
   /** Desktop Work only. Absent on the phone, where one thread stays on stage. */
   onOpenRight?: (chatId: string) => void
   /** Threads already in a pane, so the menu does not offer to open them again. */
@@ -98,6 +99,7 @@ export function InboxView({
   armed,
   onArm,
   onOpenChat,
+  onPrefetchChat,
   onOpenRight,
   occupiedChatIds,
   onDeleteChat,
@@ -238,6 +240,7 @@ export function InboxView({
               now={now}
               onArm={onArm}
               onOpen={onOpenChat}
+              {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
               onOpenRight={onOpenRight}
               occupied={occupiedChatIds?.has(entry.chat.id) === true}
               onSetSettled={moveRow}
@@ -279,6 +282,7 @@ export function InboxView({
               now={now}
               onArm={onArm}
               onOpen={onOpenChat}
+              {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
               onOpenRight={onOpenRight}
               occupied={occupiedChatIds?.has(entry.chat.id) === true}
               onSetSettled={moveRow}
@@ -312,6 +316,7 @@ export function InboxView({
               now={now}
               onArm={onArm}
               onOpen={onOpenChat}
+              {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
               onSetSettled={moveRow}
               onSetArchived={onSetArchived}
               onHoldPeek={onHoldPeek}
@@ -408,6 +413,7 @@ interface RowProps {
   now: number
   onArm: (key: string | null) => void
   onOpen: (chatId: string) => void
+  onPrefetch?: (chatId: string) => void
   onOpenRight?: (chatId: string) => void
   occupied?: boolean
   onSetSettled: (chatId: string, settled: boolean) => boolean
@@ -471,6 +477,7 @@ export function LiveRow({
   now,
   onArm,
   onOpen,
+  onPrefetch,
   onOpenRight,
   occupied = false,
   onSetSettled,
@@ -518,6 +525,9 @@ export function LiveRow({
         aria-label={openLabel ?? `Open ${chat.title}`}
         data-sidebar-section="unsettled"
         aria-current={selected ? 'page' : undefined}
+        onPointerDown={(event) => {
+          if (event.button === 0) onPrefetch?.(chat.id)
+        }}
         onClick={() => onOpen(chat.id)}
       />
 
@@ -609,6 +619,7 @@ export function QuietRow({
   now,
   onArm,
   onOpen,
+  onPrefetch,
   onOpenRight,
   occupied = false,
   onSetSettled,
@@ -658,6 +669,9 @@ export function QuietRow({
         data-sidebar-section={mode === 'settled' ? 'settled' : undefined}
         {...(openLabel === undefined ? {} : { 'aria-label': openLabel })}
         aria-current={selected ? 'page' : undefined}
+        onPointerDown={(event) => {
+          if (event.button === 0) onPrefetch?.(chat.id)
+        }}
         onClick={() => onOpen(chat.id)}
       >
         <Icon className="flex-none" icon={BubbleChatIcon} size={13} />

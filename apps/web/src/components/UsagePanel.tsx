@@ -21,6 +21,7 @@ import { Modal } from './Modal'
 import { ProviderMark } from './ProviderMark'
 import { PaceMark } from './usage/PaceMark'
 import { useMinuteClock } from '../useMinuteClock'
+import { preloadUsage } from '../preloadScreens'
 
 /**
  * How much of each subscription is left, for the whole house, as the sidebar's
@@ -89,6 +90,7 @@ export function UsagePanel({ perProvider, connections, onOpenDetails, onOpened, 
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
+        onPointerEnter={preloadUsage}
         onClick={() => {
           if (!open) onOpened()
           setOpen(!open)

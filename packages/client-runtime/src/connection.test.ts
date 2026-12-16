@@ -284,6 +284,62 @@ describe('workspace connection', () => {
     connection.dispose()
   })
 
+  it('holds every fill while an open waits for its thread, and asks again once that thread has landed', () => {
+    vi.useFakeTimers()
+    const { factory, sockets } = fakeSockets()
+    const connection = createWorkspaceConnection({ url: 'wss://manor.test/ws', sockets: factory, onStatus: () => undefined, onMessage: () => undefined })
+    const said = (index: number) => ({ id: `evt_00000${index}`, ts: index, type: 'user_message', text: 'said', mentions: [] })
+    const asked = () => sockets[0]?.sent.map((payload) => JSON.parse(payload) as ClientMessage).filter((message) => message.type === 'load_older')
+
+    sockets[0]?.open()
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said(7)], usage: {}, older: true })
+    // An open sent while the fill's ask still waits for its pause takes that ask back.
+    connection.send(openChatRequest('chat-2', undefined, false, undefined))
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked()).toEqual([])
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-2', events: [said(9)], usage: {} })
+    vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+    expect(asked()).toEqual([{ type: 'load_older', chatId: 'chat-1', before: 'evt_000007' }])
+    connection.dispose()
+  })
+
+  it('stops holding fills for an open that got no answer, and sends that open again', () => {
+    vi.useFakeTimers()
+    const { factory, sockets } = fakeSockets()
+    const connection = createWorkspaceConnection({ url: 'wss://manor.test/ws', sockets: factory, onStatus: () => undefined, onMessage: () => undefined })
+    const said = { id: 'evt_000007', ts: 7, type: 'user_message', text: 'said', mentions: [] }
+    const sent = (type: ClientMessage['type']) => sockets[0]?.sent.map((payload) => JSON.parse(payload) as ClientMessage).filter((message) => message.type === type)
+    const open = openChatRequest('chat-2', undefined, false, undefined)
+
+    sockets[0]?.open()
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [said], usage: {}, older: true })
+    connection.send(open)
+    vi.advanceTimersByTime(1_999)
+    connection.send(open)
+    expect(sent('load_older')).toEqual([])
+    expect(sent('open_chat')).toHaveLength(1)
+
+    vi.advanceTimersByTime(1 + FILL_FIRST_PAUSE_MS)
+    expect(sent('load_older')).toEqual([{ type: 'load_older', chatId: 'chat-1', before: 'evt_000007' }])
+    connection.send(open)
+    expect(sent('open_chat')).toHaveLength(2)
+    connection.dispose()
+  })
+
+  it('takes a position read back from disk for the next open, unless it already has one for the chat', () => {
+    const { factory, sockets } = fakeSockets()
+    const connection = createWorkspaceConnection({ url: 'wss://manor.test/ws', sockets: factory, onStatus: () => undefined, onMessage: () => undefined })
+    const copy = { events: [{ id: 'evt_000004', ts: 4, type: 'user_message', text: 'said', mentions: [] }] as ThreadEvent[], older: true as const }
+
+    sockets[0]?.open()
+    connection.restoreSync('chat-1', { epoch: 'run-1', rev: 4 })
+    expect(openChatRequest('chat-1', copy, false, connection.syncOf('chat-1'))).toMatchObject({ after: 'evt_000004', from: 'evt_000004', sync: { epoch: 'run-1', rev: 4 } })
+    sockets[0]?.receive({ type: 'snapshot', chatId: 'chat-1', events: [], after: 'evt_000004', usage: {}, sync: { epoch: 'run-1', rev: 9 } })
+    connection.restoreSync('chat-1', { epoch: 'run-1', rev: 4 })
+    expect(connection.syncOf('chat-1')).toEqual({ epoch: 'run-1', rev: 9 })
+    connection.dispose()
+  })
+
   // The copy missed events before that broadcast, and the count check alone can match by chance.
   it('drops the position of a thread when a broadcast lands on a copy the new socket was not sent', () => {
     const { factory, sockets } = fakeSockets()

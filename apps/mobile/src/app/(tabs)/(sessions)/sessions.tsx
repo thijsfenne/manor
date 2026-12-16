@@ -72,7 +72,7 @@ function ProjectInbox() {
   const listed = useWorkspaceListed()
   const hasDirectory = useWorkspaceSelector((workspace) => workspace.hasDirectory)
   const status = useWorkspaceStatus()
-  const { openChat, setChatSettled } = useWorkspaceActions()
+  const { openChat, prefetchChat, setChatSettled } = useWorkspaceActions()
   const insets = useSafeAreaInsets()
   const scheme = useScheme()
   const [settledOpen, setSettledOpen] = useState(true)
@@ -172,7 +172,7 @@ function ProjectInbox() {
             )
           }
           if (item.kind === 'thread') {
-            return <ThreadRow row={item.row} onPress={() => enterChat(item.row.chat.id)} />
+            return <ThreadRow row={item.row} onPressIn={() => prefetchChat(item.row.chat.id)} onPress={() => enterChat(item.row.chat.id)} />
           }
           if (item.kind === 'settled-header') {
             return (
@@ -192,11 +192,12 @@ function ProjectInbox() {
           }
           const settled = item.kind === 'settled'
           const row = item.kind === 'settled' ? (
-            <SettledRow agents={agents} entry={item.entry} onPress={() => enterChat(item.entry.chat.id)} />
+            <SettledRow agents={agents} entry={item.entry} onPressIn={() => prefetchChat(item.entry.chat.id)} onPress={() => enterChat(item.entry.chat.id)} />
           ) : (
             <ActiveRow
               agents={agents}
               entry={item.entry}
+              onPressIn={() => prefetchChat(item.entry.chat.id)}
               onPress={() => enterChat(item.entry.chat.id)}
             />
           )
@@ -270,16 +271,19 @@ function SwipeAction({ drag, settled }: { drag: SharedValue<number>; settled: bo
 function ActiveRow({
   entry,
   agents,
+  onPressIn,
   onPress,
 }: {
   entry: InboxChat
   agents: AgentConfig[]
+  onPressIn: () => void
   onPress: () => void
 }) {
   return (
     <Pressable
       accessibilityLabel={`Open ${entry.chat.title}`}
       accessibilityRole="button"
+      onPressIn={onPressIn}
       onPress={onPress}
       style={({ pressed }) => [styles.activeRow, pressed && styles.rowPressed]}
     >
@@ -307,11 +311,12 @@ function ActiveRow({
  * carries the one thing they want: a dot when the user has a move, else the ones running, else
  * when it last spoke.
  */
-function ThreadRow({ row, onPress }: { row: ProjectThreadRow; onPress: () => void }) {
+function ThreadRow({ row, onPressIn, onPress }: { row: ProjectThreadRow; onPressIn: () => void; onPress: () => void }) {
   return (
     <Pressable
       accessibilityLabel={`Open project thread ${row.project.name}${row.waiting ? ', needs you' : ''}`}
       accessibilityRole="button"
+      onPressIn={onPressIn}
       onPress={onPress}
       style={({ pressed }) => [styles.threadRow, pressed && styles.rowPressed]}
     >
@@ -339,11 +344,12 @@ function Standing({ entry }: { entry: InboxChat }) {
   return <Text style={styles.time}>{relativeTime(entry.chat.lastMessageAt)}</Text>
 }
 
-function SettledRow({ entry, agents, onPress }: { entry: InboxChat; agents: AgentConfig[]; onPress: () => void }) {
+function SettledRow({ entry, agents, onPressIn, onPress }: { entry: InboxChat; agents: AgentConfig[]; onPressIn: () => void; onPress: () => void }) {
   return (
     <Pressable
       accessibilityLabel={`Open settled Session ${entry.chat.title}`}
       accessibilityRole="button"
+      onPressIn={onPressIn}
       onPress={onPress}
       style={({ pressed }) => [styles.quietRow, pressed && styles.rowPressed]}
     >

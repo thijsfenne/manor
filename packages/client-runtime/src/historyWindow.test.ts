@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HISTORY_PAGE_SIZE, historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey } from './historyWindow'
+import { HISTORY_PAGE_SIZE, historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey, pageStart } from './historyWindow'
 
 const rows = Array.from({ length: 100 }, (_, index) => ({ key: `row-${index}` }))
 
@@ -50,5 +50,20 @@ describe('transcript history pages', () => {
     expect(historyAround(rows, 0).firstKey).toBe('row-0')
     expect(historyEnd(rows, undefined)).toBe(100)
     expect(historyEnd(rows, 'removed')).toBe(100)
+  })
+
+  it('opens on the fewest newest rows that fill the screen, and on the named row once the page has one', () => {
+    // Each of these turns is at least 128 px tall, so eleven of them pass the 1400 px a screen needs.
+    const rich = Array.from({ length: 80 }, (_, index) => ({
+      key: `turn-${index}`,
+      kind: 'turn',
+      answer: [{ text: 'Detailed engineering reply with multiple paragraphs.\nSecond line of context.\nThird line of findings.' }],
+      activities: [{ name: 'read_file' }],
+    }))
+    expect(rich.length - pageStart(rich, undefined)).toBe(11)
+    expect(pageStart(rich.slice(0, 4), undefined)).toBe(0)
+    expect(pageStart(rich, 'turn-20')).toBe(20)
+    // Rows too slight to fill a screen stop at a whole page.
+    expect(pageStart(rows, undefined)).toBe(100 - HISTORY_PAGE_SIZE)
   })
 })

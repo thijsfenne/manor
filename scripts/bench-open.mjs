@@ -1,0 +1,1525 @@
+#!/usr/bin/env node
+/**
+ * Repeatable view-opening and heavy-load benchmark for Manor desktop.
+ *
+ * Measures press-to-feedback, press-to-first-paint, press-to-complete-still-frame,
+ * layout shift (CLS + element bounding-box shift in px), scroll drift, late parts,
+ * and fast 10-chat switching across chats (small DM, long project thread, Session
+ * with result cards, picture-heavy chat) and every other screen (Mail, Knowledge,
+ * Files, Design, Scheduled, Agents, Usage, Settings) — first open, warm, and after
+ * an app restart, quiet and under repeatable heavy-load profiles.
+ *
+ * Runs completely isolated under /tmp (never touching ~/.manor or port 43179).
+ *
+ * Usage:
+ *   node scripts/bench-open.mjs [--runs 5] [--load quiet|cpu16|cpu32|real-jobs|mem-pressure]
+ *     [--skip-build] [--out result.json] [--capture-dir /tmp/manor-open-frames]
+ */
+
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { loadavg } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+
+const REPO = resolve(fileURLToPath(new URL('..', import.meta.url)))
+const { values: args } = parseArgs({
+  options: {
+    dir: { type: 'string', default: '/tmp/manor-bench-open' },
+    load: { type: 'string', default: 'quiet' },
+    runs: { type: 'string', default: '3' },
+    port: { type: 'string', default: '43172' },
+    'cdp-port': { type: 'string', default: '9355' },
+    'main-inspect': { type: 'string', default: '9356' },
+    'server-inspect': { type: 'string', default: '9357' },
+    'skip-build': { type: 'boolean', default: false },
+    'skip-screens': { type: 'boolean', default: false },
+    'skip-restart': { type: 'boolean', default: false },
+    'capture-dir': { type: 'string' },
+    out: { type: 'string' },
+  },
+})
+
+const VALID_LOADS = new Set(['quiet', 'cpu16', 'cpu32', 'real-jobs', 'mem-pressure'])
+if (!VALID_LOADS.has(args.load)) {
+  console.error(`--load must be one of ${[...VALID_LOADS].join(', ')}`)
+  process.exit(1)
+}
+const BENCH = resolve(args.dir)
+const underTmp = (p) => p.startsWith('/tmp/') || p.startsWith('/private/tmp/')
+if (!underTmp(BENCH)) {
+  console.error('--dir must live under /tmp')
+  process.exit(1)
+}
+
+const num = (name, min = 1) => {
+  const v = Number(args[name])
+  if (!Number.isInteger(v) || v < min) {
+    console.error(`--${name} must be an integer >= ${min}`)
+    process.exit(1)
+  }
+  return v
+}
+const RUNS = num('runs', 1)
+const PORT = num('port', 1024)
+const CDP_PORT = num('cdp-port', 1024)
+const MAIN_INSPECT = num('main-inspect', 1024)
+const SERVER_INSPECT = num('server-inspect', 1024)
+if ([PORT, CDP_PORT, MAIN_INSPECT, SERVER_INSPECT].includes(43179)) {
+  console.error('43179 is the live app port')
+  process.exit(1)
+}
+const ORIGIN = `http://127.0.0.1:${PORT}`
+const WEB_DIST = join(BENCH, 'web')
+const SERVER_BUNDLE = join(BENCH, 'server')
+
+const requireDesktop = createRequire(join(REPO, 'apps/desktop/package.json'))
+const ELECTRON = requireDesktop('electron')
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
+const log = (msg) => console.error(`[bench-open] ${msg}`)
+
+const groups = new Set()
+function spawnGroup(command, argv, options) {
+  const child = spawn(command, argv, { ...options, detached: true })
+  groups.add(child)
+  child.on('error', (error) => log(`spawn error (${command}): ${error.message}`))
+  return child
+}
+async function stopGroup(child) {
+  groups.delete(child)
+  try { process.kill(-child.pid, 'SIGTERM') } catch {}
+  const start = Date.now()
+  while (child.exitCode === null && child.signalCode === null && Date.now() - start < 4000) {
+    await sleep(80)
+  }
+  try { process.kill(-child.pid, 'SIGKILL') } catch {}
+}
+async function stopGroups() {
+  for (const child of [...groups]) {
+    try { process.kill(-child.pid, 'SIGTERM') } catch {}
+  }
+  const start = Date.now()
+  while ([...groups].some((c) => c.exitCode === null && c.signalCode === null) && Date.now() - start < 6000) {
+    await sleep(80)
+  }
+  for (const child of [...groups]) {
+    try { process.kill(-child.pid, 'SIGKILL') } catch {}
+  }
+  groups.clear()
+}
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.once(sig, () => {
+    for (const child of groups) {
+      try { process.kill(-child.pid, 'SIGKILL') } catch {}
+    }
+    process.exit(130)
+  })
+}
+
+function portListening(port) {
+  try {
+    execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN'], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
+class WsRpc {
+  constructor(ws) {
+    this.ws = ws
+    this.nextId = 0
+    this.pending = new Map()
+    this.listeners = new Map()
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data))
+      if (msg.id !== undefined) {
+        const p = this.pending.get(msg.id)
+        if (p) {
+          this.pending.delete(msg.id)
+          if (msg.error) p.reject(new Error(JSON.stringify(msg.error)))
+          else p.resolve(msg.result)
+        }
+      } else if (msg.method) {
+        const fns = this.listeners.get(msg.method)
+        if (fns) for (const fn of [...fns]) fn(msg.params)
+      }
+    })
+    ws.addEventListener('close', () => {
+      for (const { reject } of this.pending.values()) reject(new Error('CDP socket closed'))
+      this.pending.clear()
+    })
+  }
+  send(method, params = {}) {
+    const id = ++this.nextId
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      this.ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+  on(method, fn) {
+    const set = this.listeners.get(method) ?? new Set()
+    set.add(fn)
+    this.listeners.set(method, set)
+    return () => set.delete(fn)
+  }
+  close() {
+    try { this.ws.close() } catch {}
+  }
+}
+
+async function connectInspector(port, pick = () => true, timeoutMs = 25_000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`)
+      if (res.ok) {
+        const list = await res.json()
+        const target = list.find((item) => item.webSocketDebuggerUrl && pick(item))
+        if (target) {
+          const ws = new WebSocket(target.webSocketDebuggerUrl)
+          await new Promise((done, reject) => {
+            ws.addEventListener('open', done, { once: true })
+            ws.addEventListener('error', reject, { once: true })
+          })
+          return new WsRpc(ws)
+        }
+      }
+    } catch {}
+    await sleep(120)
+  }
+  throw new Error(`Timed out waiting for inspector on port ${port}`)
+}
+
+async function evalNode(rpc, expression) {
+  const res = await rpc.send('Runtime.evaluate', {
+    expression: `(async () => (${expression}))()`,
+    includeCommandLineAPI: true,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+  if (res.exceptionDetails) throw new Error(`eval error: ${JSON.stringify(res.exceptionDetails)}`)
+  return res.result?.value
+}
+
+async function evalPage(cdp, fnBody) {
+  const res = await cdp.send('Runtime.evaluate', {
+    expression: `(async () => { ${fnBody} })()`,
+    returnByValue: true,
+    awaitPromise: true,
+  })
+  if (res.exceptionDetails) {
+    const desc = res.exceptionDetails.exception?.description ?? res.exceptionDetails.text ?? 'page eval error'
+    throw new Error(desc)
+  }
+  return res.result?.value
+}
+
+async function waitForPage(cdp, predicateJs, timeoutMs, label) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const ok = await evalPage(cdp, `return Boolean(${predicateJs})`).catch(() => false)
+    if (ok) return
+    await sleep(50)
+  }
+  throw new Error(`Timed out waiting for ${label}`)
+}
+
+async function buildArtifacts() {
+  log('building web app (auth off)')
+  const web = join(REPO, 'apps/web')
+  const viteRoot = resolve(createRequire(join(web, 'package.json')).resolve('vite/package.json'), '..')
+  const { build: viteBuild } = await import(pathToFileURL(join(viteRoot, 'dist/node/index.js')).href)
+  Object.assign(process.env, {
+    VITE_SUPABASE_URL: '',
+    VITE_SUPABASE_PUBLISHABLE_KEY: '',
+    VITE_MANOR_WS: '',
+    VITE_MANOR_AUTH: 'off',
+  })
+  await viteBuild({
+    root: web,
+    configFile: join(web, 'vite.config.ts'),
+    logLevel: 'error',
+    build: { outDir: WEB_DIST, emptyOutDir: true, reportCompressedSize: false },
+  })
+  log('bundling server')
+  execFileSync('node', [join(REPO, 'apps/server/scripts/build-bundle.mjs'), SERVER_BUNDLE], {
+    cwd: join(REPO, 'apps/server'),
+    stdio: 'inherit',
+  })
+  log('building desktop shell')
+  execFileSync('pnpm', ['--filter', '@manor/desktop', 'build'], { cwd: REPO, stdio: 'inherit' })
+}
+
+/** Seeds a rich isolated house: SQLite DB, temp vault, temp git repo, PNG images, delivered HTML page, designs, routines. */
+function seedFixture(runDir) {
+  const dbPath = join(runDir, 'data', 'sqlite', 'manor.db')
+  const vaultDir = join(runDir, 'vault')
+  const repoDir = join(runDir, 'repo')
+  const mediaDir = join(runDir, 'data', 'media')
+  mkdirSync(join(runDir, 'data', 'sqlite'), { recursive: true })
+  mkdirSync(vaultDir, { recursive: true })
+  mkdirSync(repoDir, { recursive: true })
+  mkdirSync(mediaDir, { recursive: true })
+
+  // Seed vault notes for Knowledge
+  for (let i = 1; i <= 20; i += 1) {
+    const folder = i <= 8 ? 'Projects' : i <= 14 ? 'Notes' : 'Daily'
+    mkdirSync(join(vaultDir, folder), { recursive: true })
+    writeFileSync(
+      join(vaultDir, folder, `Note-${String(i).padStart(2, '0')}.md`),
+      `# Note ${i}\n\nSummary for knowledge note ${i} with concrete architecture points.\n\n- Action item ${i}A\n- Action item ${i}B\n`,
+    )
+  }
+
+  // Seed a small git repo for Files panel
+  const gitEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_AUTHOR_NAME: 'Bench',
+    GIT_AUTHOR_EMAIL: 'bench@example.invalid',
+    GIT_COMMITTER_NAME: 'Bench',
+    GIT_COMMITTER_EMAIL: 'bench@example.invalid',
+  }
+  for (const sub of ['src/components', 'src/lib', 'src/hooks', 'docs']) {
+    mkdirSync(join(repoDir, sub), { recursive: true })
+    for (let f = 1; f <= 10; f += 1) {
+      writeFileSync(join(repoDir, sub, `module_${f}.ts`), `export const item_${f} = ${f}\n`)
+    }
+  }
+  execFileSync('git', ['init', '-q'], { cwd: repoDir, env: gitEnv, stdio: 'ignore' })
+  execFileSync('git', ['add', '-A'], { cwd: repoDir, env: gitEnv, stdio: 'ignore' })
+  execFileSync('git', ['commit', '-q', '-m', 'seed'], { cwd: repoDir, env: gitEnv, stdio: 'ignore' })
+
+  // Seed a delivered HTML page on disk for Picture Heavy DM
+  const deliveredHtmlPath = join(runDir, 'data', 'delivered-chart.html')
+  writeFileSync(
+    deliveredHtmlPath,
+    `<!doctype html><html><body style="margin:0;padding:24px;font-family:system-ui;background:#111316;color:#eee;">
+      <h2 style="margin:0 0 12px">Weekly render report</h2>
+      <div style="height:420px;display:flex;align-items:flex-end;gap:12px;">
+        <div style="flex:1;height:60%;background:#4a7cff;border-radius:6px"></div>
+        <div style="flex:1;height:85%;background:#39b56a;border-radius:6px"></div>
+        <div style="flex:1;height:45%;background:#e39b38;border-radius:6px"></div>
+        <div style="flex:1;height:95%;background:#d95b7a;border-radius:6px"></div>
+      </div>
+      <p style="margin-top:16px">Report rendered cleanly at final height.</p>
+    </body></html>`,
+  )
+
+  // Real valid 640x420 solid PNG (small compressed size, real image decode)
+  const seeder = `
+import { createSqliteStore } from ${JSON.stringify(join(REPO, 'apps/server/src/stores/sqliteStore.ts'))}
+import { SqliteRecords } from ${JSON.stringify(join(REPO, 'apps/server/src/stores/sqliteDatabase.ts'))}
+import { FRESH_DATABASE_MARK } from ${JSON.stringify(join(REPO, 'apps/server/src/stores/index.ts'))}
+import { deflateSync } from 'node:zlib'
+import { readFileSync, writeFileSync } from 'node:fs'
+
+function makePng(width: number, height: number, r: number, g: number, b: number): Buffer {
+  const crcTable = new Uint32Array(256)
+  for (let n = 0; n < 256; n += 1) {
+    let c = n
+    for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1)
+    crcTable[n] = c >>> 0
+  }
+  const crc32 = (buf: Buffer) => {
+    let c = 0xffffffff
+    for (let i = 0; i < buf.length; i += 1) c = crcTable[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8)
+    head.writeUInt32BE(data.length, 0)
+    head.write(type, 4, 4, 'ascii')
+    const crcBuf = Buffer.alloc(4)
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0)
+    return Buffer.concat([head, data, crcBuf])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0
+  const raw = Buffer.alloc((width * 3 + 1) * height)
+  for (let y = 0; y < height; y += 1) {
+    const row = y * (width * 3 + 1)
+    raw[row] = 0
+    for (let x = 0; x < width; x += 1) {
+      raw[row + 1 + x * 3] = (r + (x & 31)) & 255
+      raw[row + 2 + x * 3] = (g + (y & 31)) & 255
+      raw[row + 3 + x * 3] = b
+    }
+  }
+  const idat = deflateSync(raw)
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', idat),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+const dbPath = process.argv[2]!
+const repoDir = process.argv[3]!
+const deliveredHtmlPath = process.argv[4]!
+const pngDir = process.argv[5]!
+
+const store = createSqliteStore({ filename: dbPath, seed: true })
+new SqliteRecords(store.db, 'migration').set(FRESH_DATABASE_MARK, { at: Date.now() })
+const roster = await store.loadRoster()
+const marlow = roster.find((a) => a.id === 'marlow') ?? roster[0]!
+const sage = roster.find((a) => a.id === 'sage') ?? roster[1] ?? roster[0]!
+const smith = roster.find((a) => a.id === 'smith') ?? roster[2] ?? roster[0]!
+
+// Write 8 distinct PNGs to disk (for evidence and delivered images)
+const pngPaths: string[] = []
+const pngBufs: Buffer[] = []
+const pngDataUrls: string[] = []
+for (let i = 0; i < 8; i += 1) {
+  const w = i % 2 === 0 ? 640 : 480
+  const h = i % 2 === 0 ? 380 : 600
+  const buf = makePng(w, h, 40 + i * 22, 80 + i * 15, 140 + i * 10)
+  const p = pngDir + '/img-' + i + '.png'
+  writeFileSync(p, buf)
+  pngPaths.push(p)
+  pngBufs.push(buf)
+  pngDataUrls.push('data:image/png;base64,' + buf.toString('base64'))
+}
+
+// Create projects Atlas (linked repo) and Studio
+const atlas = await store.createProject('Atlas')
+await store.updateProject(atlas.id, 'Atlas', [repoDir], 'compass', '#3b82f6', 'project')
+const studio = await store.createProject('Studio')
+
+// 1. Small DM (Marlow)
+const existingChats = await store.listChats()
+let smallDm = existingChats.find((c) => c.kind === 'dm' && c.memberIds[0] === marlow.id)
+if (!smallDm) smallDm = await store.createChat({ kind: 'dm', title: marlow.name, memberIds: [marlow.id] })
+const insertStmt = store.db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)')
+const metaStmt = store.db.prepare("INSERT INTO records(collection, key, value) VALUES('transcriptMetadata', ?, ?) ON CONFLICT(collection, key) DO UPDATE SET value = excluded.value")
+
+function fillChat(chatId: string, turns: number, toolsPerTurn: number, agentId: string, marker: string) {
+  const filler = 'Measured transcript paragraph with **bold** details, \`inlineCode\`, and clear spacing for realistic rendering. '.repeat(3)
+  let seq = 0
+  const baseTs = Date.now() - turns * 120_000
+  store.db.exec('BEGIN IMMEDIATE')
+  for (let t = 0; t < turns; t += 1) {
+    seq += 1
+    const uId = chatId.slice(0, 6) + '_u_' + t
+    insertStmt.run(chatId, uId, JSON.stringify({
+      id: uId, ts: baseTs + seq * 1000, type: 'user_message',
+      text: t === turns - 1 ? 'Latest question for ' + marker : (t % 3 === 0 ? 'Quick check #' + t : 'User message ' + t + ' in ' + marker + ' with enough text to wrap onto two lines.'),
+      mentions: [], dispatchState: 'completed',
+    }))
+    for (let s = 0; s < toolsPerTurn; s += 1) {
+      seq += 1
+      const sId = chatId.slice(0, 6) + '_t_' + t + '_' + s
+      insertStmt.run(chatId, sId, JSON.stringify({
+        id: sId, ts: baseTs + seq * 1000, type: 'tool_use',
+        agentId, turnId: 'turn_' + t, toolCallId: 'call_' + t + '_' + s,
+        tool: 'Read', detail: 'src/components/module_' + ((s % 10) + 1) + '.ts', status: 'done',
+      }))
+    }
+    seq += 1
+    const aId = chatId.slice(0, 6) + '_a_' + t
+    insertStmt.run(chatId, aId, JSON.stringify({
+      id: aId, ts: baseTs + seq * 1000, type: 'agent_message',
+      agentId, turnId: 'turn_' + t, messageId: 'msg_' + t,
+      text: t === turns - 1
+        ? 'FINAL_MARKER_' + marker + ': Everything is ready and verified.'
+        : (t % 4 === 0 ? 'Done.' : 'Reply #' + t + ' for ' + marker + '.\\n\\n' + filler),
+      usage: { inputTokens: 1200, outputTokens: 280 },
+    }))
+    seq += 1
+    const rId = chatId.slice(0, 6) + '_r_' + t
+    insertStmt.run(chatId, rId, JSON.stringify({
+      id: rId, ts: baseTs + seq * 1000, type: 'turn_result',
+      agentId, turnId: 'turn_' + t, ok: true, durationMs: 900,
+      usage: { inputTokens: 1200, outputTokens: 280 },
+    }))
+  }
+  metaStmt.run(chatId, JSON.stringify({
+    eventCount: seq,
+    preview: 'FINAL_MARKER_' + marker + ': Everything is ready and verified.',
+    fromUser: false,
+    lastActivityAt: Date.now(),
+    participants: {},
+  }))
+  store.db.exec('COMMIT')
+}
+
+fillChat(smallDm.id, 6, 0, marlow.id, 'SMALL_DM')
+
+// 2. Picture-heavy DM (Sage): 8 real PNGs + delivered HTML page
+let picDm = existingChats.find((c) => c.kind === 'dm' && c.memberIds[0] === sage.id)
+if (!picDm) picDm = await store.createChat({ kind: 'dm', title: sage.name, memberIds: [sage.id] })
+{
+  let seq = 0
+  const baseTs = Date.now() - 600_000
+  store.db.exec('BEGIN IMMEDIATE')
+  for (let i = 0; i < 4; i += 1) {
+    seq += 1
+    const uId = 'pic_u_' + i
+    insertStmt.run(picDm.id, uId, JSON.stringify({
+      id: uId, ts: baseTs + seq * 1000, type: 'user_message',
+      text: 'Check screenshots batch ' + (i + 1),
+      images: [
+        { name: 'shot-' + (i * 2) + '.png', dataUrl: pngDataUrls[i * 2]!, width: 640, height: 380 },
+        { name: 'shot-' + (i * 2 + 1) + '.png', dataUrl: pngDataUrls[i * 2 + 1]!, width: 480, height: 600 },
+      ],
+      mentions: [], dispatchState: 'completed',
+    }))
+    seq += 1
+    const aId = 'pic_a_' + i
+    const isLast = i === 3
+    insertStmt.run(picDm.id, aId, JSON.stringify({
+      id: aId, ts: baseTs + seq * 1000, type: 'agent_message',
+      agentId: sage.id, turnId: 'pic_turn_' + i, messageId: 'pic_msg_' + i,
+      text: isLast ? 'FINAL_MARKER_PIC_DM: All 8 screenshots and the HTML report look sharp.' : 'Reviewed batch ' + (i + 1) + ', layout alignment is clean.',
+      usage: { inputTokens: 800, outputTokens: 120 },
+    }))
+    seq += 1
+    const rId = 'pic_r_' + i
+    insertStmt.run(picDm.id, rId, JSON.stringify({
+      id: rId, ts: baseTs + seq * 1000, type: 'turn_result',
+      agentId: sage.id, turnId: 'pic_turn_' + i, ok: true, durationMs: 600,
+      usage: { inputTokens: 800, outputTokens: 120 },
+    }))
+  }
+  metaStmt.run(picDm.id, JSON.stringify({
+    eventCount: seq,
+    preview: 'FINAL_MARKER_PIC_DM: All 8 screenshots and the HTML report look sharp.',
+    fromUser: false,
+    lastActivityAt: Date.now(),
+    participants: {},
+  }))
+  store.db.exec('COMMIT')
+}
+const deliveredHtml = readFileSync(deliveredHtmlPath)
+await store.appendEvent(picDm.id, {
+  type: 'file_delivery',
+  agentId: sage.id,
+  turnId: 'pic_turn_3',
+  file: {
+    id: 'html_doc_1',
+    name: 'weekly-report.html',
+    mimeType: 'text/html',
+    size: deliveredHtml.length,
+    caption: 'Weekly render report',
+    path: deliveredHtmlPath,
+  },
+}, [{ id: 'html_doc_1', bytes: deliveredHtml }])
+
+// 3. Long Project Thread (Atlas): 4,000 events (500 turns * 8 events)
+const atlasThread = await store.createChat({ kind: 'project', projectId: atlas.id, title: 'Atlas' })
+await store.setProjectThread(atlas.id, atlasThread.id)
+fillChat(atlasThread.id, 500, 5, marlow.id, 'LONG_THREAD_ATLAS')
+
+// 3b. Cold Long Project Thread (Studio): 4,000 events, never opened before restart
+const studioThread = await store.createChat({ kind: 'project', projectId: studio.id, title: 'Studio' })
+await store.setProjectThread(studio.id, studioThread.id)
+fillChat(studioThread.id, 500, 5, marlow.id, 'LONG_THREAD_STUDIO')
+
+// 4. Session with Result Cards (Ready handoff with 3 evidence thumbnails + tasks card)
+const resultSession = await store.createChat({ kind: 'project', projectId: atlas.id, title: 'Export Result Session', mode: 'single' })
+fillChat(resultSession.id, 14, 2, 'single', 'RESULT_SESSION')
+const { handoff } = await store.reserveWorkHandoff({
+  sourceChatId: atlasThread.id,
+  sourceTurnId: 'turn_499',
+  projectId: atlas.id,
+  projectName: 'Atlas',
+  title: 'Export Result Session',
+  task: 'Deliver the export view with verified screenshots.',
+  leadAgentId: 'single',
+  leadAgentName: 'Claude',
+  supportingAgentIds: [],
+  supportingAgentNames: [],
+})
+await store.finalizeWorkHandoff(handoff.id, resultSession.id, {
+  id: 'bench_handoff_start_1',
+  type: 'system_note',
+  kind: 'info',
+  text: 'Started Export Result Session',
+  workHandoffId: handoff.id,
+})
+await store.acceptWorkHandoff(resultSession.id, [])
+await store.appendEvent(resultSession.id, {
+  id: 'bench_result_todo_1',
+  type: 'todo_update',
+  agentId: 'single',
+  turnId: 'turn_13',
+  title: 'Ship export view',
+  todos: [
+    { content: 'Build export formatter', status: 'completed' },
+    { content: 'Add layout checks', status: 'completed' },
+    { content: 'Capture final screenshots', status: 'completed' },
+  ],
+})
+await store.reachWorkGoal(
+  handoff.id,
+  {
+    id: 'bench_handoff_goal_1',
+    type: 'system_note',
+    kind: 'info',
+    text: 'FINAL_MARKER_RESULT_SESSION: Export view is complete and verified.',
+    workGoalHandoffId: handoff.id,
+    goalReport: {
+      result: 'FINAL_MARKER_RESULT_SESSION: Export view is complete and verified.',
+      points: ['Zero layout shift on open', 'Three verified screenshots attached', 'Memory stays within budget'],
+      commit: { subject: 'Add export view', body: 'Verified across desktop and mobile.' },
+      evidence: [
+        { id: 'ev_0', name: 'desktop-after.png', mimeType: 'image/png', size: pngBufs[0]!.length, width: 640, height: 380 },
+        { id: 'ev_1', name: 'thread-after.png', mimeType: 'image/png', size: pngBufs[1]!.length, width: 480, height: 600 },
+        { id: 'ev_2', name: 'cards-after.png', mimeType: 'image/png', size: pngBufs[2]!.length, width: 640, height: 380 },
+      ],
+    },
+  },
+  [
+    { id: 'ev_0', bytes: pngBufs[0]! },
+    { id: 'ev_1', bytes: pngBufs[1]! },
+    { id: 'ev_2', bytes: pngBufs[2]! },
+  ],
+  ['src/components/module_1.ts', 'src/lib/module_2.ts'],
+)
+
+// 5. 10 Fast-Switch Sessions (in a threadless project so all 10 sit directly in Sessions navigation)
+const quickProject = await store.createProject('Quick')
+const switchChats: { id: string; title: string; marker: string }[] = []
+for (let i = 1; i <= 10; i += 1) {
+  const title = 'Switch Session ' + String(i).padStart(2, '0')
+  const c = await store.createChat({ kind: 'project', projectId: quickProject.id, title, mode: 'single' })
+  const marker = 'SWITCH_' + String(i).padStart(2, '0')
+  fillChat(c.id, 10 + i * 2, 2, 'single', marker)
+  switchChats.push({ id: c.id, title, marker })
+}
+
+// 6. 2 Background Streaming Sessions (for heavy load profile)
+const bg1 = await store.createChat({ kind: 'project', projectId: studio.id, title: 'Bg Stream 1', mode: 'single' })
+const bg2 = await store.createChat({ kind: 'project', projectId: studio.id, title: 'Bg Stream 2', mode: 'single' })
+fillChat(bg1.id, 5, 1, 'single', 'BG_1')
+fillChat(bg2.id, 5, 1, 'single', 'BG_2')
+
+// 7. Seed 3 Routines for Scheduled screen
+for (let i = 1; i <= 3; i += 1) {
+  await store.saveRoutine({
+    name: 'Daily Digest ' + i,
+    description: 'Summarize open work',
+    prompt: 'Review open tasks and report status.',
+    cron: '0 ' + (8 + i) + ' * * *',
+    timezone: 'Europe/Amsterdam',
+    enabled: true,
+    notify: false,
+    projectId: atlas.id,
+    chatId: null,
+    agentId: marlow.id,
+    model: null,
+    effort: null,
+    runAt: null,
+    lateUntil: null,
+    action: 'run',
+  })
+}
+
+const totalRow = store.db.prepare('SELECT count(*) AS cnt, sum(length(payload)) AS bytes FROM events').get() as { cnt: number; bytes: number }
+console.log(JSON.stringify({
+  smallDm: { id: smallDm.id, name: marlow.name, marker: 'FINAL_MARKER_SMALL_DM' },
+  picDm: { id: picDm.id, name: sage.name, marker: 'FINAL_MARKER_PIC_DM' },
+  atlasThread: { id: atlasThread.id, name: 'Atlas', marker: 'FINAL_MARKER_LONG_THREAD_ATLAS' },
+  studioThread: { id: studioThread.id, name: 'Studio', marker: 'FINAL_MARKER_LONG_THREAD_STUDIO' },
+  resultSession: { id: resultSession.id, title: 'Export Result Session', marker: 'FINAL_MARKER_RESULT_SESSION' },
+  switchChats,
+  bgChats: [bg1.id, bg2.id],
+  stats: { events: totalRow.cnt, jsonMb: Number((totalRow.bytes / 1048576).toFixed(2)) },
+}))
+store.close()
+`
+  const seederPath = join(runDir, 'seed-open.mts')
+  writeFileSync(seederPath, seeder)
+  const tsxBin = existsSync(join(REPO, 'apps/server/node_modules/.bin/tsx'))
+    ? join(REPO, 'apps/server/node_modules/.bin/tsx')
+    : join(REPO, 'node_modules/.bin/tsx')
+  const out = execFileSync(tsxBin, [seederPath, dbPath, repoDir, deliveredHtmlPath, mediaDir], {
+    cwd: REPO,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  return { ...JSON.parse(out.trim().split('\n').at(-1)), dbPath, vaultDir, repoDir }
+}
+
+async function startServer(runDir, fixture) {
+  if (portListening(PORT)) throw new Error(`port ${PORT} already in use`)
+  const home = join(runDir, 'home')
+  mkdirSync(home, { recursive: true })
+  const env = {
+    HOME: home,
+    USER: process.env.USER ?? '',
+    LANG: 'en_US.UTF-8',
+    TMPDIR: process.env.TMPDIR ?? '/tmp',
+    PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
+    ELECTRON_RUN_AS_NODE: '1',
+    MANOR_STORE: 'sqlite',
+    MANOR_SQLITE_PATH: fixture.dbPath,
+    MANOR_VAULT_DIR: fixture.vaultDir,
+    MANOR_DRIVER: 'mock',
+    MANOR_AUTH: 'off',
+    MANOR_EFFECT_MODE: 'full-access',
+    MANOR_DATA_DIR: join(runDir, 'data'),
+    MANOR_HOST: '127.0.0.1',
+    MANOR_PORT: String(PORT),
+    MANOR_WEB_DIST: WEB_DIST,
+  }
+  const child = spawnGroup(ELECTRON, ['--optimize-for-size', `--inspect=${SERVER_INSPECT}`, join(SERVER_BUNDLE, 'dist/main.mjs')], {
+    env,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  })
+  let stderr = ''
+  child.stderr.on('data', (c) => { stderr = (stderr + c).slice(-4000) })
+  const start = Date.now()
+  while (Date.now() - start < 45_000) {
+    if (child.exitCode !== null) throw new Error(`server exited early:\n${stderr}`)
+    try { if ((await fetch(`${ORIGIN}/health`)).ok) return child } catch {}
+    await sleep(120)
+  }
+  throw new Error(`server never answered on ${PORT}:\n${stderr}`)
+}
+
+function startDesktop(runDir) {
+  return spawnGroup(
+    ELECTRON,
+    [
+      join(REPO, 'apps/desktop'),
+      `--user-data-dir=${join(runDir, 'desktop')}`,
+      `--remote-debugging-port=${CDP_PORT}`,
+      `--inspect=${MAIN_INSPECT}`,
+    ],
+    {
+      env: {
+        HOME: join(runDir, 'home'),
+        USER: process.env.USER ?? '',
+        LANG: 'en_US.UTF-8',
+        TMPDIR: process.env.TMPDIR ?? '/tmp',
+        PATH: process.env.PATH,
+        MANOR_DATA_DIR: join(runDir, 'data'),
+        MANOR_DESKTOP_URL: `${ORIGIN}/`,
+      },
+      stdio: 'ignore',
+    },
+  )
+}
+
+async function configureWindow(pageCdp, mainRpc) {
+  await pageCdp.send('Performance.enable', { timeDomain: 'timeTicks' })
+  await pageCdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await evalNode(mainRpc, `(() => {
+    const { BrowserWindow } = require('electron')
+    const w = BrowserWindow.getAllWindows()[0]
+    w.setBounds({ x: 40, y: 40, width: 1280, height: 820 })
+    w.showInactive()
+  })()`)
+}
+
+/** Check macOS memory free percentage before applying safe memory pressure. */
+function memoryFreePercent() {
+  try {
+    const out = execFileSync('memory_pressure', [], { encoding: 'utf8', timeout: 5000 })
+    const m = /System-wide memory free percentage:\s*(\d+)%/i.exec(out)
+    return m ? Number(m[1]) : null
+  } catch {
+    return null
+  }
+}
+
+/** Start the selected load profile; returns a cleanup handle + metadata. */
+async function startLoadProfile(kind, fixture) {
+  if (kind === 'quiet') return { kind, loadStart: loadavg(), stop: async () => {} }
+  const loadChildren = []
+  let bgWs = null
+  let streamTimer = null
+  let dirTimer = null
+  let skipped = null
+
+  const spawnCpuWorkers = (count) => {
+    const script = 'let x = 1.0001; while (true) { for (let i = 0; i < 500000; i++) x = Math.sqrt(x * x + 1.234567); }'
+    for (let i = 0; i < count; i += 1) {
+      loadChildren.push(spawnGroup(process.execPath, ['-e', script], { stdio: 'ignore' }))
+    }
+  }
+
+  // Concurrent streaming turns + periodic directory updates over WebSocket
+  const startBgStreaming = async () => {
+    bgWs = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+    await new Promise((done, reject) => {
+      bgWs.addEventListener('open', done, { once: true })
+      bgWs.addEventListener('error', reject, { once: true })
+    })
+    const kick = () => {
+      if (!bgWs || bgWs.readyState !== WebSocket.OPEN) return
+      for (const id of fixture.bgChats) {
+        bgWs.send(JSON.stringify({ type: 'send_message', chatId: id, text: 'slow turn, please' }))
+      }
+    }
+    kick()
+    streamTimer = setInterval(kick, 6000)
+    let tick = 0
+    dirTimer = setInterval(() => {
+      if (!bgWs || bgWs.readyState !== WebSocket.OPEN) return
+      tick += 1
+      bgWs.send(JSON.stringify({ type: 'rename_chat', chatId: fixture.bgChats[0], title: `Bg Stream 1 (${tick})` }))
+    }, 1500)
+  }
+
+  if (kind === 'cpu16') {
+    spawnCpuWorkers(16)
+    await startBgStreaming()
+    await sleep(600)
+  } else if (kind === 'cpu32') {
+    spawnCpuWorkers(32)
+    await startBgStreaming()
+    await sleep(800)
+  } else if (kind === 'real-jobs') {
+    const runLoop = (cmd, argv) => {
+      let alive = true
+      const loop = () => {
+        if (!alive) return
+        const c = spawnGroup(cmd, argv, { cwd: REPO, stdio: 'ignore' })
+        loadChildren.push(c)
+        c.once('exit', () => { if (alive) setTimeout(loop, 200) })
+      }
+      loop()
+      return () => { alive = false }
+    }
+    const stopA = runLoop('pnpm', ['--filter', '@manor/web', 'typecheck'])
+    const stopB = runLoop('pnpm', ['--filter', '@manor/contracts', 'test'])
+    await startBgStreaming()
+    await sleep(1000)
+    return {
+      kind,
+      loadStart: loadavg(),
+      stop: async () => {
+        stopA(); stopB()
+        clearInterval(streamTimer); clearInterval(dirTimer)
+        try { bgWs?.close() } catch {}
+        for (const c of loadChildren) await stopGroup(c)
+      },
+    }
+  } else if (kind === 'mem-pressure') {
+    const freePct = memoryFreePercent()
+    if (freePct === null || freePct < 45) {
+      skipped = `Skipped safe memory pressure (free memory ${freePct ?? 'unknown'}% < 45%)`
+      log(skipped)
+    } else {
+      // Safe bounded 1.2 GB touched buffer + 16 CPU workers + streaming
+      const memScript = `
+        const bufs = [];
+        for (let i = 0; i < 12; i++) {
+          const b = Buffer.alloc(100 * 1024 * 1024);
+          for (let j = 0; j < b.length; j += 4096) b[j] = (i + j) & 255;
+          bufs.push(b);
+        }
+        setInterval(() => { for (const b of bufs) b[0] = (b[0] + 1) & 255; }, 500);
+      `
+      loadChildren.push(spawnGroup(process.execPath, ['-e', memScript], { stdio: 'ignore' }))
+      spawnCpuWorkers(16)
+      await startBgStreaming()
+      await sleep(800)
+    }
+  }
+
+  return {
+    kind,
+    skipped,
+    loadStart: loadavg(),
+    stop: async () => {
+      clearInterval(streamTimer); clearInterval(dirTimer)
+      try { bgWs?.close() } catch {}
+      for (const c of loadChildren) await stopGroup(c)
+    },
+  }
+}
+
+/**
+ * Installs a measurement harness inside the page for one user click/press, measuring:
+ * - feedbackMs: press -> painted frame where pressed row is selected and header shows expectedHeader
+ * - firstPaintMs: press -> painted frame where expectedText is visible and no loading text appears
+ * - completeMs: press -> painted frame where content + images are ready AND stays still afterwards
+ * - cls: layout shift score after firstPaintMs
+ * - maxShiftPx: max vertical position/height delta of visible elements after firstPaintMs
+ * - scrollDriftPx: bottom scroll gap for transcripts
+ * - lateParts: descriptions of late mutations/shifts
+ */
+async function measureOpen(pageCdp, {
+  findTargetJs,
+  expectedHeader,
+  expectedText,
+  expectImages = 0,
+  isTranscript = true,
+  settleWindowMs = 600,
+  timeoutMs = 15_000,
+  capturePath = null,
+}) {
+  let frames = []
+  let offScreencast = null
+  if (capturePath) {
+    mkdirSync(capturePath, { recursive: true })
+    let idx = 0
+    offScreencast = pageCdp.on('Page.screencastFrame', (params) => {
+      idx += 1
+      frames.push({ idx, at: Date.now(), data: params.data })
+      pageCdp.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {})
+    })
+    await pageCdp.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 })
+    await sleep(60)
+  }
+
+  const result = await evalPage(pageCdp, `
+    const findTarget = () => { ${findTargetJs} };
+    const target = findTarget();
+    if (!target) throw new Error('Target element not found for ' + ${JSON.stringify(expectedHeader || expectedText)});
+
+    const expectedHeader = ${JSON.stringify(expectedHeader ?? '')};
+    const expectedText = ${JSON.stringify(expectedText)};
+    const expectImages = ${JSON.stringify(expectImages)};
+    const isTranscript = ${JSON.stringify(isTranscript)};
+    const settleWindowMs = ${JSON.stringify(settleWindowMs)};
+    const timeoutMs = ${JSON.stringify(timeoutMs)};
+
+    let clsAll = 0;
+    let clsPostFirst = 0;
+    let firstPaintMs = null;
+    let feedbackMs = null;
+    let lastChangeMs = null;
+    let maxShiftPx = 0;
+    const lateParts = [];
+
+    const po = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        clsAll += entry.value || 0;
+        if (firstPaintMs !== null) clsPostFirst += entry.value || 0;
+      }
+    });
+    try { po.observe({ type: 'layout-shift', buffered: false }); } catch {}
+
+    const stageRoot = () => document.querySelector('[role="dialog"][aria-modal="true"]') || document.querySelector('.stage-canvas') || document.querySelector('main');
+
+    const elemIds = new WeakMap();
+    let nextElemId = 1;
+    const keyOf = (el) => {
+      const explicit = el.getAttribute('data-transcript-row') || el.getAttribute('data-work-card');
+      if (explicit) return explicit;
+      let id = elemIds.get(el);
+      if (!id) {
+        id = el.tagName + '@' + (nextElemId++);
+        elemIds.set(el, id);
+      }
+      return id;
+    };
+
+    const snapshotGeometry = () => {
+      const root = stageRoot();
+      const map = new Map();
+      if (!root) return map;
+      const els = root.querySelectorAll('[data-transcript-row], [data-work-card], img, iframe, article, section, h1, h2');
+      for (const el of els) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        if (r.bottom < 0 || r.top > window.innerHeight) continue;
+        map.set(keyOf(el), { top: r.top, height: r.height, width: r.width });
+      }
+      return map;
+    };
+
+    const hasLoadingText = () => {
+      const root = stageRoot();
+      if (!root) return true;
+      const txt = (root.innerText || '');
+      return /\\b(Opening |Loading…|Loading conversation|Loading files|Loading notes|Connecting…)/i.test(txt);
+    };
+
+    const imagesReady = () => {
+      if (expectImages <= 0) return true;
+      const root = stageRoot();
+      if (!root) return false;
+      const imgs = [...root.querySelectorAll('img')].filter((img) => {
+        const r = img.getBoundingClientRect();
+        return r.bottom > 0 && r.top < window.innerHeight && r.width > 24;
+      });
+      if (imgs.length < expectImages) return false;
+      return imgs.every((img) => img.complete && img.naturalWidth > 0);
+    };
+
+    const contentReady = () => {
+      const root = stageRoot();
+      if (!root) return false;
+      const scope = expectedText.startsWith('SELECTOR:')
+        ? (root.matches(expectedText.slice(9)) || root.querySelector(expectedText.slice(9)) !== null)
+        : (root.innerText || '').includes(expectedText);
+      return scope && !hasLoadingText();
+    };
+
+    const feedbackReady = () => {
+      const root = stageRoot();
+      if (!root) return false;
+      const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+      const banner = dialog ? dialog.querySelector('h1, h2, header') : (root.querySelector('header, [role="banner"], h1, h2') || document.querySelector('header, [role="banner"]'));
+      const headerOk = !expectedHeader
+        || (banner !== null && (banner.textContent || '').includes(expectedHeader))
+        || (root.innerText || '').includes(expectedHeader);
+      const selected = target.getAttribute('aria-current') === 'page'
+        || target.getAttribute('aria-pressed') === 'true'
+        || target.getAttribute('aria-selected') === 'true'
+        || target.dataset?.selected === 'true'
+        || target.className?.includes('bg-surface')
+        || headerOk;
+      return headerOk && selected;
+    };
+
+    let baseGeom = null;
+    const t0 = performance.now();
+
+    // Dispatch realistic press sequence: pointerdown -> pointerup -> click in one immediate gesture
+    const rect = target.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const ptrOpts = { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, buttons: 1, clientX: cx, clientY: cy };
+    target.dispatchEvent(new PointerEvent('pointerdown', ptrOpts));
+    target.dispatchEvent(new MouseEvent('mousedown', ptrOpts));
+    target.dispatchEvent(new PointerEvent('pointerup', { ...ptrOpts, buttons: 0 }));
+    target.dispatchEvent(new MouseEvent('mouseup', { ...ptrOpts, buttons: 0 }));
+    target.click();
+
+    let mutObs = null;
+    const observeMutations = () => {
+      if (mutObs) return;
+      mutObs = new MutationObserver((muts) => {
+        if (firstPaintMs === null) return;
+        const now = performance.now() - t0;
+        let significant = false;
+        for (const m of muts) {
+          if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
+            const added = [...m.addedNodes].filter((n) => {
+              if (n.nodeType !== 1 || n.matches?.('[data-streaming-cursor]')) return false;
+              const r = n.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight;
+            });
+            if (added.length > 0) {
+              significant = true;
+              if (lateParts.length < 8) lateParts.push({ atMs: Math.round(now), kind: 'dom-add', tag: added[0].tagName, cls: String(added[0].className || '').slice(0, 40) });
+            }
+          }
+        }
+        if (significant) lastChangeMs = now;
+      });
+      mutObs.observe(stageRoot(), { childList: true, subtree: true });
+    };
+
+    const done = await new Promise((resolve) => {
+      const check = () => {
+        const now = performance.now() - t0;
+        if (feedbackMs === null && feedbackReady()) {
+          feedbackMs = now;
+        }
+        if (firstPaintMs === null && contentReady()) {
+          firstPaintMs = now;
+          lastChangeMs = now;
+          baseGeom = snapshotGeometry();
+          observeMutations();
+        } else if (firstPaintMs !== null) {
+          const cur = snapshotGeometry();
+          for (const [k, g] of cur.entries()) {
+            const prev = baseGeom.get(k);
+            if (prev) {
+              const dy = Math.abs(g.top - prev.top);
+              const dh = Math.abs(g.height - prev.height);
+              const delta = Math.max(dy, dh);
+              if (delta > 1.5) {
+                if (delta > maxShiftPx) maxShiftPx = delta;
+                if (lateParts.length < 8) lateParts.push({ atMs: Math.round(now), kind: 'shift', key: k.slice(0, 40), dy: Math.round(dy), dh: Math.round(dh) });
+                lastChangeMs = now;
+                baseGeom.set(k, g);
+              }
+            } else {
+              baseGeom.set(k, g);
+            }
+          }
+          const imgsOk = imagesReady();
+          if (!imgsOk) lastChangeMs = now;
+          if (imgsOk && now - lastChangeMs >= settleWindowMs) {
+            resolve({ timedOut: false });
+            return;
+          }
+        }
+        if (now >= timeoutMs) {
+          resolve({ timedOut: true });
+          return;
+        }
+        requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
+
+    if (mutObs) mutObs.disconnect();
+    po.disconnect();
+
+    let scrollDriftPx = null;
+    if (isTranscript) {
+      const scrollers = [...document.querySelectorAll('main [class*="overflow-y-auto"], main [data-transcript-scroller]')];
+      const scroller = scrollers.sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+      if (scroller) {
+        scrollDriftPx = Math.max(0, Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight));
+      }
+    }
+
+    return {
+      timedOut: done.timedOut,
+      feedbackMs: feedbackMs === null ? null : Number(feedbackMs.toFixed(1)),
+      firstPaintMs: firstPaintMs === null ? null : Number(firstPaintMs.toFixed(1)),
+      completeMs: lastChangeMs === null ? null : Number(lastChangeMs.toFixed(1)),
+      cls: Number(clsPostFirst.toFixed(4)),
+      clsAll: Number(clsAll.toFixed(4)),
+      maxShiftPx: Number(maxShiftPx.toFixed(1)),
+      scrollDriftPx,
+      lateParts,
+    };
+  `)
+
+  if (capturePath) {
+    await sleep(100)
+    await pageCdp.send('Page.stopScreencast').catch(() => {})
+    offScreencast?.()
+    const baseAt = frames[0]?.at ?? Date.now()
+    const meta = []
+    for (const f of frames.slice(0, 30)) {
+      const name = `frame-${String(f.idx).padStart(2, '0')}-${f.at - baseAt}ms.png`
+      writeFileSync(join(capturePath, name), Buffer.from(f.data, 'base64'))
+      meta.push({ name, ms: f.at - baseAt })
+    }
+    writeFileSync(join(capturePath, 'frames.json'), JSON.stringify({ result, frames: meta }, null, 2))
+  }
+
+  return result
+}
+
+async function openDestination(pageCdp, label) {
+  await evalPage(pageCdp, `
+    const nav = document.querySelector('nav[aria-label="Destinations"]');
+    const btn = [...nav.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase().startsWith(${JSON.stringify(label.toLowerCase())}));
+    if (!btn) throw new Error('Rail door not found: ' + ${JSON.stringify(label)});
+    btn.click();
+  `)
+}
+
+async function measureFastSwitch10(pageCdp, switchChats) {
+  await openDestination(pageCdp, 'Sessions')
+  await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Sessions navigation"]')`, 10_000, 'Sessions nav')
+  const titles = switchChats.map((c) => c.title)
+  const markers = switchChats.map((c) => c.marker)
+  return evalPage(pageCdp, `
+    const titles = ${JSON.stringify(titles)};
+    const markers = ${JSON.stringify(markers)};
+    const finalMarker = markers[markers.length - 1];
+    const earlierMarkers = markers.slice(0, -1);
+
+    const findBtn = (title) => {
+      const nav = document.querySelector('nav[aria-label="Sessions navigation"]');
+      return [...nav.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || '').includes(title) || (b.textContent || '').includes(title));
+    };
+
+    const tStart = performance.now();
+    for (let i = 0; i < titles.length; i += 1) {
+      const btn = findBtn(titles[i]);
+      if (!btn) throw new Error('Switch chat button not found: ' + titles[i]);
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1 }));
+      btn.click();
+      if (i < titles.length - 1) await new Promise((r) => setTimeout(r, 35));
+    }
+    const tLastClick = performance.now();
+    let finalAt = null;
+    let wrongAfterFinal = 0;
+    let wrongAfterLastClick = 0;
+
+    await new Promise((resolve) => {
+      const tick = () => {
+        const txt = document.body.innerText || '';
+        const now = performance.now();
+        const hasFinal = txt.includes(finalMarker);
+        const hasEarlier = earlierMarkers.some((m) => txt.includes(m));
+        if (hasFinal && finalAt === null) finalAt = now - tLastClick;
+        if (finalAt !== null && hasEarlier) wrongAfterFinal += 1;
+        if (finalAt === null && hasEarlier) wrongAfterLastClick += 1;
+        if ((finalAt !== null && now - tLastClick - finalAt >= 500) || now - tLastClick > 12000) {
+          resolve();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+
+    const finalText = document.body.innerText || '';
+    return {
+      finalCorrect: finalText.includes(finalMarker),
+      msFromLastClick: finalAt === null ? null : Number(finalAt.toFixed(1)),
+      totalMs: Number((performance.now() - tStart).toFixed(1)),
+      wrongAfterLastClick,
+      wrongAfterFinal,
+    };
+  `)
+}
+
+function statsOf(values) {
+  const nums = values.filter((v) => typeof v === 'number' && !Number.isNaN(v)).sort((a, b) => a - b)
+  if (nums.length === 0) return { median: null, p95: null, n: 0 }
+  const med = nums[Math.floor(nums.length / 2)]
+  const p95 = nums[Math.min(nums.length - 1, Math.ceil(nums.length * 0.95) - 1)]
+  return { median: Number(med.toFixed(1)), p95: Number(p95.toFixed(1)), n: nums.length }
+}
+
+async function runSingleRound(roundIdx, fixture, runDir) {
+  const roundLoad = loadavg().map((n) => Number(n.toFixed(2)))
+  log(`round ${roundIdx + 1}/${RUNS} (load=${args.load}, os loadavg=${roundLoad.join(' ')})`)
+
+  let server, desktop, serverRpc, mainRpc, pageCdp, loadHandle
+  const results = { loadavgBefore: roundLoad, views: {}, screens: {}, restart: {}, fastSwitch10: null }
+
+  try {
+    server = await startServer(runDir, fixture)
+    serverRpc = await connectInspector(SERVER_INSPECT)
+    desktop = startDesktop(runDir)
+    mainRpc = await connectInspector(MAIN_INSPECT)
+    pageCdp = await connectInspector(CDP_PORT, (item) => item.type === 'page' && String(item.url).startsWith(`${ORIGIN}/`))
+    await configureWindow(pageCdp, mainRpc)
+    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Destinations"]')`, 30_000, 'Destinations nav')
+    await sleep(1200)
+
+    loadHandle = await startLoadProfile(args.load, fixture)
+    if (loadHandle.skipped) results.loadSkipped = loadHandle.skipped
+
+    const captureBase = args['capture-dir'] && roundIdx === 0 ? args['capture-dir'] : null
+
+    const findAgentBtn = (name) => `
+      const nav = document.querySelector('nav[aria-label="Agents navigation"]');
+      return [...(nav?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || b.textContent || '').includes(${JSON.stringify(name)}));
+    `
+    const findSessionBtn = (name) => `
+      const nav = document.querySelector('nav[aria-label="Sessions navigation"]');
+      const match = (el) => [...(el?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || '').includes(${JSON.stringify(name)}) || (b.textContent || '').includes(${JSON.stringify(name)}));
+      return match(nav) ?? match(document);
+    `
+    const findRailBtn = (name) => `
+      const nav = document.querySelector('nav[aria-label="Destinations"]');
+      return [...(nav?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase().startsWith(${JSON.stringify(name.toLowerCase())}));
+    `
+
+    // --- FIRST OPENS (CHATS) ---
+    await openDestination(pageCdp, 'Agents')
+    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav')
+    await sleep(250)
+
+    results.views.smallDm_first = await measureOpen(pageCdp, {
+      findTargetJs: findAgentBtn(fixture.smallDm.name),
+      expectedHeader: fixture.smallDm.name,
+      expectedText: fixture.smallDm.marker,
+      capturePath: captureBase ? join(captureBase, `${args.load}-small-dm-first`) : null,
+    })
+
+    results.views.picDm_first = await measureOpen(pageCdp, {
+      findTargetJs: findAgentBtn(fixture.picDm.name),
+      expectedHeader: fixture.picDm.name,
+      expectedText: fixture.picDm.marker,
+      expectImages: 2,
+      capturePath: captureBase ? join(captureBase, `${args.load}-pic-dm-first`) : null,
+    })
+
+    await openDestination(pageCdp, 'Sessions')
+    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Sessions navigation"]')`, 10_000, 'Sessions nav')
+    await sleep(250)
+
+    results.views.longThread_first = await measureOpen(pageCdp, {
+      findTargetJs: findSessionBtn(fixture.atlasThread.name),
+      expectedHeader: fixture.atlasThread.name,
+      expectedText: fixture.atlasThread.marker,
+      capturePath: captureBase ? join(captureBase, `${args.load}-long-thread-first`) : null,
+    })
+
+    results.views.resultSession_first = await measureOpen(pageCdp, {
+      findTargetJs: findSessionBtn(fixture.resultSession.title),
+      expectedHeader: fixture.resultSession.title,
+      expectedText: fixture.resultSession.marker,
+      expectImages: 2,
+      capturePath: captureBase ? join(captureBase, `${args.load}-result-session-first`) : null,
+    })
+
+    // --- WARM OPENS (re-opening previously visited chats, plus evicted-from-RAM warm open) ---
+    results.views.longThread_warm = await measureOpen(pageCdp, {
+      findTargetJs: findSessionBtn(fixture.atlasThread.name),
+      expectedHeader: fixture.atlasThread.name,
+      expectedText: fixture.atlasThread.marker,
+    })
+
+    results.views.resultSession_warm = await measureOpen(pageCdp, {
+      findTargetJs: findSessionBtn(fixture.resultSession.title),
+      expectedHeader: fixture.resultSession.title,
+      expectedText: fixture.resultSession.marker,
+      expectImages: 2,
+    })
+
+    // Visit 3 other chats so Atlas is evicted from the 2-thread dormant RAM cache, then reopen Atlas
+    for (const sc of fixture.switchChats.slice(0, 3)) {
+      await evalPage(pageCdp, `
+        const nav = document.querySelector('nav[aria-label="Sessions navigation"]');
+        const btn = [...(nav?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || b.textContent || '').includes(${JSON.stringify(sc.title)}));
+        btn?.click();
+      `)
+      await waitForPage(pageCdp, `document.body.innerText.includes(${JSON.stringify(sc.marker)})`, 10_000, sc.title)
+    }
+    await sleep(150)
+    results.views.longThread_warm_evicted = await measureOpen(pageCdp, {
+      findTargetJs: findSessionBtn(fixture.atlasThread.name),
+      expectedHeader: fixture.atlasThread.name,
+      expectedText: fixture.atlasThread.marker,
+    })
+
+    await openDestination(pageCdp, 'Agents')
+    await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav')
+    await sleep(150)
+
+    results.views.smallDm_warm = await measureOpen(pageCdp, {
+      findTargetJs: findAgentBtn(fixture.smallDm.name),
+      expectedHeader: fixture.smallDm.name,
+      expectedText: fixture.smallDm.marker,
+    })
+
+    results.views.picDm_warm = await measureOpen(pageCdp, {
+      findTargetJs: findAgentBtn(fixture.picDm.name),
+      expectedHeader: fixture.picDm.name,
+      expectedText: fixture.picDm.marker,
+      expectImages: 2,
+    })
+
+    // --- FAST SWITCHING THROUGH 10 CHATS ---
+    results.fastSwitch10 = await measureFastSwitch10(pageCdp, fixture.switchChats)
+
+    // --- OTHER SCREENS (first + warm) ---
+    if (!args['skip-screens']) {
+      // Open Files panel inside Atlas (which has the linked git repo)
+      await evalPage(pageCdp, `
+        const nav = document.querySelector('nav[aria-label="Sessions navigation"]');
+        const btn = [...nav.querySelectorAll('button')].find(b => (b.textContent || '').includes(${JSON.stringify(fixture.atlasThread.name)}));
+        btn?.click();
+      `)
+      await waitForPage(pageCdp, `document.body.innerText.includes(${JSON.stringify(fixture.atlasThread.marker)})`, 10_000, 'Atlas before files')
+      await sleep(200)
+
+      const measureScreen = async (key, findTargetJs, expectedText, expectedHeader = '') => {
+        try {
+          results.screens[key] = await measureOpen(pageCdp, {
+            findTargetJs,
+            expectedHeader,
+            expectedText,
+            isTranscript: false,
+            settleWindowMs: 450,
+            timeoutMs: 12_000,
+          })
+        } catch (err) {
+          results.screens[key] = { error: err instanceof Error ? err.message : String(err) }
+        }
+      }
+
+      const findFilesDoor = `
+        const panels = document.querySelector('nav[aria-label="Panels"]');
+        return [...(panels?.querySelectorAll('button') ?? [])].find(b => /files/i.test(b.getAttribute('aria-label') || b.textContent || ''));
+      `
+      await measureScreen('files_first', findFilesDoor, 'SELECTOR:[aria-label="Search files"]', '')
+      // Close and reopen Files for warm
+      await evalPage(pageCdp, `const b = (() => { ${findFilesDoor} })(); b?.click();`)
+      await sleep(200)
+      await measureScreen('files_warm', findFilesDoor, 'SELECTOR:[aria-label="Search files"]', '')
+
+      await measureScreen('mail_first', findRailBtn('Mail'), 'SELECTOR:[data-mail-card], [role="tablist"]', 'Mail')
+      await measureScreen('knowledge_first', findRailBtn('Knowledge'), 'Projects', 'Knowledge')
+      await measureScreen('design_first', findRailBtn('Design'), 'Recent', 'Design')
+      await measureScreen('scheduled_first', findRailBtn('Scheduled'), 'Daily Digest 1', 'Scheduled')
+
+      // Usage opens from the Account popover -> Usage
+      const openUsageFromPopover = async (key) => {
+        await evalPage(pageCdp, `
+          const acct = document.querySelector('button[aria-label$=", account"]');
+          if (!acct) throw new Error('Account button not found');
+          acct.click();
+        `)
+        await waitForPage(pageCdp, `document.querySelector('[aria-label="Account"]')`, 5_000, 'Account popover')
+        await sleep(80)
+        const findUsageMenu = `
+          const pop = document.querySelector('[aria-label="Account"]');
+          return [...(pop?.querySelectorAll('button') ?? [])].find(b => /^usage/i.test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+        `
+        await measureScreen(key, findUsageMenu, 'Limits', '')
+      }
+      await openUsageFromPopover('usage_first')
+
+      // Warm pass of destinations
+      await measureScreen('mail_warm', findRailBtn('Mail'), 'SELECTOR:[data-mail-card], [role="tablist"]', 'Mail')
+      await measureScreen('knowledge_warm', findRailBtn('Knowledge'), 'Projects', 'Knowledge')
+      await measureScreen('design_warm', findRailBtn('Design'), 'Recent', 'Design')
+      await measureScreen('scheduled_warm', findRailBtn('Scheduled'), 'Daily Digest 1', 'Scheduled')
+      await openUsageFromPopover('usage_warm')
+
+      // Agents sidebar + Settings modal (opened via Account popover -> Settings)
+      await measureScreen('agents_warm', findRailBtn('Agents'), fixture.smallDm.name, '')
+      const openSettings = async (key) => {
+        await evalPage(pageCdp, `
+          const acct = document.querySelector('button[aria-label$=", account"]');
+          if (!acct) throw new Error('Account button not found');
+          acct.click();
+        `)
+        await waitForPage(pageCdp, `document.querySelector('[aria-label="Account"]')`, 5_000, 'Account popover for settings')
+        await sleep(80)
+        const findSettingsMenu = `
+          const pop = document.querySelector('[aria-label="Account"]');
+          return [...(pop?.querySelectorAll('button') ?? [])].find(b => /^settings\\b/i.test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+        `
+        await measureScreen(key, findSettingsMenu, 'SELECTOR:[aria-label="Settings"]', '')
+        await evalPage(pageCdp, `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+        await sleep(200)
+      }
+      await openSettings('settings_first')
+      await openSettings('settings_warm')
+    }
+
+    // --- AFTER RESTART (relaunch Electron keeping userData/IndexedDB) ---
+    if (!args['skip-restart']) {
+      pageCdp.close(); mainRpc.close()
+      await stopGroup(desktop)
+      await sleep(400)
+
+      desktop = startDesktop(runDir)
+      mainRpc = await connectInspector(MAIN_INSPECT)
+      pageCdp = await connectInspector(CDP_PORT, (item) => item.type === 'page' && String(item.url).startsWith(`${ORIGIN}/`))
+      await configureWindow(pageCdp, mainRpc)
+      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Destinations"]')`, 30_000, 'Destinations nav after restart')
+      await sleep(800)
+
+      await openDestination(pageCdp, 'Agents')
+      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Agents navigation"]')`, 10_000, 'Agents nav after restart')
+      await sleep(200)
+      results.restart.smallDm = await measureOpen(pageCdp, {
+        findTargetJs: findAgentBtn(fixture.smallDm.name),
+        expectedHeader: fixture.smallDm.name,
+        expectedText: fixture.smallDm.marker,
+      })
+
+      await openDestination(pageCdp, 'Sessions')
+      await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Sessions navigation"]')`, 10_000, 'Sessions nav after restart')
+      await sleep(200)
+      results.restart.longThread_visited = await measureOpen(pageCdp, {
+        findTargetJs: findSessionBtn(fixture.atlasThread.name),
+        expectedHeader: fixture.atlasThread.name,
+        expectedText: fixture.atlasThread.marker,
+      })
+      results.restart.longThread_neverVisited = await measureOpen(pageCdp, {
+        findTargetJs: findSessionBtn(fixture.studioThread.name),
+        expectedHeader: fixture.studioThread.name,
+        expectedText: fixture.studioThread.marker,
+      })
+    }
+
+    results.loadavgAfter = loadavg().map((n) => Number(n.toFixed(2)))
+    return results
+  } finally {
+    if (loadHandle) await loadHandle.stop()
+    pageCdp?.close()
+    mainRpc?.close()
+    serverRpc?.close()
+    await stopGroups()
+  }
+}
+
+async function main() {
+  mkdirSync(BENCH, { recursive: true })
+  if (!underTmp(realpathSync(BENCH))) {
+    console.error('--dir must resolve under /tmp')
+    process.exit(1)
+  }
+  if (!args['skip-build'] || !existsSync(join(WEB_DIST, 'index.html')) || !existsSync(join(SERVER_BUNDLE, 'dist/main.mjs'))) {
+    await buildArtifacts()
+  }
+
+  const rounds = []
+  for (let r = 0; r < RUNS; r += 1) {
+    const runDir = join(BENCH, `run-${r}`)
+    rmSync(runDir, { recursive: true, force: true })
+    mkdirSync(runDir, { recursive: true })
+    const fixture = seedFixture(runDir)
+    rounds.push(await runSingleRound(r, fixture, runDir))
+  }
+
+  // Aggregate summary tables
+  const aggregateSection = (section) => {
+    const keys = new Set()
+    for (const r of rounds) for (const k of Object.keys(r[section] ?? {})) keys.add(k)
+    const out = {}
+    for (const k of keys) {
+      const items = rounds.map((r) => r[section]?.[k]).filter((v) => v && !v.error)
+      out[k] = {
+        feedbackMs: statsOf(items.map((i) => i.feedbackMs)),
+        firstPaintMs: statsOf(items.map((i) => i.firstPaintMs)),
+        completeMs: statsOf(items.map((i) => i.completeMs)),
+        maxShiftPx: statsOf(items.map((i) => i.maxShiftPx)),
+        cls: statsOf(items.map((i) => i.cls)),
+        scrollDriftPx: statsOf(items.map((i) => i.scrollDriftPx)),
+        timedOutCount: items.filter((i) => i.timedOut).length,
+        latePartsSample: items[0]?.lateParts ?? [],
+      }
+    }
+    return out
+  }
+
+  const summary = {
+    at: new Date().toISOString(),
+    load: args.load,
+    runs: RUNS,
+    loadavgPerRound: rounds.map((r) => ({ before: r.loadavgBefore, after: r.loadavgAfter })),
+    views: aggregateSection('views'),
+    screens: aggregateSection('screens'),
+    restart: aggregateSection('restart'),
+    fastSwitch10: {
+      allCorrect: rounds.every((r) => r.fastSwitch10?.finalCorrect === true),
+      msFromLastClick: statsOf(rounds.map((r) => r.fastSwitch10?.msFromLastClick)),
+      wrongAfterFinalMax: Math.max(0, ...rounds.map((r) => r.fastSwitch10?.wrongAfterFinal ?? 0)),
+    },
+  }
+
+  const tableRows = []
+  for (const [group, data] of [['view', summary.views], ['screen', summary.screens], ['restart', summary.restart]]) {
+    for (const [name, s] of Object.entries(data)) {
+      tableRows.push({
+        group,
+        name,
+        fbMed: s.feedbackMs.median,
+        paintMed: s.firstPaintMs.median,
+        completeMed: s.completeMs.median,
+        completeP95: s.completeMs.p95,
+        shiftPx: s.maxShiftPx.p95,
+        cls: s.cls.p95,
+        driftPx: s.scrollDriftPx.p95,
+        timeouts: s.timedOutCount,
+      })
+    }
+  }
+  console.log(`\n=== OPEN BENCHMARK SUMMARY (load=${args.load}, runs=${RUNS}) ===`)
+  console.table(tableRows)
+  console.log('Fast switch 10:', summary.fastSwitch10)
+
+  if (args.out) {
+    writeFileSync(args.out, `${JSON.stringify({ summary, rounds }, null, 2)}\n`)
+    log(`wrote ${args.out}`)
+  }
+}
+
+main().catch(async (error) => {
+  console.error(error)
+  await stopGroups()
+  process.exit(1)
+})

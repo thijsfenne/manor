@@ -33,7 +33,7 @@ import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-rou
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
 import { dateDividers, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
 import { providerSwitches, type ProviderSwitch } from '@manor/client-runtime/provider-switches'
-import { historyStart, olderHistoryKey } from '@manor/client-runtime/history-window'
+import { olderHistoryKey, pageStart } from '@manor/client-runtime/history-window'
 import { plainDraftText } from '@manor/client-runtime/plain-preview'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -90,6 +90,7 @@ import { ProviderSwitchLine } from '@/components/ProviderSwitchLine'
 import { ThreadBundle } from '@/components/ThreadBundle'
 import { AnswerChange, OTHER_ANSWER } from '@/components/bundleTile'
 import { takeEventReveal } from '@/lib/threadReveal'
+import { footerPin } from '@/lib/footerScrollPin'
 import { isLongMessage } from '@/lib/longMessage'
 import { readsLatest, type TranscriptScroll } from '@/lib/readsLatest'
 import { EMPTY_DRAFT, readDraft, writeDraft } from '@/lib/drafts'
@@ -125,8 +126,13 @@ const JUMP_SIZE = 36
 /** A row's height before it is measured; a turn with one reply is about this tall. */
 const ESTIMATED_ROW = 120
 
-/** What the footer stands on before its first layout, so the list opens at the right floor. */
+/** The least the footer stands on before its first layout, so the list opens at the right floor. */
 const ESTIMATED_FOOTER = 120
+/** An empty composer, without the gap and the inset under it. */
+const ESTIMATED_COMPOSER = 60
+/** How long the list takes to hear a new footer inset from the keyboard view, and how long on a slow cold start. */
+const FOOTER_FOLLOW_MS = 80
+const FOOTER_FOLLOW_AGAIN_MS = 240
 /** The feed's own padding under its last row, `styles.feed`. */
 const FEED_END_GAP = spacing.xl
 /** How much of the feed's width a sent bubble may take. */
@@ -218,7 +224,15 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const [sheet, setSheet] = useState<'agents' | 'subagents' | 'files' | 'settings' | 'model' | null>(null)
   // Files opens from the settings sheet; iOS presents it only once settings is gone.
   const filesAfterSettings = useRef(false)
-  const [footerHeight, setFooterHeight] = useState(ESTIMATED_FOOTER)
+  const insets = useSafeAreaInsets()
+  const estimatedFooter = Math.max(ESTIMATED_FOOTER, Math.round(insets.bottom + FOOTER_GAP + ESTIMATED_COMPOSER))
+  const [footerHeight, setFooterHeight] = useState(estimatedFooter)
+  const footerMeasuredRef = useRef(false)
+  // Whether the reader moved the thread off its end by hand. The Jump button cannot say:
+  // a footer that grows moves the end away before the list has followed it.
+  const draggedAwayRef = useRef(false)
+  const followTimersRef = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => followTimersRef.current.forEach(clearTimeout), [])
   const [jumpForChat, setJumpForChat] = useState<string | null>(null)
   const [allEditsOpen, setAllEditsOpen] = useState(false)
   const [firstKey, setFirstKey] = useState<string>()
@@ -232,7 +246,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const screenRef = useRef<View>(null)
   const fieldRef = useRef<TextInput>(null)
   const [fieldFlight, setFieldFlight] = useState<FieldFlight | null>(null)
-  const insets = useSafeAreaInsets()
   const covered = useScreenCovered()
   // The overview as the page right of the thread: a swipe to the left or the Sessions button.
   // While it shows, the thread is out of sight as under a pushed screen.
@@ -254,7 +267,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // as its bottom inset. It must be the only one reporting: the footer's height alone, as
   // the list's own composer hook reports it, is a keyboard short while the keys are up,
   // and the list then pins its end that far too high on every footer change.
-  const contentInsetEndAdjustment = useSharedValue(ESTIMATED_FOOTER)
+  const contentInsetEndAdjustment = useSharedValue(estimatedFooter)
   const { freeze, scrollMessageToEnd } = useKeyboardScrollToEnd({ listRef })
   // The tab bar under the composer, which the keyboard covers; the footer sinks by
   // that much when the keys are up, and the list is told the same distance.
@@ -381,7 +394,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     () => chat == null ? undefined : sessionReadyRow(chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive),
     [chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive],
   )
-  const historyOffset = historyStart(visibleRows, firstKey)
+  // The thread opens on the newest rows that fill the screen and keeps that page: the
+  // rows before it come as the reader scrolls up (`loadOlder`). Filling the page by itself
+  // would add rows above while the list still settles at its end.
+  const historyOffset = pageStart(visibleRows, firstKey)
   const pageRows = useMemo(() => visibleRows.slice(historyOffset), [visibleRows, historyOffset])
   // The project thread's open bundles; the user's next message folds them all again.
   const [openBundles, setOpenBundles] = useState(NO_OPEN_THREAD_BUNDLES)
@@ -615,6 +631,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const showAggregateChanges = chat?.kind !== 'dm' && !projectThread && chatChanges.length > 0
 
   const jumpToLatest = () => {
+    draggedAwayRef.current = false
     setJumpForChat(null)
     void listRef.current?.scrollToEnd({ animated: true })
   }
@@ -729,9 +746,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [cardsOut, chatId, openCardKeys],
   )
   // A DM's header is her face with her name on its chin, taller than the others' row.
-  const headerHeight = chat?.kind === 'dm' && roster[0] !== undefined ? DM_HEADER_HEIGHT : CHAT_HEADER_HEIGHT
+  // Use `chat?.kind === 'dm'` directly so a cold open never jumps +34 px waiting for `roster[0]`.
+  const headerHeight = chat?.kind === 'dm' ? DM_HEADER_HEIGHT : CHAT_HEADER_HEIGHT
   // An agent deleted while her overview shows takes the overview with her.
-  if (agentOpen && headerHeight !== DM_HEADER_HEIGHT) setAgentOpen(false)
+  if (agentOpen && (headerHeight !== DM_HEADER_HEIGHT || roster[0] === undefined)) setAgentOpen(false)
   const headerFloor = insets.top + headerHeight
   // The card whose Request changes field is being written stands in the composer's place.
   // Only on the screen in front, which is where the field's keyboard is.
@@ -841,9 +859,31 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const lastScroll = useRef<TranscriptScroll | null>(null)
   const trackScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement, contentInset } = event.nativeEvent
+    // A drag away starts inside the slack at the end, so a scroll still moving up is no return to it.
+    const movingUp = lastScroll.current !== null && contentOffset.y < lastScroll.current.offset
     lastScroll.current = { offset: contentOffset.y, viewport: layoutMeasurement.height, content: contentSize.height, insetEnd: contentInset?.bottom ?? 0 }
+    if (!movingUp && readsLatest(lastScroll.current)) draggedAwayRef.current = false
     showJumpFor(lastScroll.current)
     if (openCardKeys.length > 0) measureWorkCards()
+  }
+  const onUserScrollDrag = useCallback(() => {
+    draggedAwayRef.current = true
+  }, [])
+  /**
+   * Takes the thread to its end after the footer grew over it. The list hears its new
+   * inset from the keyboard view a moment after the footer's layout, so the move waits
+   * for that. On a slow cold start the inset comes later still: a second try moves a
+   * thread the first one left short of its end.
+   */
+  const followFooter = () => {
+    const toEnd = (onlyIfShort: boolean) => {
+      if (draggedAwayRef.current || listRef.current === null) return
+      if (onlyIfShort && (lastScroll.current === null || readsLatest(lastScroll.current))) return
+      setJumpForChat(null)
+      void listRef.current.scrollToEnd({ animated: false })
+    }
+    followTimersRef.current.forEach(clearTimeout)
+    followTimersRef.current = [setTimeout(() => toEnd(false), FOOTER_FOLLOW_MS), setTimeout(() => toEnd(true), FOOTER_FOLLOW_AGAIN_MS)]
   }
   // Only ever hides: content that grows at the end is followed by the list, whose scroll
   // event judges it, and showing here first would flash the button on every streamed line.
@@ -1010,6 +1050,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         contentInsetEndAdjustment={contentInsetEndAdjustment}
         freeze={freeze}
         onScroll={trackScroll}
+        onScrollBeginDrag={onUserScrollDrag}
         onContentSizeChange={trackContentHeight}
         onOpenAgentRelay={openAgentRelay}
         onRejectWork={rejectWork}
@@ -1089,13 +1130,21 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           // keeps the composer's floor and nothing in it moves, there or on the way back.
           if (dockedRow !== undefined) return
           const height = Math.round(event.nativeEvent.layout.height)
+          const pin = footerPin({
+            previous: footerHeight,
+            next: height,
+            measured: footerMeasuredRef.current,
+            atEnd: !draggedAwayRef.current,
+            hasRows: pageRows.length > 0,
+          })
+          footerMeasuredRef.current = true
           // The keyboard view takes a shrink off the offset without stopping at the top,
           // which sinks a short chat below the composer when a question card closes.
-          const closing = height < footerHeight && !showJump && pageRows.length > 0
-          if (closing) freeze.set(true)
+          if (pin === 'freeze') freeze.set(true)
           setFooterHeight(height)
           contentInsetEndAdjustment.set(height)
-          if (closing) void scrollMessageToEnd({ animated: false, closeKeyboard: false })
+          if (pin === 'freeze') void scrollMessageToEnd({ animated: false, closeKeyboard: false })
+          else if (pin === 'follow') followFooter()
         }}
         pointerEvents="box-none"
         ref={footerRef}
@@ -1486,6 +1535,7 @@ interface LiveTranscriptProps {
   contentInsetEndAdjustment: SharedValue<number>
   freeze: ReturnType<typeof useKeyboardScrollToEnd>['freeze']
   onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void
+  onScrollBeginDrag?: () => void
   onContentSizeChange: (width: number, height: number) => void
   onOpenAgentRelay: (chatId: string) => void
   onRejectWork: (chatId: string) => void
@@ -1516,7 +1566,7 @@ interface TranscriptArrival {
  */
 function LiveTranscript({
   chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openBundles, onBundleOpen, connected, covered, links, draftActions,
-  repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
+  repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onScrollBeginDrag, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
   onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
   const { workspace } = useWorkspaceData()
@@ -1536,7 +1586,7 @@ function LiveTranscript({
   }, [chatId, lastEventId])
   // In a DM, memory writes are reached through a reply's long-press actions only.
   const memoryMarks = useMemo(() => chatKind === 'dm' ? dmMemoryMarks(rows) : undefined, [chatKind, rows])
-  const historyOffset = historyStart(visibleRows, firstKey)
+  const historyOffset = pageStart(visibleRows, firstKey)
   const pageRows = useMemo(() => visibleRows.slice(historyOffset), [visibleRows, historyOffset])
   // A sent message keeps its pending row's list key once stored. Updated while rendering,
   // so the list never sees the stored row under a key of its own.
@@ -1768,7 +1818,10 @@ function LiveTranscript({
       onScroll={onScroll}
       onContentSizeChange={onContentSizeChange}
       {...(sharedValues === undefined ? {} : { sharedValues })}
-      {...(arrivalMotion === undefined ? {} : { onScrollBeginDrag: () => disarmArrival(arrivalMotion) })}
+      onScrollBeginDrag={() => {
+        onScrollBeginDrag?.()
+        if (arrivalMotion !== undefined) disarmArrival(arrivalMotion)
+      }}
       ref={listRef}
       renderItem={({ item }) => (
         <RowInView>

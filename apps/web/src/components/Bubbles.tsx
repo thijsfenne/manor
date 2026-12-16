@@ -104,29 +104,37 @@ export function TurnHeader({
  */
 const DM_BUBBLE = 'px-3.5 pt-2 pb-[10px]'
 
+/** A DM bubble's corner: the block corner, and a capsule on a bubble `useOneLineMark` marked. */
+const DM_CORNER = 'rounded-2xl data-[one-line]:rounded-full'
+/** A one-line DM bubble is under this tall at every `--msg-size` a column sets; a second line puts it over. */
+const ONE_LINE_MAX_PX = 50
+/** A longer text wraps in every column the app draws, so its bubble need not be measured. */
+const ONE_LINE_MAX_CHARS = 100
+const mayFitOneLine = (text: string) => text.length <= ONE_LINE_MAX_CHARS && !text.includes('\n')
+
 /**
- * A DM bubble's corner: a capsule while its content fits on one line, the softer block
- * corner once it wraps or holds a chip row. Measured, because the line count depends on
- * the column width. `enabled` is whether the bubble is drawn, so the observer follows it.
+ * Marks a DM bubble whose content fits on one line, which `DM_CORNER` draws as a capsule.
+ * Measured, because the line count depends on the column width. The mark is an attribute
+ * the markup does not know: measuring never renders the bubble again, and a render never
+ * takes the mark off. `candidate` is false for a bubble that is not drawn, holds a chip
+ * row or surely wraps; it keeps the block corner unmeasured.
  */
-function useBubbleCorner(enabled: boolean): [ref: RefObject<HTMLDivElement>, corner: string] {
+function useOneLineMark(candidate: boolean): RefObject<HTMLDivElement> {
   const ref = useRef<HTMLDivElement>(null)
-  const [oneLine, setOneLine] = useState(false)
   useLayoutEffect(() => {
     const node = ref.current
-    if (!enabled || node === null) return
-    const measure = () => {
-      const style = getComputedStyle(node)
-      const content = node.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
-      setOneLine(content < parseFloat(style.lineHeight) * 1.5)
-    }
-    // Measured before the first paint, so a one-line bubble never shows the block corner.
-    measure()
-    const observer = new ResizeObserver(measure)
+    if (!candidate || node === null) return
+    const mark = () => node.toggleAttribute('data-one-line', node.clientHeight > 0 && node.clientHeight <= ONE_LINE_MAX_PX)
+    // Before the first paint, so a one-line bubble never shows the block corner.
+    mark()
+    const observer = new ResizeObserver(mark)
     observer.observe(node)
-    return () => observer.disconnect()
-  }, [enabled])
-  return [ref, oneLine ? 'rounded-full' : 'rounded-2xl']
+    return () => {
+      observer.disconnect()
+      node.removeAttribute('data-one-line')
+    }
+  }, [candidate])
+  return ref
 }
 
 /**
@@ -210,12 +218,13 @@ export function UserBubble({
     const marks = image.annotation === undefined ? [] : numberedMarks(image.annotation)
     return marks.length === 0 ? [] : [{ name: image.name, marks }]
   })
-  const hasBubble = text !== '' || marked.length > 0 || hasFiles || pageContexts.length > 0 || replyTo !== undefined || quote !== undefined || noteQuote !== undefined
+  const hasChipRow = marked.length > 0 || hasFiles || pageContexts.length > 0 || replyTo !== undefined || quote !== undefined || noteQuote !== undefined
+  const hasBubble = text !== '' || hasChipRow
   const gallery = images.map((image) => ({ src: eventImageSource(image), alt: image.name }))
   // A message that refers to its pictures by number shows those numbers on them. One
   // that does not, every message from before numbering among them, stays as it was.
   const numbered = imageRefSpans(text, images.length).length > 0
-  const [bubbleRef, corner] = useBubbleCorner(dm && hasBubble)
+  const bubbleRef = useOneLineMark(dm && hasBubble && !hasChipRow && mayFitOneLine(text))
   // The rows above the text take the tint's veil; a grey bubble keeps the page surfaces.
   const chipRow = tint === undefined
     ? {}
@@ -243,7 +252,7 @@ export function UserBubble({
       ) : null}
       {hasBubble ? <div
         ref={bubbleRef}
-        className={`relative min-w-0 text-[length:var(--msg-size,16px)] ${dm ? `max-w-bubble ${corner} ${DM_BUBBLE}` : 'max-w-[78%] rounded-xl rounded-br-sm px-[13px] pt-[9px] pb-[11px]'} ${tint === undefined ? 'bg-user-bubble' : ''}${badge === undefined ? '' : ' mb-3'}`}
+        className={`relative min-w-0 text-[length:var(--msg-size,16px)] ${dm ? `max-w-bubble ${DM_CORNER} ${DM_BUBBLE}` : 'max-w-[78%] rounded-xl rounded-br-sm px-[13px] pt-[9px] pb-[11px]'} ${tint === undefined ? 'bg-user-bubble' : ''}${badge === undefined ? '' : ' mb-3'}`}
         {...(tint === undefined ? {} : { style: { backgroundColor: tint.fill } })}
       >
         {quote === undefined ? null : (
@@ -610,7 +619,7 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
   // The file viewer over this message's pictures only, opened at the one pressed.
   const [viewing, setViewing] = useState<number | null>(null)
   const said = quoteSources !== undefined && quoteSources.length > 0 ? quoteSources.some((source) => source.text.length > 0) : text.length > 0
-  const [bubbleRef, corner] = useBubbleCorner(bubble && said)
+  const bubbleRef = useOneLineMark(bubble && said && mayFitOneLine(text))
   // In a DM the pictures stand on the chat itself, above the bubble that holds the words.
   const pictures = images.length > 0 ? (
     <div className={`grid grid-cols-2 gap-1.5 ${said && !bubble ? 'mb-2' : ''}`}>
@@ -640,7 +649,7 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
           ref={bubbleRef}
           className={
             bubble
-              ? `w-full min-w-0 bg-bubble text-[length:var(--msg-size,16px)] ${corner} ${DM_BUBBLE}`
+              ? `w-full min-w-0 bg-bubble text-[length:var(--msg-size,16px)] ${DM_CORNER} ${DM_BUBBLE}`
               : 'w-full min-w-0 py-[3px] text-[length:var(--msg-size,16px)]'
           }
           style={accentStyle(color)}

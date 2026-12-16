@@ -36,6 +36,7 @@ import { UsagePanel } from './UsagePanel'
 import { SIDEBAR_NAV_MARKER, SelectionMarker } from './ui/SelectionMarker'
 import { useSplitDragGrab } from './SplitDrag'
 import { useHoverCard } from './ui/useHoverCard'
+import { preloadDestination } from '../preloadScreens'
 
 /** The rail's own width, the L-frame's vertical leg. Everything to its right measures from here. */
 export const NAV_RAIL_WIDTH = 46
@@ -253,6 +254,7 @@ function NavRailDoors({
               title={index < 9 ? `${door.label} (⌘${index + 1})` : door.label}
               aria-label={label}
               aria-current={current ? 'page' : undefined}
+              onPointerEnter={() => preloadDestination(door.id)}
               onClick={() => onSelect(door.id)}
             >
               {current ? <SelectionMarker layoutId={SIDEBAR_NAV_MARKER} className="rounded-xl" /> : null}
