@@ -1,4 +1,5 @@
-import { isRecord, option, type McpToolServer } from './stdio.js'
+import { option, type McpToolServer } from './stdio.js'
+import { isRecord } from '../isRecord.js'
 
 const tool = {
   name: 'read_skill',
@@ -36,6 +37,7 @@ async function readSkill(
       'x-manor-skill-capability': capability,
     },
     body: JSON.stringify({ skillId, path, ...(offset === undefined ? {} : { offset }) }),
+    signal: AbortSignal.timeout(15_000),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {

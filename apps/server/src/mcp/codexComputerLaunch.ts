@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isNonArrayRecord } from '../isRecord.js'
 
 /** Where the ChatGPT app unpacks Codex's computer-use plugin, one folder per version. */
 export const CODEX_COMPUTER_PLUGIN_DIR = '.codex/plugins/cache/openai-bundled/unified-computer-use'
@@ -30,9 +31,6 @@ export interface CodexComputerLaunch {
   args: string[]
   env: Record<string, string>
 }
-
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Numeric, so 26.1000.0 sorts after 26.999.0. */
 function compareVersions(a: string, b: string): number {
@@ -67,12 +65,12 @@ export function resolveCodexComputer(hostEnv: NodeJS.ProcessEnv): CodexComputerL
   let server: unknown
   try {
     const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'))
-    server = record(parsed) && record(parsed.mcpServers) ? parsed.mcpServers.cua_repl : undefined
+    server = isNonArrayRecord(parsed) && isNonArrayRecord(parsed.mcpServers) ? parsed.mcpServers.cua_repl : undefined
   } catch {
     server = undefined
   }
-  if (!record(server) || typeof server.command !== 'string' || !Array.isArray(server.args) ||
-    !server.args.every((arg) => typeof arg === 'string') || !record(server.env)) {
+  if (!isNonArrayRecord(server) || typeof server.command !== 'string' || !Array.isArray(server.args) ||
+    !server.args.every((arg) => typeof arg === 'string') || !isNonArrayRecord(server.env)) {
     throw new Error(`Codex computer use ${version} has no cua_repl server in ${manifest}; update the ChatGPT app.`)
   }
   const pluginEnv = server.env

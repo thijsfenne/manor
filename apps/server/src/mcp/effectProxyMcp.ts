@@ -6,10 +6,9 @@ import { CODEX_COMPUTER_MCP_NAME, codexAppAccess } from '../computerPolicy.js'
 import type { EffectProxyUpstream } from './effectProxyAttachment.js'
 import { ExecutorSession } from './executorSession.js'
 import { HttpConnector, authorize, deniedResult, takeBrokerEnv, toolCallName, toolResult } from './httpConnector.js'
+import { isRecord } from '../isRecord.js'
 
 type JsonRecord = Record<string, unknown>
-
-const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null
 
 function option(name: string): string {
   const at = process.argv.indexOf(name)

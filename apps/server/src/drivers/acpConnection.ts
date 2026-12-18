@@ -1,5 +1,6 @@
-import { isRecord, type JsonRecord } from '../mcp/stdio.js'
+import { type JsonRecord } from '../mcp/stdio.js'
 import type { ChildLike } from './cliTurn.js'
+import { isRecord } from '../isRecord.js'
 
 /** An error the agent answered a request with. */
 export class AcpError extends Error {

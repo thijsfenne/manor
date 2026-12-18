@@ -1,4 +1,5 @@
 import { COMPOSIO_ACCOUNT_ALIASES } from './composioAttachment.js'
+import { isNonArrayRecord } from '../isRecord.js'
 
 /**
  * Turns a COMPOSIO_MANAGE_CONNECTIONS result into connect cards. Runs inside the effect
@@ -6,8 +7,6 @@ import { COMPOSIO_ACCOUNT_ALIASES } from './composioAttachment.js'
  */
 
 type JsonRecord = Record<string, unknown>
-const isRecord = (value: unknown): value is JsonRecord =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export interface ComposioConnectLink {
   toolkit: string
@@ -34,9 +33,9 @@ export function isComposioConnectUrl(value: string): boolean {
 interface AddItem { name: string; alias?: string }
 
 function addItems(args: unknown): AddItem[] {
-  if (!isRecord(args) || !Array.isArray(args.toolkits)) return []
+  if (!isNonArrayRecord(args) || !Array.isArray(args.toolkits)) return []
   return args.toolkits.flatMap((item) => {
-    if (!isRecord(item) || typeof item.name !== 'string') return []
+    if (!isNonArrayRecord(item) || typeof item.name !== 'string') return []
     if (item.action !== undefined && item.action !== 'add') return []
     return [{ name: item.name, ...(typeof item.alias === 'string' ? { alias: item.alias } : {}) }]
   })
@@ -94,10 +93,10 @@ export function composioConnectLinks(args: unknown, result: unknown): ComposioCo
       for (const item of value) walk(item, key, depth + 1)
       return
     }
-    if (!isRecord(value)) return
+    if (!isNonArrayRecord(value)) return
     const url = stringField(value, 'redirect_url', 'redirectUrl')
     if (url !== undefined) {
-      const toolkit = isRecord(value.toolkit) ? stringField(value.toolkit, 'slug') : undefined
+      const toolkit = isNonArrayRecord(value.toolkit) ? stringField(value.toolkit, 'slug') : undefined
       const id = stringField(value, 'connected_account_id', 'connectedAccountId', 'account_id', 'id')
       add(
         url,
@@ -111,11 +110,11 @@ export function composioConnectLinks(args: unknown, result: unknown): ComposioCo
   }
 
   const texts: string[] = []
-  if (isRecord(result)) {
+  if (isNonArrayRecord(result)) {
     walk(result.structuredContent, undefined, 0)
     if (Array.isArray(result.content)) {
       for (const block of result.content) {
-        if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') texts.push(block.text)
+        if (isNonArrayRecord(block) && block.type === 'text' && typeof block.text === 'string') texts.push(block.text)
       }
     }
   }

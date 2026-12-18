@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AttachedMcpServer } from '@manor/contracts'
 import { rekeyEntry, type RekeyResult } from '../capabilityRekey.js'
-import { isRecord, toolServerRpc, type JsonRecord, type McpToolServer } from './stdio.js'
+import { toolServerRpc, type JsonRecord, type McpToolServer } from './stdio.js'
 import type { HttpConnector } from './httpConnector.js'
+import { isRecord } from '../isRecord.js'
 
 /** Carries the turn's capability. Every driver fills it from an env var it was granted, never from argv or a URL. */
 export const MCP_CAPABILITY_HEADER = 'x-manor-mcp-capability'

@@ -2,10 +2,9 @@ import { effectReviewArguments } from '../effectReviewInput.js'
 import { EFFECT_CALL_LIMIT } from '../effectBroker.js'
 import { executorAppAccess } from '../effectPolicy.js'
 import type { ExecutorContinuation } from '../effectCapability.js'
+import { isNonArrayRecord } from '../isRecord.js'
 
 type RecordValue = Record<string, unknown>
-const record = (value: unknown): value is RecordValue =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 interface PausedExecution {
   origin: unknown
@@ -24,7 +23,7 @@ export class ExecutorSession {
   ) {}
 
   async run(tool: string, input: unknown): Promise<RecordValue> {
-    const pendingId = tool === 'resume' && record(input) && typeof input.executionId === 'string'
+    const pendingId = tool === 'resume' && isNonArrayRecord(input) && typeof input.executionId === 'string'
       ? input.executionId : undefined
     const pending = pendingId === undefined ? undefined : this.paused.get(pendingId)
     const origin = tool === 'execute' ? effectReviewArguments(input) : pending?.origin
@@ -43,8 +42,8 @@ export class ExecutorSession {
     // Bound an upstream that repeatedly asks without making progress.
     for (let hop = 0; ; hop += 1) {
       const payload = result.structuredContent
-      if (result.isError === true || !record(payload) || payload.status !== 'waiting_for_interaction' ||
-        typeof payload.executionId !== 'string' || !record(payload.interaction)) break
+      if (result.isError === true || !isNonArrayRecord(payload) || payload.status !== 'waiting_for_interaction' ||
+        typeof payload.executionId !== 'string' || !isNonArrayRecord(payload.interaction)) break
       const { executionId, interaction } = payload
       const context = effectReviewArguments({ origin, interaction })
       this.paused.delete(executionId)

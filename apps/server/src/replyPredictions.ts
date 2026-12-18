@@ -1,5 +1,6 @@
 import { predictionTurn, type ThreadEvent } from '@manor/contracts'
 import { predictReply } from './composerPrediction.js'
+import { setLru } from './setLru.js'
 import type { SideAttempt } from './sideAttempts.js'
 import type { Store } from './store.js'
 
@@ -75,8 +76,7 @@ export class ReplyPredictions {
       .then(cwd => predictReply(attempt, cwd, id, conversation))
       .catch(() => null)
       .finally(() => this.active.delete(id))
-    this.answers.set(key, result)
-    if (this.answers.size > 128) this.answers.delete(this.answers.keys().next().value!)
+    setLru(this.answers, key, result, 128)
     return result
   }
 }

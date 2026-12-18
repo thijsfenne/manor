@@ -1,8 +1,7 @@
 import type { TodoItem } from '@manor/contracts'
+import { isRecord } from '../isRecord.js'
 
 type JsonRecord = Record<string, unknown>
-
-const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null
 
 const statusOf = (value: unknown, completed: unknown): TodoItem['status'] => {
   if (completed === true) return 'completed'

@@ -7,6 +7,7 @@ import { probeHttpMcpServer } from './httpProbe.js'
 import { accessTokenFor } from './oauth.js'
 import { resolveMcpHttpHeaders } from './httpHeaders.js'
 import { readOnlyToolNames, type McpProbeResult } from './probeResult.js'
+import { isRecord } from '../isRecord.js'
 
 export { readOnlyToolNames, type McpProbeResult }
 
@@ -55,9 +56,6 @@ interface ProbeOptions {
   /** The environment the server is started in; defaults to the server process's own. */
   env?: NodeJS.ProcessEnv
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 /**
  * The shape the CLI presents each MCP tool to the model in. Serialised here so the

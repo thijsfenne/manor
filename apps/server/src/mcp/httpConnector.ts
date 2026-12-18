@@ -12,11 +12,16 @@ import {
   type ComposioConnectLink,
   type ConnectOutcome,
 } from './connectLinks.js'
-import { TURN_ENDED, isRecord, type JsonRecord } from './stdio.js'
+import { TURN_ENDED, type JsonRecord } from './stdio.js'
+import { isRecord } from '../isRecord.js'
 
 const UPSTREAM_PROTOCOL_VERSION = '2025-06-18'
 /** How long one request to an upstream may take. A hung upstream would otherwise hold the connector's queue for good. */
 const CALL_TIMEOUT_MS = 120_000
+/** For the broker's own answers. Approving a call is not one of them: that waits for the user. */
+const BROKER_TIMEOUT_MS = 15_000
+/** A connect card holds its call for up to 45 s before it answers "not yet". */
+const CONNECT_TIMEOUT_MS = 90_000
 
 /** What a message gets back once its turn has ended: a notification nothing, a request the refusal. */
 const turnEnded = (message: JsonRecord): unknown[] => message.id === undefined ? [] : [deniedResult(message.id, TURN_ENDED)]
@@ -37,6 +42,7 @@ export async function takeBrokerEnv(brokerUrl: string, capability: string): Prom
       'x-manor-effect-capability': capability,
     },
     body: JSON.stringify({ env: true }),
+    signal: AbortSignal.timeout(BROKER_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (
@@ -98,6 +104,7 @@ async function requestConnect(
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-effect-capability': capability },
     body: JSON.stringify({ connect }),
+    signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   const outcome = isRecord(payload) && isRecord(payload.outcome) ? payload.outcome : undefined

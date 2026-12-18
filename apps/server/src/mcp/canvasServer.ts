@@ -1,6 +1,7 @@
 import { CANVAS_LIMITS } from '@manor/canvas'
-import { imageContent, isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { imageContent, option, type JsonRecord, type McpToolServer } from './stdio.js'
 import { CANVAS_TOOL_NAMES, type CanvasToolName } from '../canvasTool.js'
+import { isRecord } from '../isRecord.js'
 
 /**
  * Every driver sends the tool text on every turn, so each rule is said once, on the tool

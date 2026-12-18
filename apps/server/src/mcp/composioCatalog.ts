@@ -1,4 +1,5 @@
 import type { ComposioApp } from '@manor/contracts'
+import { isNonArrayRecord } from '../isRecord.js'
 
 const TOOLKITS_ENDPOINT = 'https://backend.composio.dev/api/v3.1/toolkits'
 const AUTH_CONFIGS_ENDPOINT = 'https://backend.composio.dev/api/v3.1/auth_configs'
@@ -9,8 +10,6 @@ const MAX_PAGES = 20
 const DESCRIPTION_CHARS = 220
 
 type JsonRecord = Record<string, unknown>
-const isRecord = (value: unknown): value is JsonRecord =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Every page of one Composio list endpoint. */
 async function listAll(endpoint: string, apiKey: string, request: typeof fetch, label: string): Promise<JsonRecord[]> {
@@ -26,8 +25,8 @@ async function listAll(endpoint: string, apiKey: string, request: typeof fetch, 
     })
     if (!response.ok) throw new Error(`Composio ${label} listing answered HTTP ${response.status}`)
     const json = await response.json() as unknown
-    if (!isRecord(json) || !Array.isArray(json.items)) throw new Error(`Composio ${label} listing returned no items`)
-    for (const item of json.items) if (isRecord(item)) items.push(item)
+    if (!isNonArrayRecord(json) || !Array.isArray(json.items)) throw new Error(`Composio ${label} listing returned no items`)
+    for (const item of json.items) if (isNonArrayRecord(item)) items.push(item)
     cursor = typeof json.next_cursor === 'string' && json.next_cursor.length > 0 ? json.next_cursor : undefined
     if (cursor === undefined) return items
   }
@@ -55,17 +54,17 @@ export async function fetchComposioCatalog(apiKey: string, request: typeof fetch
     listAll(AUTH_CONFIGS_ENDPOINT, apiKey, request, 'auth config'),
   ])
   const configured = new Set(authConfigs.flatMap((config) => {
-    const slug = isRecord(config.toolkit) ? config.toolkit.slug : undefined
+    const slug = isNonArrayRecord(config.toolkit) ? config.toolkit.slug : undefined
     return typeof slug === 'string' && config.status !== 'DISABLED' ? [slug] : []
   }))
   const apps: ComposioApp[] = []
   for (const toolkit of toolkits) {
     const { slug, name } = toolkit
     if (typeof slug !== 'string' || slug.length === 0 || typeof name !== 'string' || name.length === 0) continue
-    const meta = isRecord(toolkit.meta) ? toolkit.meta : {}
+    const meta = isNonArrayRecord(toolkit.meta) ? toolkit.meta : {}
     const categories = Array.isArray(meta.categories)
       ? meta.categories.flatMap((category) =>
-          isRecord(category) && typeof category.name === 'string' ? [category.name.slice(0, 80)] : []).slice(0, 12)
+          isNonArrayRecord(category) && typeof category.name === 'string' ? [category.name.slice(0, 80)] : []).slice(0, 12)
       : []
     const oneClick = strings(toolkit.composio_managed_auth_schemes).length > 0 ||
       strings(toolkit.auth_schemes).includes('DCR_OAUTH') || configured.has(slug)

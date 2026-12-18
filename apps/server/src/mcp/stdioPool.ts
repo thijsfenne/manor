@@ -12,7 +12,8 @@ import type { McpEndpoint } from './httpHost.js'
 import { mailMcpDraft } from './mailAttachment.js'
 import { derivedRuntimeUnchanged } from './mailRegistration.js'
 import { remindersMcpDraft } from './remindersRegistration.js'
-import { PROTOCOL_VERSIONS, TURN_ENDED, isRecord, type JsonRecord } from './stdio.js'
+import { PROTOCOL_VERSIONS, TURN_ENDED, type JsonRecord } from './stdio.js'
+import { isRecord } from '../isRecord.js'
 
 /** A shared upstream nobody used for this long exits; the next call starts it again. */
 const IDLE_MS = 45_000

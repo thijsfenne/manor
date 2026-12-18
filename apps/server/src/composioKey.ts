@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto'
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ClientMessage, ComposioApp, ComposioKeySource, ServerMessage } from '@manor/contracts'
 import { COMPOSIO_API_KEY_ENV, LEGACY_COMPOSIO_API_KEY_ENV, composioApiKeyEnv } from './mcp/composioAttachment.js'
+import { writePrivateFile } from './privateFile.js'
 
 const KEY_NAMES = [COMPOSIO_API_KEY_ENV, LEGACY_COMPOSIO_API_KEY_ENV] as const
 /** One line of letters, digits and `_ - .`, so it can never break out of its `.env` line. */
@@ -23,19 +23,9 @@ export function composioKeyShapeError(key: string): string | null {
 const lines = (text: string): string[] => text.length === 0 ? [] : text.split(/(?<=\n)/)
 const nameOf = (line: string): string | undefined => ENV_LINE.exec(line)?.[1]
 
-/** Writes through a temporary file in the same folder, then renames, owner-only throughout. */
-async function writePrivate(file: string, text: string): Promise<void> {
+async function writeEnvFile(file: string, text: string): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
-  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomBytes(6).toString('hex')}.tmp`)
-  try {
-    await writeFile(temporary, text, { mode: 0o600, flag: 'wx' })
-    await chmod(temporary, 0o600)
-    await rename(temporary, file)
-  } catch (error: unknown) {
-    await rm(temporary, { force: true })
-    throw error
-  }
-  await chmod(file, 0o600)
+  await writePrivateFile(file, text)
 }
 
 async function readOrEmpty(file: string): Promise<string> {
@@ -62,7 +52,7 @@ export async function setEnvFileValue(file: string, name: string, value: string)
     if (last !== undefined && !last.endsWith('\n')) after[after.length - 1] = `${last}\n`
     after.push(`${name}=${value}\n`)
   }
-  await writePrivate(file, after.join(''))
+  await writeEnvFile(file, after.join(''))
 }
 
 /** Drops the lines that set any of `names`; answers whether there were any. */
@@ -73,7 +63,7 @@ export async function removeEnvFileValues(file: string, names: readonly string[]
     return name === undefined || !names.includes(name)
   })
   if (after.length === before.length) return false
-  await writePrivate(file, after.join(''))
+  await writeEnvFile(file, after.join(''))
   return true
 }
 

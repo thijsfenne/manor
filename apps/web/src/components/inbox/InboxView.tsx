@@ -18,7 +18,7 @@ import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
 import { Icon } from '../Icon'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
-import { SETTLED_LIST_VARIANTS } from '../../motion'
+import { SETTLED_LIST_VARIANTS, prefersReducedMotion } from '../../motion'
 import { FoldChevron, FoldItem, FoldList } from '../ui/Fold'
 import { SelectionMarker, SIDEBAR_ROW_MARKER } from '../ui/SelectionMarker'
 import { useHoverCard } from '../ui/useHoverCard'
@@ -45,11 +45,6 @@ export function inboxRowMotionClass(motion: RowMotion | null, chatId: string): s
   if (motion?.chatId !== chatId) return ''
   return `inbox-row-${motion.kind}`
 }
-
-const reduceMotion = () =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 interface InboxViewProps {
   inbox: Inbox
@@ -167,7 +162,7 @@ export function InboxView({
   const moveRow = useCallback(
     (chatId: string, settled: boolean) => {
       if (movingChat.current !== null) return false
-      if (reduceMotion()) return setSettled.current(chatId, settled)
+      if (prefersReducedMotion()) return setSettled.current(chatId, settled)
 
       movingChat.current = chatId
       if (!settled) {

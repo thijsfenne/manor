@@ -1,3 +1,5 @@
+import { isNonArrayRecord } from './isRecord.js'
+
 /**
  * The Manor-owned surface of the Cua computer connector. The driver advertises
  * about sixty tools and 147k schema characters; a persona sees only these, and
@@ -46,14 +48,12 @@ export const drivesDesktop = (connector: string): boolean => desktopTools(connec
  * Anything else it asks, such as recording audio, is declined.
  */
 export function codexAppAccess(params: unknown): boolean {
-  const record = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-  if (!record(params) || (params.mode !== undefined && params.mode !== 'form')) return false
+  if (!isNonArrayRecord(params) || (params.mode !== undefined && params.mode !== 'form')) return false
   if (typeof params.message !== 'string' || !/^Allow Computer Use to use ".+"\?$/.test(params.message)) return false
   const meta = params._meta
-  if (!record(meta) || meta.connector_id !== 'computer-use' || meta.codex_approval_kind !== 'mcp_tool_call') return false
+  if (!isNonArrayRecord(meta) || meta.connector_id !== 'computer-use' || meta.codex_approval_kind !== 'mcp_tool_call') return false
   const schema = params.requestedSchema
-  return record(schema) && schema.type === 'object' && record(schema.properties) &&
+  return isNonArrayRecord(schema) && schema.type === 'object' && isNonArrayRecord(schema.properties) &&
     Object.keys(schema.properties).length === 0
 }
 

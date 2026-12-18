@@ -1,4 +1,5 @@
 import { animate, type AnimationPlaybackControls } from 'motion/react'
+import { prefersReducedMotion } from './motion'
 
 /**
  * Overlay scrollbars for the whole app. styles.css hides every native bar, because
@@ -97,7 +98,7 @@ export function createOverlayBars(doc: Document): (scroller: Element) => void {
   const hideThumb = (thumb: HTMLElement, gently = false) => {
     stopFade(thumb)
     // Keyframes from 1, because motion keeps the last value it wrote and the reveal sets opacity itself.
-    if (gently && thumb.style.opacity === '1' && !matchMedia('(prefers-reduced-motion: reduce)').matches) fades.set(thumb, animate(thumb, { opacity: [1, 0] }, { duration: 0.3, ease: 'easeOut' }))
+    if (gently && thumb.style.opacity === '1' && !prefersReducedMotion()) fades.set(thumb, animate(thumb, { opacity: [1, 0] }, { duration: 0.3, ease: 'easeOut' }))
     else thumb.style.opacity = '0'
   }
   const showThumb = (thumb: HTMLElement) => {

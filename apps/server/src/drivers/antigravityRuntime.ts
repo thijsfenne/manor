@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { AntigravityModel, ProviderAccount, ProviderSignIn, ProviderSignInRun, ProviderUsage } from '@manor/contracts'
 import { childProcessEnv, resolveCliCommand } from '../childEnv.js'
-import { isRecord, type JsonRecord } from '../mcp/stdio.js'
+import { type JsonRecord } from '../mcp/stdio.js'
 import { dataPaths } from '../paths.js'
 import { AcpConnection, AcpError, METHOD_NOT_FOUND } from './acpConnection.js'
 import { terminateCliTree, trackCliChild } from './childTermination.js'
@@ -13,6 +13,7 @@ import { spawnDetached, type ChildLike } from './cliTurn.js'
 import { failureText, limitResetsAt, modelsFromSession, planFromSession, requestFailure, usageFromOutput, type AntigravityFailure } from './antigravityProtocol.js'
 import { compareVersions } from './providerUpdate.js'
 import { runtimeVersion } from './runtimeVersion.js'
+import { isRecord } from '../isRecord.js'
 
 // Google's Antigravity CLI on this Mac: is it here, who is signed in, what does the
 // account offer. Manor runs the unmodified program and only ever talks to it over the

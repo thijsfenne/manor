@@ -2,6 +2,7 @@ import { open, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { FileEdit } from '@manor/contracts'
 import { editsFromApplyPatch } from './edits.js'
+import { isRecord } from '../isRecord.js'
 
 /**
  * How far back from the end of a rollout the scan looks for the turn's last
@@ -17,9 +18,6 @@ const MAX_CACHED_ROLLOUT_PATHS = 128
 
 /** Small process-local index. A resumed thread keeps writing to the same file. */
 const rolloutPaths = new Map<string, string>()
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 const asNumber = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)

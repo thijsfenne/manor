@@ -1,15 +1,13 @@
 import { EDIT_SIDE_LIMIT, MAX_EDITS_PER_CALL, type FileEdit } from '@manor/contracts'
 import path from 'node:path'
 import { folderLabels } from '../repoFiles.js'
+import { isRecord } from '../isRecord.js'
 
 /**
  * Turns whatever shape a provider uses to describe a file change into Manor's one
  * FileEdit shape. Every provider quirk stays in this file: the UI renders diffs
  * without knowing that Claude sends string pairs and Codex sends patch text.
  */
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 

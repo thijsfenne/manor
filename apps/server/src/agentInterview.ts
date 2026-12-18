@@ -1,6 +1,6 @@
 import { INSTRUCTIONS_OFFER_MAX, type AgentConfig } from '@manor/contracts'
 import { InvalidUserInputCapabilityError, type UserInputCapabilities, type UserInputContext } from './interactionCapability.js'
-import { isRecord } from './mcp/stdio.js'
+import { isRecord } from './isRecord.js'
 
 /** The longest document the interview may write. The user's own edits in Settings have no such cap. */
 export const INTERVIEW_INSTRUCTIONS_MAX = 12_000

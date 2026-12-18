@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { diffDirectory, directoryMarks, type DirectoryMarks, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
+import { setLru } from './setLru.js'
 
 /** Fast 64-bit string fingerprint (two independent 32-bit FNV/imul hashes plus length). */
 function fastDigest(text: string): string {
@@ -93,8 +94,7 @@ export function createDirectoryChannel(): DirectoryChannel {
     const listing = `${boot}.${++count}`
     entry = { listing, message: { ...message, listing }, marks, patches: new Map() }
     named.set(listed, entry)
-    kept.set(listing, marks)
-    if (kept.size > KEPT_LISTINGS) kept.delete(kept.keys().next().value!)
+    setLru(kept, listing, marks, KEPT_LISTINGS)
     return entry
   }
 

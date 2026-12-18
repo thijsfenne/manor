@@ -26,10 +26,11 @@ import {
 } from '@manor/contracts'
 import { request as httpRequest } from 'node:http'
 import { INTERACTION_TOOL_NAMES, SUBAGENT_TOOLS } from './interactionAttachment.js'
-import { isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { option, type JsonRecord, type McpToolServer } from './stdio.js'
 import { AGENT_RELAY_OUTBOUND_MAX } from '../agentRelay.js'
 import { INTERVIEW_INSTRUCTIONS_MAX } from '../agentInterview.js'
 import { AGENT_NOTE_LINE_MAX } from '../agentNotes.js'
+import { isRecord } from '../isRecord.js'
 
 const ASK_USE =
   'Use only when an answer materially changes the work; do not use for confirmations or progress updates, except to confirm your restatement before proposing a complex Session with start_work, or a new memory card (named in the question) before update_project_file create. Each question gets two to four concrete options; the UI adds a free-form row. Set multi on a question when more than one option may be chosen.'
@@ -301,6 +302,17 @@ const reactTool = {
   },
 } as const
 
+/**
+ * For a route that answers by itself. Without a limit a hung server holds the tool call
+ * for the five minutes `fetch` waits on response headers.
+ */
+const ANSWER_TIMEOUT_MS = 15_000
+/**
+ * For a route that does slower work first or holds a card for the user: an outbound
+ * draft may take its whole 55 s budget, and sending to a settled Session reopens it.
+ */
+const WORK_TIMEOUT_MS = 90_000
+
 async function react(reactUrl: string, capability: string, arguments_: JsonRecord): Promise<string> {
   if (typeof arguments_.emoji !== 'string' || arguments_.emoji.length === 0 || arguments_.emoji.length > 32) {
     throw new Error('react needs one emoji.')
@@ -309,6 +321,7 @@ async function react(reactUrl: string, capability: string, arguments_: JsonRecor
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-user-input-capability': capability },
     body: JSON.stringify({ emoji: arguments_.emoji }),
+    signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
@@ -529,6 +542,7 @@ async function writeInstructions(instructionsUrl: string, capability: string, ar
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-user-input-capability': capability },
     body: JSON.stringify({ instructions: arguments_.instructions }),
+    signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
@@ -556,6 +570,7 @@ async function offerInstructionsLine(instructionsUrl: string, capability: string
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-user-input-capability': capability },
     body: JSON.stringify({ line: arguments_.line }),
+    signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
@@ -602,6 +617,7 @@ async function projectThreadCall(projectUrl: string, capability: string, tool: k
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-user-input-capability': capability },
     body: JSON.stringify({ ...arguments_, action: PROJECT_TOOL_ACTIONS[tool], ...(PROJECT_TOOL_ACTIONS[tool] === 'write' ? { lineAction: arguments_.action } : {}) }),
+    signal: AbortSignal.timeout(WORK_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
@@ -696,6 +712,7 @@ async function prepareDraft(draftUrl: string, capability: string, arguments_: Js
       'x-manor-user-input-capability': capability,
     },
     body: JSON.stringify(draft.data),
+    signal: AbortSignal.timeout(WORK_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
@@ -773,6 +790,7 @@ async function deliverFile(deliverUrl: string, capability: string, arguments_: J
       ...(arguments_.name === undefined ? {} : { name: arguments_.name }),
       ...(arguments_.viewport === undefined ? {} : { viewport: arguments_.viewport }),
     }),
+    signal: AbortSignal.timeout(WORK_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (!response.ok) {
@@ -787,6 +805,7 @@ async function recordGoalClaims(goalUrl: string, capability: string, arguments_:
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-user-input-capability': capability },
     body: JSON.stringify({ claims: arguments_.claims, report: arguments_.report, screenshots: arguments_.screenshots }),
+    signal: AbortSignal.timeout(WORK_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)
   if (response.ok) return isRecord(payload) && typeof payload.note === 'string' ? payload.note : 'Recorded.'

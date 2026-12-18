@@ -119,8 +119,7 @@ export function createChatMedia(options: {
   const sizeOf = (id: string, dataUrl: string) => {
     if (sizes.has(id)) return sizes.get(id) ?? undefined
     const size = imageSize(dataUrl)
-    if (sizes.size >= MAX_SIZES) sizes.delete(sizes.keys().next().value!)
-    sizes.set(id, size ?? null)
+    setLru(sizes, id, size ?? null, MAX_SIZES)
     return size
   }
 

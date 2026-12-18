@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline'
+import { isRecord } from '../isRecord.js'
 
 export type JsonRecord = Record<string, unknown>
-export const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null
 
 /**
  * A tool result that carries a picture as a data URL in `field`: the rest as a text part,

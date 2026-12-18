@@ -45,6 +45,7 @@ import { describeCommand } from './commands.js'
 import { describeMcpTool, describeTool, errorText, redactToolActivity, subagentLaunch, subagentOutput } from './toolActivity.js'
 import { editsFromCodexFileChanges, withEditOrigins } from './edits.js'
 import { isRetryableProviderTransportError } from './retryableTransport.js'
+import { isRecord } from '../isRecord.js'
 
 export { describeCommand }
 import { collectGeneratedImages } from './generatedImages.js'
@@ -543,9 +544,6 @@ export function buildCodexTurnRequest(
 // ---------------------------------------------------------------------------
 // Parsing
 // ---------------------------------------------------------------------------
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 const asNumber = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)

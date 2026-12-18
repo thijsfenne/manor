@@ -16,6 +16,7 @@ import {
   reminderCompleteQuestion,
   reminderDeleteQuestion,
 } from './mcp/remindersWrite.js'
+import { isNonArrayRecord } from './isRecord.js'
 
 export type ConnectorEffect = 'read' | 'trusted_write' | 'confirm_write' | 'agent_message'
 
@@ -139,7 +140,7 @@ export function humanOnlyChoices(connector: string, tool: string): HumanOnlyChoi
 
 /** "Sign in to github.com as the user?", from the origin and username the desktop looked up. */
 function fillLoginQuestion(arguments_: unknown): string {
-  if (!isRecord(arguments_) || typeof arguments_.origin !== 'string' || typeof arguments_.username !== 'string') {
+  if (!isNonArrayRecord(arguments_) || typeof arguments_.origin !== 'string' || typeof arguments_.username !== 'string') {
     throw new Error('the saved login could not be shown for approval.')
   }
   const site = new URL(arguments_.origin).host
@@ -226,34 +227,31 @@ export interface ComposioActionBatch {
 /** One strict parser feeds both trust classification and turn-budget accounting. */
 export function composioActionBatch(value: unknown): ComposioActionBatch | undefined {
   if (
-    !isRecord(value) ||
+    !isNonArrayRecord(value) ||
     !Array.isArray(value.tools) ||
     value.tools.length === 0 ||
     value.tools.length > MAX_COMPOSIO_BATCH_ACTIONS
   ) return undefined
   const slugs: string[] = []
   for (const item of value.tools) {
-    if (!isRecord(item) || typeof item.tool_slug !== 'string' || item.tool_slug.length > 200) return undefined
+    if (!isNonArrayRecord(item) || typeof item.tool_slug !== 'string' || item.tool_slug.length > 200) return undefined
     slugs.push(item.tool_slug)
   }
   return { actions: slugs, actionCount: value.tools.length }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /** Only the observed empty, non-persistent Computer Use app-access form. */
 export function executorAppAccess(value: unknown): boolean {
-  if (!isRecord(value) || value.kind !== 'form' ||
+  if (!isNonArrayRecord(value) || value.kind !== 'form' ||
     typeof value.address !== 'string' ||
     !/^tools\.codex_computer_use\.(org|user)\.[\w-]+\.\w+$/.test(value.address) ||
-    !isRecord(value.args) || typeof value.args.app !== 'string' || value.args.app.length === 0 ||
-    !isRecord(value.meta) || value.meta.connector_id !== 'computer-use' ||
+    !isNonArrayRecord(value.args) || typeof value.args.app !== 'string' || value.args.app.length === 0 ||
+    !isNonArrayRecord(value.meta) || value.meta.connector_id !== 'computer-use' ||
     Object.keys(value.meta).some((key) => !['connector_id', 'connector_name'].includes(key)) ||
     typeof value.message !== 'string' || !/^Allow Computer Use to use ".+"\?$/.test(value.message) ||
-    !isRecord(value.requestedSchema)) return false
+    !isNonArrayRecord(value.requestedSchema)) return false
   const schema = value.requestedSchema
-  return schema.type === 'object' && isRecord(schema.properties) && Object.keys(schema.properties).length === 0 &&
+  return schema.type === 'object' && isNonArrayRecord(schema.properties) && Object.keys(schema.properties).length === 0 &&
     Object.keys(schema).every((key) => key === 'type' || key === 'properties')
 }
 

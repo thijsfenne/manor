@@ -7,6 +7,7 @@ import { composioActionBatch, connectorEffect, executorAppAccess, type Connector
 import { EFFECT_CALL_LIMIT, type EffectBroker } from './effectBroker.js'
 import { desktopRefusal, drivesDesktop } from './computerPolicy.js'
 import type { DesktopLease } from './desktopLease.js'
+import { isNonArrayRecord } from './isRecord.js'
 
 export interface EffectContext extends UserInputContext {
   /** False for unattended routine runs: no approval surface means deny, never wait. */
@@ -44,9 +45,6 @@ export interface ExecutorContinuation {
   executionId: string
   interaction: unknown
 }
-
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 export class InvalidEffectCapabilityError extends Error {}
 export class InvalidEffectRequestError extends Error {}
@@ -132,13 +130,13 @@ export class EffectCapabilities {
     const review = effect.reviewArguments
     const continuation = call.continuation
     if (continuation !== undefined) {
-      const grant = record(continuation) && typeof continuation.permit === 'string'
+      const grant = isNonArrayRecord(continuation) && typeof continuation.permit === 'string'
         ? capability.executions?.get(continuation.permit) : undefined
       if (capability.server.name !== 'executor' || call.tool !== 'resume' || !grant || grant.remaining < 1 ||
-        !record(continuation) || typeof continuation.executionId !== 'string' ||
+        !isNonArrayRecord(continuation) || typeof continuation.executionId !== 'string' ||
         (grant.executionId !== undefined && grant.executionId !== continuation.executionId) ||
-        !record(review) || JSON.stringify(review.origin) !== grant.origin ||
-        !record(review.input) || review.input.executionId !== continuation.executionId ||
+        !isNonArrayRecord(review) || JSON.stringify(review.origin) !== grant.origin ||
+        !isNonArrayRecord(review.input) || review.input.executionId !== continuation.executionId ||
         review.input.action !== 'accept' || review.input.content !== '{}' ||
         Object.keys(review.input).some((key) => !['executionId', 'action', 'content'].includes(key)) ||
         !executorAppAccess(continuation.interaction) ||
@@ -169,7 +167,7 @@ export class EffectCapabilities {
     // The action runs only once the desktop host has confirmed Escape is registered.
     if (effect.desktopLease === true) await desktop?.grant(effect.turnId, effect.agentId, capability.server.name)
     if (capability.server.name !== 'executor' || call.tool !== 'execute' ||
-      !record(review) || !record(review.input) || typeof review.input.code !== 'string') return undefined
+      !isNonArrayRecord(review) || !isNonArrayRecord(review.input) || typeof review.input.code !== 'string') return undefined
     const executions = capability.executions ??= new Map()
     if (executions.size >= EFFECT_CALL_LIMIT) return undefined
     const permit = randomBytes(32).toString('hex')

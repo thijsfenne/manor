@@ -6,7 +6,7 @@ import { z } from 'zod/v4'
 import { EffortSchema, GROK_MODEL_PREFIX, type Effort, type ListedModel, type ProviderUsage } from '@manor/contracts'
 import { childProcessEnv } from '../childEnv.js'
 import type { GrokChildLike, GrokSpawnFn } from './grokDriver.js'
-import { isRecord } from '../mcp/stdio.js'
+import { isRecord } from '../isRecord.js'
 import { cliShutdownStarted, terminateCliTree, trackCliChild } from './childTermination.js'
 
 /**

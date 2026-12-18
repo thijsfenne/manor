@@ -2,6 +2,7 @@ import { EYE_MOVE_MS, eyeAt, towardStops, type FaceLook } from '@manor/client-ru
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
 import { useEffect, useLayoutEffect, type RefObject } from 'react'
 import { bodyMiddle, headParts } from './busyFace'
+import { prefersReducedMotion } from '../motion'
 
 /**
  * The parts of a face's language the working loop does not play, on the web: the body
@@ -17,7 +18,6 @@ import { bodyMiddle, headParts } from './busyFace'
 
 const WALK = 240
 const HOME: KeyframeAnimationOptions = { duration: WALK, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
-const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
  * Plays a loop after walking to its first key, so a gesture that starts off home never
@@ -49,7 +49,7 @@ function startGesture(host: HTMLElement, id: GestureId, passes?: number) {
   const outer = host.querySelector<SVGGElement>('.mo-breathe')
   const inner = host.querySelector<SVGGElement>('.mo-bob')
   const body = host.querySelector<SVGGElement>('.mo-bob > g:not(.mo-eyes)')
-  if (outer === null || inner === null || body === null || still()) return undefined
+  if (outer === null || inner === null || body === null || prefersReducedMotion()) return undefined
 
   // The head's own parts, never its group: the clay finish adds full-box rects to that,
   // and a face still walking home from work has its shapes redrawn.
@@ -94,7 +94,7 @@ function startEyes(host: HTMLElement, move: EyeMove) {
   const body = host.querySelector<SVGGElement>('.mo-bob > g:not(.mo-eyes)')
   const eyes = [...host.querySelectorAll<SVGGElement>('.mo-eye')]
   const [left, right] = eyes
-  if (body === null || left === undefined || right === undefined || still()) return undefined
+  if (body === null || left === undefined || right === undefined || prefersReducedMotion()) return undefined
 
   // From the middle of the pair, where the resting gaze leaves it, to the middle of the face.
   const centre = (eye: SVGGElement) => Number.parseFloat(getComputedStyle(eye).transformOrigin)
@@ -148,7 +148,7 @@ export function useFaceBlink(slot: RefObject<HTMLElement | null>, active: boolea
   useEffect(() => {
     const host = slot.current
     const root = host?.querySelector('.mo-root')
-    if (!active || host == null || root == null || still()) return
+    if (!active || host == null || root == null || prefersReducedMotion()) return
     const style = getComputedStyle(root)
     const read = (name: string, fallback: number) => {
       const value = Number.parseFloat(style.getPropertyValue(name))

@@ -2,6 +2,7 @@ import { inside, measureDrawing } from '@manor/client-runtime/busy-face'
 import { outlinePoints } from '@manor/client-runtime/face-gesture'
 import { useLayoutEffect, type RefObject } from 'react'
 import { headParts } from './busyFace'
+import { prefersReducedMotion } from '../motion'
 
 /**
  * A resting face that looks at the mouse, as a head that turns a little: the whole head
@@ -42,7 +43,6 @@ const WAYS = 48
 const RIM = 24
 
 const HOME: Point = [0, 0]
-const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const ways = (count: number) => Array.from({ length: count }, (_, i): Point => [Math.cos((2 * Math.PI * i) / count), Math.sin((2 * Math.PI * i) / count)])
 
 // ── How far the eyes can go ─────────────────────────────────────────────────────────────
@@ -362,7 +362,7 @@ function step(gaze: Gaze, seconds: number): boolean {
 export function startGaze(host: HTMLElement, onAway: (away: boolean) => void): (() => void) | undefined {
   const head = host.querySelector<SVGGElement>('.mo-bob')
   const eyes = host.querySelector<SVGGElement>('.mo-eyes')
-  if (head === null || eyes === null || still()) return undefined
+  if (head === null || eyes === null || prefersReducedMotion()) return undefined
   if (!isLive()) listen()
   // Eyes still on their way home turn round where they are, unless the face was drawn anew.
   const known = gazes.get(host)
@@ -375,7 +375,7 @@ export function startGaze(host: HTMLElement, onAway: (away: boolean) => void): (
     gaze.live = false
     if (target === gaze) turnTo(undefined)
     if (!isLive()) unlisten()
-    if (!gaze.away || still()) rest(gaze)
+    if (!gaze.away || prefersReducedMotion()) rest(gaze)
     else ease()
   }
 }

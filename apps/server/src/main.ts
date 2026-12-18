@@ -246,6 +246,7 @@ import {
   WORK_OUTCOME_MODEL,
 } from './workOutcome.js'
 import { COMMIT_MESSAGE_FALLBACK_MODEL, COMMIT_MESSAGE_MODEL, createCommitMessageWriter } from './commitMessage.js'
+import { isNonArrayRecord } from './isRecord.js'
 
 const PORT = Number(process.env.MANOR_PORT ?? 8787)
 const WS_PATH = '/ws'
@@ -1626,7 +1627,7 @@ async function main(): Promise<void> {
         }
         try {
           const body = await readJsonBody(request)
-          if (!isRecord(body) || typeof body.token !== 'string') throw new Error('Invalid stop request.')
+          if (!isNonArrayRecord(body) || typeof body.token !== 'string') throw new Error('Invalid stop request.')
           const turnId = desktopLease.stopWith(body.token)
           if (turnId !== undefined) await service.handle({ type: 'stop', turnId }, () => undefined)
           json(response, 200, { stopped: turnId !== undefined })
@@ -2092,9 +2093,6 @@ async function handleMyMindThumbnailRequest(
 const isLoopback = (address: string | undefined): boolean =>
   address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 async function readJsonBody(request: IncomingMessage, limit = 64 * 1024): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
@@ -2192,11 +2190,11 @@ async function handleEffectApprovalRequest(
     const provided = Array.isArray(request.headers['x-manor-effect-capability'])
       ? request.headers['x-manor-effect-capability'][0]
       : request.headers['x-manor-effect-capability']
-    if (isRecord(body) && body.env === true) {
+    if (isNonArrayRecord(body) && body.env === true) {
       json(response, 200, { env: capabilities.takeEnv(provided) })
       return
     }
-    if (isRecord(body) && isRecord(body.connect)) {
+    if (isNonArrayRecord(body) && isNonArrayRecord(body.connect)) {
       // The row and turn come from the capability; the proxy only supplies the link.
       const { context, server } = capabilities.holder(provided)
       const connect = connectRequestOf(body.connect, server)
@@ -2204,7 +2202,7 @@ async function handleEffectApprovalRequest(
       json(response, 200, { outcome: await connectCards.request(context, connect) })
       return
     }
-    if (!isRecord(body) || typeof body.tool !== 'string') throw new Error('Invalid effect request.')
+    if (!isNonArrayRecord(body) || typeof body.tool !== 'string') throw new Error('Invalid effect request.')
     const continuation = await capabilities.authorize(provided, {
       tool: body.tool, arguments: body.arguments, reviewArguments: body.reviewArguments,
       continuation: body.continuation,
@@ -2249,7 +2247,7 @@ async function handleMockConnectRequest(
     const body = await readJsonBody(request)
     const provided = request.headers['x-manor-user-input-capability']
     const context = capabilities.take(Array.isArray(provided) ? provided[0] : provided)
-    if (!isRecord(body) || typeof body.app !== 'string') throw new Error('Invalid mock connect request.')
+    if (!isNonArrayRecord(body) || typeof body.app !== 'string') throw new Error('Invalid mock connect request.')
     const alias = typeof body.alias === 'string' ? body.alias : undefined
     const connect: ConnectRequest = body.kind === 'mcp_oauth'
       ? { kind: 'mcp_oauth', serverId: body.app, app: body.app }
@@ -2277,7 +2275,7 @@ async function handleMockMailRequest(
   }
   try {
     const body = await readJsonBody(request)
-    if (!isRecord(body) || typeof body.subject !== 'string' || typeof body.text !== 'string' || !isRecord(body.from)
+    if (!isNonArrayRecord(body) || typeof body.subject !== 'string' || typeof body.text !== 'string' || !isNonArrayRecord(body.from)
       || typeof body.from.address !== 'string') throw new Error('Invalid mock mail request.')
     // A first check sets the watch's starting point, so the mail below counts as new.
     await tick()
@@ -2479,7 +2477,7 @@ async function handleAgentRelayRequest(
 
   try {
     const body = await readJsonBody(request)
-    if (!isRecord(body) || typeof body.to !== 'string' || typeof body.text !== 'string') {
+    if (!isNonArrayRecord(body) || typeof body.to !== 'string' || typeof body.text !== 'string') {
       throw new Error('Invalid agent message.')
     }
     const provided = Array.isArray(request.headers['x-manor-user-input-capability'])
@@ -2519,7 +2517,7 @@ async function handleSubagentRequest(
   }
   try {
     const body = await readJsonBody(request)
-    if (!isRecord(body) || typeof body.action !== 'string') throw new SubagentRefusal('Invalid subagent request.')
+    if (!isNonArrayRecord(body) || typeof body.action !== 'string') throw new SubagentRefusal('Invalid subagent request.')
     const provided = Array.isArray(request.headers['x-manor-user-input-capability'])
       ? request.headers['x-manor-user-input-capability'][0]
       : request.headers['x-manor-user-input-capability']
@@ -2577,7 +2575,7 @@ async function handleFileDeliveryRequest(
   }
   try {
     const body = await readJsonBody(request)
-    if (!isRecord(body) || typeof body.path !== 'string' || (body.name !== undefined && typeof body.name !== 'string')) {
+    if (!isNonArrayRecord(body) || typeof body.path !== 'string' || (body.name !== undefined && typeof body.name !== 'string')) {
       throw new FileDeliveryError('deliver_file needs the absolute path to a file.')
     }
     const viewport = body.viewport === undefined ? undefined : DELIVERED_VIEWPORTS.find((candidate) => candidate === body.viewport)
@@ -2618,7 +2616,7 @@ async function handleReactRequest(
       ? request.headers['x-manor-user-input-capability'][0]
       : request.headers['x-manor-user-input-capability']
     const context = capabilities.take(provided, 'react')
-    if (!isRecord(body) || typeof body.emoji !== 'string') throw new ReactionRefusal('react needs one emoji.')
+    if (!isNonArrayRecord(body) || typeof body.emoji !== 'string') throw new ReactionRefusal('react needs one emoji.')
     await service.react(context, body.emoji)
     json(response, 200, { note: `Reacted ${body.emoji}. Do not mention it in your text.` })
   } catch (error: unknown) {
@@ -2647,12 +2645,12 @@ async function handleGoalClaimsRequest(
       ? request.headers['x-manor-user-input-capability'][0]
       : request.headers['x-manor-user-input-capability']
     const context = capabilities.take(provided, 'goal')
-    const claims = GoalClaimsSchema.safeParse(isRecord(body) ? body.claims : undefined)
+    const claims = GoalClaimsSchema.safeParse(isNonArrayRecord(body) ? body.claims : undefined)
     if (!claims.success) {
       json(response, 422, { error: `goal_reached needs claims: one to twenty of { claim, level, ref }, with a ref on every level above stated. ${claims.error.issues[0]?.message ?? ''}`.trim() })
       return
     }
-    const report = GoalReportInputSchema.optional().safeParse(isRecord(body) ? body.report : undefined)
+    const report = GoalReportInputSchema.optional().safeParse(isNonArrayRecord(body) ? body.report : undefined)
     if (!report.success) {
       const choices = report.error.issues.some((issue) => issue.path[0] === 'choices')
       const commit = report.error.issues.some((issue) => issue.path[0] === 'commit')
@@ -2667,7 +2665,7 @@ async function handleGoalClaimsRequest(
       return
     }
     const paths = z.array(z.string().min(1).max(4_096)).max(MAX_GOAL_EVIDENCE).optional()
-      .safeParse(isRecord(body) ? body.screenshots : undefined)
+      .safeParse(isNonArrayRecord(body) ? body.screenshots : undefined)
     if (!paths.success) {
       json(response, 422, { error: `screenshots takes at most ${MAX_GOAL_EVIDENCE} absolute paths.` })
       return
@@ -2758,7 +2756,7 @@ async function handleInstructionsRequest(
     const token = Array.isArray(header) ? header[0] : header
     // One route for both instruction tools: the interview's write carries the document,
     // a memory-off offer carries one line.
-    const answer = isRecord(body) && 'line' in body
+    const answer = isNonArrayRecord(body) && 'line' in body
       ? answerInstructionsOffer(capabilities, (context, line) => service.offerInstructionsLine(context, line), token, body)
       : await answerInstructionsCall(capabilities, (context, instructions) => service.writeInstructions(context, instructions), token, body)
     json(response, answer.status, answer.payload)

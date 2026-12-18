@@ -100,6 +100,38 @@ describe('motion imports', () => {
   })
 })
 
+/**
+ * Files that ask the system for reduced motion themselves, more often than listed here.
+ * `prefersReducedMotion` in `src/motion.ts` is the one place that asks.
+ */
+const OWN_MOTION_QUERY: Record<string, number> = {
+  'motion.ts': 1, // the helper itself
+  'components/Avatar.tsx': 1, // keeps the query object, to hear the setting change under a face that is moving
+}
+const MOTION_QUERY = /matchMedia\(\s*['"`]\(prefers-reduced-motion/g
+
+const motionQueryProblems = (files: Array<[path: string, source: string]>) =>
+  files.flatMap(([path, source]) => {
+    if (/\.test\.tsx?$/.test(path)) return []
+    const found = source.match(MOTION_QUERY)?.length ?? 0
+    const allowed = OWN_MOTION_QUERY[path] ?? 0
+    return found > allowed ? [`${path} asks for prefers-reduced-motion itself ${found}x (allowed ${allowed}). Call prefersReducedMotion() from src/motion.ts, or useReducedMotion from motion/react in a component that renders by it.`] : []
+  })
+
+describe('reduced motion', () => {
+  it('is asked through prefersReducedMotion in apps/web/src', () => {
+    expect(motionQueryProblems(webSources())).toEqual([])
+  })
+
+  it('refuses a private copy of the check, and leaves a media rule in a style alone', () => {
+    const copy = "const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches\n"
+    expect(motionQueryProblems([['components/faceGaze.ts', copy]])).toHaveLength(1)
+    expect(motionQueryProblems([['A.tsx', 'if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return\n']])).toHaveLength(1)
+    expect(motionQueryProblems([['theme.ts', "const theme = { '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }\n"]])).toEqual([])
+    expect(motionQueryProblems([['A.test.tsx', copy]])).toEqual([])
+  })
+})
+
 const colours = (cwd: string) => spawnSync('bash', [hook, '--tracked'], { cwd, encoding: 'utf8' })
 
 describe('colour tokens', () => {

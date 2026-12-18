@@ -13,6 +13,7 @@ import {
 } from '@manor/contracts'
 import type { ComposioExecution } from './mcp/composioRegistration.js'
 import { readMailReplyHeaders, type MailReplyHeaders } from './mcp/mailMcp.js'
+import { isRecord } from './isRecord.js'
 
 export interface OutboundSendRequest {
   channel: OutboundChannel
@@ -122,7 +123,6 @@ type SlackCredentialsLoader = () => Promise<SlackCredentials>
 type SlackFetch = (url: string, init: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>
 
 type JsonRecord = Record<string, unknown>
-const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null
 
 const defaultSlackCredentials: SlackCredentialsLoader = async () => {
   const raw = await readFile(join(homedir(), '.claude.json'), 'utf8')

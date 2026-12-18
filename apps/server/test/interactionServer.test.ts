@@ -62,3 +62,34 @@ describe('ask_user transport', () => {
     }
   })
 })
+
+describe('time limits on Manor routes', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('ends a call to a route that answers by itself when the server hangs, and keeps waiting where a person answers', async () => {
+    const held: ServerResponse[] = []
+    const { server, argv } = await broker((_body, response) => { held.push(response) })
+    const limits: number[] = []
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      limits.push(ms)
+      return timeout(30)
+    })
+    try {
+      const tools = interactionMcpServer([...argv, '--tool', 'deliver_file', '--tool', 'message_agent'])
+      await expect(tools.callTool('deliver_file', { path: '/tmp/report.md' }, 'capability')).rejects.toThrow(/timeout/i)
+      expect(limits).toEqual([90_000])
+
+      const waiting = tools.callTool('message_agent', { to: 'wren', text: 'hello' }, 'capability')
+      await vi.waitFor(() => expect(held).toHaveLength(2))
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      held[1]!.writeHead(200, { 'content-type': 'application/json' })
+      held[1]!.end(JSON.stringify({ reply: 'hi' }))
+      await expect(waiting).resolves.toEqual([{ type: 'text', text: 'hi' }])
+      expect(limits).toEqual([90_000])
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  })
+})

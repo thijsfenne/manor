@@ -7,7 +7,8 @@ import type { EffectProxyUpstream } from './effectProxyAttachment.js'
 import { HttpConnector, toolCallName } from './httpConnector.js'
 import { connectorEndpoint, type McpEndpoint } from './httpHost.js'
 import { PAPER_DESKTOP_URL } from './paperAttachment.js'
-import { PROTOCOL_VERSIONS, isRecord, type JsonRecord } from './stdio.js'
+import { PROTOCOL_VERSIONS, type JsonRecord } from './stdio.js'
+import { isRecord } from '../isRecord.js'
 
 const CONNECT_TIMEOUT_MS = 500
 const START_TIMEOUT_MS = 10_000

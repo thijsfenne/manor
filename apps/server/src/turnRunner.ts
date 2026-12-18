@@ -97,6 +97,7 @@ import { CODE_REVIEWER_ID, isManorTool, isProse } from './goalReview.js'
 import { shellMayWrite, writingParts } from './drivers/commands.js'
 import { climbsParent, shellWriteDestinations } from './drivers/shellWrites.js'
 import { folderLabels, isPreviewablePath } from './repoFiles.js'
+import { setLru } from './setLru.js'
 import { sideAgentFor } from './sideChat.js'
 import { singleAgentFor } from './singleChat.js'
 import {
@@ -775,14 +776,7 @@ type TurnSetup = NonNullable<Awaited<ReturnType<TurnRunner['prepareTurn']>>>
 const sessionKey = (driver: string, sessionId: string): string => `${driver}\u0000${sessionId}`
 
 /** Bounded like the drivers' delivery hashes: eviction costs one rebuild, never a wrong prompt. */
-function remember<V>(map: Map<string, V>, key: string, value: V): void {
-  map.delete(key)
-  map.set(key, value)
-  if (map.size > 512) {
-    const oldest = map.keys().next().value
-    if (oldest !== undefined) map.delete(oldest)
-  }
-}
+const MAX_REMEMBERED_SESSIONS = 512
 
 /**
  * A saved connector named like a built-in attached at the start of the same turn would share
@@ -2338,11 +2332,11 @@ export class TurnRunner {
             this.frozenPreferences.delete(key)
             this.frozenMemoryIndexes.delete(key)
           } else {
-            if (frozenPreferences !== undefined) remember(this.frozenPreferences, key, frozenPreferences)
-            if (frozenMemoryIndexes !== undefined) remember(this.frozenMemoryIndexes, key, frozenMemoryIndexes)
+            if (frozenPreferences !== undefined) setLru(this.frozenPreferences, key, frozenPreferences, MAX_REMEMBERED_SESSIONS)
+            if (frozenMemoryIndexes !== undefined) setLru(this.frozenMemoryIndexes, key, frozenMemoryIndexes, MAX_REMEMBERED_SESSIONS)
             else this.frozenMemoryIndexes.delete(key)
           }
-          if (offeredNow !== undefined) remember(this.offeredParts, key, offeredNow)
+          if (offeredNow !== undefined) setLru(this.offeredParts, key, offeredNow, MAX_REMEMBERED_SESSIONS)
         }
         const declaredRoutineOutcome = quietRoutine
           ? parseDmRoutineOutcome(outcome.text)

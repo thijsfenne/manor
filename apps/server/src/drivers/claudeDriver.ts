@@ -33,6 +33,7 @@ import {
   redactGrantedEnvValues,
 } from '../childEnv.js'
 import { catchUpStyle, composeCatchUp } from '../composer.js'
+import { setLru } from '../setLru.js'
 import { scrubCredentialText } from '../store.js'
 import { readClaudeProviderUsage } from './claudeUsage.js'
 import { describeCommand } from './commands.js'
@@ -58,6 +59,7 @@ import { cliShutdownStarted, isSignallableGroupPid, terminateCliTree, trackCliCh
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
 
 import type { ChildLike, SpawnFn } from './cliTurn.js'
+import { isRecord } from '../isRecord.js'
 
 export interface ClaudeDriverOptions {
   /**
@@ -427,9 +429,6 @@ export const claudeBuiltInTools = (input: Pick<TurnInput, 'agent' | 'imagePaths'
   ...(input.imagePaths?.length ? ['Read'] : []),
   ...(input.mcpServers?.length ? ['ToolSearch'] : []),
 ])]
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 const asNumber = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)
@@ -1181,12 +1180,7 @@ export class StreamParser {
         if (cumulativeCost !== undefined) this.cumulativeCostUsd = cumulativeCost
         this.sessionId = asString(parsed['session_id']) ?? this.sessionId
         if (cumulativeCost !== undefined && this.sessionId !== undefined && this.costTotals !== undefined) {
-          this.costTotals.delete(this.sessionId)
-          this.costTotals.set(this.sessionId, cumulativeCost)
-          if (this.costTotals.size > 512) {
-            const oldest = this.costTotals.keys().next().value
-            if (oldest !== undefined) this.costTotals.delete(oldest)
-          }
+          setLru(this.costTotals, this.sessionId, cumulativeCost, 512)
         }
         const origin = isRecord(parsed['origin']) ? asString(parsed['origin']['kind']) : undefined
         const answered = parsed['user_message_uuids']

@@ -3,6 +3,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import https from 'node:https'
 import { BlockList, isIP, type LookupFunction } from 'node:net'
 import { REMOTE_FAVICON_PATH, REMOTE_IMAGE_PATH, remoteImageUrl, webLinkOrigin, type ServerMessage, type ThreadEvent } from '@manor/contracts'
+import { setLru } from './setLru.js'
 
 export const REMOTE_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 const FAVICON_MAX_BYTES = 256 * 1024
@@ -223,11 +224,7 @@ export function createRemoteImages(options: {
   const inflight = new Map<string, Promise<Fetched>>()
 
   const learn = (into: Map<string, true>, keys: string[]) => {
-    for (const key of keys) {
-      into.delete(key)
-      into.set(key, true)
-      if (into.size > MAX_KNOWN) into.delete(into.keys().next().value!)
-    }
+    for (const key of keys) setLru(into, key, true, MAX_KNOWN)
   }
   const remember = (text: string) => {
     learn(known, markdownImageUrls(text))
@@ -336,9 +333,7 @@ export function createRemoteImages(options: {
     const kept = icons.get(site)
     if (kept !== undefined && kept.until > Date.now()) return kept.fetched
     const fetched = await fetchShared(`${site}/favicon.ico`, icon)
-    icons.delete(site)
-    icons.set(site, { fetched, until: Date.now() + (fetched.status === 'ok' ? ICON_TTL_MS : MISSING_ICON_TTL_MS) })
-    if (icons.size > MAX_ICONS) icons.delete(icons.keys().next().value!)
+    setLru(icons, site, { fetched, until: Date.now() + (fetched.status === 'ok' ? ICON_TTL_MS : MISSING_ICON_TTL_MS) }, MAX_ICONS)
     return fetched
   }
 
@@ -372,9 +367,7 @@ export function createRemoteImages(options: {
         const key = `${message.chatId}:${message.messageId}`
         const text = (live.get(key) ?? '') + message.text
         remember(text)
-        live.delete(key)
-        live.set(key, text.slice(-LIVE_TAIL))
-        if (live.size > MAX_LIVE) live.delete(live.keys().next().value!)
+        setLru(live, key, text.slice(-LIVE_TAIL), MAX_LIVE)
       } else if (message.type === 'mail_thread' && message.result.status === 'ready') {
         for (const entry of message.result.thread.messages) if (entry.html !== undefined) learn(known, mailImageUrls(entry.html))
       }

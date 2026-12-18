@@ -2,9 +2,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { createHash, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { writePrivateFile } from '../privateFile.js'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { isRecord } from '../isRecord.js'
 
 /**
  * MCP OAuth for HTTP servers (Figma first). Tokens live on the machine under
@@ -13,8 +15,6 @@ import path from 'node:path'
  */
 
 const execFileAsync = promisify(execFile)
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 export const mcpBearerEnvKey = (serverName: string): string =>
   `MANOR_MCP_BEARER_${serverName.replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}`
@@ -87,16 +87,7 @@ export async function readMcpOAuthTokens(resource: string, home?: string): Promi
 export async function writeMcpOAuthTokens(tokens: McpOAuthTokens, home?: string): Promise<void> {
   const dir = oauthDir(home)
   await mkdir(dir, { recursive: true })
-  const file = tokenPath(tokens.resource, home)
-  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`
-  try {
-    // Owner-only from its first byte, then renamed: a reader never finds half a token file.
-    await writeFile(temporary, JSON.stringify(tokens), { mode: 0o600, flag: 'wx' })
-    await rename(temporary, file)
-  } catch (error: unknown) {
-    await rm(temporary, { force: true })
-    throw error
-  }
+  await writePrivateFile(tokenPath(tokens.resource, home), JSON.stringify(tokens))
 }
 
 /**

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react'
 import { animate } from 'motion/react'
+import { prefersReducedMotion } from './motion'
 
 /**
  * Focus mode, ⌘. on a chat: the rail, sidebar, top bar contents, panels and composer are
@@ -98,7 +99,7 @@ export function useFocusMode(
   useLayoutEffect(() => {
     if (focusShown.current === focusMode) return
     focusShown.current = focusMode
-    if (stageCanvas.current === null || instant || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (stageCanvas.current === null || instant || prefersReducedMotion()) return
     animate(stageCanvas.current, { opacity: [0, 1] }, { duration: 0.2, ease: 'easeOut' })
   }, [focusMode, instant])
   return { focusMode, stageCanvas }

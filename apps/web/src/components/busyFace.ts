@@ -31,6 +31,7 @@ import {
   type Pair,
   type Step,
 } from '@manor/client-runtime/busy-face'
+import { prefersReducedMotion } from '../motion'
 
 export { MOVE_IDS, moveInfo, type MoveId } from '@manor/client-runtime/busy-face'
 
@@ -69,7 +70,6 @@ export const DOTS_LOOK: BusyLook = { play: 'dots', speed: 1 }
 
 const SVG = 'http://www.w3.org/2000/svg'
 const node = <K extends keyof SVGElementTagNameMap>(tag: K) => document.createElementNS(SVG, tag)
-const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 const SETTLE: KeyframeAnimationOptions = { duration: 450, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
 /** How long a move that is cut short takes into the next one, and a last small step home, in seconds. */
 const HANDOVER = 0.18
@@ -385,7 +385,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   const bob = host.querySelector<SVGGElement>('.mo-bob')
   const body = host.querySelector<SVGGElement>('.mo-bob > g:not(.mo-eyes)')
   const drawn = host.querySelector<SVGGElement>('.mo-eyes')
-  if (bob === null || body === null || drawn === null || typeof body.animate !== 'function' || still()) return undefined
+  if (bob === null || body === null || drawn === null || typeof body.animate !== 'function' || prefersReducedMotion()) return undefined
   // A face still on its way home from the last time turns round where it is.
   const known = rigged.get(body)
   if (known) return known.resume(first)

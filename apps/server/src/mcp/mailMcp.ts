@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline'
 import type { ImapFlow, FetchMessageObject, MessageStructureObject } from 'imapflow'
 import type { OutboundThreadMessage } from '@manor/contracts'
+import { isRecord } from '../isRecord.js'
 
 /**
  * Manor's own mail connector, spoken over stdio MCP like any registry server.
@@ -153,8 +154,6 @@ function instructions(): string {
 }
 
 type JsonRecord = Record<string, unknown>
-
-const isRecord = (value: unknown): value is JsonRecord => typeof value === 'object' && value !== null
 
 function required(key: string): string {
   const value = process.env[key]

@@ -73,7 +73,7 @@ import { useTopBarSlot } from './TopBar'
 import { TurnActivity, type FoldToggle } from './TurnActivity'
 import { RowArrivalsContext, type RowArrivals } from './rowArrivals'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { INSTANT, POPOVER_CLOSING_SCALE, POPOVER_IN, POPOVER_OUT, POPOVER_PRE_SCALE } from '../motion'
+import { INSTANT, POPOVER_CLOSING_SCALE, POPOVER_IN, POPOVER_OUT, POPOVER_PRE_SCALE, prefersReducedMotion } from '../motion'
 import { AgentStack } from './inbox/AgentStack'
 import { Avatar } from './Avatar'
 import { Popover } from './ui/Popover'
@@ -816,7 +816,7 @@ export function Transcript({
       // The target's scroll margins stand for the header and the composer floating over
       // the thread, so it centres in the part that is actually visible.
       const target = row.querySelector<HTMLElement>('[data-reveal-target]') ?? row
-      const reduceMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      const reduceMotion = prefersReducedMotion()
       // Leaving the bottom on purpose: unpinned, a card that grows as it opens (Request
       // changes from the bar) is not pulled back down by the follow-the-latest observer.
       setPinned(false)
@@ -960,9 +960,7 @@ export function Transcript({
       })
       return
     }
-    const reduceMotion =
-      typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (reduceMotion) {
+    if (prefersReducedMotion()) {
       scroller.scrollTop = scroller.scrollHeight
       setPinned(true)
       return

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { VOLATILE_BLOCK_KEYS, type TurnHandle, type TurnInput, type VolatileBlockKey } from '@manor/contracts'
+import { setLru } from '../setLru.js'
 
 /** A hash no block text produces: the block went out and its delivery is not confirmed. */
 const UNCONFIRMED = 'unconfirmed'
@@ -48,15 +49,8 @@ export interface PreparedContext {
 export function createResumedContext(options: { retainsCharacter: boolean }) {
   const delivered = new Map<string, Delivered>()
 
-  const remember = (sessionId: string, next: Delivered) => {
-    delivered.delete(sessionId)
-    delivered.set(sessionId, next)
-    // Only hashes are retained. Eviction or a restart causes one safe resend.
-    if (delivered.size > 256) {
-      const oldest = delivered.keys().next().value
-      if (oldest !== undefined) delivered.delete(oldest)
-    }
-  }
+  // Only hashes are retained. Eviction or a restart causes one safe resend.
+  const remember = (sessionId: string, next: Delivered) => setLru(delivered, sessionId, next, 256)
   const forget = (sessionId: string | undefined) => {
     if (sessionId !== undefined) delivered.delete(sessionId)
   }

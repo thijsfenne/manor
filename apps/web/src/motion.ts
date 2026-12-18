@@ -9,6 +9,12 @@ export const EASE_OUT = [0.16, 1, 0.3, 1] as const
 export const INSTANT: Transition = { duration: 0 }
 
 /**
+ * Whether the reader asked the system for reduced motion, read at the moment of the call.
+ * A component that renders by the setting uses `useReducedMotion` from motion/react.
+ */
+export const prefersReducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
  * A dropped board column easing the last stretch into its slot. A bounce, not a curve,
  * because Motion's drag settles with inertia: firm enough to arrive with its neighbours,
  * damped enough never to overshoot the slot.

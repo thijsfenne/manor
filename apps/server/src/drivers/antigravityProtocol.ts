@@ -1,10 +1,11 @@
 import { EFFORTS, ANTIGRAVITY_MODEL_PREFIX, apiPricedInputEquivalent, type AttachedMcpServer, type Effort, type FileEdit, type AntigravityModel, type ProviderUsage, type RuntimeEvent, type Usage } from '@manor/contracts'
-import { isRecord, type JsonRecord } from '../mcp/stdio.js'
+import { type JsonRecord } from '../mcp/stdio.js'
 import { AcpError } from './acpConnection.js'
 import { describeCommand } from './commands.js'
 import { buildEdit } from './edits.js'
 import { todosFromToolInput } from './todos.js'
 import { describeMcpTool, describeTool, errorText } from './toolActivity.js'
+import { isRecord } from '../isRecord.js'
 
 // What `agy acp` says, as Manor reads it: models, tool calls, usage and what went wrong.
 

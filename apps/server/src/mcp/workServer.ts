@@ -1,5 +1,6 @@
-import { isRecord, option, type McpToolServer } from './stdio.js'
+import { option, type McpToolServer } from './stdio.js'
 import { WorkToolInputSchema, WORK_TOOL_NAME } from '../workTool.js'
+import { isRecord } from '../isRecord.js'
 
 const tool = {
   name: WORK_TOOL_NAME,

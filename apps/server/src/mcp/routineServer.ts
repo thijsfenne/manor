@@ -1,4 +1,4 @@
-import { isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { option, type JsonRecord, type McpToolServer } from './stdio.js'
 import { ROUTINE_TOOL_CALL_LIMIT } from '../routineCapability.js'
 import {
   ROUTINE_TOOL_NAMES,
@@ -6,6 +6,7 @@ import {
   RoutineToolSaveInputSchema,
   type RoutineToolName,
 } from '../routineTool.js'
+import { isRecord } from '../isRecord.js'
 
 /**
  * When a persona may put scheduled work on the user's calendar, in the tool text every

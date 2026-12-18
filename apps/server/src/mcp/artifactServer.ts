@@ -1,6 +1,7 @@
-import { isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { option, type JsonRecord, type McpToolServer } from './stdio.js'
 import { ARTIFACT_TOOL_NAMES } from '../artifactBroker.js'
 import { ARTIFACT_SEARCH_CALL_LIMIT, ARTIFACT_VIEW_CALL_LIMIT } from '../artifactCapability.js'
+import { isRecord } from '../isRecord.js'
 
 const tools = [
   {

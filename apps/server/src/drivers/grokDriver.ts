@@ -40,7 +40,7 @@ import { runStatusCommand } from './providerAccount.js'
 import { compactTurnInput, GROK_COMPACT_COMMAND } from './sessionCompact.js'
 import { bindIdleClock, resolveTurnTimeouts, startTurnTimers, watchInFlightTools, type TurnIdleGate } from './turnTimers.js'
 import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
-import { isRecord } from '../mcp/stdio.js'
+import { isRecord } from '../isRecord.js'
 import { createResumedContext } from './resumedContext.js'
 import { cliTreeGone, terminateCliTree, trackCliChild } from './childTermination.js'
 

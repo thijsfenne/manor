@@ -1,5 +1,6 @@
 import { BROWSER_TOOL_NAMES } from '@manor/contracts'
-import { imageContent, isRecord, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { imageContent, option, type JsonRecord, type McpToolServer } from './stdio.js'
+import { isRecord } from '../isRecord.js'
 
 const tools = [
   {

@@ -1,14 +1,12 @@
 import type { McpServerDraft } from '@manor/contracts'
 import { mcpHttpUrl } from '@manor/contracts'
 import { readOnlyToolNames, type McpProbeResult } from './probeResult.js'
+import { isRecord } from '../isRecord.js'
 
 const PROTOCOL_VERSION = '2025-06-18'
 
 /** A tools/list for a large connector is tens of kilobytes; anything near this is not MCP. */
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null
 
 const toolShape = (serverName: string, tool: Record<string, unknown>) => ({
   name: `mcp__${serverName}__${String(tool['name'] ?? '')}`,

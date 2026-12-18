@@ -4,6 +4,7 @@ import type { MailModule } from './mailModule.js'
 import { untrusted } from './mailPrompt.js'
 import { normalAddress, type MailArrival, type MailBulkHeaders, type MailSource } from './mailSource.js'
 import type { Store, TriggerEvent, TriggerEventDraft } from './store.js'
+import { isRecord } from './isRecord.js'
 
 /** The `source` of the watch's rows in `trigger_events`. */
 export const MAIL_WATCH_SOURCE = 'mail'
@@ -356,8 +357,6 @@ export class MailWatch {
     }
   }
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
 /** The summary a row was recorded with, or undefined when the stored text is not one. */
 function parseSummary(raw: string): MailWatchSummary | undefined {
