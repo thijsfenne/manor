@@ -77,7 +77,7 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
     sections: [
       { id: 'agents', label: 'Agents', icon: AiBotHeadLookingIcon, keywords: ['default agent', 'chief of staff', 'routing', 'agent settings', 'personas', 'new agent'] },
       { id: 'subagents', label: 'Subagents', icon: HierarchySquare02Icon, keywords: ['allowed', 'maximum concurrent subagents', 'allow subagents to delegate'] },
-      { id: 'auto', label: 'Auto mode rules', icon: MagicWand01Icon, keywords: ['rules', 'provider', 'model', 'reasoning', 'fast mode'] },
+      { id: 'auto', label: 'Model rules', icon: MagicWand01Icon, keywords: ['rules', 'auto mode', 'subagents', 'session cards', 'provider', 'model', 'reasoning', 'fast mode'] },
     ],
   },
   {
@@ -113,12 +113,6 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
     ],
   },
 ]
-
-/** The groups this host has a page for: Auto mode rules only where Auto exists. */
-export const settingsGroups = (hostAuto: boolean): typeof SETTINGS_GROUPS =>
-  hostAuto
-    ? SETTINGS_GROUPS
-    : SETTINGS_GROUPS.map((group) => ({ ...group, sections: group.sections.filter((entry) => entry.id !== 'auto') }))
 
 /** The groups whose pages match the nav search; a group with no match is dropped. An empty query keeps all. */
 export function filterSettingsGroups(groups: typeof SETTINGS_GROUPS, query: string): typeof SETTINGS_GROUPS {

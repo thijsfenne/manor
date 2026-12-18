@@ -72,7 +72,17 @@ describe('Auto rule file', () => {
     await expect(rules.read()).resolves.toEqual(next)
   })
 
+  it('keeps an Antigravity rule whether or not the account lists its model now', async () => {
+    const { rules } = tempRules()
+    const { manor, replies, reply } = service(rules)
+    const next = { performance: { description: 'Make it faster', driver: 'antigravity', model: 'antigravity:gemini-4-neon', effort: 'high' } }
+    await manor.handle({ type: 'save_auto_rules', rules: next, requestId: 'save' }, reply)
+    expect(replies).toEqual([{ type: 'ack', requestId: 'save' }])
+    await expect(rules.read()).resolves.toEqual(next)
+  })
+
   it.each([
+    ['an Antigravity rule on another provider\'s model', { task: { description: 'Task', driver: 'antigravity', model: 'gpt-6-luna', effort: 'low' } }, 'task.model'],
     ['a model from another provider', { task: { description: 'Task', driver: 'claude', model: 'gpt-6-luna', effort: 'low' } }, 'task.model'],
     ['fast on a model without it', { task: { description: 'Task', driver: 'grok', model: 'grok-4.6', effort: 'high', speed: 'fast' as const } }, 'task.speed'],
     ['the reserved defer key', { defer: { description: 'Task', driver: 'codex', model: 'gpt-6-luna', effort: 'low' } }, 'defer: defer is reserved for the classifier'],

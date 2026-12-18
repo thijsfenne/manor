@@ -108,6 +108,7 @@ import {
 } from './turnStream.js'
 import { hasContextBoundary, wantsLiveCompact, type TurnContext } from './turnContext.js'
 import { headroomNote } from './providerUsage.js'
+import { workRuntimesBlock } from './workTool.js'
 import {
   awaitSessionCompact,
   LIVE_COMPACT_DONE,
@@ -1507,6 +1508,10 @@ export class TurnRunner {
       this.notesTurns.set(agent.id, turns.add(state))
     }
     const notesBefore = notesPath === undefined ? undefined : await readNotesFile(notesPath)
+    const delegates = allowSubagents && interactionMcp !== undefined &&
+      (!single || interactionMcp.server.tools.includes('delegate_task'))
+    // Read each turn, so a saved reviewer order or an edited rule applies without a restart.
+    const taskMap = delegates || threadTurn ? await this.options.modelRules?.().catch(() => undefined) : undefined
     // What changes between turns travels in the turn's message rather than the prompt,
     // each block only when it changed for that provider session (`resumedContext`), so
     // the prompt prefix and the provider's cache survive a notes write or a wake.
@@ -1518,6 +1523,7 @@ export class TurnRunner {
             { key: 'notes' as const, text: `[Manor] Current notes.md for ${project.name}, from ${threadPaths.notes}:\n${notesContext(notesText) || '(no notes yet)'}` },
             // Every thread turn, so a wake does not withdraw it; only the user's turn can act on it.
             { key: 'sessions' as const, text: threadSessionsText },
+            { key: 'runtimes' as const, text: workRuntimesBlock({ rules: taskMap, off: this.options.offModels?.() ?? [], unavailable: this.options.unavailableProviders?.() ?? [] }) },
           ]
         : []),
     ]
@@ -1544,13 +1550,9 @@ export class TurnRunner {
           mode: resolvedRelay?.handoff === true ? 'handoff' as const : room?.kind === 'dm' ? 'async' as const : 'sync' as const,
         }
       : undefined
-    const delegates = allowSubagents && interactionMcp !== undefined &&
-      (!single || interactionMcp.server.tools.includes('delegate_task'))
-    // Read each turn, so a saved order or an edited task map applies without a restart.
-    const taskMap = delegates ? await this.options.subagentTaskMap?.().catch(() => undefined) : undefined
     const subagentRouting = {
       reviewers: (this.options.subagentPolicy?.() ?? DEFAULT_SUBAGENT_POLICY).reviewers,
-      ...(taskMap === undefined ? {} : { taskMap }),
+      ...(threadTurn ? { taskMap: 'runtimes' as const } : taskMap === undefined ? {} : { taskMap }),
     }
     // House style is applied last, after this stack: last-instruction-wins, and a
     // brevity rule at the front is drowned by the project memory and skills that

@@ -1,5 +1,5 @@
 export { MODELS, EFFORTS, CATALOG_DRIVERS, PROVIDER_NAME, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, GROK_MODEL_PREFIX, isListedModel, readAntigravityModels, readGrokModels, setAntigravityModels, setGrokModels, type AntigravityModel, type ListedModel } from './runtimeCatalog.js'
-import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, GROK_MODEL_PREFIX, MODELS, defaultModel, effortsFor, isListedModel, landingModel, listedContextTokens, mayLandOn } from './runtimeCatalog.js'
+import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, GROK_MODEL_PREFIX, MODELS, defaultModel, effortsFor, isListedModel, landingModel, listedContextTokens, mayLandOn, STANDARD_EFFORTS } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
 export * from './retiredCursor.js'
@@ -529,10 +529,11 @@ export const ANTIGRAVITY_COMPACT_TOKENS = 300_000
 export const supportsFastMode = (driver: DriverName): boolean => driver === 'codex'
 
 /**
- * One Auto mode task category: what the classifier matches on, and the complete
- * runtime it pins. Owned by `apps/server/auto-runtime.json` and edited from the
- * composer's Auto settings dialog, so server and web validate with this one schema.
- * `mock`, Antigravity and a model only an account lists are never a destination, and `speed` only exists where the CLI has a fast mode.
+ * One model rule: a kind of work and the complete runtime for it. Auto, the subagent
+ * rule and a project thread's Session cards read it. Owned by
+ * `apps/server/auto-runtime.json` and edited in Settings, Model rules, so server and web
+ * validate with this one schema. `mock` and the other brands in Grok Build are never a
+ * destination, and `speed` only exists where the CLI has a fast mode.
  */
 export const AutoRuleSchema = z.object({
   description: z.string().trim().min(1, 'a rule needs a description'),
@@ -543,14 +544,19 @@ export const AutoRuleSchema = z.object({
 }).strict().superRefine(({ driver, model, effort, speed }, context) => {
   const issue = (message: string, path: string) =>
     context.addIssue({ code: z.ZodIssueCode.custom, message, path: [path] })
-  if (driver === 'mock') return issue('mock is not a runtime Auto can pick', 'driver')
-  // Its models come and go with the Google account, and a rule file is checked without one.
-  if (driver === 'antigravity') return issue('Antigravity is not a runtime Auto can pick', 'driver')
-  // The same for the other brands in Grok Build, which may also spend paid credit.
-  if (isListedModel(model)) return issue('Auto only picks the Grok models of Grok Build', 'model')
+  if (driver === 'mock') return issue('mock is not a runtime a rule can pick', 'driver')
+  if (speed !== undefined && !supportsFastMode(driver)) issue(`${model} has no fast mode`, 'speed')
+  // Its models and their efforts come and go with the Google account, and one that is
+  // gone must not make the whole file invalid. Readers check what the account offers.
+  if (driver === 'antigravity') {
+    if (!model.startsWith(ANTIGRAVITY_MODEL_PREFIX)) issue(`${model} is not an Antigravity model`, 'model')
+    if (!STANDARD_EFFORTS.some((option) => option.value === effort)) issue(`${model} does not support ${effort} effort`, 'effort')
+    return
+  }
+  // The other brands in Grok Build may spend paid credit.
+  if (isListedModel(model)) return issue('A rule only picks the Grok models of Grok Build', 'model')
   if (!MODELS[driver].some((option) => option.value === model)) return issue(`${model} is not a ${driver} model`, 'model')
   if (!effortsFor(driver, model).some((option) => option.value === effort)) issue(`${model} does not support ${effort} effort`, 'effort')
-  if (speed !== undefined && !supportsFastMode(driver)) issue(`${model} has no fast mode`, 'speed')
 })
 export type AutoRule = z.infer<typeof AutoRuleSchema>
 
@@ -560,9 +566,9 @@ export const AutoRuleKeySchema = z.string()
   .regex(/^[a-z][a-z0-9-]*$/, 'a key is lowercase letters, digits and dashes, starting with a letter')
   .refine((key) => key !== AUTO_RULE_DEFER_KEY, `${AUTO_RULE_DEFER_KEY} is reserved for the classifier`)
 
-/** The whole rule file. At least one rule, or Auto has nothing to choose from. */
+/** The whole rule file. At least one rule, or there is nothing to choose from. */
 export const AutoRulesSchema = z.record(AutoRuleKeySchema, AutoRuleSchema)
-  .refine((rules) => Object.keys(rules).length > 0, 'Auto needs at least one rule')
+  .refine((rules) => Object.keys(rules).length > 0, 'There must be at least one rule')
 export type AutoRules = z.infer<typeof AutoRulesSchema>
 
 /**
@@ -6269,13 +6275,13 @@ export interface CatchUpSummary {
 }
 
 /**
- * Turn context that changes more often than the persona does: a project thread's notes
- * and Sessions list, a project's preferences, retrieved memory files and skills picked
+ * Turn context that changes more often than the persona does: a project thread's notes,
+ * Sessions list and the runtimes it may propose, a project's preferences, retrieved memory files and skills picked
  * for this turn. Drivers deliver each in the turn's message only when it changed since
  * the last confirmed delivery to that provider session, and withdraw one that is gone,
  * so `agent.character` stays byte-stable and the provider's prompt cache holds.
  */
-export const VOLATILE_BLOCK_KEYS = ['notes', 'sessions', 'preferences', 'structured-indexes', 'structured-retrieved', 'selected-skills'] as const
+export const VOLATILE_BLOCK_KEYS = ['notes', 'sessions', 'runtimes', 'preferences', 'structured-indexes', 'structured-retrieved', 'selected-skills'] as const
 export type VolatileBlockKey = (typeof VOLATILE_BLOCK_KEYS)[number]
 export interface VolatileBlock {
   key: VolatileBlockKey

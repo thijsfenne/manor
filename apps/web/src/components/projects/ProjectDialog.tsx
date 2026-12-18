@@ -349,7 +349,7 @@ export function ProjectDialog({
             picker changes it afterwards, so an existing project has no row for it. */}
         {mode !== 'create' ? null : (
           <FormField label="Project thread model" custom>
-            {/* Plain dropdowns, as on the Auto mode rules page: the composer's model menu is
+            {/* Plain dropdowns, as on the Model rules page: the composer's model menu is
                 taller than this dialog and would hang out of it. */}
             <div className="flex items-center gap-2">
               <div className="w-[132px] flex-none">

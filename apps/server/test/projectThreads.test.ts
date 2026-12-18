@@ -13,7 +13,7 @@ import { autoBranchName } from '../src/worktree.js'
 
 const visibleNotes = (content: string) => content.split('\n').map(noteText).join('\n')
 import { shellWriteDestinations } from '../src/drivers/shellWrites.js'
-import { SESSION_PLAN_RULE } from '../src/composer.js'
+import { PROJECT_THREAD_RUNTIME_RULE, SESSION_PLAN_RULE } from '../src/composer.js'
 import { ProjectThreads, quotesPreference, SELF_ANSWER_STREAK_MAX, type ForwardedMessage, type ProjectThreadOrigin, type ThreadWakeMessage } from '../src/projectThreads.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
@@ -1989,7 +1989,7 @@ describe('preferences budget', () => {
 })
 
 describe('project thread turns', () => {
-  async function turns(driver?: import('@manor/contracts').Driver, providerUsage?: () => import('@manor/contracts').ProviderUsage[], workArgs: string[] = []) {
+  async function turns(driver?: import('@manor/contracts').Driver, providerUsage?: () => import('@manor/contracts').ProviderUsage[], workArgs: string[] = [], options: Partial<import('../src/orchestrator.js').OrchestratorOptions> = {}) {
     const { Orchestrator } = await import('../src/orchestrator.js')
     const { interactionMcpAttachment } = await import('../src/mcp/interactionAttachment.js')
     const { createMockDriver } = await import('../src/drivers/mockDriver.js')
@@ -2028,6 +2028,7 @@ describe('project thread turns', () => {
       resolveDriver: () => recording(driver ?? createMockDriver({ deltaDelayMs: 0 }), seen),
       ensureScratchDir: scratchFor,
       emit: () => undefined,
+      ...options,
     })
     const tools = (index: number) => (seen[index]?.mcpServers ?? []).flatMap((attached) => attached.server.tools)
     const fingerprints = async () => (await store.loadEvents(thread.id))
@@ -2257,12 +2258,44 @@ describe('project thread turns', () => {
     expect(t.seen[0]?.contextBlock).toContain('[Manor] Remaining subscription limits now')
     expect(t.seen[0]?.contextBlock).toMatch(/- Claude: 5-hour limit 38% left, resets in 2h 13m; Weekly 69% left, resets in 3d 4h/)
     expect(t.seen[0]?.contextBlock).toContain('- Grok Build: unavailable')
-    expect(t.seen[0]?.agent.character).toContain('Claude is the default provider.')
     // A question wake holds no start_work, so it gets no limits either.
     await t.orchestrator.submitUserMessage(t.thread.id, '[Manor] A question.', [], { source: 'project_thread', reason: 'question' })
     expect(t.seen[1]?.contextBlock ?? '').not.toContain('Remaining subscription limits')
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the corners.')
     expect(t.seen[2]?.contextBlock ?? '').not.toContain('Remaining subscription limits')
+  })
+
+  it('hands the thread the rules and current models in its message, and a saved rule from the next turn', async () => {
+    const rule = (model: string) => ({ performance: { description: 'Make it faster.', driver: 'codex' as const, model, effort: 'high' as const } })
+    let rules: import('@manor/contracts').AutoRules | undefined = rule('gpt-6.1-sol')
+    const { interactionMcpAttachment } = await import('../src/mcp/interactionAttachment.js')
+    const subagents = { models: [{ model: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'codex', efforts: ['high'] }], maxConcurrent: 2 }
+    const t = await turns(undefined, undefined, [], {
+      // With subagents on, whose rule reads the same map.
+      interactionMcp: (_chatId, _agent, _turnId, allowAsk) => interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, subagents }),
+      modelRules: () => Promise.resolve(rules),
+      offModels: () => ['gpt-6-luna'],
+      unavailableProviders: () => ['grok'],
+    })
+    const block = (index: number) => t.seen[index]?.volatileBlocks?.find((entry) => entry.key === 'runtimes')?.text ?? ''
+    await t.orchestrator.submitUserMessage(t.thread.id, 'Speed up the list.')
+    expect(block(0)).toContain('- performance: Make it faster. Runs on provider codex, model gpt-6.1-sol, effort high.')
+    expect(block(0)).not.toContain('gpt-6-luna')
+    expect(block(0)).not.toContain('- grok:')
+    rules = rule('gpt-6.2-sol')
+    await t.orchestrator.submitUserMessage(t.thread.id, 'And the search.')
+    expect(block(1)).toContain('model gpt-6.2-sol, effort high.')
+    // The order stands in the prompt; what changes does not, for cards and subagents alike.
+    expect(t.seen[0]?.agent.character).toContain(PROJECT_THREAD_RUNTIME_RULE)
+    expect(t.seen[0]?.agent.character).toContain('the task map, the user\'s model rules in your newest "runtimes" context')
+    expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
+    expect(PROJECT_THREAD_RUNTIME_RULE).not.toMatch(/claude-|gpt-|grok-/)
+    rules = undefined
+    await t.orchestrator.submitUserMessage(t.thread.id, 'And the menu.')
+    expect(block(2)).toContain('Propose no runtime unless the user names a model.')
+    await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the corners.')
+    expect(t.seen).toHaveLength(4)
+    expect(block(3)).toBe('')
   })
 
   it('offers every thread turn the same tools and lets only the right turns use them', async () => {

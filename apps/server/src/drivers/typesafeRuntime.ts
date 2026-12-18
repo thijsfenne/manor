@@ -1,4 +1,4 @@
-import { SESSION_DEFAULT_AGENT_ID, type AgentConfig, type ChatOverride } from '@manor/contracts'
+import { SESSION_DEFAULT_AGENT_ID, isAttendedOnly, type AgentConfig, type ChatOverride } from '@manor/contracts'
 import { createAutoRulesFile, type AutoRulesFile } from '../autoRules.js'
 import { CODE_REVIEWER_ID } from '../goalReview.js'
 import { typesafeChoice, type TypesafeChoiceResult } from './typesafeChoice.js'
@@ -6,7 +6,7 @@ import { typesafeChoice, type TypesafeChoiceResult } from './typesafeChoice.js'
 type AutoRuntimeResult =
   | { runtime: Required<Pick<ChatOverride, 'driver' | 'model' | 'effort'>> & Pick<ChatOverride, 'speed'>; category: string; confidence: number }
   | Extract<TypesafeChoiceResult, { reason: string }>
-  | { reason: 'mock_runtime' | 'invalid_rules' | 'defer' | 'session_pair'; category?: string; confidence?: number }
+  | { reason: 'mock_runtime' | 'invalid_rules' | 'defer' | 'session_pair' | 'attended_only'; category?: string; confidence?: number }
 
 export type SelectAutoRuntime = (
   agent: AgentConfig,
@@ -54,6 +54,8 @@ export function createTypesafeRuntimeSelector(
     const selected = rules[choice.choice]
     if (selected === undefined) return { reason: 'unknown_choice' }
     const { description: _description, ...runtime } = selected
+    // A rule may name such a provider for Session cards; Auto leaves the chat where it is.
+    if (isAttendedOnly(runtime.driver)) return { reason: 'attended_only', category: choice.choice, confidence: choice.confidence }
     // The Session pair is cross-model on purpose (Opus builds, GPT reviews). Auto may
     // change how heavy the reviewer's model is and how hard the engineer thinks, never
     // which provider reviews or which model builds.

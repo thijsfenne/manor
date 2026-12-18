@@ -27,6 +27,7 @@ import {
   type TurnRuntime,
   type DeliveredFile,
   type DocumentUpload,
+  type DriverName,
   type AttachedMcpServer,
   type ChatOverride,
   type FileAttachment,
@@ -174,6 +175,8 @@ export interface OrchestratorOptions {
   browserTabsNote?: (sessionId: string, agent: AgentConfig) => Promise<string>
   /** The Ledger's latest limit readings; a project thread's turn sees them before it proposes a runtime. */
   providerUsage?: () => readonly ProviderUsage[]
+  /** Providers that cannot run work now, which a project thread is not offered. */
+  unavailableProviders?: () => readonly DriverName[]
   /** Driver-neutral pre-effect transport for registry connectors. */
   guardMcp?: (
     attached: readonly AttachedMcpServer[],
@@ -278,8 +281,8 @@ export interface OrchestratorOptions {
   broadcastDirectory?: () => Promise<void>
   /** What delegate_task may start; the default policy when absent. */
   subagentPolicy?: () => SubagentPolicy
-  /** Auto's task map, which the subagent rule also routes by; absent or undefined keeps the built-in line. */
-  subagentTaskMap?: () => Promise<AutoRules | undefined>
+  /** The model rules: Auto's task map, which the subagent rule and a project thread's cards also follow. Undefined when unreadable. */
+  modelRules?: () => Promise<AutoRules | undefined>
   /** Models turned off in Settings, Models: subagents may not run them and Auto never lands on one. */
   offModels?: () => readonly string[]
   /** Manor's subagent tools for a child that may delegate further, scoped to its turn. */

@@ -6,6 +6,8 @@ import {
   AUTO_RULE_DEFER_KEY,
   AutoRuleKeySchema,
   AutoRuleSchema,
+  GROK_MODEL_PREFIX,
+  isAttendedOnly,
   isListedModel,
   supportsFastMode,
   type AutoRule,
@@ -16,7 +18,8 @@ import {
 } from '@manor/contracts'
 import { INSTANT, SPRING_PANEL } from '../../motion'
 import { hasModelOn, modelOptionsFor } from '../../runtimeChoices'
-import { MODELS, PROVIDERS, defaultModel, effortsFor, landingModel } from '../../runtimes'
+import { MODELS, PROVIDERS, defaultModel, effortsFor, landingModel, modelLabel } from '../../runtimes'
+import { useHostAuto } from '../../useHostAuto'
 import { useOffModels } from '../../useOffModels'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
@@ -34,7 +37,7 @@ const AutoRulesConfigContext = createContext<(() => void) | null>(null)
  * One way to open the rule file, for every Auto mode toggle on the screen. The
  * toggle sits inside popovers that unmount the moment something outside them is
  * pressed, so the page cannot be reached from where the gear is; this hands the gear
- * the way into Settings, Auto mode rules.
+ * the way into Settings, Model rules.
  */
 export function AutoRulesConfigProvider({ open, children }: { open: () => void; children: ReactNode }) {
   return <AutoRulesConfigContext.Provider value={open}>{children}</AutoRulesConfigContext.Provider>
@@ -53,8 +56,7 @@ export interface RuleRow {
 /** What is wrong with one row, per field, in the server's own words. */
 type RuleProblems = Partial<Record<'key' | 'description' | 'driver' | 'model' | 'effort' | 'speed', string>>
 
-/** Auto never picks these, so the form never offers them. */
-const RULE_PROVIDERS = PROVIDERS.filter((option) => option.value !== 'mock' && option.value !== 'antigravity')
+const RULE_PROVIDERS = PROVIDERS.filter((option) => option.value !== 'mock')
 
 const newRule = (): AutoRule => ({
   description: '',
@@ -146,9 +148,9 @@ interface AutoRulesPageProps {
 }
 
 /**
- * The Auto mode rule file as a form. Auto reads one description per category to
- * place an assignment, then runs it on the runtime that category names; this is
- * where those categories are written, added and removed.
+ * The model rules as a form: which runtime does which kind of work. Auto, the subagent
+ * rule and a project thread's Session cards each match an assignment against these
+ * descriptions. Reachable on a host without Auto too, because the other two need no classifier.
  *
  * A save replaces the file whole, which is why an unread file disables both Save and
  * Add: a form seeded from nothing would otherwise write its own emptiness over six
@@ -157,6 +159,7 @@ interface AutoRulesPageProps {
  */
 export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissNotice, onDirtyChange, onRequest }: AutoRulesPageProps) {
   const reduce = useReducedMotion() ?? false
+  const hostAuto = useHostAuto()
   const [rows, setRows] = useState<RuleRow[]>(() => (rules === null ? [] : rowsFrom(rules)))
   // The file arrives after the dialog opens on a first run. It seeds the form only
   // while nothing has been typed: a broadcast landing mid-edit must not take the
@@ -223,8 +226,8 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
 
   return (
     <SettingsPage
-      title="Auto mode rules"
-      description="Auto matches an assignment against these descriptions, then runs it on the runtime that rule names. One file for every project."
+      title="Model rules"
+      description={`${hostAuto ? 'Auto, subagents' : 'Subagents'} and Session cards from a project thread pick the rule that fits the work and use its model. They apply to every project.`}
       onSaveShortcut={save}
     >
       {rules === null ? (
@@ -264,7 +267,7 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
           requirement is the line that turns when a save is tried against nothing. */}
       {rules !== null && rows.length === 0 ? (
         <p className={`m-0 px-0.5 text-label ${showProblems ? 'text-danger' : 'text-muted'}`}>
-          No rules. Auto has nothing to choose from until there is at least one.
+          No rules. Add at least one to save.
         </p>
       ) : null}
 
@@ -282,9 +285,11 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
         {/* Fixed, because the classifier owns it: the key exists whatever this file
             says, and a form that silently refuses the word is worse than one that
             says who already has it. */}
-        <p className="m-0 px-0.5 text-label text-dim">
-          “{AUTO_RULE_DEFER_KEY}” is the classifier’s own answer when no rule fits, so no rule may be called that.
-        </p>
+        {hostAuto ? (
+          <p className="m-0 px-0.5 text-label text-dim">
+            “{AUTO_RULE_DEFER_KEY}” is the classifier’s own answer when no rule fits, so no rule may be called that.
+          </p>
+        ) : null}
       </div>
 
       {notice === null ? null : <RequestNotice notice={notice} onDismiss={onDismissNotice} />}
@@ -318,11 +323,16 @@ function RuleFields({
   onRemove: () => void
 }) {
   const { rule } = row
-  // A rule may still name a model turned off in Settings, Models; Auto then falls
-  // through, and the field shows it as off until another model is picked.
+  // A rule may still name a model turned off in Settings, Models; its readers then pass
+  // it over, and the field shows it as off until another model is picked.
   const off = useOffModels()
-  const models = modelOptionsFor(rule.driver, off, rule.model).filter((option) => !isListedModel(option.value))
+  const models = modelOptionsFor(rule.driver, off, rule.model).filter((option) => !option.value.startsWith(GROK_MODEL_PREFIX))
+  // The Google account's list comes and goes; the rule keeps its model meanwhile.
+  if (isListedModel(rule.model) && !MODELS[rule.driver].some((option) => option.value === rule.model)) {
+    models.push({ value: rule.model, label: `${modelLabel(rule.driver, rule.model)}, not offered now` })
+  }
   const fastCapable = supportsFastMode(rule.driver)
+  const hostAuto = useHostAuto()
 
   return (
     <div className={`flex flex-col gap-3 ${first ? '' : 'mt-5 border-t border-line pt-5'}`}>
@@ -346,7 +356,7 @@ function RuleFields({
         </div>
       </div>
 
-      <Field label="When Auto should pick it" problem={problems.description}>
+      <Field label="Kind of work" problem={problems.description}>
         <textarea
           className={`${formInputClass} min-h-[92px] resize-y leading-relaxed`}
           value={rule.description}
@@ -412,6 +422,9 @@ function RuleFields({
           </div>
         </Field>
       </div>
+      {hostAuto && isAttendedOnly(rule.driver) ? (
+        <p className="m-0 px-0.5 text-label text-dim">Auto skips Antigravity and keeps the chat’s own model. Subagents and Session cards do use it.</p>
+      ) : null}
     </div>
   )
 }

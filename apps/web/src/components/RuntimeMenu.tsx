@@ -461,7 +461,7 @@ export function ComposerAutoControl({
           icon={Settings01Icon}
           iconSize={15}
           size={24}
-          label="Auto mode rules"
+          label="Model rules"
           disabled={disabled}
           onClick={configure}
         />
@@ -491,7 +491,7 @@ export function RuntimeAutoToggle({ checked, disabled, onChange, onConfigure }: 
             icon={Settings01Icon}
             iconSize={15}
             size={24}
-            label="Auto mode rules"
+            label="Model rules"
             disabled={disabled}
             onClick={() => {
               onConfigure?.()

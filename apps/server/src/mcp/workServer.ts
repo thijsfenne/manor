@@ -26,8 +26,9 @@ const tool = {
         type: 'array', items: { type: 'string' }, maxItems: 8,
         description: 'Optional stable persona ids or exact visible names on the lead\'s current mention allowlist (yours, unless you stay in chat and firstExecutor leads).',
       },
-      provider: { type: 'string', enum: ['claude', 'codex', 'grok', 'antigravity'], description: 'Project thread only: the provider of the Single runtime this card opens on. Give provider, model, effort and runtimeReason together, or none for the workspace default.' },
-      model: { type: 'string', description: 'Project thread only: model id from that provider\'s catalog, e.g. claude-sonnet-5-5, claude-opus-5-5, gpt-6.1-sol, gpt-6-luna. An unknown id is refused with the valid list.' },
+      // No enum: a provider session keeps the definition it loaded first, so a list here goes stale.
+      provider: { type: 'string', description: 'Project thread only: the provider of the Single runtime this card opens on, from the current list in your "runtimes" context. An unknown one is refused with the valid list. Give provider, model, effort and runtimeReason together, or none for the workspace default.' },
+      model: { type: 'string', description: 'Project thread only: model id exactly as that list gives it. An unknown id is refused with the valid list.' },
       effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh', 'max'], description: 'Project thread only: reasoning effort for that model.' },
       runtimeReason: { type: 'string', minLength: 1, maxLength: 120, description: 'Project thread only: one short clause shown on the card after the runtime, e.g. "small UI change" or "Claude 5h window at 18%".' },
       session: { type: 'string', minLength: 1, maxLength: 200, description: 'Only for a follow-up on work an existing Session of this project is doing: that Session\'s exact title or id. The card shows the user it goes to that Session; Accept sends task and attachments into it as their message, and no new Session starts. An unknown name is refused with the project\'s open Sessions, so you can pick the right one or leave session out. A Session that has already ended turns this into a normal new-Session proposal, which the result says. Leave it out for new or unrelated work, and never use it from a project thread, which has send_to_session.' },

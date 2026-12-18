@@ -119,7 +119,7 @@ describe.each([false, true])('per-block context delivery (retainsCharacter %s)',
     const context = createResumedContext({ retainsCharacter })
     const resumed = await turn(context, input([notes], 's1'))
     expect(resumed).toContain(notes.text)
-    for (const key of ['sessions', 'preferences', 'structured-indexes', 'structured-retrieved', 'selected-skills'] as const) {
+    for (const key of ['sessions', 'runtimes', 'preferences', 'structured-indexes', 'structured-retrieved', 'selected-skills'] as const) {
       expect(resumed).toContain(blockWithdrawal(key))
     }
     expect(resumed).not.toContain(blockWithdrawal('notes'))

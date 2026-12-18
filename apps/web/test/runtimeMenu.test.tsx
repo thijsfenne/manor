@@ -74,7 +74,7 @@ describe('runtime sections', () => {
       </AutoRulesConfigProvider>,
     )
     expect(html.indexOf('Auto mode')).toBeLessThan(html.indexOf('role="switch"'))
-    expect(html.indexOf('role="switch"')).toBeLessThan(html.indexOf('Auto mode rules'))
+    expect(html.indexOf('role="switch"')).toBeLessThan(html.indexOf('Model rules'))
     expect(html.indexOf('Auto mode')).toBeLessThan(html.indexOf('radiogroup'))
     expect(html).toContain('text-label')
     const bare = renderToStaticMarkup(<RuntimeSections agent={agent('codex', 'gpt-5.6-sol')} override={{}} allowAuto={false} onChange={() => {}} />)

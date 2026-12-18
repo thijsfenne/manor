@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { filterSettingsGroups, pageAfterSearch, settingsGroups } from './sections'
+import { filterSettingsGroups, pageAfterSearch, SETTINGS_GROUPS } from './sections'
 
-const ids = (query: string) => filterSettingsGroups(settingsGroups(true), query).flatMap((group) => group.sections.map((entry) => entry.id))
+const ids = (query: string) => filterSettingsGroups(SETTINGS_GROUPS, query).flatMap((group) => group.sections.map((entry) => entry.id))
 
 describe('the settings nav search', () => {
   it('keeps every group for an empty or blank query', () => {
-    const groups = settingsGroups(true)
-
-    expect(filterSettingsGroups(groups, '')).toBe(groups)
-    expect(filterSettingsGroups(groups, '   ')).toBe(groups)
+    expect(filterSettingsGroups(SETTINGS_GROUPS, '')).toBe(SETTINGS_GROUPS)
+    expect(filterSettingsGroups(SETTINGS_GROUPS, '   ')).toBe(SETTINGS_GROUPS)
   })
 
   it('matches a page title without regard to case', () => {
@@ -21,28 +19,28 @@ describe('the settings nav search', () => {
   })
 
   it('hides a group with no matching page', () => {
-    const groups = filterSettingsGroups(settingsGroups(true), 'theme')
+    const groups = filterSettingsGroups(SETTINGS_GROUPS, 'theme')
 
     expect(groups.map((group) => group.label)).toEqual(['Personal'])
     expect(groups[0]?.sections.map((entry) => entry.id)).toEqual(['appearance'])
   })
 
   it('returns nothing when no page matches', () => {
-    expect(filterSettingsGroups(settingsGroups(true), 'zzzz')).toEqual([])
+    expect(filterSettingsGroups(SETTINGS_GROUPS, 'zzzz')).toEqual([])
   })
 
   it('moves the open page to the first match only once it stops matching', () => {
-    const groups = settingsGroups(true)
+    expect(pageAfterSearch(SETTINGS_GROUPS, 'keep awake', 'general')).toBeUndefined()
+    expect(pageAfterSearch(SETTINGS_GROUPS, 'dictation', 'general')).toBe('voice')
+    expect(pageAfterSearch(SETTINGS_GROUPS, 'zzzz', 'general')).toBeUndefined()
+  })
 
-    expect(pageAfterSearch(groups, 'keep awake', 'general')).toBeUndefined()
-    expect(pageAfterSearch(groups, 'dictation', 'general')).toBe('voice')
-    expect(pageAfterSearch(groups, 'zzzz', 'general')).toBeUndefined()
+  it('finds the model rules by any of their readers', () => {
+    for (const query of ['model rules', 'auto mode', 'session cards']) expect(ids(query)).toEqual(['auto'])
   })
 
   it('finds the Simulator and the default agent on their own pages', () => {
-    const groups = settingsGroups(true)
-
-    expect(pageAfterSearch(groups, 'simulator', 'general')).toBe('panels')
-    expect(pageAfterSearch(groups, 'default agent', 'general')).toBe('agents')
+    expect(pageAfterSearch(SETTINGS_GROUPS, 'simulator', 'general')).toBe('panels')
+    expect(pageAfterSearch(SETTINGS_GROUPS, 'default agent', 'general')).toBe('agents')
   })
 })

@@ -106,7 +106,7 @@ interface HarnessOptions {
   selectAutoRuntime?: OrchestratorOptions['selectAutoRuntime']
   offModels?: OrchestratorOptions['offModels']
   subagentPolicy?: OrchestratorOptions['subagentPolicy']
-  subagentTaskMap?: OrchestratorOptions['subagentTaskMap']
+  modelRules?: OrchestratorOptions['modelRules']
   builtInMcp?: OrchestratorOptions['builtInMcp']
   browserTargetContext?: OrchestratorOptions['browserTargetContext']
   computerTargetReady?: OrchestratorOptions['computerTargetReady']
@@ -222,7 +222,7 @@ async function harness(driver: Driver, options: HarnessOptions = {}): Promise<Ha
     ...(options.selectAutoRuntime === undefined ? {} : { selectAutoRuntime: options.selectAutoRuntime }),
     ...(options.offModels === undefined ? {} : { offModels: options.offModels }),
     ...(options.subagentPolicy === undefined ? {} : { subagentPolicy: options.subagentPolicy }),
-    ...(options.subagentTaskMap === undefined ? {} : { subagentTaskMap: options.subagentTaskMap }),
+    ...(options.modelRules === undefined ? {} : { modelRules: options.modelRules }),
     ...(options.memoryRoots === undefined ? {} : { memoryRoots: options.memoryRoots }),
     ...(options.structuredMemoryRoot === undefined ? {} : { structuredMemoryRoot: options.structuredMemoryRoot }),
     ...(options.rankStructuredMemory === undefined ? {} : { rankStructuredMemory: options.rankStructuredMemory }),
@@ -7096,7 +7096,7 @@ describe('Single review prompt composition', () => {
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
       interactionMcp: interaction,
       subagentPolicy: () => policy,
-      subagentTaskMap: () => Promise.resolve(taskMap),
+      modelRules: () => Promise.resolve(taskMap),
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
     expect(seen[0]?.agent.character).toContain('in this order: gpt-6.2-sol at high')

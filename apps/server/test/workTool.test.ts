@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
-import { WorkToolInputSchema, proposedRuntime } from '../src/workTool.js'
+import { setAntigravityModels, setGrokModels, type AutoRules } from '@manor/contracts'
+import { afterEach, describe, expect, it } from 'vitest'
+import { workMcpServer } from '../src/mcp/workServer.js'
+import { WorkToolInputSchema, proposedRuntime, workRuntimesBlock } from '../src/workTool.js'
+
+const NEON = 'antigravity:gemini-4-neon'
+afterEach(() => {
+  setAntigravityModels([])
+  setGrokModels([])
+})
 
 describe('WorkToolInputSchema', () => {
   it('requires a neutral task instead of accepting a prewritten kickoff', () => {
@@ -46,5 +54,61 @@ describe('proposedRuntime', () => {
     })
     expect(() => proposedRuntime(input, ['claude-haiku-5-5'])).toThrow(/turned off in Settings, Models\. Models still on for claude: .*claude-opus-5-5/)
     expect(proposedRuntime(input)?.runtime.model).toBe('claude-haiku-5-5')
+  })
+
+  it('takes a model the account lists and refuses an unknown provider, model and effort with the valid ones', () => {
+    setAntigravityModels([{ value: NEON, label: 'Gemini 4 Neon', efforts: ['low', 'high'] }])
+    const draft = (runtime: object) => WorkToolInputSchema.parse({
+      assignmentKey: 'neon', project: 'Manor', title: 'Work', task: 'Do it.',
+      provider: 'antigravity', model: NEON, effort: 'high', runtimeReason: 'performance', ...runtime,
+    })
+    expect(proposedRuntime(draft({}))?.runtime).toEqual({ driver: 'antigravity', model: NEON, effort: 'high' })
+    expect(() => proposedRuntime(draft({ provider: 'cursor' }))).toThrow('Valid providers: claude, codex, grok, antigravity.')
+    expect(() => proposedRuntime(draft({ model: 'antigravity:gone' }))).toThrow(`Valid antigravity models: ${NEON}.`)
+    expect(() => proposedRuntime(draft({ effort: 'xhigh' }))).toThrow('Valid efforts: low, high.')
+  })
+
+  it('names no providers in the definition, which an old provider session would keep', () => {
+    const [tool] = workMcpServer(['--broker-url', 'http://127.0.0.1:1']).tools as unknown as { inputSchema: { properties: { provider: object } } }[]
+    expect(tool?.inputSchema.properties.provider).not.toHaveProperty('enum')
+  })
+})
+
+describe('workRuntimesBlock', () => {
+  const rules: AutoRules = {
+    performance: { description: 'Make it\nfaster.', driver: 'antigravity', model: NEON, effort: 'high' },
+    fixes: { description: 'Fix a defect.', driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
+  }
+  const line = (text: string, start: string) => text.split('\n').find((row) => row.startsWith(start))
+
+  it('lists the live catalogue with efforts, without models that are off or providers that cannot run', () => {
+    setAntigravityModels([{ value: NEON, label: 'Gemini 4 Neon', efforts: ['low', 'high'] }])
+    const text = workRuntimesBlock({ rules, off: ['claude-haiku-5-5'], unavailable: ['grok'] })
+    expect(line(text, '- antigravity:')).toBe(`- antigravity: ${NEON} (Gemini 4 Neon; low, high)`)
+    expect(line(text, '- claude:')).toContain('claude-opus-5-5 (Opus 5.5; low, medium, high, xhigh, max)')
+    expect(text).not.toContain('claude-haiku-5-5')
+    expect(text).not.toContain('- grok:')
+    expect(text).toContain('wins over the providers and models in the start_work definition')
+  })
+
+  it('gives each rule as one line and marks the ones whose model cannot run, with the reason', () => {
+    setAntigravityModels([{ value: NEON, label: 'Gemini 4 Neon', efforts: ['low', 'high'] }])
+    const at = (off: string[], unavailable: ('codex' | 'antigravity')[] = []) => workRuntimesBlock({ rules, off, unavailable })
+    expect(line(at([]), '- performance:')).toBe(`- performance: Make it faster. Runs on provider antigravity, model ${NEON}, effort high.`)
+    expect(at([])).not.toContain('NOT AVAILABLE')
+    expect(line(at(['gpt-6.2-sol']), '- fixes:')).toContain('NOT AVAILABLE: turned off in Settings, Models.')
+    expect(line(at([], ['codex']), '- fixes:')).toContain('NOT AVAILABLE: its provider is signed out')
+    setAntigravityModels([{ value: NEON, label: 'Gemini 4 Neon', efforts: ['low'] }])
+    expect(line(at([]), '- performance:')).toContain('NOT AVAILABLE: this model has no high effort.')
+    setAntigravityModels([])
+    expect(line(at([]), '- performance:')).toContain('NOT AVAILABLE: the account does not offer this model now.')
+  })
+
+  it('falls back to the workspace default without readable rules, and keeps paid Grok Build models for a named pick', () => {
+    const plain = workRuntimesBlock({ rules: undefined, off: [], unavailable: [] })
+    expect(plain).toContain('Propose no runtime unless the user names a model.')
+    expect(plain).not.toContain('prepaid credit')
+    setGrokModels([{ value: 'grok:muse', label: 'Muse', efforts: ['high'] }])
+    expect(workRuntimesBlock({ rules, off: [], unavailable: [] })).toContain('Propose a grok: model only when the user names it')
   })
 })

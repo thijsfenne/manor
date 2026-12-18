@@ -1,9 +1,9 @@
-import { NEW_SINGLE_CHAT_DEFAULT, type AgentConfig, type Project, type ThreadEvent } from '@manor/contracts'
+import { NEW_SINGLE_CHAT_DEFAULT, setAntigravityModels, type AgentConfig, type Project, type ThreadEvent } from '@manor/contracts'
 import { emptyThread, rowsOf } from '@manor/client-runtime/state'
 import { clearWorkChanges, writeWorkChanges } from '@manor/client-runtime/work-changes'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
 import { WorkHandoffCard } from '../src/components/WorkHandoffCard'
 import { WorkResultBody, type WorkResultActions } from '../src/components/WorkResultBody'
@@ -104,6 +104,16 @@ describe('Work handoff card verbs', () => {
     // The model button opens the runtime picker itself, and Edit prompt sits right after it.
     expect(proposal).toMatch(/aria-haspopup="menu"[^>]*aria-label="Change model and reasoning, [^"]+"[\s\S]*>Edit prompt<[\s\S]*<input[^>]*checked=""[^>]*>[\s\S]*Worktree[\s\S]*>Reject<[\s\S]*>Accept</)
     expect(proposal).not.toContain('awaits acceptance')
+  })
+
+  it('shows the Antigravity model a project thread proposed', () => {
+    setAntigravityModels([{ value: 'antigravity:gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['low', 'high'] }])
+    onTestFinished(() => setAntigravityModels([]))
+    const proposedRuntime = { runtime: { driver: 'antigravity', model: 'antigravity:gemini-4-neon', effort: 'high' } as const, reason: 'performance work' }
+    const proposal = renderToStaticMarkup(<Transcript rows={[{ ...card('Working'), task: 'Do it.', threadAuthored: true, proposedRuntime }]} agents={[sage]} skills={[]} hasSnapshot
+      onAcceptWork={() => undefined} onRejectWork={() => undefined} />)
+
+    expect(proposal).toMatch(/aria-label="Change model and reasoning, [^"]*Gemini 4 Neon/)
   })
 
   it('keeps separate acceptance cards for multiple assignments from one message', () => {

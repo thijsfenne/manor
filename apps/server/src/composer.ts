@@ -996,14 +996,15 @@ export function withProjectThreadRule(agent: AgentConfig, projectName: string): 
 }
 
 /**
- * How the thread picks the Single runtime per card (2026-10-11). It replaces the old
- * "every card on Opus 5.5 High" default, which spent the Claude window on small tweaks.
+ * How the thread picks the Single runtime per card: the user's model rules, the same map
+ * Auto and the subagent rule read. The rules and the models available now change, so they
+ * travel in the turn's `runtimes` block (`workRuntimesBlock`) and only the order stands here.
  */
 export const PROJECT_THREAD_RUNTIME_RULE = [
   'Each start_work card opens as a Single Session on the runtime you propose: set provider, model, effort and runtimeReason (one short clause, such as "small UI change" or "Claude 5h window at 18%"). The user can still change it at Accept. A card for a forwarded brief (assignmentKey brief-…) is the exception: pass no runtime, since Manor starts it at once with what the user chose in the DM.',
-  'Claude is the default provider. Front-end and UI work stays on Claude nearly always: claude-sonnet-5-5 for small, well-specified changes (labels, spacing, colours, one component), claude-opus-5-5 for large or cross-cutting work, unclear specs and deep debugging. Effort follows difficulty: medium for trivial, high by default, xhigh only for hard reasoning.',
-  'Backend, tooling and research work may go to another provider when that fits the task: codex with gpt-6.1-sol or gpt-6-luna, or grok.',
-  'Check the remaining limits Manor gives you this turn. When the Claude 5-hour window is low (under about 25% left) or the weekly window is near its cap, prefer another provider for non-front-end work; for front-end work step Opus down to Sonnet before leaving Claude.',
+  'Choose in this order. First, a model the user names for this assignment, at high effort unless they name one. Second, the user\'s model rules in your newest "runtimes" context: take the category whose description fits the assignment best and copy its provider, model and effort. Third, when no category fits or there are no rules, leave all four fields out; the card then opens on the workspace default.',
+  'When the category\'s model is marked NOT AVAILABLE, or the limits Manor gives you this turn show its provider nearly spent (under about 25% left of a 5-hour window, or a weekly window near its cap), propose a suitable available model from the same context and say why in runtimeReason.',
+  'Never tell the user that a model or provider is impossible because your start_work definition does not list it. Make the call first; only a refusal from Manor means no, and it names what is valid.',
 ].join(' ')
 
 /**
@@ -1052,7 +1053,8 @@ const SUBAGENT_GUIDANCE = 'Delegate when parts of the work are independent or sp
  */
 export interface SubagentRouting {
   reviewers: readonly Reviewer[]
-  taskMap?: AutoRules
+  /** `runtimes` points a project thread at the rules in its message, so a saved rule leaves its prompt alone. */
+  taskMap?: AutoRules | 'runtimes'
 }
 
 /**
@@ -1082,11 +1084,13 @@ const firstSentence = (text: string) => text.trim().split(/(?<=[.!?])\s/)[0] ?? 
 
 /**
  * Which model and effort the rest of the work gets. With a task map that is Auto's own
- * map (one map, two readers, 2026-12-09); the lead matches each part to a category itself.
+ * map (one map, which Session cards also follow); the lead matches each part to a category itself.
  */
-function subagentWorkLine(taskMap: AutoRules | undefined): string {
-  if (taskMap === undefined) {
-    return 'Use the newest allowed Sonnet at high when a part needs understanding or judgment, and for implementation with a clear spec. Pick Opus when a part needs deep reasoning.'
+function subagentWorkLine(taskMap: SubagentRouting['taskMap']): string {
+  const builtIn = 'Use the newest allowed Sonnet at high when a part needs understanding or judgment, and for implementation with a clear spec. Pick Opus when a part needs deep reasoning.'
+  if (taskMap === undefined) return builtIn
+  if (taskMap === 'runtimes') {
+    return `For every other part, take the model and effort from the task map, the user's model rules in your newest "runtimes" context: pick the category whose description fits that part best. When its model is not allowed, use the closest allowed model. When that context has no rules: ${builtIn}`
   }
   const rows = Object.entries(taskMap).map(([key, rule]) => `${key} (${firstSentence(rule.description)}) runs ${rule.model} at ${rule.effort}`)
   return `For every other part, take the model and effort from the task map, the same map Auto uses: pick the category whose description fits that part best. When its model is not allowed, use the closest allowed model. The map: ${rows.join('; ')}.`

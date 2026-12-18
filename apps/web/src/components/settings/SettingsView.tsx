@@ -7,8 +7,7 @@ import { DiscardModal } from '../DiscardModal'
 import { IconButton } from '../ui/IconButton'
 import { Select } from '../ui/Select'
 import { SelectionMarker } from '../ui/SelectionMarker'
-import { filterSettingsGroups, isWorkspaceShortcut, pageAfterSearch, settingsGroups, type SettingsSection } from './sections'
-import { useHostAuto } from '../../useHostAuto'
+import { filterSettingsGroups, isWorkspaceShortcut, pageAfterSearch, SETTINGS_GROUPS, type SettingsSection } from './sections'
 import { INSTANT, MODAL_CARD_AWAY, MODAL_CARD_REST, MODAL_IN, MODAL_OUT } from '../../motion'
 
 const SECTION_MARKER = 'settings-section'
@@ -32,11 +31,9 @@ interface SettingsViewProps {
  * plays the way out.
  */
 export function SettingsView({ section, onSection, onClose, leaving, onDiscard, onKeepEditing, children }: SettingsViewProps) {
-  const hostAuto = useHostAuto()
   const rootRef = useRef<HTMLDivElement>(null)
-  const groups = settingsGroups(hostAuto)
   const [query, setQuery] = useState('')
-  const shown = filterSettingsGroups(groups, query)
+  const shown = filterSettingsGroups(SETTINGS_GROUPS, query)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const reduce = useReducedMotion() ?? false
@@ -91,7 +88,7 @@ export function SettingsView({ section, onSection, onClose, leaving, onDiscard, 
   // The open page follows the results: once it stops matching, the first match opens.
   const search = (next: string) => {
     setQuery(next)
-    const page = pageAfterSearch(groups, next, section)
+    const page = pageAfterSearch(SETTINGS_GROUPS, next, section)
     if (page !== undefined) onSection(page)
   }
 
@@ -198,7 +195,7 @@ export function SettingsView({ section, onSection, onClose, leaving, onDiscard, 
           <Select
             label="Settings page"
             value={section}
-            options={groups.flatMap((group) => group.sections).map((entry) => ({ value: entry.id, label: entry.label }))}
+            options={SETTINGS_GROUPS.flatMap((group) => group.sections).map((entry) => ({ value: entry.id, label: entry.label }))}
             onChange={onSection}
           />
         </div>

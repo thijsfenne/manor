@@ -134,7 +134,7 @@ describe('the single session runtime control', () => {
     expect(bare).toContain('>Auto<')
     expect(bare).toContain('Auto mode')
     expect(bare).toContain('gap-2.5')
-    expect(bare).not.toContain('Auto mode rules')
+    expect(bare).not.toContain('Model rules')
 
     const html = renderToStaticMarkup(
       <AutoRulesConfigProvider open={() => {}}>
@@ -149,8 +149,8 @@ describe('the single session runtime control', () => {
     )
     expect(html.indexOf('>Multiple<')).toBeLessThan(html.indexOf('>Auto<'))
     expect(html.indexOf('>Auto<')).toBeLessThan(html.indexOf('role="switch"'))
-    expect(html.indexOf('role="switch"')).toBeLessThan(html.indexOf('Auto mode rules'))
-    expect(html.indexOf('Auto mode rules')).toBeLessThan(html.indexOf('>picker<'))
+    expect(html.indexOf('role="switch"')).toBeLessThan(html.indexOf('Model rules'))
+    expect(html.indexOf('Model rules')).toBeLessThan(html.indexOf('>picker<'))
   })
 
   it('the fallback picker after Auto is off has no Auto switch of its own', () => {

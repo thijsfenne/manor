@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { EFFORTS, MAX_MESSAGE_ATTACHMENTS, MODELS, SINGLE_DRIVERS, effortsFor, type SingleRuntime } from '@manor/contracts'
+import { EFFORTS, GROK_MODEL_PREFIX, MAX_MESSAGE_ATTACHMENTS, MODELS, SINGLE_DRIVERS, effortsFor, type AutoRule, type AutoRules, type DriverName, type SingleRuntime } from '@manor/contracts'
 
 export const WORK_TOOL_NAME = 'start_work' as const
 
@@ -62,4 +62,49 @@ export function proposedRuntime(input: WorkToolInput, off: readonly string[] = [
     throw new Error(`Effort ${JSON.stringify(effort)} is not available on ${model}. Valid efforts: ${efforts.join(', ')}.`)
   }
   return { runtime: { driver, model, effort: level }, reason: runtimeReason }
+}
+
+export interface WorkRuntimes {
+  /** The model rules from Settings; undefined when the file cannot be read. */
+  rules: AutoRules | undefined
+  /** Models turned off in Settings, Models. */
+  off: readonly string[]
+  /** Providers that cannot run work now: missing, signed out, refused or at their limit. */
+  unavailable: readonly DriverName[]
+}
+
+function ruleProblem({ driver, model, effort }: AutoRule, { off, unavailable }: WorkRuntimes): string | undefined {
+  if (unavailable.includes(driver)) return 'its provider is signed out or cannot run work now'
+  if (!MODELS[driver].some((option) => option.value === model)) return 'the account does not offer this model now'
+  if (off.includes(model)) return 'turned off in Settings, Models'
+  return effortsFor(driver, model).some((option) => option.value === effort) ? undefined : `this model has no ${effort} effort`
+}
+
+/**
+ * The models a project thread may put on a card now, and the user's rules for choosing
+ * one. It travels in the turn's message because a provider session keeps the tool
+ * definition it loaded first: a thread from before a provider was added still reads the
+ * old list there, while its call reaches `proposedRuntime` whatever that list says.
+ */
+export function workRuntimesBlock(runtimes: WorkRuntimes): string {
+  const { rules, off, unavailable } = runtimes
+  const models = SINGLE_DRIVERS.filter((driver) => !unavailable.includes(driver)).flatMap((driver) => {
+    const on = MODELS[driver].filter((option) => !off.includes(option.value)).map(({ value, label }) =>
+      `${value} (${label}; ${effortsFor(driver, value).map((level) => level.value).join(', ')})`)
+    return on.length === 0 ? [] : [`- ${driver}: ${on.join('; ')}`]
+  })
+  const paid = !unavailable.includes('grok') && MODELS.grok.some(({ value }) => value.startsWith(GROK_MODEL_PREFIX) && !off.includes(value))
+  const choices = Object.entries(rules ?? {}).map(([key, rule]) => {
+    const problem = ruleProblem(rule, runtimes)
+    return `- ${key}: ${rule.description.replace(/\s+/g, ' ')} Runs on provider ${rule.driver}, model ${rule.model}, effort ${rule.effort}.${problem === undefined ? '' : ` NOT AVAILABLE: ${problem}.`}`
+  })
+  return [
+    '[Manor] Runtimes for start_work cards. This list is current and wins over the providers and models in the start_work definition you loaded, which may be older: Manor checks the call itself, so a provider missing from that definition still works.',
+    'Available models per provider, with their efforts:',
+    ...models,
+    ...(paid ? [`Propose a ${GROK_MODEL_PREFIX} model only when the user names it, because it can spend prepaid credit.`] : []),
+    ...(choices.length === 0
+      ? ['The user\'s model rules cannot be read now. Propose no runtime unless the user names a model.']
+      : ['The user\'s model rules, from Settings:', ...choices]),
+  ].join('\n')
 }

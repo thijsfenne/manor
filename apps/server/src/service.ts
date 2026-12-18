@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { stat } from 'node:fs/promises'
 import {
   type DeliveredViewport,
+  type DriverName,
   type GoalClaim,
   type GoalReport,
   type LiveSessionEvent,
@@ -142,6 +143,8 @@ export interface ManorServiceOptions {
   browserTabsNote?: (sessionId: string, agent: AgentConfig) => Promise<string>
   /** The Ledger's latest limit readings, for a project thread's turn. */
   providerUsage?: () => readonly ProviderUsage[]
+  /** Providers that cannot run work now, for a project thread's turn. */
+  unavailableProviders?: () => readonly DriverName[]
   /** Wraps registry connectors in the server-owned pre-effect gate for this turn. */
   guardMcp?: (
     attached: readonly AttachedMcpServer[],
@@ -441,6 +444,7 @@ export class ManorService {
       ...(options.computerTargetReady === undefined ? {} : { computerTargetReady: options.computerTargetReady }),
       ...(options.browserTabsNote === undefined ? {} : { browserTabsNote: options.browserTabsNote }),
       ...(options.providerUsage === undefined ? {} : { providerUsage: options.providerUsage }),
+      ...(options.unavailableProviders === undefined ? {} : { unavailableProviders: options.unavailableProviders }),
       ...(options.guardMcp === undefined ? {} : { guardMcp: options.guardMcp }),
       ...(options.interactionMcp === undefined ? {} : { interactionMcp: options.interactionMcp }),
       interviewKickoff: (agentId, messageId) => this.agentModule.interviews.isKickoff(agentId, messageId),
@@ -451,7 +455,7 @@ export class ManorService {
         return line
       },
       subagentPolicy: () => this.subagentPolicy,
-      ...(options.autoRules === undefined ? {} : { subagentTaskMap: () => options.autoRules!.read() }),
+      ...(options.autoRules === undefined ? {} : { modelRules: () => options.autoRules!.read() }),
       offModels: () => this.settings.disabledModels,
       ...(options.subagentMcp === undefined ? {} : { subagentMcp: options.subagentMcp }),
       ...(options.routineMcp === undefined ? {} : { routineMcp: options.routineMcp }),
@@ -1500,7 +1504,7 @@ export class ManorService {
       case 'get_auto_rules': {
         const rules = await autoRules.read()
         if (rules === undefined) {
-          reply({ type: 'notice', kind: 'error', text: 'The Auto rule file is missing or invalid on disk.' })
+          reply({ type: 'notice', kind: 'error', text: 'The model rules file is missing or invalid on disk.' })
           return
         }
         reply({ type: 'auto_rules', rules, ...(requestId === undefined ? {} : { requestId }) })

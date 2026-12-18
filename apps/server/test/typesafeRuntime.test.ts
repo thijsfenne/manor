@@ -157,6 +157,18 @@ describe('TypeSafe runtime selection', () => {
     await expect(select(wren, 'Rebuild the router')).resolves.toMatchObject({ runtime: { model: 'claude-opus-5-5', effort: 'xhigh' } })
   })
 
+  it('leaves the chat where it is when the category names Antigravity, which only Session cards use', async () => {
+    vi.spyOn(fs, 'readFile').mockResolvedValue(JSON.stringify({
+      performance: { description: 'Make it faster', driver: 'antigravity', model: 'antigravity:gemini-4-neon', effort: 'high' },
+      routine: { description: 'Small edit', driver: 'claude', model: 'claude-sonnet-5-5', effort: 'high' },
+    }))
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => answer('performance')))
+    const select = createTypesafeRuntimeSelector('test-key')
+    await expect(select(sage, 'Speed up the list')).resolves.toEqual({ reason: 'attended_only', category: 'performance', confidence: 0.9 })
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => answer('routine')))
+    await expect(select(sage, 'Rename a label')).resolves.toMatchObject({ runtime: { driver: 'claude' } })
+  })
+
   it('makes no paid request without a key or for a mock runtime', async () => {
     const request = vi.fn()
     vi.stubGlobal('fetch', request)

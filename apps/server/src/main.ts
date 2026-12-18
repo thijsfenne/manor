@@ -1058,6 +1058,10 @@ async function main(): Promise<void> {
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
     browserTabsNote: (sessionId, agent) => browserTabsNote(browser, sessionId, { id: agent.id, name: agent.name }),
     providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
+    unavailableProviders: () => {
+      const usable = providerConnections.usable()
+      return providerConnections.message().providers.map((row) => row.provider).filter((provider) => !usable.includes(provider))
+    },
     builtInMcp: (chatId, agent, turnId, canApprove, browserSession, canFillLogin) => serveBuiltIn(browserMcpAttachment(
       browserBrokerUrl,
       browserCapabilities.issue(
