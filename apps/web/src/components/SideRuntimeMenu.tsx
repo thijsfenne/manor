@@ -54,8 +54,8 @@ interface SideRuntimeMenuProps {
 }
 
 /**
- * What the side chat runs on, in its composer's bottom row, and what the note AI and
- * mail reply drafts run on, in Settings: each is a model with an effort and nothing else.
+ * What the side chat runs on, in its composer's bottom row, and what the note AI, mail
+ * reply drafts and automatic titles run on, in Settings: each is a model with an effort and nothing else.
  *
  * Provider is represented in the shared picker, but remains derived from the chosen
  * model when the side chat stores the result. Speed stays absent because the side-chat

@@ -1,15 +1,9 @@
-import type { AgentConfig, Driver } from '@manor/contracts'
+import { CHAT_TITLE_DEFAULTS, driverForModel, isAttendedOnly, type AgentConfig, type Driver, type HouseSettings } from '@manor/contracts'
 import { INFRASTRUCTURE_COLOR } from './agents.js'
+import type { SideAttempt } from './sideAttempts.js'
 
 export const NEW_CHAT_TITLE = 'New chat'
-/**
- * Haiku 5.5 first: faster than Luna on this short job, on a fraction of the input
- * tokens (measured 2026-10-14). Pinned by id, not by the CLI's `haiku` alias: an
- * unresolvable name is silently swapped for the session default, which would quietly
- * name chats with Opus.
- */
-export const CHAT_TITLE_MODEL = 'claude-haiku-5-5'
-/** Second choice when Claude cannot answer. */
+/** Second choice when the model from Settings cannot answer. */
 export const CHAT_TITLE_FALLBACK_MODEL = 'gpt-6-luna'
 const TITLE_LIMIT = 64
 const WORD_LIMIT = 8
@@ -21,7 +15,7 @@ const TITLE_CHARACTER = [
   'Do not add quotes, labels, markdown, or terminal punctuation.',
 ].join(' ')
 
-const titleAgent = (runtime: AgentConfig['driver'], model: string): AgentConfig => ({
+const titleAgent = ({ runtime, model, effort = 'low' }: SideAttempt): AgentConfig => ({
   id: 'manor-title-writer',
   name: 'Title writer',
   color: INFRASTRUCTURE_COLOR,
@@ -30,8 +24,7 @@ const titleAgent = (runtime: AgentConfig['driver'], model: string): AgentConfig 
   model,
   allowedTools: [],
   mcpServers: [],
-  // Codex pins its own invocation effort; on Claude this is the effort that applies.
-  effort: 'low',
+  effort,
   memoryScope: false,
   // No role: this one never reaches a screen, and a job title is only for a screen.
   role: '',
@@ -41,11 +34,35 @@ const titleAgent = (runtime: AgentConfig['driver'], model: string): AgentConfig 
 
 export type GenerateChatTitle = (chatId: string, openingMessage: string) => Promise<string>
 
-/** One provider to try, in the order the generator receives them. */
-export interface ChatTitleAttempt {
-  driver: Driver
-  runtime: AgentConfig['driver']
-  model: string
+export type ChatTitlePick = Pick<HouseSettings, 'chatTitleModel' | 'chatTitleEffort' | 'disabledModels'>
+
+/**
+ * What names a chat, in order: the model from Settings, then Luna, then the default
+ * when the pick was on another provider, so a Claude sign-in still stands in for it.
+ * No model comes twice. A pick that is turned off, unknown or may not run in the
+ * background is left out, and so is the default when it is turned off.
+ *
+ * Models go by full id, never by a CLI alias: an unresolvable name is silently swapped
+ * for the session default, which would quietly name chats with Opus.
+ */
+export function chatTitleAttempts(
+  { chatTitleModel, chatTitleEffort, disabledModels }: ChatTitlePick,
+  driverOf: (runtime: AgentConfig['driver']) => Driver | undefined,
+): SideAttempt[] {
+  const isOn = (model: string) => !disabledModels.includes(model)
+  const model = chatTitleModel ?? CHAT_TITLE_DEFAULTS.model
+  const runtime = driverForModel(model)
+  const standIn = driverForModel(CHAT_TITLE_DEFAULTS.model)
+  const runs: (Pick<SideAttempt, 'model' | 'effort'> & { runtime: AgentConfig['driver'] | undefined })[] = [
+    ...(isOn(model) ? [{ runtime, model, effort: chatTitleEffort ?? CHAT_TITLE_DEFAULTS.effort }] : []),
+    { runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL, effort: 'medium' },
+    ...(runtime !== standIn && isOn(CHAT_TITLE_DEFAULTS.model) ? [{ runtime: standIn, ...CHAT_TITLE_DEFAULTS }] : []),
+  ]
+  return runs.flatMap(({ runtime, ...run }, index) => {
+    if (runtime === undefined || isAttendedOnly(runtime) || runs.findIndex((other) => other.model === run.model) !== index) return []
+    const driver = driverOf(runtime)
+    return driver === undefined ? [] : [{ ...run, runtime, driver }]
+  })
 }
 
 interface ChatTitleGeneratorOptions {
@@ -56,9 +73,9 @@ interface ChatTitleGeneratorOptions {
    * separate health check to know it should move on.
    */
   /** Walked on every run; `liveAttempts` hands a list that follows what is signed in. */
-  attempts: Iterable<ChatTitleAttempt>
+  attempts: Iterable<SideAttempt>
   ensureScratchDir: (threadId: string) => Promise<string>
-  onError?: (error: unknown, attempt: ChatTitleAttempt) => void
+  onError?: (error: unknown, attempt: SideAttempt) => void
 }
 
 /** Generates one disposable title turn through the normal runtime interface. */
@@ -81,7 +98,7 @@ export function createChatTitleGenerator({
 }
 
 async function runTitleTurn(
-  attempt: ChatTitleAttempt,
+  attempt: SideAttempt,
   chatId: string,
   openingMessage: string,
   fallback: string,
@@ -90,7 +107,7 @@ async function runTitleTurn(
   const threadId = `title_${chatId}`
   const cwd = await ensureScratchDir(threadId)
   const handle = attempt.driver.startTurn({
-    agent: titleAgent(attempt.runtime, attempt.model),
+    agent: titleAgent(attempt),
     threadId,
     cwd,
     // Naming a chat never touches the project's folders, whatever it has linked.

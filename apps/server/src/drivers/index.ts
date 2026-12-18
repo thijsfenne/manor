@@ -130,15 +130,16 @@ export function createDrivers(options: DriverResolverOptions): DriverSet {
 }
 
 /**
- * Disposable Codex runtime for chat naming when Claude cannot, isolated from persona
- * sessions. The short budget is deliberate and stays a hard cap: naming a chat is
- * infrastructure, so it never earns the generous idle allowance a real turn gets.
+ * Disposable Codex runtime for chat naming, isolated from persona sessions. The effort
+ * is the attempt's own, since Settings can put any Codex model on this job. The short
+ * budget is deliberate and stays a hard cap: naming a chat is infrastructure, so it
+ * never earns the generous idle allowance a real turn gets.
  */
 export function createChatTitleDriver(agents: () => readonly AgentConfig[]): Driver {
   return createCodexDriver({
     agents,
     timeoutMs: 60_000,
-    invocation: { reasoningEffort: 'medium', ephemeral: true },
+    invocation: { ephemeral: true },
   })
 }
 
@@ -170,8 +171,8 @@ export function createGroupTurnRouterDriver(agents: () => readonly AgentConfig[]
 }
 
 /**
- * Disposable Claude runtime for the short text jobs: first choice for titles, commit
- * messages and Work outcomes, and the stand-in when Codex cannot answer the others,
+ * Disposable Claude runtime for the short text jobs: first choice for commit messages,
+ * Work outcomes and titles by default, the stand-in when Codex cannot answer the others,
  * so one subscription's cap or outage does not stop them. Same hard 60s cap as the
  * Codex runtimes: infrastructure never earns a real turn's allowance.
  */

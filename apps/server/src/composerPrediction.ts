@@ -2,6 +2,8 @@ import type { AgentConfig, TurnHandle } from '@manor/contracts'
 import { INFRASTRUCTURE_COLOR } from './agents.js'
 import type { SideAttempt } from './sideAttempts.js'
 
+/** Haiku 5.5, pinned by id: a suggestion is only useful when it comes fast. */
+export const REPLY_PREDICTION_MODEL = 'claude-haiku-5-5'
 /** A suggestion that arrives later than this is no longer useful. */
 export const REPLY_PREDICTION_TIMEOUT_MS = 15_000
 const REPLY_LIMIT = 200

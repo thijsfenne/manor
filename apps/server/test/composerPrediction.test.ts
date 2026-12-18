@@ -1,6 +1,6 @@
 import type { Driver, RuntimeEvent, TurnInput } from '@manor/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { predictReply, REPLY_PREDICTION_TIMEOUT_MS } from '../src/composerPrediction.js'
+import { predictReply, REPLY_PREDICTION_MODEL, REPLY_PREDICTION_TIMEOUT_MS } from '../src/composerPrediction.js'
 import type { SideAttempt } from '../src/sideAttempts.js'
 import { scripted } from './helpers.js'
 
@@ -10,7 +10,7 @@ const conversation = [
 ] as const
 const REPLY = 'Ja is goed. Zet die drie punten in één Session met punt 1 als prioriteit.'
 
-const attemptWith = (driver: Driver): SideAttempt => ({ driver, runtime: 'claude', model: 'claude-haiku-5-5' })
+const attemptWith = (driver: Driver): SideAttempt => ({ driver, runtime: 'claude', model: REPLY_PREDICTION_MODEL })
 const predict = (events: RuntimeEvent[], seen: TurnInput[] = []) =>
   predictReply(attemptWith(scripted(() => events, seen)), '/tmp/prediction', 'prediction_1', conversation)
 const answer = (text: string) => predict([{ type: 'result', text }])

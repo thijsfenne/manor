@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- On the Mac and the web, Settings → Models now has Session titles, where you pick the model and effort that name new chats and Sessions. The default is now Sonnet 5.5 at medium effort; it was Haiku 5.5 at low. A change counts from the next title, and when your model cannot answer, another one takes over.
+
 - Project thread and Session follow-up turns start much faster when a project has many past Sessions, and database upgrades on macOS now copy the database almost instantly before migrating.
 
 - Agent faces on the Mac and phone now move with the task. Their eyes follow a line as they read and pause on a second look as they search. On the Mac, a resting face turns a little toward the pointer when it comes close, head and eyes. Reduce Motion keeps the face still. The phone needs a new build of the app.

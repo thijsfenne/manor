@@ -36,6 +36,7 @@ import {
   daysToMs,
   defaultModel,
   type AgentConfig,
+  type Driver,
   type ServerMessage,
   type ThreadEvent,
 } from '@manor/contracts'
@@ -100,7 +101,7 @@ import {
 } from './skillCapability.js'
 import {
   CHAT_TITLE_FALLBACK_MODEL,
-  CHAT_TITLE_MODEL,
+  chatTitleAttempts,
   createChatTitleGenerator,
   generateFallbackChatTitle,
 } from './chatTitle.js'
@@ -187,6 +188,7 @@ import { memoryRoot, memoryDirPinned, memoryTargetNotice, resolveMemoryTarget } 
 import { ensureMemoryFolder } from './memoryScaffold.js'
 import { validateRepoPath } from './repo.js'
 import { createMemoryWriter, MEMORY_WRITER_FALLBACK_MODEL, MEMORY_WRITER_MODEL } from './memoryWriter.js'
+import { REPLY_PREDICTION_MODEL } from './composerPrediction.js'
 import { ReplyPredictions } from './replyPredictions.js'
 import { liveAttempts, type SideAttempt } from './sideAttempts.js'
 import { checkoutServerDir, hasCheckoutServerDir, readBuildInfo, SERVER_ROOT, serverFile } from './serverRoot.js'
@@ -436,7 +438,7 @@ async function main(): Promise<void> {
   // and Codex have their own capped side runtimes; Grok answers through the
   // main driver on its default model. Read at job time, long after startup wired
   // the drivers and the connection service below.
-  const side = (preferred: readonly SideAttempt[]): Iterable<SideAttempt> => liveAttempts(
+  const side = (preferred: Parameters<typeof liveAttempts>[0]): Iterable<SideAttempt> => liveAttempts(
     preferred,
     () => providerConnections.usable(),
     (provider) => {
@@ -446,13 +448,18 @@ async function main(): Promise<void> {
       return driver === undefined || model === undefined ? undefined : { driver, runtime: provider, model }
     },
   )
+  const titleDrivers: Partial<Record<AgentConfig['driver'], Driver>> = {
+    claude: createChatTitleFallbackDriver(agents),
+    codex: createChatTitleDriver(agents),
+  }
   const generateTitle = forceMock
     ? generateFallbackChatTitle
     : createChatTitleGenerator({
-        attempts: side([
-          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: CHAT_TITLE_MODEL },
-          { driver: createChatTitleDriver(agents), runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL },
-        ]),
+        // The settings are read per title, so a new pick counts from the next one.
+        attempts: side(() => chatTitleAttempts(
+          service.currentSettings(),
+          (runtime) => titleDrivers[runtime] ?? (runtime === 'grok' ? drivers.byProvider.grok : undefined),
+        )),
         ensureScratchDir: (chatId) => scratch.ensure(chatId),
         onError: (_error, attempt) =>
           console.warn(`[manor] chat title generation failed on ${attempt.model}`),
@@ -1198,7 +1205,7 @@ async function main(): Promise<void> {
     replyPredictions: new ReplyPredictions(store, forceMock
       ? [{ driver: createMockDriver(), runtime: 'mock', model: 'mock' }]
       : side([
-          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: CHAT_TITLE_MODEL },
+          { driver: createChatTitleFallbackDriver(agents), runtime: 'claude', model: REPLY_PREDICTION_MODEL },
           { driver: createGroupTurnRouterDriver(agents), runtime: 'codex', model: CHAT_TITLE_FALLBACK_MODEL },
         ]), (id) => scratch.ensure(id)),
     editNote: createNoteEditor({ resolve: drivers.resolve, ensureScratchDir: (threadId) => scratch.ensure(threadId) }),

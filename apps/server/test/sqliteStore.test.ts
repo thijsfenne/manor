@@ -115,16 +115,18 @@ describe('house settings record', () => {
     // A record saved before a key existed reads that key's default.
     new SqliteRecords(store.db, 'settings').set('house', { autoSettleDays: 5 })
     expect(await store.getHouseSettings()).toEqual({ ...DEFAULT_HOUSE_SETTINGS, autoSettleDays: 5 })
+    expect(await store.getHouseSettings()).toMatchObject({ chatTitleModel: null, chatTitleEffort: null })
     // One that no longer parses falls back to the defaults and is left on disk to repair.
     new SqliteRecords(store.db, 'settings').set('house', { autoSettleDays: 'soon' })
     expect(await store.getHouseSettings()).toEqual(DEFAULT_HOUSE_SETTINGS)
     expect(new SqliteRecords(store.db, 'settings').get('house')).toEqual({ autoSettleDays: 'soon' })
 
-    await store.saveHouseSettings({ ...DEFAULT_HOUSE_SETTINGS, backupRetentionDays: null })
+    const changed = { ...DEFAULT_HOUSE_SETTINGS, backupRetentionDays: null, chatTitleModel: 'gpt-6-luna', chatTitleEffort: 'high' } as const
+    await store.saveHouseSettings(changed)
     store.close()
     const reopened = createSqliteStore({ filename })
     opened.push(reopened)
-    expect(await reopened.getHouseSettings()).toEqual({ ...DEFAULT_HOUSE_SETTINGS, backupRetentionDays: null })
+    expect(await reopened.getHouseSettings()).toEqual(changed)
   })
 
   it('keeps the dictation model, language and microphone across a restart, and reads their defaults when absent', async () => {

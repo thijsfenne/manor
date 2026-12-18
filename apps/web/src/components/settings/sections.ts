@@ -90,7 +90,7 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
   {
     label: 'Models',
     sections: [
-      { id: 'models', label: 'Models', icon: AiBrain01Icon, keywords: ['model', 'turn off', 'enabled models', 'model picker'] },
+      { id: 'models', label: 'Models', icon: AiBrain01Icon, keywords: ['model', 'turn off', 'enabled models', 'model picker', 'session titles', 'chat names'] },
       { id: 'providers', label: 'Providers & keys', icon: CpuIcon, keywords: ['provider clis', 'keys', 'api keys and app passwords', 'sign in', 'subscriptions'] },
     ],
   },

@@ -3376,6 +3376,12 @@ export const NOTE_AI_DEFAULTS = { model: 'claude-sonnet-5-5', effort: 'medium' }
   effort: Effort
 }
 
+/** What names a new chat or Session until the user picks something else in Settings. */
+export const CHAT_TITLE_DEFAULTS = { model: 'claude-sonnet-5-5', effort: 'medium' } as const satisfies {
+  model: string
+  effort: Effort
+}
+
 /**
  * The longest note the composer edits whole. The edited note comes back as one model
  * reply, so the bound is what a reply carries with room to spare, not what the vault
@@ -3435,6 +3441,9 @@ export const HouseSettingsSchema = z.object({
    */
   mailDraftModel: z.string().trim().min(1).max(120).nullable().default(null),
   mailDraftEffort: EffortSchema.nullable().default(null),
+  /** The model and effort that name a new chat or Session. Null is `CHAT_TITLE_DEFAULTS`. */
+  chatTitleModel: z.string().trim().min(1).max(120).nullable().default(null),
+  chatTitleEffort: EffortSchema.nullable().default(null),
   /** The mail watch: off by default, and then Mail behaves exactly as before it existed. */
   mailWatch: MailWatchSettingsSchema.prefault({}),
   /**
