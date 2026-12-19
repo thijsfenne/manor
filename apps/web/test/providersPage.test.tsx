@@ -11,7 +11,7 @@ const info: SystemInfo = {
     { driver: 'grok', command: 'grok', version: null },
     { driver: 'antigravity', command: 'agy', version: '1.0.0' },
   ],
-  memory: { path: null, pinned: false, pending: null }, vault: { path: null, pinned: false, pending: null }, logs: [],
+  memory: { path: null, pinned: false, pending: null, startedWith: { dir: null, chosen: false } }, vault: { path: null, pinned: false, pending: null, startedWith: { dir: null, chosen: false } }, logs: [],
   canKeepAwake: false,
 }
 const row = (provider: ProviderConnection['provider'], rest: Partial<ProviderConnection>): ProviderConnection =>

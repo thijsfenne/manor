@@ -7,15 +7,13 @@ import type { IconSvgElement } from '@hugeicons/react'
 import { LATE_MARK } from '../motion'
 import { distinctReadPaths, messageTime, readsLabel } from '../messageMeta'
 import { baseName, FileMark } from './fileMark'
-import { copyText } from '../clipboard'
+import { useCopied } from '../useCopied'
 import { ReactionButton } from './Reactions'
 import { IconButton } from './ui/IconButton'
 import { Menu, MenuItem, useMenu } from './ui/Menu'
 import { Popover } from './ui/Popover'
 import { useDismiss } from './ui/useDismiss'
 
-/** How long the copy button stands as a tick before it goes back to being a copy. */
-const COPIED_MS = 1_600
 /** Aimed at deliberately, not passed over, so this is shorter than the sidebar's 320. */
 const OPEN_DELAY_MS = 140
 /** The grace that lets the pointer cross the gap from the icon into the card. */
@@ -134,23 +132,6 @@ function MessageActions({ text, trace, memoryChanges, onReply }: Omit<MessageFoo
       ) : null}
     </div>
   )
-}
-
-/**
- * A message's copy control: whether the tick shows, and the copy itself. A copy that did
- * not land shows no tick, which is the honest answer to "did that copy".
- */
-function useCopied(text: string): [boolean, () => Promise<void>] {
-  const [copied, setCopied] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const copy = async () => {
-    if (!await copyText(text)) return
-    setCopied(true)
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setCopied(false), COPIED_MS)
-  }
-  return [copied, copy]
 }
 
 /** The rows of a DM bubble's three-dots menu, in order. */

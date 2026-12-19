@@ -195,18 +195,19 @@ export const DEFAULT_KNOWLEDGE_FOLDER = 'knowledge'
 const vaultNotAbsolute = (value: string) =>
   `MANOR_VAULT_DIR=${value} is not a usable path: give the folder's absolute path (a leading ~ is expanded), or leave it unset to use the default Knowledge folder.`
 
-/** Whether the environment decides the Knowledge folder, which Settings then cannot change. */
+/** Whether the environment names a Knowledge folder. It decides until a folder is picked in Settings. */
 export const vaultDirPinned = (env: NodeJS.ProcessEnv): boolean => (env['MANOR_VAULT_DIR'] ?? '').trim() !== ''
 
 /**
- * Where the Knowledge notes live: `MANOR_VAULT_DIR`, else the folder picked in Settings
- * (`saved`), else a folder beside the database. Any folder of markdown works, an
- * Obsidian vault included. Parsing only: the folder is stat'd at boot in `main.ts`,
- * and an unreachable one is loud rather than fatal, because a missing folder costs
- * one tab while a dead server costs everything.
+ * Where the Knowledge notes live, under the memory folder's rules: a folder picked in
+ * Settings (`saved` with `chosen`), else `MANOR_VAULT_DIR`, else a path Settings saved
+ * before picks could win, else a folder beside the database. Any folder of markdown
+ * works, an Obsidian vault included. Parsing only: the folder is stat'd at boot in
+ * `main.ts`, and an unreachable one is loud rather than fatal, because a missing folder
+ * costs one tab while a dead server costs everything.
  */
-export function resolveVaultDir(env: NodeJS.ProcessEnv, home: string, saved: string | null = null): VaultDirResult {
-  const pinned = (env['MANOR_VAULT_DIR'] ?? '').trim()
+export function resolveVaultDir(env: NodeJS.ProcessEnv, home: string, saved: string | null = null, chosen = false): VaultDirResult {
+  const pinned = chosen ? '' : (env['MANOR_VAULT_DIR'] ?? '').trim()
   const setting = pinned !== '' ? pinned : (saved ?? '').trim()
   if (setting === '') {
     const dataDir = (env['MANOR_DATA_DIR'] || `${home}/.manor`).replace(/\/+$/, '')

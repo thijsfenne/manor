@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- On the Mac and the web, Settings → Memory & knowledge shows each folder's path in a field of its own, with the home folder as ~ and a long path shortened in the middle. A button copies the full path, and Choose… and Show in Finder are always there. A folder you choose in Settings now wins over `MANOR_MEMORY_DIR` or `MANOR_VAULT_DIR` from the next start; until you choose one, the variable still decides, and nothing moves by itself after the update.
+
 - On the Mac and the web, Settings → Subagents → Maximum concurrent subagents now has No limit after 8. With it, an agent may run any number of subagents at once in a chat, and it is told so. The allowed models, the effort levels and the switch for subagents that delegate still apply. A new install still starts at 3.
 
 - On the Mac and the web, the Agents list no longer shows a row for each subagent an agent is running. A Session still shows its subagents in the sidebar.

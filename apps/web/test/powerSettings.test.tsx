@@ -12,7 +12,7 @@ vi.mock('../src/components/ui/Select', () => ({
 
 const info = (canKeepAwake: boolean): SystemInfo => ({
   version: '0.0.1', commit: null, startedAt: '2026-11-10T00:00:00.000Z', providers: [], logs: [],
-  memory: { path: null, pinned: false, pending: null }, vault: { path: null, pinned: false, pending: null },
+  memory: { path: null, pinned: false, pending: null, startedWith: { dir: null, chosen: false } }, vault: { path: null, pinned: false, pending: null, startedWith: { dir: null, chosen: false } },
   canKeepAwake,
 })
 

@@ -15,7 +15,7 @@ export interface MemoryTarget {
 const pinnedMemoryDir = (env: NodeJS.ProcessEnv): string =>
   (env['MANOR_MEMORY_DIR'] ?? '').trim()
 
-/** Whether the environment decides the memory folder, which Settings then cannot change. */
+/** Whether the environment names a memory folder. It decides until a folder is picked in Settings. */
 export const memoryDirPinned = (env: NodeJS.ProcessEnv): boolean => pinnedMemoryDir(env).length > 0
 
 /** The folder inside the data directory where memory lives unless a setting points elsewhere. */
@@ -25,13 +25,14 @@ const expand = (path: string, home: string): string =>
   path === '~' || path.startsWith('~/') ? `${home}${path.slice(1)}` : path
 
 /**
- * Where memory lives. `MANOR_MEMORY_DIR` names the folder. Without it, the folder
- * picked in Settings (`saved`) applies. Without that too, memory sits beside the database in
- * the data directory, so a new install has one folder to back up. Daily logs go under
- * `memory/daily` inside the folder.
+ * Where memory lives. A folder picked in Settings (`saved` with `chosen`) wins. Without
+ * such a pick `MANOR_MEMORY_DIR` names the folder, and a path Settings saved before picks
+ * could win (`saved` alone) applies only where the variable is unset. Without any of
+ * them, memory sits beside the database in the data directory, so a new install has one
+ * folder to back up. Daily logs go under `memory/daily` inside the folder.
  */
-export function resolveMemoryTarget(env: NodeJS.ProcessEnv, home: string, saved: string | null = null): MemoryTarget {
-  const configured = memoryDirPinned(env) ? pinnedMemoryDir(env) : (saved ?? '').trim()
+export function resolveMemoryTarget(env: NodeJS.ProcessEnv, home: string, saved: string | null = null, chosen = false): MemoryTarget {
+  const configured = memoryDirPinned(env) && !chosen ? pinnedMemoryDir(env) : (saved ?? '').trim()
   const dataDir = env['MANOR_DATA_DIR'] || `${home}/.manor`
   const root = configured.length > 0 ? configured : `${dataDir.replace(/\/+$/, '')}/${DEFAULT_MEMORY_FOLDER}`
   return { dailyDir: `${expand(root, home).replace(/\/+$/, '')}/memory/daily` }

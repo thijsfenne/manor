@@ -234,7 +234,7 @@ import { SubagentRefusal } from './subagents.js'
 import { openVault, type Vault } from './vault.js'
 import { createVaultMedia } from './vaultMedia.js'
 import { createRepoIconMedia } from './repoIcons.js'
-import { createSystemInfo, pinState } from './systemInfo.js'
+import { createSystemInfo, folderStates } from './systemInfo.js'
 import { createKeepAwake } from './keepAwake.js'
 import { createSimulatorHost, liveSimulatorDeps, type SimulatorHost } from './simulator.js'
 import { createSimulatorProxy } from './simulatorProxy.js'
@@ -540,10 +540,13 @@ async function main(): Promise<void> {
       })
   // Which branch of the user's daily-log rule the personas follow, said out loud so it
   // is a setting the user can read rather than behaviour they have to infer from a chat.
-  // Folders picked in Settings apply at the next start; an environment variable wins.
+  // Folders picked in Settings apply at the next start, and such a pick wins over the
+  // environment variable. Said out loud, or a variable that no longer decides looks broken.
   const savedFolders = await store.getHouseSettings()
-  const memoryTarget = resolveMemoryTarget(process.env, homedir(), savedFolders.memoryDir)
+  const memoryTarget = resolveMemoryTarget(process.env, homedir(), savedFolders.memoryDir, savedFolders.memoryDirChosen)
   console.log(memoryTargetNotice(memoryTarget))
+  if (savedFolders.memoryDirChosen && memoryDirPinned(process.env)) console.log('[manor] MANOR_MEMORY_DIR is set, but the memory folder picked in Settings is used')
+  if (savedFolders.knowledgeDirChosen && vaultDirPinned(process.env)) console.log('[manor] MANOR_VAULT_DIR is set, but the Knowledge folder picked in Settings is used')
   // A new install gets starter files; a folder that already holds anything is left alone.
   const memoryFolder = memoryRoot(memoryTarget)
   if (memoryFolder !== undefined) {
@@ -624,7 +627,7 @@ async function main(): Promise<void> {
       statePath: path.join(homedir(), '.manor', 'open-loops-sync.json'),
     })
     : undefined
-  const vaultDir = resolveVaultDir(process.env, homedir(), savedFolders.knowledgeDir)
+  const vaultDir = resolveVaultDir(process.env, homedir(), savedFolders.knowledgeDir, savedFolders.knowledgeDirChosen)
   let vault: Vault | undefined
   if (!vaultDir.ok) {
     console.warn(`[manor] ${vaultDir.message}`)
@@ -1271,22 +1274,15 @@ async function main(): Promise<void> {
       home: homedir(),
       canKeepAwake: keepAwake.supported,
       envFile: ENV_FILE,
-      folders: async () => {
-        const saved = await store.getHouseSettings()
-        const nextMemory = memoryRoot(resolveMemoryTarget(process.env, homedir(), saved.memoryDir)) ?? null
-        const nextVault = resolveVaultDir(process.env, homedir(), saved.knowledgeDir)
-        const nextVaultDir = nextVault.ok ? nextVault.dir : null
-        return {
-          memory: {
-            ...pinState(memoryDirPinned(process.env), envOrigin('MANOR_MEMORY_DIR'), ENV_FILES),
-            pending: nextMemory === (memoryFolder ?? null) ? null : nextMemory,
-          },
-          knowledge: {
-            ...pinState(vaultDirPinned(process.env), envOrigin('MANOR_VAULT_DIR'), ENV_FILES),
-            pending: nextVaultDir === (vaultDir.ok ? vaultDir.dir : null) ? null : nextVaultDir,
-          },
-        }
-      },
+      folders: async () => folderStates({
+        env: process.env,
+        home: homedir(),
+        started: savedFolders,
+        saved: await store.getHouseSettings(),
+        inUse: { memory: memoryFolder ?? null, knowledge: vaultDir.ok ? vaultDir.dir : null },
+        origin: envOrigin,
+        files: ENV_FILES,
+      }),
     }),
     usageRates: createRateLoader({ cacheFile: paths.usageRates }),
   })

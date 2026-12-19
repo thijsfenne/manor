@@ -6,9 +6,11 @@ import { SideRuntimeMenu } from '../SideRuntimeMenu'
 import type { UpdateProviders } from '../ProviderUpdates'
 import { desktopChooseFolder } from '../../desktopBrowser'
 import { envFileLabel } from '../../envFileLabel'
+import { tildePath } from '../../pathLabel'
 import { Button } from '../ui/Button'
 import { formInputClass } from '../ui/FormField'
 import { RequestNotice } from '../ui/RequestNotice'
+import { PathField } from './PathField'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 
 const PROVIDER_NAME: Record<SystemInfo['providers'][number]['driver'], string> = {
@@ -170,16 +172,17 @@ type FolderKey = 'memoryDir' | 'knowledgeDir'
 /**
  * One folder Manor keeps things in: where it is now, a way to look inside, and a way
  * to move it. A move is saved at once and takes effect at the next start, which the
- * row says for as long as the two differ. A folder an environment variable decides
- * shows where it is and offers nothing to change.
+ * row says for as long as the two differ. A folder an environment variable decided
+ * says so under its path; picking one here outranks the variable from that start on.
  */
-function FolderRow({ label, description, variable, state, onChoose, onReveal }: {
+function FolderRow({ label, description, variable, state, onChoose, onKeep, onReveal }: {
   label: string
   description: string
   variable: string
   state: SystemInfo['vault']
-  /** Null goes back to the default folder. */
-  onChoose: (path: string | null) => void
+  onChoose: (path: string) => void
+  /** Takes a pending move back, to the setting this start read. */
+  onKeep: () => void
   onReveal: () => void
 }) {
   const chooseFolder = desktopChooseFolder()
@@ -216,9 +219,7 @@ function FolderRow({ label, description, variable, state, onChoose, onReveal }: 
     <div className="flex flex-col gap-2 py-3">
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-[14px] font-medium text-text">{label}</span>
-        <span className="text-label text-muted">
-          {state.pinned ? `${description} Set by ${variable} in ${state.pinnedIn === undefined ? 'the environment Manor started with' : envFileLabel(state.pinnedIn)}.` : description}
-        </span>
+        <span className="text-label text-muted">{description}</span>
       </div>
       {typing ? (
         <div className="flex min-w-0 items-center gap-2">
@@ -238,21 +239,24 @@ function FolderRow({ label, description, variable, state, onChoose, onReveal }: 
           <Button size="compact" variant="ghost" onClick={() => setTyping(false)}>Cancel</Button>
         </div>
       ) : (
-        <>
-          {state.path === null ? <span className="text-label text-dim">Not available</span> : (
-            // Shown whole and wrapped on its own line: a path cut off tells nobody where the folder is.
-            <code className="break-all font-mono text-label text-muted">{state.path}</code>
-          )}
-          <div className="flex items-center gap-2">
-            {state.pinned ? null : <Button size="compact" variant="secondary" disabled={choosing} onClick={() => void choose()}>Choose…</Button>}
-            {state.path === null ? null : <Button size="compact" variant="ghost" onClick={onReveal}>Show in Finder</Button>}
+        // The buttons drop under the field where the two do not fit on one line.
+        <div className="flex flex-wrap items-center gap-2">
+          <PathField path={state.path} />
+          <div className="flex flex-none items-center gap-2">
+            <Button size="compact" variant="secondary" disabled={choosing} onClick={() => void choose()}>Choose…</Button>
+            {state.path === null ? null : <Button size="compact" variant="secondary" onClick={onReveal}>Show in Finder</Button>}
           </div>
-        </>
+        </div>
       )}
+      {state.pinned ? (
+        <span className="text-meta text-muted [overflow-wrap:anywhere]">
+          {`Set by ${variable} in ${state.pinnedIn === undefined ? 'the environment Manor started with' : envFileLabel(state.pinnedIn)}`}
+        </span>
+      ) : null}
       {state.pending === null ? null : (
         <span className="text-label text-text">
-          Moves to <code className="break-all font-mono">{state.pending}</code> the next time Manor starts.{' '}
-          <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-label text-muted underline" onClick={() => onChoose(state.path)}>
+          Moves to <code className="font-mono [overflow-wrap:anywhere]" title={state.pending}>{tildePath(state.pending)}</code> the next time Manor starts.{' '}
+          <button type="button" className="cursor-pointer border-0 bg-transparent p-0 text-label text-muted underline" onClick={onKeep}>
             Keep the current folder
           </button>
         </span>
@@ -279,12 +283,20 @@ export function MemoryPage({ info, settings, connections, onRequest, onCheck, on
 }) {
   useSystemInfo(onRequest)
   useEffect(() => { onCheck() }, [onCheck])
-  const move = (key: FolderKey) => (path: string | null) => {
+  // A pick made here is marked as chosen, which is what lets it outrank the variable.
+  // Keeping the current folder writes back what this start read, mark included, so a
+  // folder the variable decided goes back to the variable.
+  const save = (key: FolderKey, dir: string | null, chosen: boolean) => {
     if (settings === null) return
-    onSave({ ...settings, [key]: path })
+    onSave({ ...settings, [key]: dir, [`${key}Chosen`]: chosen })
     // The server answers what the next start will use; ask again once it has the setting.
     onRequest()
   }
+  const folder = (key: FolderKey, state: SystemInfo['vault']) => ({
+    state,
+    onChoose: (path: string) => save(key, path, true),
+    onKeep: () => save(key, state.startedWith.dir, state.startedWith.chosen),
+  })
   const writer = dailyLogWriter(connections)
   return (
     <SettingsPage title="Memory & knowledge" description="Plain markdown folders on this Mac.">
@@ -295,16 +307,14 @@ export function MemoryPage({ info, settings, connections, onRequest, onCheck, on
               label="Memory folder"
               description="The daily log, long-term memory, agent notes and the context files."
               variable="MANOR_MEMORY_DIR"
-              state={info.memory}
-              onChoose={move('memoryDir')}
+              {...folder('memoryDir', info.memory)}
               onReveal={() => onReveal('memory')}
             />
             <FolderRow
               label="Knowledge folder"
               description="Your notes."
               variable="MANOR_VAULT_DIR"
-              state={info.vault}
-              onChoose={move('knowledgeDir')}
+              {...folder('knowledgeDir', info.vault)}
               onReveal={() => onReveal('knowledge')}
             />
           </SettingsGroup>

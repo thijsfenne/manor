@@ -3,10 +3,12 @@ import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { readBuildInfo, SERVER_ROOT } from './serverRoot.js'
 import { promisify } from 'node:util'
-import { DriverSchema, type SystemInfo } from '@manor/contracts'
+import { DriverSchema, type HouseSettings, type SystemInfo } from '@manor/contracts'
 import { z } from 'zod/v4'
+import { resolveVaultDir, vaultDirPinned } from './config.js'
 import type { DriverSet } from './drivers/index.js'
 import { gitBinary } from './gitBinary.js'
+import { memoryDirPinned, memoryRoot, resolveMemoryTarget } from './memoryTarget.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -51,7 +53,7 @@ async function providerRuntimes(drivers: DriverSet['byProvider']): Promise<Syste
 export interface SystemInfoSources {
   /** The memory folder; null where none was given. */
   memoryDir: string | null
-  /** `MANOR_VAULT_DIR` as resolved at boot; null when unset or unusable. */
+  /** The Knowledge folder as resolved at boot; null when its setting is unusable. */
   vaultDir: string | null
   /** The real provider drivers; empty under `MANOR_DRIVER=mock`. */
   drivers: DriverSet['byProvider']
@@ -68,17 +70,19 @@ export interface SystemInfoSources {
 }
 
 /**
- * `pinned`: an environment variable decides it. `pinnedIn`: the .env file that sets that
- * variable, absent when the launch environment does; only the path is ever sent.
- * `pending`: what the next start will use, when that differs.
+ * `pinned`: an environment variable decided the folder in use. `pinnedIn`: the .env file
+ * that sets that variable, absent when the launch environment does; only the path is ever
+ * sent. `pending`: what the next start will use, when that differs. `startedWith`: the
+ * setting this start read, so a pending move can be taken back to exactly that.
  */
 export interface FolderState {
   pinned: boolean
   pinnedIn?: string | undefined
   pending: string | null
+  startedWith: { dir: string | null; chosen: boolean }
 }
 
-const SETTLED: FolderState = { pinned: false, pending: null }
+const SETTLED: FolderState = { pinned: false, pending: null, startedWith: { dir: null, chosen: false } }
 
 /**
  * Whether a variable pins a folder, and which .env file set that variable: `origin` is
@@ -92,6 +96,40 @@ export function pinState(
 ): Pick<FolderState, 'pinned' | 'pinnedIn'> {
   if (!pinned || origin === 'environment') return { pinned }
   return { pinned, pinnedIn: origin === 'checkout' ? files.checkout : files.data }
+}
+
+type FolderSettings = Pick<HouseSettings, 'memoryDir' | 'memoryDirChosen' | 'knowledgeDir' | 'knowledgeDirChosen'>
+
+/**
+ * Both folders' state for Settings. `started` is the settings this start read, which
+ * led to the folders `inUse`; `saved` is the settings now, which the next start reads.
+ * A variable pins a folder only where this start read no pick that outranks it.
+ */
+export function folderStates(input: {
+  env: NodeJS.ProcessEnv
+  home: string
+  started: FolderSettings
+  saved: FolderSettings
+  inUse: { memory: string | null; knowledge: string | null }
+  origin: (name: string) => 'environment' | 'checkout' | undefined
+  files: { checkout: string; data: string }
+}): Record<'memory' | 'knowledge', FolderState> {
+  const { env, home, started, saved, inUse, origin, files } = input
+  const nextMemory = memoryRoot(resolveMemoryTarget(env, home, saved.memoryDir, saved.memoryDirChosen)) ?? null
+  const nextVault = resolveVaultDir(env, home, saved.knowledgeDir, saved.knowledgeDirChosen)
+  const nextKnowledge = nextVault.ok ? nextVault.dir : null
+  return {
+    memory: {
+      ...pinState(memoryDirPinned(env) && !started.memoryDirChosen, origin('MANOR_MEMORY_DIR'), files),
+      pending: nextMemory === inUse.memory ? null : nextMemory,
+      startedWith: { dir: started.memoryDir, chosen: started.memoryDirChosen },
+    },
+    knowledge: {
+      ...pinState(vaultDirPinned(env) && !started.knowledgeDirChosen, origin('MANOR_VAULT_DIR'), files),
+      pending: nextKnowledge === inUse.knowledge ? null : nextKnowledge,
+      startedWith: { dir: started.knowledgeDir, chosen: started.knowledgeDirChosen },
+    },
+  }
 }
 
 /**

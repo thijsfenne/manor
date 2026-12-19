@@ -235,9 +235,10 @@ describe('resolveVaultDir', () => {
       .toEqual({ ok: true, dir: '/tmp/spike/knowledge', source: 'default' })
   })
 
-  it('takes the folder picked in Settings, and lets the environment win over it', () => {
+  it('takes the folder picked in Settings over the variable, but not a path saved before picks could win', () => {
     expect(resolveVaultDir({}, HOME, '~/Notes/')).toEqual({ ok: true, dir: `${HOME}/Notes`, source: 'setting' })
     expect(resolveVaultDir({ MANOR_VAULT_DIR: '/vault' }, HOME, '~/Notes')).toEqual({ ok: true, dir: '/vault', source: 'env' })
+    expect(resolveVaultDir({ MANOR_VAULT_DIR: '/vault' }, HOME, '~/Notes', true)).toEqual({ ok: true, dir: `${HOME}/Notes`, source: 'setting' })
   })
 
   it('expands a leading tilde, because that is how the path gets typed', () => {

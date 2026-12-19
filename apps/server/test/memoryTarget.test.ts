@@ -26,9 +26,10 @@ describe('resolveMemoryTarget', () => {
     expect(resolveMemoryTarget({ MANOR_MEMORY_DIR: '   ' }, home)).toEqual(fallback)
   })
 
-  it('takes the folder picked in Settings, and lets the environment win over it', () => {
+  it('takes the folder picked in Settings over the variable, but not a path saved before picks could win', () => {
     expect(resolveMemoryTarget({}, home, '~/Picked/')).toEqual({ dailyDir: '/Users/someone/Picked/memory/daily' })
     expect(resolveMemoryTarget({ MANOR_MEMORY_DIR: '~/Notes' }, home, '~/Picked')).toEqual({ dailyDir: '/Users/someone/Notes/memory/daily' })
+    expect(resolveMemoryTarget({ MANOR_MEMORY_DIR: '~/Notes' }, home, '~/Picked', true)).toEqual({ dailyDir: '/Users/someone/Picked/memory/daily' })
     expect(memoryDirPinned({ MANOR_MEMORY_DIR: '~/Old' })).toBe(true)
     expect(memoryDirPinned({ MANOR_MEMORY_DIR: ' ' })).toBe(false)
   })

@@ -3448,12 +3448,18 @@ export const HouseSettingsSchema = z.object({
   backupRetentionDays: z.number().int().min(1).max(365).nullable().default(14),
   /**
    * Where memory lives, when the user picked a folder in Settings. Null is the default
-   * folder in the data directory. Read when the server starts; the environment
-   * variable of the same purpose wins over it.
+   * folder in the data directory. Read when the server starts.
    */
   memoryDir: FolderSettingSchema,
+  /**
+   * Whether `memoryDir` wins over the environment variable of the same purpose. A pick
+   * in Settings sets it. A path saved before this key existed reads false, so a variable
+   * that shadowed it keeps deciding and an update moves nothing.
+   */
+  memoryDirChosen: z.boolean().default(false),
   /** Where the Knowledge notes live, under the same rules as the memory folder. */
   knowledgeDir: FolderSettingSchema,
+  knowledgeDirChosen: z.boolean().default(false),
   /** The model and effort behind a note's comments and its composer. No tools, no persona. */
   noteAiModel: z.string().trim().min(1).max(120).default(NOTE_AI_DEFAULTS.model),
   noteAiEffort: EffortSchema.default(NOTE_AI_DEFAULTS.effort),
@@ -3576,14 +3582,16 @@ export type ContextFiles = z.infer<typeof ContextFilesSchema>
 /** What the Mac is running, for About, Providers and Memory & vault. Read-only. */
 /**
  * How a folder shown in Settings relates to its setting. `pinned` means an environment
- * variable decides it, so the app cannot change it. `pinnedIn` is the path of the .env
- * file that sets that variable, absent when the launch environment sets it. `pending` is
- * the folder the next start will use when that differs from the one in use now.
+ * variable decided the folder in use. `pinnedIn` is the path of the .env file that sets
+ * that variable, absent when the launch environment sets it. `pending` is the folder the
+ * next start will use when that differs from the one in use now. `startedWith` is the
+ * setting this start read, which taking a pending move back writes again.
  */
 const folderState = {
   pinned: z.boolean().default(false),
   pinnedIn: z.string().optional(),
   pending: z.string().nullable().default(null),
+  startedWith: z.object({ dir: z.string().nullable(), chosen: z.boolean() }).default({ dir: null, chosen: false }),
 }
 
 export const SystemInfoSchema = z.object({
