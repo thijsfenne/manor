@@ -553,7 +553,7 @@ function flatten(d: string): Pair[] {
 }
 
 /** `count` points along a closed outline, evenly spaced by length from its start. */
-function along(part: HeadPart, count: number): Pair[] {
+export function along(part: HeadPart, count: number): Pair[] {
   if (typeof part !== 'string') {
     return Array.from({ length: count }, (_, i): Pair => [part.cx - part.r * Math.cos((2 * Math.PI * i) / count), part.cy + part.r * Math.sin((2 * Math.PI * i) / count)])
   }

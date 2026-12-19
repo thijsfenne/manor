@@ -2194,17 +2194,34 @@ function applyLargeData() {
   }
 }
 
-/** One agent per face shape in each finish, the triangle and the fur first, after the house's own agents. */
+/**
+ * One agent per face shape in each finish, the triangle and the fur first, after the house's own
+ * agents, then a portrait, a long name and a short one. Each has a DM (`chat-dm-face-clay-round`,
+ * `chat-dm-face-portrait`) that answers, with enough history to lie under its header.
+ */
 function applyFacesData() {
   // Plain Node cannot load the shape catalogue (the face library imports without extensions), so the ids are repeated here.
   const shapes = ['triangle', 'round', 'organic', 'boxy', 'capsule', 'nub', 'cloud', 'droplet', 'hexagon', 'sun', 'clover', 'flower', 'star', 'heart', 'ghost']
   const smith = roster.agents.find((agent) => agent.id === 'agent-smith')
-  for (const finish of ['fluffy', ...AVATAR_FINISHES.filter((each) => each !== 'fluffy')]) {
-    for (const shape of shapes) {
-      const name = `${shape[0].toUpperCase()}${shape.slice(1)} ${finish}`
-      roster.agents.push({ ...smith, id: `agent-face-${finish}-${shape}`, name, role: 'Face', description: name, color: '#EBD03B', avatarShape: shape, avatarFinish: finish, avatarTone: 0.9 })
-    }
+  const add = (key, name, look) => {
+    const id = `agent-face-${key}`
+    const chatId = `chat-dm-face-${key}`
+    roster.agents.push({ ...smith, id, name, role: 'Face', description: name, color: '#EBD03B', avatarTone: 0.9, ...look })
+    directory.chats.push(chat({ id: chatId, projectId: null, kind: 'dm', title: name, preview: 'Face fixture.', minutesAgo: 5_000, memberIds: [id] }))
+    snapshots[chatId] = Array.from({ length: 12 }, (_, index) => {
+      const at = { id: `${key}-${index}`, ts: now - (5_012 - index) * 60_000 }
+      return index % 3 === 0
+        ? { ...at, type: 'user_message', text: 'Which train do I take on Friday, and is there a seat left?', mentions: [] }
+        : { ...at, type: 'agent_message', agentId: id, turnId: `turn-${key}-${index}`, text: 'The 9.14 from platform three still has seats. It is a quarter of an hour slower than the one after it, but you do not change on the way.' }
+    })
+    REPLIES[chatId] = id
   }
+  for (const finish of ['fluffy', ...AVATAR_FINISHES.filter((each) => each !== 'fluffy')]) {
+    for (const shape of shapes) add(`${finish}-${shape}`, `${shape[0].toUpperCase()}${shape.slice(1)} ${finish}`, { avatarShape: shape, avatarFinish: finish })
+  }
+  add('portrait', 'Portrait', { avatar: `data:image/png;base64,${appImage('icon').toString('base64')}` })
+  add('long', 'Bartholomew Featherstonehaugh of Amsterdam', { avatarShape: 'round' })
+  add('short', 'Él', { avatarShape: 'triangle' })
 }
 
 if (DATA_VARIANT === 'faces') applyFacesData()

@@ -745,8 +745,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     () => cardsOut !== null && cardsOut.chatId === chatId ? cardsShownInThread(openCardKeys, cardsOut.keys) : null,
     [cardsOut, chatId, openCardKeys],
   )
-  // A DM's header is her face with her name on its chin, taller than the others' row.
-  // Use `chat?.kind === 'dm'` directly so a cold open never jumps +34 px waiting for `roster[0]`.
+  // A DM's header is her face with her name under it, taller than the others' row.
+  // Use `chat?.kind === 'dm'` directly so a cold open never jumps waiting for `roster[0]`.
   const headerHeight = chat?.kind === 'dm' ? DM_HEADER_HEIGHT : CHAT_HEADER_HEIGHT
   // An agent deleted while her overview shows takes the overview with her.
   if (agentOpen && (headerHeight !== DM_HEADER_HEIGHT || roster[0] === undefined)) setAgentOpen(false)

@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withTiming, ZoomIn, ZoomOut, type SharedValue } from 'react-native-reanimated'
 
-import { Blobatar } from '@/components/Blobatar'
+import { Blobatar, faceFootOf } from '@/components/Blobatar'
 import { SWAP_MS, wordsArriveAfter, wordsLeave } from '@/components/DmWorkingIndicator'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassSurface, LIQUID_GLASS_AVAILABLE } from '@/components/GlassSurface'
@@ -17,8 +17,12 @@ import { colors, fonts, spacing } from '@/theme'
 
 /** The face at the top of a DM and of her overview. */
 const FACE = 80
-/** The name's line rides up over the face's chin by this much. */
-const CHIN = 18
+/**
+ * Where the pill's top edge lies. The face stands in front of it, a few points over the
+ * edge and clear of the words. The pill is at one height for everyone; each face moves up
+ * or down to it, because no two heads end at the same place (see `footOf`).
+ */
+const PILL_TOP = 68
 const PILL_HEIGHT = 32
 const PILL_PAD = 12
 /** How far the name sinks once its pill has gone, clear of the face. */
@@ -43,8 +47,8 @@ const PILL_RESIZE = { duration: 2 * SWAP_MS, easing: Easing.out(Easing.cubic) }
 const wordsFadeIn = FadeIn.duration(SWAP_MS).delay(SWAP_MS).reduceMotion(ReduceMotion.Never)
 const wordsFadeOut = FadeOut.duration(SWAP_MS).reduceMotion(ReduceMotion.Never)
 
-/** How far under the status bar the face and the name on its chin reach. */
-export const DM_HEADER_HEIGHT = FACE - CHIN + PILL_HEIGHT
+/** How far under the status bar the face and the name under it reach. */
+export const DM_HEADER_HEIGHT = PILL_TOP + PILL_HEIGHT
 /** The same on her overview, where her role stands under the lowered name. */
 export const DM_OVERVIEW_HEADER_HEIGHT = DM_HEADER_HEIGHT + ROLE_TOP + ROLE_LINE
 /** Where a 44pt header button sits so it centres on the face. */
@@ -81,6 +85,9 @@ interface DmIdentityProps {
  */
 export function DmIdentity({ agent, progress, open, onPress, working = false, face, status, onEdit }: DmIdentityProps) {
   const hasRole = agent.role !== ''
+  const looks = { color: agent.color, finish: agent.avatarFinish, name: agent.name, shape: agent.avatarShape, size: FACE, src: agent.avatar, tone: agent.avatarTone }
+  const foot = faceFootOf(looks)
+  const standsAt = { transform: [{ translateY: foot === undefined ? 0 : PILL_TOP - (foot.seam / 100) * FACE }] }
   const doing = useDmStatusLabel(open ? undefined : status)
   // A screen reader still hears who this is while the pill shows her status.
   const named = hasRole ? `${agent.name}, ${agent.role}` : agent.name
@@ -91,7 +98,7 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
   const name = useAnimatedStyle(() => ({ transform: [{ translateY: (still ? sunk : progress.get()) * NAME_DROP }] }))
   // The role comes down with the name as it fades in.
   const role = useAnimatedStyle(() => ({ opacity: progress.get(), transform: [{ translateY: still ? 0 : (progress.get() - 1) * NAME_DROP }] }))
-  // Only the flat fallback may fade by opacity: native glass under an opacity renders flat.
+  // Only the backing and the flat fallback may fade by opacity: native glass under an opacity renders flat.
   const flatPill = useAnimatedStyle(() => ({ opacity: 1 - progress.get() }))
 
   // One Pressable whether or not it presses, so opening the overview never remounts the
@@ -107,16 +114,21 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
         onPress={onPress}
         style={styles.press}
       >
-        <Blobatar animate={working ? true : 'blink'} {...(face === undefined ? {} : { face })} color={agent.color} finish={agent.avatarFinish} name={agent.name} shape={agent.avatarShape} size={FACE} src={agent.avatar} tone={agent.avatarTone} working={working} />
+        <View style={[styles.face, standsAt]}>
+          <Blobatar {...looks} animate={working ? true : 'blink'} {...(face === undefined ? {} : { face })} foot={foot} working={working} />
+        </View>
         <View style={styles.line}>
           <View style={styles.nameSlot}>
             {LIQUID_GLASS_AVAILABLE ? (
-              <GlassSurface
-                glassStyle={{ style: open ? 'none' : 'regular', animate: true, animationDuration: 0.3 }}
-                pointerEvents="none"
-                radius={PILL_HEIGHT / 2}
-                style={StyleSheet.absoluteFill}
-              />
+              <>
+                <Animated.View pointerEvents="none" style={[styles.backing, flatPill]} />
+                <GlassSurface
+                  glassStyle={{ style: open ? 'none' : 'regular', animate: true, animationDuration: 0.3 }}
+                  pointerEvents="none"
+                  radius={PILL_HEIGHT / 2}
+                  style={StyleSheet.absoluteFill}
+                />
+              </>
             ) : (
               <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, flatPill]}>
                 <GlassSurface radius={PILL_HEIGHT / 2} style={styles.fill} />
@@ -135,7 +147,7 @@ export function DmIdentity({ agent, progress, open, onPress, working = false, fa
       </Pressable>
       {/* Grows in rather than fading: native glass under an opacity renders flat. */}
       {open && onEdit !== undefined ? (
-        <View pointerEvents="box-none" style={styles.editRow}>
+        <View pointerEvents="box-none" style={[styles.editRow, standsAt]}>
           <Animated.View entering={ZoomIn.duration(200)} exiting={ZoomOut.duration(150)}>
             <GlassIconButton accessibilityLabel={`Edit ${agent.name}'s face`} icon={PencilEdit02Icon} iconSize={17} onPress={onEdit} size={EDIT} />
           </Animated.View>
@@ -192,7 +204,9 @@ const styles = StyleSheet.create({
   press: { alignItems: 'center' },
   // Centred on the face like the Pressable, so the button's right end overhangs the face by half a button, less the inset.
   editRow: { position: 'absolute', top: FACE - EDIT - EDIT_IN / 2, alignSelf: 'center', width: FACE + EDIT - 2 * EDIT_IN, alignItems: 'flex-end' },
-  line: { height: PILL_HEIGHT, marginTop: -CHIN, flexDirection: 'row', alignItems: 'center' },
+  // Drawn after the pill, though it comes first in the column.
+  face: { zIndex: 1 },
+  line: { height: PILL_HEIGHT, marginTop: PILL_TOP - FACE, flexDirection: 'row', alignItems: 'center' },
   nameSlot: { flexShrink: 1, height: PILL_HEIGHT, justifyContent: 'center' },
   // Clips the words to the pill while it resizes; as tall as the pill, so their four points of travel stay inside.
   nameLine: { height: PILL_HEIGHT, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
@@ -202,6 +216,8 @@ const styles = StyleSheet.create({
   words: { flexShrink: 1, paddingHorizontal: PILL_PAD },
   status: { color: colors.muted },
   fill: { flex: 1 },
+  // The page's own colour behind the glass, so the words on it read over a bright bubble too.
+  backing: { ...StyleSheet.absoluteFill, borderRadius: PILL_HEIGHT / 2, backgroundColor: colors.background },
   // Negative margins as large as the slot keep it out of the layout, so the name stays the
   // only thing that sizes the tap target and the role hangs centred under it.
   roleSlot: { width: ROLE_WIDTH, height: ROLE_LINE, marginTop: ROLE_TOP, marginHorizontal: -ROLE_WIDTH / 2, marginBottom: -(ROLE_TOP + ROLE_LINE) },

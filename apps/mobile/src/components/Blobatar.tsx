@@ -35,6 +35,7 @@ import Svg, { Circle, ClipPath, Defs, G, Image as SvgImage, Path, RadialGradient
 
 import { useRowInView } from '@/components/RowInView'
 import { keyOffsets } from '@/lib/busyFrames'
+import { footOf, lowestOf, soleOf, standing, within, type Foot } from '@/lib/faceFoot'
 import { eyeFrames, gestureFrames, type Layer } from '@/lib/faceFrames'
 import { drawnAt, eyeBoxAt, held, meltAt, meltPlan, morphStep, placeAt, rigOf, stepKeys, topAt, walkTo, type Keys, type Melted, type Rig } from '@/lib/loopFrames'
 import { useAppActive } from '@/lib/useAppActive'
@@ -107,6 +108,11 @@ interface BlobatarProps {
    * portrait, or a reader who asks for reduced motion, shows none of it.
    */
   face?: FaceState
+  /**
+   * She stands on something drawn under her (see `faceFootOf`). Her moves then keep her
+   * lowest point near where it rests, so she neither lifts off it nor covers what it says.
+   */
+  foot?: Foot | undefined
 }
 
 /**
@@ -118,7 +124,7 @@ interface BlobatarProps {
  * native side without a worklet per frame, which is what lets a transcript full of
  * faces scroll at speed. Only a face at work costs more; see `WorkFace`.
  */
-export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state }: BlobatarProps) {
+export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state, foot }: BlobatarProps) {
   const still = useReducedMotion()
   const full = animate === true
   const hue = accentHue(color)
@@ -171,7 +177,7 @@ export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone =
 
   const chosen = work !== undefined ? (
     // Another size or shape is another face at work: it starts over, so one never plays across two rigs.
-    <WorkFace action={workAction(state)} face={work.face} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
+    <WorkFace action={workAction(state)} face={work.face} foot={foot} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
   ) : moment !== undefined ? (
     <StateFace face={face} look={moment} size={size} />
   ) : full ? (
@@ -183,7 +189,7 @@ export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone =
   )
   // The body gesture of the moment moves whichever face is drawn, so the whole figure moves as one.
   const drawn = moment?.gesture === undefined ? chosen : (
-    <GestureLayers face={face} gesture={moment.gesture} size={size} {...(moment.passes === undefined ? {} : { passes: moment.passes })}>
+    <GestureLayers face={face} foot={foot} gesture={moment.gesture} size={size} {...(moment.passes === undefined ? {} : { passes: moment.passes })}>
       {chosen}
     </GestureLayers>
   )
@@ -247,6 +253,21 @@ function faceOf({ name, size, tone, hue, shape, finish, pinned = false, pose }: 
   }
   faceCache.set(key, built)
   return built
+}
+
+/** A portrait fills its slot as a circle. */
+const PORTRAIT: readonly BodyPart[] = [{ kind: 'circle', cx: BOX / 2, cy: BOX / 2, r: BOX / 2 }]
+const footCache = new WeakMap<readonly BodyPart[], Foot | undefined>()
+
+/** Where this face stands on something drawn under it, in hundredths of its slot; see `footOf`. */
+export function faceFootOf({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size }: Pick<BlobatarProps, 'name' | 'color' | 'src' | 'shape' | 'tone' | 'finish' | 'size'>): Foot | undefined {
+  const portrait = src !== undefined && src !== ''
+  const body = portrait ? PORTRAIT : faceOf({ name, size, tone, hue: accentHue(color), shape, finish })?.body
+  if (body === undefined) return undefined
+  if (!footCache.has(body)) footCache.set(body, footOf(body.map((part) => (part.kind === 'path' ? part.d : part))))
+  const foot = footCache.get(body)
+  const lift = portrait ? 0 : (blobShapeOf(name, shape)?.lift ?? 0)
+  return foot === undefined || lift === 0 ? foot : { ...foot, seam: foot.seam + lift }
 }
 
 /** The loop's rig for a face: its shapes in the library's order, and its eyes from left to right. */
@@ -1191,13 +1212,15 @@ const DOTS_HELD: Motion = { animationPlayState: 'paused' }
  * She does not breathe, bob, glance or blink here; the loop is all of it. While the app
  * is not in front, or her row is off screen, the loop and the dots stand still.
  */
-function WorkFace({ face, rig, size, play, action, onHome }: {
+function WorkFace({ face, rig, size, play, action, foot, onHome }: {
   face: Face
   rig: Rig
   size: number
   play: Play
   /** What her turn is doing, which picks the loop's moves. */
   action: WorkAction
+  /** Where she stands, when something is drawn under her. */
+  foot: Foot | undefined
   /** The face has walked home, and may be swapped for the one at rest. */
   onHome: () => void
 }) {
@@ -1209,9 +1232,16 @@ function WorkFace({ face, rig, size, play, action, onHome }: {
   const clock = useSharedValue(0)
   // A derived value, so the paths that read the step are worked out after it, in the same frame as the eyes.
   const step = useDerivedValue(() => morphStep(topAt(stage.get(), clock.get())))
+  const sole = useMemo(() => (foot === undefined ? undefined : soleOf(rig.head)), [foot, rig])
   const placed = useAnimatedStyle(() => {
     const place = placeAt(stage.get(), clock.get(), middle, unit)
-    return { transform: [{ translateX: place.x }, { translateY: place.y }, { rotate: `${place.lean.toFixed(3)}deg` }, { scale: place.scale }] }
+    let y = place.y
+    if (foot !== undefined && sole !== undefined) {
+      // However she leans, ducks or shrinks, her lowest point stays near where it rests.
+      const by = lowestOf(sole, topAt(stage.get(), clock.get()), y / unit, place.lean, place.scale) - lowestOf(sole, 0, 0, 0, 1)
+      y += (within(by, foot.up, foot.down) - by) * unit
+    }
+    return { transform: [{ translateX: place.x }, { translateY: y }, { rotate: `${place.lean.toFixed(3)}deg` }, { scale: place.scale }] }
   })
 
   const inView = useRowInView()
@@ -1347,13 +1377,15 @@ const about = ([x, y]: readonly [number, number]) => ({ transformOrigin: [`${x}%
  * the layers around whatever draws the figure: the pose with its added eye move, or
  * her working face.
  */
-function GestureLayers({ face, size, gesture, passes, children }: { face: Face; size: number; gesture: GestureId; passes?: number; children: ReactNode }) {
+function GestureLayers({ face, size, gesture, passes, foot, children }: { face: Face; size: number; gesture: GestureId; passes?: number; foot: Foot | undefined; children: ReactNode }) {
   const unit = size / BOX
   const arrived = useArrived()
   const layers = useMemo(() => {
-    const moves = plan(gesture, frameOfFace(face))
+    const frame = frameOfFace(face)
+    const planned = plan(gesture, frame)
+    const moves = foot === undefined ? planned : standing(planned, frame.foot, foot)
     return { body: gestureFrames(moves, unit, passes), foot: moves.foot, middle: moves.middle }
-  }, [face, gesture, passes, unit])
+  }, [face, foot, gesture, passes, unit])
   const fig = layerMotion(layers.body.fig, arrived)
   const turn = layerMotion(layers.body.turn, arrived)
   return (

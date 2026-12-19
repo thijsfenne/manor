@@ -155,15 +155,15 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
   }
 
   // A DM is one persona (2026-12-04): her face large in the middle with her name on a
-  // glass pill over its chin, back on the left and her files on the right, both centred
+  // glass pill under it, back on the left and her files on the right, both centred
   // on the face. The face opens her overview, which slides up under it, so while that
   // shows the face stays and back closes the overview. The model stays on the composer's chip.
   if (dm !== undefined) {
     const { agent } = dm
     return (
       <View pointerEvents="box-none" style={styles.host}>
-        {/* Twice the reach: text passing under the face and the name's pill must not stay readable. */}
-        <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + 2 * SCRIM_REACH} />
+        {/* Half the reach: the pill has its own backing against what passes behind the name, so the fade only has to quiet the line beside it. */}
+        <EdgeScrim edge="top" height={insets.top + DM_HEADER_HEIGHT + SCRIM_REACH / 2} />
         <View pointerEvents="box-none" style={[styles.dm, { marginTop: insets.top }]}>
           <DmIdentity agent={agent} face={dm.face} onEdit={dm.onEdit} open={dm.open} progress={dm.progress} status={dm.status} working={dm.working} {...(dm.open || dm.onOverview === undefined ? {} : { onPress: dm.onOverview })} />
           <View pointerEvents="box-none" style={styles.dmButtons}>
