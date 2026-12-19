@@ -129,7 +129,7 @@ export function UsageView({
   const pending = tab === 'cost' && (report === null || report.windowDays !== windowDays || refreshing === 'cost')
   const offline = status !== 'live'
   const offlineState = (
-    <EmptyState icon={DashboardSpeed02Icon} title="Not connected" description="There is nothing to read yet." className="flex-1" />
+    <EmptyState icon={DashboardSpeed02Icon} title="Not connected" className="flex-1" />
   )
 
   const subtitle =

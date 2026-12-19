@@ -172,7 +172,7 @@ describe('project memory panel', () => {
     expect(content()).toContain('Architecture')
     expect(content()).not.toContain('This turn')
     expect(content()).not.toContain('/memory/manor/old.md')
-    expect(content()).not.toContain('No project memories saved yet')
+    expect(content()).not.toContain('No project memories yet')
 
     act(() => panel.root.findByProps({ title: listed }).props.onClick())
     expect(content()).toContain('A remembered decision')
@@ -184,17 +184,17 @@ describe('project memory panel', () => {
   it('says when knowledge work has no selected sources this turn', () => {
     emit(reply(load.mock.calls[0]![1]))
     act(() => panel.update(<ProjectMemoryPanel {...props()} memoryScope="knowledge" />))
-    expect(content()).toContain('No memories selected this turn')
+    expect(content()).toContain('No memories this turn')
     expect(content()).not.toContain('Runtime decisions')
   })
 
   it('shows empty and incomplete results honestly', () => {
     emit({ ...reply(load.mock.calls[0]![1]), files: [], truncated: false })
-    expect(content()).toContain('No project memories saved yet')
+    expect(content()).toContain('No project memories yet')
     emit({ ...reply(load.mock.calls[0]![1]), files: [], truncated: true })
     expect(content()).toContain('No project memory files could be loaded')
     expect(content()).not.toContain('Some memories could not be included')
-    expect(content()).not.toContain('No project memories saved yet')
+    expect(content()).not.toContain('No project memories yet')
   })
 
   it('shows a correlated error and retries with a new request', () => {

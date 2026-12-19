@@ -308,9 +308,11 @@ export function ArtifactsView({
                 hasMore ? (
                   <div className="grid min-h-48 place-items-center text-label text-dim">Looking for matching artifacts…</div>
                 ) : query.length > 0 ? (
-                  <EmptyState icon={SearchRemoveIcon} title={`Nothing found for “${query}”`} />
+                  <EmptyState icon={SearchRemoveIcon} title={`Nothing found for “${query}”`} action={{ label: 'Clear search', onClick: clearSearch }} />
+                ) : filter === 'all' ? (
+                  <EmptyState icon={Archive02Icon} title="No artifacts yet" description="What you save in mymind shows up here." />
                 ) : (
-                  <EmptyState icon={Archive02Icon} title="No artifacts in this view" />
+                  <EmptyState icon={Archive02Icon} title="No artifacts in this view" action={{ label: 'Show all', onClick: () => setFilter('all') }} />
                 )
               ) : (
                 // Hand-filled columns, not CSS `columns`: see `masonry.ts` for why the

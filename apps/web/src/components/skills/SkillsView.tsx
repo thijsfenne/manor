@@ -163,6 +163,7 @@ export function SkillsView({
                 icon={SearchRemoveIcon}
                 title="No matching skills"
                 description="Try a name, description, or attached agent."
+                action={{ label: 'Clear filter', onClick: () => setQuery('') }}
                 className="flex-1"
               />
             ) : (

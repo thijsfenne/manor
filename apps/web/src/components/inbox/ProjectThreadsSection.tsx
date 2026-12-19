@@ -7,6 +7,7 @@ import { relativeTime } from '../../relativeTime'
 import type { ProjectThreadRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
 import { Icon } from '../Icon'
+import { EmptyState } from '../ui/EmptyState'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
 import { IconButton } from '../ui/IconButton'
 
@@ -15,6 +16,8 @@ export const runningLabel = (count: number): string => `${count} running`
 
 interface ProjectThreadsSectionProps {
   rows: ProjectThreadRow[]
+  /** False until the first directory lands, so "empty" is never guessed. */
+  hasDirectory: boolean
   /** Hidden projects (no thread), offered by the + menu so a re-add reuses them. */
   available: Project[]
   mobile?: boolean
@@ -40,6 +43,7 @@ interface ProjectThreadsSectionProps {
  */
 export function ProjectThreadsSection({
   rows,
+  hasDirectory,
   available,
   mobile = false,
   showSelection,
@@ -83,7 +87,13 @@ export function ProjectThreadsSection({
           }}
         />
       </div>
-      {rows.length === 0 ? null : (
+      {rows.length === 0 ? !hasDirectory ? null : (
+        <EmptyState
+          compact
+          icon={FolderAddIcon}
+          title="No project threads yet"
+        />
+      ) : (
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
           {rows.map((row) => {
             const selected = occupiedChatIds !== undefined ? occupiedChatIds.has(row.chat.id) : showSelection && row.selected

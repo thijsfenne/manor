@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight01Icon,
   BubbleChatIcon,
+  Clock01Icon,
   Delete02Icon,
   Edit02Icon,
   PlayIcon,
@@ -23,6 +24,7 @@ import { ConfirmModal } from '../Confirm'
 import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { Fold, FoldChevron } from '../ui/Fold'
 import { Switch } from '../ui/Switch'
 import { RequestNotice } from '../ui/RequestNotice'
@@ -209,7 +211,7 @@ export function RoutineDetail({
         {history === undefined ? (
           <p className="m-0 text-[14px] text-dim">Loading…</p>
         ) : latest === undefined ? (
-          <p className="m-0 text-[14px] text-dim">No result yet. Quiet checks only show in History.</p>
+          <EmptyState compact icon={BubbleChatIcon} title="No result yet" className="px-0" />
         ) : (
           <div
             ref={latestCard}
@@ -233,9 +235,7 @@ export function RoutineDetail({
             Loading runs…
           </p>
         ) : historyRuns.length === 0 ? (
-          <p className="mt-2 mb-0 rounded-xl border border-dashed border-line px-4 py-6 text-center text-[14px] text-dim">
-            No runs yet
-          </p>
+          <EmptyState compact icon={Clock01Icon} title="No runs yet" className="px-0" />
         ) : (
           <ol className="mt-2 mb-0 flex list-none flex-col gap-1 p-0">
             {historyRuns.map((run) => (

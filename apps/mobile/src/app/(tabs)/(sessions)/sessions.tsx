@@ -7,6 +7,7 @@
  * FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
  */
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
+import CircleCheckIcon from '@hugeicons/core-free-icons/CircleCheckIcon'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import FolderOffIcon from '@hugeicons/core-free-icons/FolderOffIcon'
 import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
@@ -22,6 +23,7 @@ import {
   type InboxChat,
   type ProjectThreadRow,
 } from '@manor/client-runtime/state'
+import { sessionsListEmpty } from '@manor/client-runtime/session-overview-ui'
 import { router } from 'expo-router'
 import { useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -49,6 +51,7 @@ import { useBenchScreen } from '@/lib/bench'
 type InboxRow =
   | { kind: 'section-header'; key: string; label: string; first?: true }
   | { kind: 'thread'; key: string; row: ProjectThreadRow }
+  | { kind: 'standalone-empty'; key: string; projectWorkOpen: boolean }
   | { kind: 'active'; key: string; entry: InboxChat }
   | { kind: 'settled-header'; key: string; count: number }
   | { kind: 'settled'; key: string; entry: InboxChat }
@@ -92,6 +95,9 @@ function ProjectInbox() {
       result.push({ kind: 'section-header', key: 'projects-header', label: 'Project threads', first: true })
       result.push(...threads.map((row) => ({ kind: 'thread' as const, key: `thread:${row.chat.id}`, row })))
       result.push({ kind: 'section-header', key: 'standalone-header', label: 'Standalone sessions' })
+      if (directory.unsettled.length === 0) {
+        result.push({ kind: 'standalone-empty', key: 'standalone-empty', projectWorkOpen: threads.some((row) => row.running > 0 || row.waiting) })
+      }
     }
     result.push(...directory.unsettled.map((entry) => ({
       kind: 'active' as const,
@@ -170,6 +176,10 @@ function ProjectInbox() {
                 <Text accessibilityRole="header" style={styles.settledLabel}>{item.label}</Text>
               </View>
             )
+          }
+          if (item.kind === 'standalone-empty') {
+            // No button: New session floats over this list at all times.
+            return <EmptyState compact icon={directory.settled.length === 0 || item.projectWorkOpen ? CellsIcon : CircleCheckIcon} title={sessionsListEmpty(directory.settled.length, item.projectWorkOpen)} />
           }
           if (item.kind === 'thread') {
             return <ThreadRow row={item.row} onPressIn={() => prefetchChat(item.row.chat.id)} onPress={() => enterChat(item.row.chat.id)} />

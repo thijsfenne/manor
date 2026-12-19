@@ -3,11 +3,13 @@ import { Delete02Icon, LayoutLeftIcon, PinIcon, PinOffIcon, Settings01Icon, User
 import type { AgentConfig } from '@manor/contracts'
 import { CHAT_LIST_PIN_LIMIT, chatListPins, personaOf, type ChatListRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
+import { AddAgentIcon } from '../customIcons'
 import { DmAvatar } from '../DmAvatar'
 import { DeleteChatConfirm } from '../Confirm'
 import { AgentStack } from '../inbox/AgentStack'
 import { Standing } from '../inbox/Standing'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
+import { EmptyState } from '../ui/EmptyState'
 import { RoleBadge } from '../ui/RoleBadge'
 import { SelectionMarker, SIDEBAR_ROW_MARKER } from '../ui/SelectionMarker'
 import { useSplitDragGrab } from '../SplitDrag'
@@ -146,10 +148,12 @@ export function ChatListView({
     <div className="pt-1">
       {!hasDirectory ? (
         <p className="m-0 px-2.5 py-2 text-[12px] text-dim">Loading the workspace…</p>
-      ) : rows.length === 0 ? (
-        <p className="m-0 px-2.5 py-2 text-[12px] text-dim">No personas yet</p>
       ) : shown.length === 0 ? (
-        <p className="m-0 px-2.5 py-2 text-[12px] text-dim">No conversations yet</p>
+        <EmptyState
+          compact
+          icon={AddAgentIcon}
+          title="No agents yet"
+        />
       ) : (
         <>
           {heads.length === 1 ? (

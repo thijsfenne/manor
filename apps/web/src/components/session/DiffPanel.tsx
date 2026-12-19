@@ -269,10 +269,10 @@ export function DiffPanel({
               <EmptyState
                 icon={PlusMinusSquare01Icon}
                 {...(!sessionScope
-                  ? { title: 'Nothing changed', description: 'This turn changed no lines.' }
+                  ? { title: 'Nothing changed' }
                   : hasSession
                     ? { title: 'No changes yet' }
-                    : { title: 'No linked git folder', description: 'There is nothing to diff.' })}
+                    : { title: 'No linked git folder' })}
                 className="flex-1"
               />
             ) : (

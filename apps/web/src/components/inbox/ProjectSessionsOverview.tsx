@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
 import { projectLettersField } from '../../projectAppearance'
-import { QUIET_PAGE_SIZE, readSessionOverviewUI, subscribeSessionOverviewUI, toggleSessionOverviewSection, updateSessionOverviewUI, type SessionOverviewSection } from '@manor/client-runtime/session-overview-ui'
+import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, toggleSessionOverviewSection, updateSessionOverviewUI, type SessionOverviewSection } from '@manor/client-runtime/session-overview-ui'
 import { createPortal } from 'react-dom'
 import type { IconSvgElement } from '@hugeicons/react'
 import { AlertCircleIcon, Archive02Icon, CellsIcon, CheckListIcon, CheckmarkCircle02Icon, CircleCheckIcon, HourglassIcon, Progress03Icon, SearchRemoveIcon, Undo02Icon } from '@hugeicons/core-free-icons'
 import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, type AgentConfig, type Project } from '@manor/contracts'
 import { isArchiveExpired, type SessionOverview, type SessionOverviewRow } from '../../state'
+import { FOLD_TRAVEL, INSTANT } from '../../motion'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DeleteChatConfirm } from '../Confirm'
 import { Icon } from '../Icon'
@@ -51,11 +53,11 @@ interface ProjectSessionsOverviewProps {
 }
 
 // Each fold leads with its state's mark: only the two live states carry colour, and a fold
-// with no rows drops to dim like the quiet ones. Waiting and Archived show only with rows.
-const GROUPS: { id: SessionOverviewSection; label: string; hint?: string; icon: IconSvgElement; tone: string }[] = [
-  { id: 'waiting', label: 'Needs you', hint: 'Proposals, questions, reviews and results to confirm.', icon: AlertCircleIcon, tone: 'text-warn' },
+// with no rows drops to dim like the quiet ones.
+const GROUPS: { id: SessionOverviewSection; label: string; icon: IconSvgElement; tone: string }[] = [
+  { id: 'waiting', label: 'Needs you', icon: AlertCircleIcon, tone: 'text-warn' },
   { id: 'working', label: 'Working', icon: Progress03Icon, tone: 'text-busy' },
-  { id: 'background', label: 'Waiting', hint: 'Sessions waiting on background work they started.', icon: HourglassIcon, tone: 'text-muted' },
+  { id: 'background', label: 'Waiting', icon: HourglassIcon, tone: 'text-muted' },
   { id: 'settled', label: 'Settled', icon: CircleCheckIcon, tone: 'text-dim' },
   { id: 'archived', label: 'Archived', icon: Archive02Icon, tone: 'text-dim' },
 ]
@@ -64,21 +66,33 @@ const GROUPS: { id: SessionOverviewSection; label: string; hint?: string; icon: 
 const lit = (id: SessionOverviewSection, rows: readonly SessionOverviewRow[]) =>
   id === 'working' ? rows.some((row) => row.status === 'working') : rows.length > 0
 
+/** A quiet row and its gap, and what a fold adds around its rows: the room an opened Settled asks for. */
+const QUIET_ROW_PX = 34
+const FOLD_PX = 56
+
 /**
  * A project thread's sessions (decided 2026-10-10, grouped 2026-10-11): the right pane
  * beside the thread, or the header toggle's popover where the window is too narrow to
- * split. Three folds with a count, Settled folded by default, so the thread can be read
- * without opening every session. Settled holds only settled Sessions; one gone quiet without
- * a result stays under Working with the circle check (2026-11-28). Waiting joins them only while a Session waits on
- * background work it started (2026-11-18). A project with no Session yet shows one quiet line
- * instead of folds counting zero. Each row settles or unsettles in place. Archived sits
- * folded at the foot, only while it has rows: the sidebar's list leaves a thread's
- * sessions out, so this is where one archived by mistake comes back.
+ * split. Only folds with live work stand at the top. Needs you and Working without rows sit
+ * closed at the foot with Settled, as the sidebar docks its quiet sections (2026-12-19), and
+ * one rises from there when its first Session arrives. With nothing live, the empty state
+ * fills the room above them. Settled holds only settled Sessions; one gone quiet without
+ * a result stays under Working with the circle check (2026-11-28). Waiting and Archived show
+ * only with rows: Waiting while a Session waits on background work it started (2026-11-18),
+ * Archived at the very foot, because the sidebar's list leaves a thread's sessions out, so
+ * this is where one archived by mistake comes back.
  */
-export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, onRevealProposal, openLabel, onSetSettled, onSetArchived, onDeleteChat, project, compact = false, onAskDelete, query = '', selectedId }: ProjectSessionsOverviewProps) {
+export function ProjectSessionsOverview(props: ProjectSessionsOverviewProps) {
+  // Another thread or a search is another list, not a move: a new key lands it without motion.
+  return <Overview key={`${props.threadId}:${(props.query ?? '').trim() === '' ? 'folds' : 'search'}`} {...props} />
+}
+
+function Overview({ threadId, overview, agents, onOpen, onRevealProposal, openLabel, onSetSettled, onSetArchived, onDeleteChat, project, compact = false, onAskDelete, query = '', selectedId }: ProjectSessionsOverviewProps) {
   const read = () => readSessionOverviewUI(threadId)
   const { open, visibleSettled, visibleArchived } = useSyncExternalStore(subscribeSessionOverviewUI, read, read)
   const now = useMinuteClock()
+  const still = useReducedMotion() ?? false
+  const layoutGroup = useId()
   // The chat whose delete question is up, as in the sidebar.
   const [armed, setArmed] = useState<{ id: string; title: string } | null>(null)
   const askDelete = onAskDelete ?? setArmed
@@ -86,45 +100,61 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
   const gutter = compact ? 'px-1.5' : 'px-2'
   // Past its restore window a row is as good as gone, and the hourly sweep deletes it.
   const archived = overview.archived.filter((row) => row.chat?.archivedAt != null && !isArchiveExpired(row.chat.archivedAt, now, overview.archiveKeepMs))
-  const empty = overview.waiting.length + overview.working.length + overview.background.length + overview.settled.length + archived.length === 0
   const needle = query.trim().toLowerCase()
-  const matches = (rows: readonly SessionOverviewRow[]) => needle === '' ? rows : rows.filter((row) => row.title.toLowerCase().includes(needle))
-  const noMatch = needle !== '' && !empty && [overview.waiting, overview.working, overview.background, overview.settled, archived].every((rows) => matches(rows).length === 0)
+  const searching = needle !== ''
+  const rowsOf = (id: SessionOverviewSection) => {
+    const rows = id === 'archived' ? archived : overview[id]
+    return searching ? rows.filter((row) => row.title.toLowerCase().includes(needle)) : rows
+  }
+  const filled = GROUPS.filter(({ id }) => rowsOf(id).length > 0)
+  // A search lists every fold that holds a match, so nothing stays at the foot.
+  const top = searching ? filled : filled.filter(({ id }) => !isQuietSection(id))
+  const foot = searching ? [] : GROUPS.filter((group) => !top.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || rowsOf(group.id).length > 0))
+  const started = overview.settled.length + archived.length > 0
 
-  return (
-    <div className={`flex min-h-0 min-w-0 flex-col overflow-y-auto ${gutter} ${compact ? 'max-h-[min(520px,70vh)] py-1.5' : 'h-full pt-2 pb-4'}`}>
-      {empty ? <EmptyState icon={CellsIcon} title="No Sessions yet" description="A proposal you accept in the thread starts one." /> : null}
-      {noMatch ? <EmptyState icon={SearchRemoveIcon} title="No Sessions match" /> : null}
-      {empty || noMatch ? null : GROUPS.map(({ id, label, hint, icon, tone }) => {
-        const rows = matches(id === 'archived' ? archived : overview[id])
-        if ((id === 'archived' || id === 'background' || needle !== '') && rows.length === 0) return null
-        const folded = needle === '' && !open[id]
-        const shown = needle !== '' ? rows : id === 'settled' ? rows.slice(0, visibleSettled) : id === 'archived' ? rows.slice(0, visibleArchived) : rows
-        return (
-          <section key={id} aria-label={label} className="flex flex-none flex-col pb-2">
-            <button
-              type="button"
-              className="flex h-8 w-full flex-none cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-surface-2/50 px-2 text-left text-dim [font:inherit] hover:bg-surface-2 hover:text-text disabled:cursor-default"
-              aria-expanded={!folded}
+  const section = ({ id, label, icon, tone }: (typeof GROUPS)[number], docked: boolean) => {
+    const rows = rowsOf(id)
+    const emptyTitle = SESSION_OVERVIEW_EMPTY[id]
+    const shown = searching ? rows : id === 'settled' ? rows.slice(0, visibleSettled) : id === 'archived' ? rows.slice(0, visibleArchived) : rows
+    const unfolded = searching || open[id]
+    // In the pane an opened quiet fold scrolls on its own, so the live ones stay in view.
+    const scrolls = docked && !compact && unfolded && rows.length > 0
+    return (
+      <motion.section
+        key={id}
+        aria-label={label}
+        layout="position"
+        layoutId={`${layoutGroup}-${id}`}
+        // Only a fold changing places moves; opening one or a row arriving does not.
+        layoutDependency={top.map((group) => group.id).join()}
+        transition={still || searching ? INSTANT : FOLD_TRAVEL}
+        className={`flex flex-col ${docked ? `${compact ? '' : gutter} ${scrolls ? 'shrink-[999]' : 'shrink-0'} min-h-10 pb-2 motion-safe:transition-[min-height] motion-safe:duration-200 motion-safe:ease-arrive` : 'flex-none pb-2'}`}
+        style={scrolls ? { minHeight: `min(40%, ${shown.length * QUIET_ROW_PX + FOLD_PX}px)` } : undefined}
+      >
+        {rows.length === 0 && emptyTitle !== undefined && id !== 'settled' ? (
+          <EmptyFold label={label} icon={icon} title={emptyTitle} />
+        ) : (
+          <>
+            <FoldHeader
+              label={label}
+              icon={icon}
+              tone={lit(id, rows) ? tone : 'text-dim'}
+              count={rows.length}
+              open={unfolded}
               // A search opens every fold for the moment; the saved folds wait until it is cleared.
-              disabled={needle !== ''}
-              onClick={() => updateSessionOverviewUI(threadId, (current) => toggleSessionOverviewSection(current, id))}
-            >
-              <Icon icon={icon} size={14} className={`flex-none ${lit(id, rows) ? tone : 'text-dim'}`} />
-              {/* Sized on the spans: `[font:inherit]` on the button outranks a text-size utility there. */}
-              <span className="min-w-0 truncate text-[12px] font-medium">{label}</span>
-              <span className="flex-1 text-[12px] text-dim tabular-nums">{rows.length}</span>
-              <FoldChevron open={!folded} />
-            </button>
-            <Fold open={!folded}>
+              disabled={searching}
+              onToggle={() => updateSessionOverviewUI(threadId, (current) => toggleSessionOverviewSection(current, id))}
+            />
+            {/* The fold's own clip gives way to a scroll, unlayered CSS and all. */}
+            <Fold open={unfolded} className={scrolls ? 'min-h-0 [&>div]:overflow-y-auto!' : ''}>
               {rows.length === 0 ? (
-                hint === undefined ? null : <p className="m-0 px-3 pt-1.5 pb-1 text-[13px] text-dim">{hint}</p>
+                emptyTitle === undefined ? null : <EmptyState compact icon={icon} title={emptyTitle} />
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-0.5 p-0 pt-1.5">
                   {shown.map((row) => row.chat === null
                     ? <ProposalRow key={row.key} row={row} now={now} onReveal={onRevealProposal} />
                     : <SessionRow key={row.key} row={{ ...row, chat: row.chat }} group={id} selected={row.chat.id === selectedId} {...{ agents, now, project, onOpen, onSetSettled, onSetArchived }} openLabel={openLabel(row.title)} onAskDelete={askDelete} />)}
-                  {needle !== '' || (id !== 'settled' && id !== 'archived') ? null : (
+                  {searching || (id !== 'settled' && id !== 'archived') ? null : (
                     <ShowMoreRow
                       mode={id}
                       remaining={rows.length - shown.length}
@@ -136,9 +166,22 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
                 </ul>
               )}
             </Fold>
-          </section>
-        )
-      })}
+          </>
+        )}
+      </motion.section>
+    )
+  }
+
+  return (
+    <div className={`flex min-h-0 min-w-0 flex-col ${compact ? `max-h-[min(520px,70vh)] overflow-y-auto py-1.5 ${gutter}` : 'h-full overflow-x-hidden overflow-y-auto pt-2'}`}>
+      <motion.div layoutScroll className={compact ? 'flex flex-none flex-col' : `flex min-h-0 grow flex-col overflow-x-hidden overflow-y-auto ${gutter}`}>
+        {top.length > 0 ? top.map((group) => section(group, false)) : searching ? (
+          <EmptyState icon={SearchRemoveIcon} title="No Sessions match" />
+        ) : (
+          <EmptyState icon={started ? CircleCheckIcon : CellsIcon} {...projectSessionsEmpty(started)} />
+        )}
+      </motion.div>
+      {foot.map((group) => section(group, true))}
       {armed === null ? null : (
         <DeleteChatConfirm
           title={armed.title}
@@ -150,6 +193,44 @@ export function ProjectSessionsOverview({ threadId, overview, agents, onOpen, on
         />
       )}
     </div>
+  )
+}
+
+/** A fold's header, filled at the top and at the foot alike. */
+function FoldHeader({ label, icon, tone, count, open, disabled = false, onToggle }: {
+  label: string
+  icon: IconSvgElement
+  tone: string
+  count: number
+  open: boolean
+  disabled?: boolean
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      className="flex h-8 w-full flex-none cursor-pointer items-center gap-1.5 rounded-lg border-0 bg-surface-2/50 px-2 text-left text-dim [font:inherit] hover:bg-surface-2 hover:text-text disabled:cursor-default"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      <Icon icon={icon} size={14} className={`flex-none ${tone}`} />
+      {/* Sized on the spans: `[font:inherit]` on the button outranks a text-size utility there. */}
+      <span className="min-w-0 truncate text-[12px] font-medium">{label}</span>
+      <span className="flex-1 text-[12px] text-dim tabular-nums">{count}</span>
+      <FoldChevron open={open} />
+    </button>
+  )
+}
+
+/** A live fold without rows, closed at the foot. Its own state, so it starts closed each time it empties. */
+function EmptyFold({ label, icon, title }: { label: string; icon: IconSvgElement; title: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <FoldHeader label={label} icon={icon} tone="text-dim" count={0} open={open} onToggle={() => setOpen(!open)} />
+      <Fold open={open}><EmptyState compact icon={icon} title={title} /></Fold>
+    </>
   )
 }
 

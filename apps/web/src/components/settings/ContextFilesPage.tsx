@@ -4,6 +4,7 @@ import { CONTEXT_FILE_NAMES, type ContextFile, type ContextFileName, type Contex
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { Icon } from '../Icon'
+import { openSettingsAt } from '../../settingsIntent'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { RequestNotice } from '../ui/RequestNotice'
@@ -167,7 +168,8 @@ export function ContextFilesPage({ files, notice, requestEvents, onRequest, onSa
           <EmptyState
             icon={FileEditIcon}
             title="No memory folder"
-            description="This server has no memory folder, so there are no files here to edit."
+            description="Agents read their standing files from your memory folder. Pick one to edit them here."
+            action={{ label: 'Open Memory', onClick: () => openSettingsAt('memory') }}
           />
         </div>
       ) : (

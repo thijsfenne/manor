@@ -1,5 +1,8 @@
+import { BoxIcon } from '@hugeicons/core-free-icons'
 import type { AgentDraft, SkillConfig } from '@manor/contracts'
-import { formFieldClass, formHintClass, formLabelClass } from '../ui/FormField'
+import { openSettingsAt } from '../../settingsIntent'
+import { EmptyState } from '../ui/EmptyState'
+import { formFieldClass, formLabelClass } from '../ui/FormField'
 import { Pill } from '../ui/Pill'
 
 interface SkillsSectionProps {
@@ -22,7 +25,7 @@ export function SkillsSection({ draft, skills, onChange }: SkillsSectionProps) {
     return (
       <div className={formFieldClass}>
         <span className={formLabelClass}>Skills</span>
-        <span className={formHintClass}>None imported yet. Import one under Plugins → Skills.</span>
+        <EmptyState compact icon={BoxIcon} title="No skills yet" action={{ label: 'Open Skills', onClick: () => openSettingsAt('skills') }} className="px-0" />
       </div>
     )
   }

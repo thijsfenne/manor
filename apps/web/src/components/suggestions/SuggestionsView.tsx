@@ -13,6 +13,7 @@ import { ACTIVE, OCCURRENCE_BAR, WATCHING, byWeight, occurrenceCount, statusStam
 import { EASE_TRAVEL, INSTANT, SEGMENTED_SLIDE } from '../../motion'
 import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
+import { openSettingsAt } from '../../settingsIntent'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { useMovedWithin } from '../ui/dockPanel'
@@ -282,10 +283,11 @@ export function SuggestionsView({ ledger, canDiscuss, onRefresh, onDiscuss }: Su
         <div className="min-h-0 flex-1 overflow-y-auto">
           <EmptyState
             icon={PuzzleIcon}
-            title={ledger.available ? 'No suggestions yet' : 'No memory folder on this host'}
+            title={ledger.available ? 'No suggestions yet' : 'No memory folder'}
             description={ledger.available
-              ? 'No recurring workflow is on record. A candidate appears once a session tags one.'
-              : 'Suggestions are read from the memory folder on the Mac.'}
+              ? 'A workflow you repeat shows up here once a session tags it.'
+              : 'Suggestions are read from your memory folder. Pick one to see them here.'}
+            action={ledger.available ? undefined : { label: 'Open Memory', onClick: () => openSettingsAt('memory') }}
           />
         </div>
       ) : (

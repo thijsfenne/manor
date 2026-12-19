@@ -21,6 +21,7 @@ import {
   type UsageRing,
 } from '@manor/client-runtime/usage'
 
+import { EmptyState } from '@/components/EmptyState'
 import { GlassIconButton } from '@/components/GlassIconButton'
 import { GlassPressable } from '@/components/GlassPressable'
 import { ProviderMark } from '@/components/ProviderMark'
@@ -182,18 +183,10 @@ function UsageList() {
   }, [])
 
   if (providers.length === 0) {
-    return (
-      <View style={styles.empty}>
-        <Text style={styles.emptyTitle}>
-          {status === 'live' ? 'No provider is reporting usage' : 'No usage yet'}
-        </Text>
-        <Text style={styles.emptyCopy}>
-          {status === 'live'
-            ? 'None of the connected runtimes on this Mac has a subscription to read.'
-            : 'Usage shows up once the connection to your Mac is back.'}
-        </Text>
-      </View>
-    )
+    if (status !== 'live') return <EmptyState icon={DashboardSpeed02Icon} title="Not connected" />
+    // The first reading may still be on its way, so "none" waits until it had its moment.
+    if (!settled) return <EmptyState icon={DashboardSpeed02Icon} title="Reading limits…" />
+    return <EmptyState icon={DashboardSpeed02Icon} title="No limits yet" body="Sign in to a provider with a subscription under Settings, Providers & keys on your Mac." />
   }
 
   return (
@@ -289,7 +282,4 @@ const styles = StyleSheet.create({
   // The text tone, as on the Mac's dialog: the fill itself is muted.
   pace: { position: 'absolute', top: -2, bottom: -2, width: 1.5, marginLeft: -0.75, borderRadius: 1, backgroundColor: colors.text },
   detail: { color: colors.dim, fontFamily: fonts.sans, fontSize: 11, marginTop: 6 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.xxl },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
-  emptyCopy: { maxWidth: 300, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22, textAlign: 'center' },
 })

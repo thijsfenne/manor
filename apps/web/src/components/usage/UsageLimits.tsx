@@ -12,6 +12,7 @@ import {
   type LimitPace,
 } from '@manor/client-runtime/usage'
 import { ChartDecreaseIcon, ChartIncreaseIcon, DashboardSpeed01Icon, DashboardSpeed02Icon } from '@hugeicons/core-free-icons'
+import { openSettingsAt } from '../../settingsIntent'
 import { Icon } from '../Icon'
 import { ProviderMark } from '../ProviderMark'
 import { EmptyState } from '../ui/EmptyState'
@@ -35,11 +36,14 @@ const resetMoment = (at: number) =>
 
 export function UsageLimits({ providerUsage, now, settled }: { providerUsage: readonly ProviderUsage[]; now: number; settled: boolean }) {
   if (providerUsage.length === 0) {
+    // The first reading may still be on its way, so "none" waits until it had its moment.
+    if (!settled) return <p className="m-0 text-[14px] text-muted">Reading limits…</p>
     return (
       <EmptyState
         icon={DashboardSpeed02Icon}
         title="No limits yet"
-        description="No provider reports subscription limits yet."
+        description="Sign in to a provider with a subscription to see what is left of it."
+        action={{ label: 'Open Providers', onClick: () => openSettingsAt('providers') }}
         className="flex-1"
       />
     )

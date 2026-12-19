@@ -1,4 +1,5 @@
 import Download04Icon from '@hugeicons/core-free-icons/Download04Icon'
+import FolderLibraryIcon from '@hugeicons/core-free-icons/FolderLibraryIcon'
 import Message01Icon from '@hugeicons/core-free-icons/Message01Icon'
 import SquareArrowUpRightIcon from '@hugeicons/core-free-icons/SquareArrowUpRightIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
@@ -9,6 +10,7 @@ import { useRef, useState } from 'react'
 import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated'
 
+import { EmptyState } from '@/components/EmptyState'
 import { ScrimScrollView } from '@/components/EdgeScrim'
 import { dmFileGlyph, FileViewer, saveDmFile } from '@/components/FileViewer'
 import { SegmentedControl } from '@/components/SegmentedControl'
@@ -56,12 +58,7 @@ export function FileLibrary({ name, files, agents, onShowInChat }: {
     return <View style={styles.center}><ActivityIndicator color={colors.muted} /></View>
   }
   if (files.length === 0) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.emptyTitle}>{DM_FILES_EMPTY_TITLE}</Text>
-        <Text style={styles.emptyBody}>{dmFilesEmptyLine(name)}</Text>
-      </View>
-    )
+    return <EmptyState icon={FolderLibraryIcon} title={DM_FILES_EMPTY_TITLE} body={dmFilesEmptyLine(name)} />
   }
 
   const shown = filterDmFiles(files, filter)
@@ -226,8 +223,6 @@ function MenuAction({ label, icon, last = false, busy = false, disabled = false,
 
 const styles = StyleSheet.create({
   center: { alignItems: 'center', flex: 1, gap: 6, justifyContent: 'center', paddingHorizontal: spacing.xl },
-  emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 16, fontWeight: '500', textAlign: 'center' },
-  emptyBody: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, maxWidth: 300, textAlign: 'center' },
   list: { gap: spacing.xl, paddingBottom: spacing.xxl, paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
   filterEmpty: { color: colors.muted, fontFamily: fonts.sans, fontSize: 14, paddingVertical: spacing.xl, textAlign: 'center' },
   section: { gap: spacing.sm },

@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
+import { DashboardSpeed02Icon } from '@hugeicons/core-free-icons'
 import type { UsageReport, UsageReportProvider } from '@manor/contracts'
+import { EmptyState } from '../ui/EmptyState'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { UsageChart, type ChartMetric } from './UsageChart'
 import { formatCount, formatDayShort, formatPercent, formatTokens, formatUsd } from './usageFormat'
@@ -49,6 +51,10 @@ export function UsageCost({ summary, prices }: { summary: UsageSummary; prices: 
   const dailyAverage = summary.days.length === 0 ? 0 : summary.totalTokens / summary.days.length
   const pricesNote = PRICES_NOTE[prices]
 
+  if (summary.providers.length === 0) {
+    return <EmptyState icon={DashboardSpeed02Icon} title="No activity in this window" description="Pick a longer window to see older turns." className="flex-1" />
+  }
+
   return (
     <div className="flex flex-col gap-10">
       <section className="grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
@@ -60,38 +66,34 @@ export function UsageCost({ summary, prices }: { summary: UsageSummary; prices: 
             </p>
             <p className="m-0 mt-2.5 text-label text-muted">Not what you were billed.</p>
           </div>
-          {summary.providers.length === 0 ? (
-            <p className="m-0 text-label text-dim">No activity in this window.</p>
-          ) : (
-            <ul className="m-0 flex list-none flex-col gap-5 p-0">
-              {summary.providers.map((entry) => (
-                <li key={entry.provider} className="flex flex-col">
-                  <div className="flex items-baseline justify-between gap-4 text-[14px]">
-                    <span className="flex min-w-0 items-center gap-2 text-text">
-                      <Dot provider={entry.provider} />
-                      <span className="truncate">{PROVIDER_PRESENTATION[entry.provider].label}</span>
-                    </span>
-                    <span className={`flex-none tabular-nums ${entry.costUnknown ? '' : 'font-medium text-text'}`}>
-                      <Cost totals={entry} />
-                    </span>
-                  </div>
-                  <span aria-hidden className="mt-2 block h-[3px] overflow-hidden rounded-full bg-user-bg">
-                    <span
-                      className="block h-full rounded-full"
-                      style={{ width: `${String(entry.costShare * 100)}%`, backgroundColor: PROVIDER_PRESENTATION[entry.provider].color }}
-                    />
+          <ul className="m-0 flex list-none flex-col gap-5 p-0">
+            {summary.providers.map((entry) => (
+              <li key={entry.provider} className="flex flex-col">
+                <div className="flex items-baseline justify-between gap-4 text-[14px]">
+                  <span className="flex min-w-0 items-center gap-2 text-text">
+                    <Dot provider={entry.provider} />
+                    <span className="truncate">{PROVIDER_PRESENTATION[entry.provider].label}</span>
                   </span>
-                  <span className="mt-1.5 text-meta text-dim tabular-nums">
-                    {entry.costUnknown
-                      ? `${formatTokens(entry.totalTokens)} tokens, none priced`
-                      : summary.providers.filter((other) => !other.costUnknown).length === 1
-                        ? `${formatTokens(entry.totalTokens)} tokens`
-                        : `${formatPercent(entry.costShare)} of cost, ${formatTokens(entry.totalTokens)} tokens`}
+                  <span className={`flex-none tabular-nums ${entry.costUnknown ? '' : 'font-medium text-text'}`}>
+                    <Cost totals={entry} />
                   </span>
-                </li>
-              ))}
-            </ul>
-          )}
+                </div>
+                <span aria-hidden className="mt-2 block h-[3px] overflow-hidden rounded-full bg-user-bg">
+                  <span
+                    className="block h-full rounded-full"
+                    style={{ width: `${String(entry.costShare * 100)}%`, backgroundColor: PROVIDER_PRESENTATION[entry.provider].color }}
+                  />
+                </span>
+                <span className="mt-1.5 text-meta text-dim tabular-nums">
+                  {entry.costUnknown
+                    ? `${formatTokens(entry.totalTokens)} tokens, none priced`
+                    : summary.providers.filter((other) => !other.costUnknown).length === 1
+                      ? `${formatTokens(entry.totalTokens)} tokens`
+                      : `${formatPercent(entry.costShare)} of cost, ${formatTokens(entry.totalTokens)} tokens`}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">

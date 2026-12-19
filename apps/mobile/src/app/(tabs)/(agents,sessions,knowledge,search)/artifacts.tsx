@@ -106,7 +106,7 @@ function Library() {
         <View style={styles.loading}><ActivityIndicator color={colors.muted} /></View>
       ) : (
         artifacts.query.trim() === ''
-          ? <EmptyState icon={Archive02Icon} title="No artifacts in this view" />
+          ? <EmptyState icon={Archive02Icon} title="No artifacts yet" body="What you save in mymind shows up here." />
           : <EmptyState icon={SearchRemoveIcon} title={`Nothing found for “${artifacts.query.trim()}”`} />
       )}
       ListFooterComponent={artifacts.loadingMore ? <View style={styles.loading}><ActivityIndicator color={colors.muted} /></View> : null}

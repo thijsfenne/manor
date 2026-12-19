@@ -105,6 +105,13 @@ export const EASE_TRAVEL = [0.4, 0, 0.2, 1] as const
  */
 export const TAB_REORDER: Transition = { duration: 0.28, ease: EASE_TRAVEL }
 
+/**
+ * A project's Needs you or Working fold rising from the foot of the sidebar when its first
+ * Session arrives, and sinking back when the last one goes. Nearly the height of the window,
+ * so the travel curve and a longer run than a row needs: the eye has to follow it up.
+ */
+export const FOLD_TRAVEL: Transition = { duration: 0.36, ease: EASE_TRAVEL }
+
 export const POPOVER_IN: Transition = { duration: 0.2, ease: EASE_TRAVEL, opacity: { duration: 0.09 } }
 export const POPOVER_OUT: Transition = { duration: 0.15, ease: 'easeIn', opacity: { duration: 0.12 } }
 

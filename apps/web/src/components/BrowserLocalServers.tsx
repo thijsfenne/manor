@@ -1,6 +1,7 @@
-import { RefreshIcon } from '@hugeicons/core-free-icons'
+import { ComputerTerminal01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
 import type { LocalServer } from '@manor/contracts'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 
 /**
@@ -45,7 +46,7 @@ export function BrowserLocalServers({ load, disabled, onOpen }: {
         ) : servers === null ? (
           <p className="m-0 pl-1 text-label leading-relaxed text-dim">Looking for local servers…</p>
         ) : servers.length === 0 ? (
-          <p className="m-0 pl-1 text-label leading-relaxed text-dim">No local servers running.</p>
+          <EmptyState compact icon={ComputerTerminal01Icon} title="No local servers running" className="px-1" />
         ) : (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {servers.map((server) => (

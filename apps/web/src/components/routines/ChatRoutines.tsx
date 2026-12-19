@@ -236,7 +236,7 @@ function RoutineList({ kind, routines, loaded, onOpen, onNew }: RoutineListProps
   return (
     <div className="flex flex-col gap-3 p-2.5">
       {sections.upcoming.length === 0
-        ? <p className="m-0 px-1.5 pt-1 text-[13px] text-dim">Nothing coming up</p>
+        ? <EmptyState compact icon={Clock01Icon} title="Nothing coming up" action={{ label: 'New task', onClick: onNew }} />
         : list(sections.upcoming)}
       {sections.earlier.length === 0 ? null : (
         <section>
@@ -421,7 +421,7 @@ function RoutineDetail({
  */
 export function RunHistory({ history }: { history: readonly RoutineRun[] | undefined }) {
   if (history === undefined) return <p className="m-0 text-[13px] text-dim">Loading runs…</p>
-  if (history.length === 0) return <p className="m-0 text-[13px] text-dim">No runs yet</p>
+  if (history.length === 0) return <EmptyState compact icon={Clock01Icon} title="No runs yet" className="px-0" />
 
   return (
     <ol className="m-0 flex list-none flex-col p-0">

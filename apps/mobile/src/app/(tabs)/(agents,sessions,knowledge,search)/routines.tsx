@@ -122,7 +122,7 @@ function RoutinesList() {
       ListEmptyComponent={
         !workspace.hasRoutines ? <Text style={styles.loading}>Loading scheduled work…</Text>
           : kind === 'once' ? <EmptyState icon={Clock01Icon} title="Nothing coming up" body="Ask an agent in a direct message to remind you or check something later." />
-          : <EmptyState icon={Clock01Icon} title="Nothing recurring yet" body="Set up a prompt an agent answers on a repeating schedule." />
+          : <EmptyState icon={Clock01Icon} title="Nothing recurring yet" body="Set one up in Scheduled tasks on your Mac." />
       }
       ListHeaderComponent={
         <View style={styles.header}>
@@ -131,6 +131,9 @@ function RoutinesList() {
           ) : null}
           <Text style={styles.intro}>Run tasks on a schedule or whenever you need them.</Text>
           {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+          {/* Only Earlier has rows, so the list itself is not empty. */}
+          {kind === 'once' && split.upcoming.length === 0 && split.earlier.length > 0
+            ? <EmptyState compact icon={Clock01Icon} title="Nothing coming up" style={styles.upcomingEmpty} /> : null}
         </View>
       }
       renderItem={({ item }) => {
@@ -169,6 +172,7 @@ const styles = StyleSheet.create({
   intro: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21 },
   action: { minWidth: 96, minHeight: 34, alignItems: 'center', justifyContent: 'center', borderRadius: radius.round, backgroundColor: colors.surface2, paddingHorizontal: spacing.md },
   actionText: { color: colors.text, fontFamily: fonts.sans, fontSize: 12, fontWeight: '500' },
+  upcomingEmpty: { paddingHorizontal: 0 },
   gap: { height: spacing.xs },
   sectionHeader: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.md, paddingBottom: spacing.xs, paddingHorizontal: spacing.xs },
   sectionTitle: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },

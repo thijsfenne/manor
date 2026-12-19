@@ -287,6 +287,7 @@ function SidebarNav({
   const list = panel === 'work' ? (
     <div className="flex h-full flex-col">
     <ProjectThreadsSection
+      hasDirectory={hasDirectory}
       rows={projectThreads}
       available={threadlessProjects}
       mobile={mobile}

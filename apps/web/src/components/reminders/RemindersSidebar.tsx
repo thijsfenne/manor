@@ -13,6 +13,7 @@ import type { ReminderList } from '@manor/contracts'
 import type { ReminderCounts } from '@manor/client-runtime/reminders'
 import { safeHex } from '../../persona'
 import { Icon } from '../Icon'
+import { EmptyState } from '../ui/EmptyState'
 import { SelectionMarker } from '../ui/SelectionMarker'
 import { PRIVATE_TILES, sameScope, TILE_LABEL, type ReminderScope, type ReminderTile } from './reminderViews'
 
@@ -178,7 +179,7 @@ export function RemindersSidebar({
       <section aria-labelledby="reminders-my-lists" className="flex flex-col gap-0.5">
         <h3 id="reminders-my-lists" className="m-0 px-3 pb-1 text-meta font-medium text-dim">My Lists</h3>
         {lists.length === 0 ? (
-          <p className="m-0 px-3 py-1 text-label text-dim">No lists in Reminders yet.</p>
+          <EmptyState compact icon={InboxIcon} title="No lists yet" />
         ) : (
           <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
             {listRows(ungrouped)}

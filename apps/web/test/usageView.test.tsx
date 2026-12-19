@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import { READ_NOTE_HOLD_MS } from '@manor/client-runtime/usage'
+import { UsageLimits } from '../src/components/usage/UsageLimits'
 import { UsageView } from '../src/components/usage/UsageView'
 import { usagePreferencesStore, type UsageTab } from '../src/components/usage/usagePreferences'
 
@@ -119,7 +120,11 @@ describe('UsageView limits', () => {
   })
 
   it('says so when no provider reports limits', () => {
-    expect(render({})).toContain('No provider reports subscription limits yet.')
+    // The first reading may still be on its way, so nothing is called empty before it had its moment.
+    expect(render({})).toContain('Reading limits…')
+    const html = renderToStaticMarkup(<UsageLimits providerUsage={[]} now={100 * minute} settled />)
+    expect(html).toContain('No limits yet')
+    expect(html).toContain('Open Providers')
   })
 })
 
@@ -167,7 +172,13 @@ describe('UsageView cost', () => {
     const unpriced = render({ tab: 'cost', value: { ...report, rows: [report.rows[2]!] } })
     expect(unpriced).toMatch(/API-rate equivalent<\/h2><p[^>]*><span class="text-dim">Unpriced<\/span><\/p>/)
     expect(unpriced).not.toContain('$0.00')
-    expect(render({ tab: 'cost', value: { ...report, rows: [] } })).toMatch(/API-rate equivalent<\/h2><p[^>]*>\$0\.00<\/p>/)
+    expect(render({ tab: 'cost', value: { ...report, rows: [row({ outputTokens: 10, providerReportedResponses: 1 })] } })).toMatch(/API-rate equivalent<\/h2><p[^>]*>\$0\.00<\/p>/)
+  })
+
+  it('shows a window without a turn as one empty state, not as tables of nothing', () => {
+    const html = render({ tab: 'cost', value: { ...report, rows: [] } })
+    expect(html.match(/No activity in this window/g)).toHaveLength(1)
+    expect(html).not.toContain('Cost quality')
   })
 
   it('drops the old processed-volume sections', () => {
@@ -179,7 +190,7 @@ describe('UsageView cost', () => {
     expect(render({ tab: 'cost' })).toContain('Reading usage…')
     const offline = render({ tab: 'cost', status: 'offline' })
     expect(offline).toContain('Not connected')
-    expect(offline).toContain('There is nothing to read yet.')
+    expect(offline).not.toContain('Reading usage…')
   })
 })
 

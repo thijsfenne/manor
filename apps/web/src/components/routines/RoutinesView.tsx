@@ -252,7 +252,7 @@ export function RoutinesView({
             ) : (
               <>
                 {sections.upcoming.length === 0
-                  ? <p className="m-0 px-2.5 py-1.5 text-label text-dim">Nothing coming up</p>
+                  ? <EmptyState compact icon={Clock01Icon} title="Nothing coming up" />
                   : sections.upcoming.map(row)}
                 {sections.earlier.length === 0 ? null : (
                   <div role="group" aria-label="Earlier" className="mt-3">

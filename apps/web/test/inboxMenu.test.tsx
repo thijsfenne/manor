@@ -30,7 +30,7 @@ const chat = (partial: Partial<Chat> & Pick<Chat, 'id'>): Chat => ({
   ...partial,
 })
 
-const render = (chats: Chat[], activity: WorkspaceState['activity'] = {}) => {
+const render = (chats: Chat[], activity: WorkspaceState['activity'] = {}, props: Partial<Parameters<typeof InboxView>[0]> = {}) => {
   const workspace: WorkspaceState = {
     ...emptyWorkspace,
     hasDirectory: true,
@@ -51,9 +51,28 @@ const render = (chats: Chat[], activity: WorkspaceState['activity'] = {}) => {
       onSetSettled={() => true}
       onSetArchived={() => true}
       onHoldPeek={() => {}}
+      {...props}
     />,
   )
 }
+
+describe('the empty Sessions list', () => {
+  it('tells never started, all settled and work only in project threads apart', () => {
+    const settled = chat({ id: 'done', settledAt: 2 })
+    const none = render([])
+    const allSettled = render([settled])
+    const elsewhere = render([settled], {}, { projectWorkOpen: true })
+    expect(none).toContain('No sessions yet')
+    expect(allSettled).toContain('All settled')
+    expect(elsewhere).toContain('Nothing else open')
+    expect(render([chat({ id: 'live' })])).not.toContain('No sessions yet')
+  })
+
+  it('claims nothing before the first directory lands', () => {
+    const loading = render([], {}, { hasDirectory: false })
+    expect(loading).not.toContain('No sessions yet')
+  })
+})
 
 describe('the inbox row menu', () => {
   it('keeps archive and delete off the row at rest', () => {

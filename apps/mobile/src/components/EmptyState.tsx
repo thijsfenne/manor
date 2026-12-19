@@ -13,25 +13,28 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
  * happens on the Mac, so most views name the place there and offer no button.
  * Centred in whatever room it gets: `flex: 1` in a list's empty slot needs the list's
  * content container to grow as well.
+ *
+ * `compact` is the same picture one size down, for a section of a list: only as tall
+ * as its title, quieter than the heading above it and without a second line, as on the Mac.
  */
-export function EmptyState({ icon, title, body, action, style }: {
+export function EmptyState({ icon, title, body, action, compact = false, style }: {
   icon: ComponentProps<typeof HugeiconsIcon>['icon']
   title: string
-  body?: string | undefined
   action?: { label: string, onPress: () => void } | undefined
   /** Layout only, never looks. */
   style?: StyleProp<ViewStyle>
-}) {
+} & ({ compact?: false, body?: string | undefined } | { compact: true, body?: never })) {
+  const tile = [styles.tile, compact && styles.tileSmall]
   return (
-    <View accessibilityRole="summary" style={[styles.root, style]}>
-      <View style={styles.stack}>
-        <View style={[styles.tile, styles.back, styles.left]} />
-        <View style={[styles.tile, styles.back, styles.right]} />
-        <View style={[styles.tile, styles.front]}>
-          <HugeiconsIcon color={colors.text} icon={icon} size={22} strokeWidth={1.6} />
+    <View accessibilityRole={compact ? undefined : 'summary'} style={[styles.root, compact && styles.rootSmall, style]}>
+      <View style={[styles.stack, compact && styles.stackSmall]}>
+        <View style={[tile, styles.back, compact ? styles.leftSmall : styles.left]} />
+        <View style={[tile, styles.back, compact ? styles.rightSmall : styles.right]} />
+        <View style={[tile, styles.front]}>
+          <HugeiconsIcon color={compact ? colors.dim : colors.text} icon={icon} size={compact ? 16 : 22} strokeWidth={1.6} />
         </View>
       </View>
-      <Text style={styles.title}>{title}</Text>
+      <Text style={[styles.title, compact && styles.titleSmall]}>{title}</Text>
       {body === undefined ? null : <Text style={styles.body}>{body}</Text>}
       {action === undefined ? null : (
         <CardButton variant="primary" label={action.label} onPress={action.onPress} style={styles.action} />
@@ -41,6 +44,7 @@ export function EmptyState({ icon, title, body, action, style }: {
 }
 
 const TILE = 48
+const TILE_SMALL = 32
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 240, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, paddingVertical: 40 },
@@ -53,4 +57,10 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontFamily: fonts.sans, fontSize: 16, fontWeight: '500', textAlign: 'center' },
   body: { maxWidth: 300, marginTop: 6, color: colors.muted, fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, textAlign: 'center' },
   action: { marginTop: spacing.xl },
+  rootSmall: { flex: 0, minHeight: 0, paddingHorizontal: spacing.lg, paddingVertical: spacing.md },
+  stackSmall: { width: TILE_SMALL, height: TILE_SMALL, marginBottom: 10 },
+  tileSmall: { width: TILE_SMALL, height: TILE_SMALL, borderRadius: radius.sm },
+  leftSmall: { transform: [{ translateX: -4 }, { rotate: '-9deg' }] },
+  rightSmall: { transform: [{ translateX: 4 }, { rotate: '9deg' }] },
+  titleSmall: { color: colors.dim, fontSize: 13, fontWeight: '400' },
 })

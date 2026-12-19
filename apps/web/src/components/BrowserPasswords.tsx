@@ -4,6 +4,7 @@ import type { BrowserPasswordOfferChoice, BrowserSavedPasswords as BrowserSavedP
 import { Icon } from './Icon'
 import { ConfirmModal } from './Confirm'
 import { Button } from './ui/Button'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 import { Menu, MenuItem, useMenu } from './ui/Menu'
 
@@ -126,9 +127,7 @@ export function BrowserSavedPasswords({ bridge }: { bridge: DesktopBrowserBridge
       {saved === null ? (
         error === null ? <p role="status" className="mt-1 mb-0 text-[12px] text-dim">Loading saved passwords…</p> : null
       ) : entries.length === 0 ? (
-        <p className="mt-1 mb-0 text-[12px] leading-relaxed text-dim">
-          None yet. After you sign in to a site, Manor offers to save the password here.
-        </p>
+        <EmptyState compact icon={Key01Icon} title="No saved passwords yet" className="px-0" />
       ) : (
         <ul className="m-0 mt-1 max-h-[240px] list-none overflow-y-auto p-0">
           {saved.logins.map((login) => (

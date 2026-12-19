@@ -69,6 +69,7 @@ describe('the project row menu', () => {
       tree = create(
         <ProjectThreadsSection
           rows={[row]}
+          hasDirectory
           available={[]}
           showSelection={false}
           onOpen={() => {}}
@@ -91,6 +92,19 @@ describe('the project row menu', () => {
     act(() => tree.root.findByType('li').props.onContextMenu({ preventDefault: () => {}, clientX: 10, clientY: 10 }))
     act(() => tree.root.findAllByProps({ role: 'menuitem' })[1]!.props.onClick())
     expect(onRemove).toHaveBeenCalledWith('manor')
+  })
+})
+
+describe('the section without a project thread', () => {
+  it('says what goes there, and only once the workspace is known', () => {
+    const section = (hasDirectory: boolean) => (
+      <ProjectThreadsSection rows={[]} hasDirectory={hasDirectory} available={[]} showSelection={false} onOpen={() => {}} onCreate={() => {}}
+        onNewProject={() => {}} onEdit={() => {}} onDelete={() => {}} onRemove={() => {}} />
+    )
+    act(() => { tree = create(section(false)) })
+    expect(textOf(tree.root)).not.toContain('No project threads yet')
+    act(() => tree.update(section(true)))
+    expect(textOf(tree.root)).toContain('No project threads yet')
   })
 })
 

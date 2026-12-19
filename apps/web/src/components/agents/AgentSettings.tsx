@@ -231,6 +231,7 @@ export function AgentSettings(props: AgentSettingsProps) {
           onLoadSummary={dm?.onLoadSummary}
           onTab={setMemoryTab}
           onRefreshNotes={() => setNotesRead((count) => count + 1)}
+          onOpenAccess={() => setPage('access')}
         />
       )
       break

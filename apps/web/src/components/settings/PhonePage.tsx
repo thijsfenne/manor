@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { SmartPhone01Icon } from '@hugeicons/core-free-icons'
 import { encode } from 'uqr'
 import { appPairingLink, parsePairingLink, type AgentConfig, type PairedDevice, type PairingLink, type PhoneAccess, type TailscaleStatus } from '@manor/contracts'
 import { copyText } from '../../clipboard'
@@ -6,6 +7,7 @@ import { relativeTime } from '../../relativeTime'
 import type { Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { Button } from '../ui/Button'
+import { EmptyState } from '../ui/EmptyState'
 import { formInputClass } from '../ui/FormField'
 import { RequestNotice } from '../ui/RequestNotice'
 import { Select } from '../ui/Select'
@@ -261,7 +263,7 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
 
       <SettingsGroup title="Paired devices">
         {devices.length === 0 ? (
-          <p className="m-0 py-3 text-label text-dim">No devices yet.</p>
+          <EmptyState compact icon={SmartPhone01Icon} title="No devices yet" className="px-0 py-3" />
         ) : devices.map((device) => (
           <SettingsRow key={device.id} label={device.name} description={deviceLine(device, agents)}>
             <Button size="small" disabled={revokingId !== null} onClick={() => revoke(device.id)}>

@@ -158,18 +158,24 @@ describe('the sessions overview rows', () => {
     expect(header).toMatch(/<svg[^>]*class="flex-none text-busy"[^>]*>.*?<\/svg><span[^>]*>Working<\/span>/)
   })
 
-  it('shows a project with no Session one line instead of folds, and every fold once it holds one', () => {
+  it('dock the folds without live work below the large empty state, and a live one above', () => {
+    const order = (markup: string) => [...markup.matchAll(/<section aria-label="([^"]+)"/g)].map((match) => match[1])
     const empty = html({ waiting: [], working: [], settled: [], ...noWaitOrArchive })
-    expect(empty).toContain('No Sessions yet')
+    expect(order(empty)).toEqual(['Needs you', 'Working', 'Settled'])
     expect(empty).toContain('A proposal you accept in the thread starts one.')
-    expect(empty).not.toContain('>Needs you<')
-    expect(empty).not.toContain('>Working<')
-    expect(empty).not.toContain('>Settled<')
+    expect(empty.indexOf('No Sessions yet')).toBeLessThan(empty.indexOf('>Needs you<'))
+    // Closed at the foot: what a fold holds when empty shows only once it is opened.
+    expect(empty).not.toContain('aria-expanded="true"')
+
     const busy = html({ waiting: [], working: [row({ id: 'live' })], settled: [], ...noWaitOrArchive })
-    expect(busy).toContain('>Working<')
-    expect(busy).toContain('>Settled<')
     // Waiting appears only while a Session waits on background work, never as an empty fold.
-    expect(busy).not.toContain('>Waiting<')
+    expect(order(busy)).toEqual(['Working', 'Needs you', 'Settled'])
+    expect(busy).not.toContain('No Sessions yet')
+
+    const resting = html({ waiting: [], working: [], settled: [{ ...row({ id: 'done' }), status: 'confirmed', running: false }], ...noWaitOrArchive })
+    expect(order(resting)).toEqual(['Needs you', 'Working', 'Settled'])
+    expect(resting).toContain('All settled')
+    expect(resting).not.toContain('No Sessions yet')
   })
 
   it('show a Waiting fold for a Session waiting on its background work, with what it waits on and no spinner', () => {
@@ -203,7 +209,8 @@ describe('a project thread’s remembered sessions overview', () => {
         onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />)
     })
   }
-  const section = (group: SessionOverviewGroup) => view.root.findAllByType('section')[['waiting', 'working', 'settled'].indexOf(group)]!
+  const LABELS: Record<SessionOverviewGroup, string> = { waiting: 'Needs you', working: 'Working', background: 'Waiting', settled: 'Settled' }
+  const section = (group: SessionOverviewGroup) => view.root.findAllByType('section').find((node) => node.props['aria-label'] === LABELS[group])!
   const header = (group: SessionOverviewGroup) => section(group).findAllByType('button').find((button) => button.props['aria-expanded'] !== undefined)!
   const shown = (group: SessionOverviewGroup) => section(group).findAllByType('button').filter((button) => button.props['aria-label']?.startsWith('Open ')).length
   const more = () => view.root.findByType(ShowMoreRow).findByType('button')
@@ -212,14 +219,12 @@ describe('a project thread’s remembered sessions overview', () => {
   it('keeps all folds and the expanded page through an open-session round trip, separately per thread', () => {
     mount('remembered-thread')
     expect(header('waiting').props['aria-expanded']).toBe(true)
-    expect(header('working').props['aria-expanded']).toBe(true)
     expect(header('settled').props['aria-expanded']).toBe(false)
     expect(shown('waiting')).toBe(23)
     expect(shown('settled')).toBe(20)
     expect(more().findByType('span').props.children).toEqual(['Show ', 20, ' more'])
 
     act(() => header('waiting').props.onClick())
-    act(() => header('working').props.onClick())
     act(() => header('settled').props.onClick())
     act(() => more().props.onClick())
     expect(shown('settled')).toBe(40)
@@ -236,7 +241,6 @@ describe('a project thread’s remembered sessions overview', () => {
     // The compact popover and full pane read the same thread state.
     mount('remembered-thread', true)
     expect(header('waiting').props['aria-expanded']).toBe(false)
-    expect(header('working').props['aria-expanded']).toBe(false)
     expect(header('settled').props['aria-expanded']).toBe(true)
     expect(shown('settled')).toBe(40)
     act(() => more().props.onClick())
@@ -286,6 +290,43 @@ describe('a project thread’s remembered sessions overview', () => {
     expect(section('working').findAll((node) => node.props['aria-label'] === 'Done')).not.toHaveLength(0)
     act(() => section('working').findAllByType('button').find((button) => button.props['aria-label'] === 'Settle Quiet')!.props.onClick())
     expect(onSetSettled).toHaveBeenCalledWith('quiet', true)
+  })
+
+  it('opens an empty fold on its own line, and unfolds it at the top once a Session arrives', () => {
+    const overviewOf = (working: SessionOverviewRow[]) => (
+      <ProjectSessionsOverview agents={[]} threadId="rising-thread" overview={{ ...pagingOverview, waiting: [], working, settled: [] }}
+        onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />
+    )
+    const order = () => view.root.findAllByType('section').map((node) => node.props['aria-label'])
+    const says = (group: SessionOverviewGroup, text: string) => section(group).findAll((node) => node.props.children === text).length > 0
+    act(() => { view = create(overviewOf([])) })
+    expect(header('working').props['aria-expanded']).toBe(false)
+    act(() => header('working').props.onClick())
+    expect(header('working').props['aria-expanded']).toBe(true)
+    expect(says('working', 'Nothing running')).toBe(true)
+
+    act(() => view.update(overviewOf([row({ id: 'first' })])))
+    expect(order()).toEqual(['Working', 'Needs you', 'Settled'])
+    expect(header('working').props['aria-expanded']).toBe(true)
+    expect(shown('working')).toBe(1)
+
+    // Emptied again it goes back to the foot, closed.
+    act(() => view.update(overviewOf([])))
+    expect(order()).toEqual(['Needs you', 'Working', 'Settled'])
+    expect(header('working').props['aria-expanded']).toBe(false)
+  })
+
+  it('lists only the folds with a match while searching, settled ones too', () => {
+    const search = (query: string) => (
+      <ProjectSessionsOverview agents={[]} threadId="search-thread" query={query} overview={{ ...pagingOverview, waiting: [], working: [row({ id: 'live', title: 'Export' })], settled: [settledRow(7)] }}
+        onOpen={onOpen} onRevealProposal={() => {}} openLabel={(title) => `Open ${title}`} onSetSettled={() => true} onSetArchived={() => true} onDeleteChat={() => {}} project={undefined} />
+    )
+    act(() => { view = create(search('session 7')) })
+    expect(view.root.findAllByType('section').map((node) => node.props['aria-label'])).toEqual(['Settled'])
+    expect(shown('settled')).toBe(1)
+    act(() => view.update(search('nowhere')))
+    expect(view.root.findAllByType('section')).toHaveLength(0)
+    expect(view.root.findAll((node) => node.props.children === 'No Sessions match')).not.toHaveLength(0)
   })
 
   it('reads the new thread’s state when its id changes without an unmount', () => {

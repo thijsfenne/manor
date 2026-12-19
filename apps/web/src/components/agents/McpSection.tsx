@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { Alert01Icon, ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { Alert01Icon, ArrowDown01Icon, Plug01Icon } from '@hugeicons/core-free-icons'
 import type { AgentDraft, McpServerConfig } from '@manor/contracts'
 import { attachmentOf, setExcludedTools, toggleAttachment, toggleExcludedTool } from '../../mcp'
+import { openSettingsAt } from '../../settingsIntent'
 import { Icon } from '../Icon'
 import { Checkbox } from '../ui/Checkbox'
-import { formFieldClass, formHintClass, formLabelClass } from '../ui/FormField'
+import { EmptyState } from '../ui/EmptyState'
+import { formFieldClass, formLabelClass } from '../ui/FormField'
 import { Pill, PillGroup } from '../ui/Pill'
 
 interface McpSectionProps {
@@ -26,9 +28,7 @@ export function McpSection({ draft, registry, onChange }: McpSectionProps) {
     return (
       <div className={formFieldClass}>
         <span className={formLabelClass}>MCP servers</span>
-        <span className={formHintClass}>
-          None registered yet. Add one under Plugins → Connectors.
-        </span>
+        <EmptyState compact icon={Plug01Icon} title="No MCP servers yet" action={{ label: 'Open Connectors', onClick: () => openSettingsAt('connections') }} className="px-0" />
       </div>
     )
   }

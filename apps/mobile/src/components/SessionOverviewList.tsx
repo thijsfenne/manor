@@ -1,34 +1,41 @@
 import AlertCircleIcon from '@hugeicons/core-free-icons/AlertCircleIcon'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
+import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import CircleCheckIcon from '@hugeicons/core-free-icons/CircleCheckIcon'
 import HourglassIcon from '@hugeicons/core-free-icons/HourglassIcon'
 import Progress03Icon from '@hugeicons/core-free-icons/Progress03Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import type { AgentConfig } from '@manor/contracts'
 import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow } from '@manor/client-runtime/state'
-import { useEffect, useSyncExternalStore } from 'react'
-import { QUIET_PAGE_SIZE, readSessionOverviewUI, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
 import { Pressable, ScrollView, StyleSheet, View, type ColorValue } from 'react-native'
+import Animated, { Easing, LinearTransition, ReduceMotion } from 'react-native-reanimated'
 
 import { DisclosureChevron } from '@/components/DisclosureChevron'
+import { EmptyState } from '@/components/EmptyState'
 import { PlanRing } from '@/components/PlanRing'
 import { SessionMark } from '@/components/SessionMark'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /** Project thread states use the same English labels and marks as the Mac; a fold with no rows drops to dim, and Waiting shows only with rows. */
-const GROUPS: { id: SessionOverviewGroup; label: string; hint?: string; icon: IconSvgElement; tone: ColorValue }[] = [
-  { id: 'waiting', label: 'Needs you', hint: 'Proposals, questions, reviews and results to confirm.', icon: AlertCircleIcon, tone: colors.warning },
+const GROUPS: { id: SessionOverviewGroup; label: string; icon: IconSvgElement; tone: ColorValue }[] = [
+  { id: 'waiting', label: 'Needs you', icon: AlertCircleIcon, tone: colors.warning },
   { id: 'working', label: 'Working', icon: Progress03Icon, tone: colors.busy },
-  { id: 'background', label: 'Waiting', hint: 'Sessions waiting on background work they started.', icon: HourglassIcon, tone: colors.muted },
+  { id: 'background', label: 'Waiting', icon: HourglassIcon, tone: colors.muted },
   { id: 'settled', label: 'Settled', icon: CircleCheckIcon, tone: colors.dim },
 ]
+
+/** The Mac's FOLD_TRAVEL: a fold rising from the foot with its first Session, and sinking back. Opening a fold glides its neighbours along the same way. */
+const TRAVEL = LinearTransition.duration(360).easing(Easing.bezier(0.4, 0, 0.2, 1)).reduceMotion(ReduceMotion.System)
 
 /**
  * A project thread's Sessions on the phone, grouped as the Mac's overview beside the
  * thread (2026-10-11), with the fold state they share. A tap opens the Session as its
- * own screen; Settled starts folded on every visit. A Session gone quiet without a result
- * stays under Working with the circle check, as on the Mac (2026-11-28).
+ * own screen; Settled starts folded on every visit. Folds without live work sit at the
+ * foot, and one rises from there when its first Session arrives, as on the Mac. A Session
+ * gone quiet without a result stays under Working with the circle check (2026-11-28).
  */
 export function SessionOverviewList({ threadId, overview, agents, inset, onOpen, onRevealProposal }: {
   threadId: string
@@ -48,6 +55,9 @@ export function SessionOverviewList({ threadId, overview, agents, inset, onOpen,
   const { open: unfolded, visibleSettled } = useSyncExternalStore(subscribeSessionOverviewUI, read, read)
   const shownSettled = overview.settled.slice(0, visibleSettled)
   const moreSettled = overview.settled.length - shownSettled.length
+  const live = GROUPS.filter(({ id }) => !isQuietSection(id) && overview[id].length > 0)
+  const started = overview.settled.length + overview.archived.length > 0
+  const none = projectSessionsEmpty(started)
   const row = (entry: SessionOverviewRow, quiet: boolean, working = false) => {
     const done = entry.status === 'done'
     const plan = working && !done ? entry.chat?.planProgress : undefined
@@ -81,54 +91,97 @@ export function SessionOverviewList({ threadId, overview, agents, inset, onOpen,
     )
   }
 
+  const section = ({ id, label, icon, tone }: (typeof GROUPS)[number]) => {
+    const rows = overview[id]
+    const emptyTitle = SESSION_OVERVIEW_EMPTY[id]
+    return (
+      <Animated.View key={id} layout={TRAVEL} style={styles.group}>
+        {rows.length === 0 && emptyTitle !== undefined ? (
+          <EmptyFold icon={icon} label={label} title={emptyTitle} />
+        ) : (
+          <>
+            <FoldHeader
+              color={(id === 'working' ? rows.some((entry) => entry.status === 'working') : rows.length > 0) ? tone : colors.dim}
+              count={rows.length}
+              icon={icon}
+              label={label}
+              onToggle={() => updateSessionOverviewUI(threadId, (current) => ({ ...current, open: { ...current.open, [id]: !current.open[id] } }))}
+              open={unfolded[id]}
+            />
+            {!unfolded[id] ? null : (id === 'settled' ? shownSettled : rows).map((entry) => row(entry, id === 'settled', id === 'working'))}
+            {id !== 'settled' || !unfolded[id] || moreSettled <= 0 ? null : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => updateSessionOverviewUI(threadId, (current) => ({ ...current, visibleSettled: current.visibleSettled + QUIET_PAGE_SIZE }))}
+                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+              >
+                <Text style={styles.line}>Show {Math.min(QUIET_PAGE_SIZE, moreSettled)} more</Text>
+              </Pressable>
+            )}
+          </>
+        )}
+      </Animated.View>
+    )
+  }
+
+  // One keyed array, so a fold keeps its view as it changes places and can travel there.
   return (
     <ScrollView
       contentContainerStyle={[styles.content, { paddingTop: inset.top, paddingBottom: inset.bottom }]}
       scrollIndicatorInsets={inset}
     >
-      {GROUPS.map(({ id, label, hint, icon, tone }) => id === 'background' && overview[id].length === 0 ? null : (
-        <View key={id} style={styles.group}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: unfolded[id] }}
-            hitSlop={6}
-            onPress={() => updateSessionOverviewUI(threadId, (current) => ({ ...current, open: { ...current.open, [id]: !current.open[id] } }))}
-            style={styles.foldHeader}
-          >
-            {/* The Mac's resting fill is surface-2 at half strength; a dynamic colour cannot be
-                mixed at use time, so the full fill sits behind at half opacity and goes whole on press. */}
-            {({ pressed }) => (
-              <>
-                <View style={[styles.foldFill, pressed && styles.foldFillPressed]} />
-                <HugeiconsIcon color={(id === 'working' ? overview[id].some((entry) => entry.status === 'working') : overview[id].length > 0) ? tone : colors.dim} icon={icon} size={16} strokeWidth={1.7} />
-                <Text numberOfLines={1} style={styles.foldLabel}>{label}</Text>
-                <Text style={styles.foldCount}>{overview[id].length}</Text>
-                <DisclosureChevron open={unfolded[id]}>
-                  <HugeiconsIcon color={colors.dim} icon={ArrowDown01Icon} size={16} strokeWidth={1.7} />
-                </DisclosureChevron>
-              </>
-            )}
-          </Pressable>
-          {!unfolded[id] ? null
-            : overview[id].length === 0 ? (hint === undefined ? null : <Text style={styles.empty}>{hint}</Text>)
-            : (id === 'settled' ? shownSettled : overview[id]).map((entry) => row(entry, id === 'settled', id === 'working'))}
-          {id !== 'settled' || !unfolded[id] || moreSettled <= 0 ? null : (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => updateSessionOverviewUI(threadId, (current) => ({ ...current, visibleSettled: current.visibleSettled + QUIET_PAGE_SIZE }))}
-              style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-            >
-              <Text style={styles.line}>Show {Math.min(QUIET_PAGE_SIZE, moreSettled)} more</Text>
-            </Pressable>
-          )}
-        </View>
-      ))}
+      {[
+        ...live.map(section),
+        <View key="room" style={styles.room}>
+          {live.length > 0 ? null : <EmptyState icon={started ? CircleCheckIcon : CellsIcon} title={none.title} body={none.description} />}
+        </View>,
+        ...GROUPS.filter((group) => !live.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || overview[group.id].length > 0)).map(section),
+      ]}
     </ScrollView>
   )
 }
 
+/** A fold's header, filled at the top and at the foot alike, as on the Mac. */
+function FoldHeader({ label, icon, color, count, open, onToggle }: {
+  label: string
+  icon: IconSvgElement
+  color: ColorValue
+  count: number
+  open: boolean
+  onToggle: () => void
+}) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={6} onPress={onToggle} style={styles.foldHeader}>
+      {/* The Mac's resting fill is surface-2 at half strength; a dynamic colour cannot be
+          mixed at use time, so the full fill sits behind at half opacity and goes whole on press. */}
+      {({ pressed }) => (
+        <>
+          <View style={[styles.foldFill, pressed && styles.foldFillPressed]} />
+          <HugeiconsIcon color={color} icon={icon} size={16} strokeWidth={1.7} />
+          <Text numberOfLines={1} style={styles.foldLabel}>{label}</Text>
+          <Text style={styles.foldCount}>{count}</Text>
+          <DisclosureChevron open={open}>
+            <HugeiconsIcon color={colors.dim} icon={ArrowDown01Icon} size={16} strokeWidth={1.7} />
+          </DisclosureChevron>
+        </>
+      )}
+    </Pressable>
+  )
+}
+
+/** A fold without rows, closed at the foot. Its own state, so it starts closed each time it empties. */
+function EmptyFold({ label, icon, title }: { label: string; icon: IconSvgElement; title: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <FoldHeader color={colors.dim} count={0} icon={icon} label={label} onToggle={() => setOpen(!open)} open={open} />
+      {open ? <EmptyState compact icon={icon} title={title} /> : null}
+    </>
+  )
+}
+
 const styles = StyleSheet.create({
-  content: { gap: spacing.sm, paddingHorizontal: spacing.lg },
+  content: { flexGrow: 1, gap: spacing.sm, paddingHorizontal: spacing.lg },
   item: { gap: 2, borderRadius: radius.md, ...squircle, backgroundColor: colors.sheetSurface, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   pressed: { opacity: 0.7 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -139,7 +192,7 @@ const styles = StyleSheet.create({
   lineRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm },
   line: { flex: 1, color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   group: { gap: spacing.sm },
-  empty: { color: colors.dim, fontFamily: fonts.sans, fontSize: 14, paddingBottom: spacing.sm },
+  room: { flexGrow: 1 },
   foldHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.md },
   foldFill: { ...StyleSheet.absoluteFill, borderRadius: radius.md, ...squircle, backgroundColor: colors.surface2, opacity: 0.5 },
   foldFillPressed: { opacity: 1 },

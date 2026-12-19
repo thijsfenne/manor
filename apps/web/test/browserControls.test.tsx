@@ -234,7 +234,7 @@ describe('browser panel menu integration', () => {
     bridge.localServers.mockResolvedValueOnce([])
     await click('Refresh local servers')
     expect(bridge.localServers).toHaveBeenCalledTimes(2)
-    expect(JSON.stringify(tree!.toJSON())).toContain('No local servers running.')
+    expect(JSON.stringify(tree!.toJSON())).toContain('No local servers running')
   })
 
   it('offers local servers when the browser opens without tabs, a pick opening the first tab', async () => {

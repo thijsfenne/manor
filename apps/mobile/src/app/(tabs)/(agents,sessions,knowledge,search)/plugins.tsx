@@ -56,13 +56,14 @@ const INTRO: Partial<Record<PluginSection, string>> = {
  */
 function PluginsRoom() {
   const [section, setSection] = useState<PluginSection>('connectors')
+  const { workspace } = useWorkspace()
   return (
     <ScrimScrollView contentContainerStyle={styles.page}>
       <View style={styles.head}>
         <SegmentedControl fill label="Plugin section" options={SECTIONS} value={section} onChange={setSection} />
         {INTRO[section] === undefined ? null : <Text style={styles.intro}>{INTRO[section]}</Text>}
       </View>
-      {section === 'connectors' ? <Connectors /> : section === 'skills' ? <Skills /> : <Suggestions />}
+      {!workspace.hasDirectory && section !== 'suggestions' ? <Text style={styles.intro}>Loading plugins…</Text> : section === 'connectors' ? <Connectors /> : section === 'skills' ? <Skills /> : <Suggestions />}
     </ScrimScrollView>
   )
 }
@@ -134,13 +135,13 @@ function Suggestions() {
   )
 
   if (ledger === null) {
-    return <EmptyState icon={PuzzleIcon} title={status === 'live' ? 'Loading suggestions…' : 'No suggestions yet'} body={status === 'live' ? 'Reading the candidate ledger on your Mac.' : 'They show up once the connection to your Mac is back.'} />
+    return <EmptyState icon={PuzzleIcon} title={status === 'live' ? 'Loading suggestions…' : 'No suggestions yet'} body={status === 'live' ? undefined : 'They show up once the connection to your Mac is back.'} />
   }
   if (!ledger.available) {
-    return <EmptyState icon={PuzzleIcon} title="No memory folder on this host" body="Suggestions are read from the memory folder on the Mac." />
+    return <EmptyState icon={PuzzleIcon} title="No memory folder" body="Suggestions are read from your memory folder. Pick one in Settings on your Mac." />
   }
   if (groups.length === 0) {
-    return <EmptyState icon={PuzzleIcon} title="No suggestions yet" body="No recurring workflow is on record. A candidate appears once a session tags one." />
+    return <EmptyState icon={PuzzleIcon} title="No suggestions yet" body="A workflow you repeat shows up here once a session tags it." />
   }
   return (
     <View style={styles.groups}>

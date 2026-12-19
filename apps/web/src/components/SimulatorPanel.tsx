@@ -4,6 +4,7 @@ import type { SimulatorAction, SimulatorDevice, SimulatorState } from '@manor/co
 import { decodeScreenConfig, encodeInput, fittedScreen, hidUsage, INPUT_TAG, nextOrientation, screenPoint, screenTurn } from '../simulatorInput'
 import { panelGroups, type SimulatorSelection } from '../simulatorDevices'
 import { Icon } from './Icon'
+import { openSettingsAt } from '../settingsIntent'
 import { Button } from './ui/Button'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from './ui/dockPanel'
 import { EmptyState } from './ui/EmptyState'
@@ -222,12 +223,15 @@ function SimulatorBody({ state, view, selection, connected, onAction, compact = 
   )
 
   if (state === null) return note('Looking for simulators…')
-  if (state.status === 'off') return note('Turn on the iOS Simulator in Settings, Browser & Simulator.')
+  if (state.status === 'off') return <EmptyState icon={SmartPhone01Icon} title="iOS Simulator is off" description="Turn it on in Settings and pick your simulators." action={OPEN_SETTINGS} />
   if (state.status === 'unavailable') return note(state.detail ?? 'The iOS Simulator is not available on this Mac.')
   if (shown === undefined || stream === undefined) return <DeviceList state={state} view={view} selection={selection} connected={connected} compact={compact} />
   if (dropped) return note('The screen stopped.', { label: 'Try again', run: () => onAction('watch', shown.udid) })
   return <div className={`min-h-0 p-3 ${compact ? '' : 'flex flex-col'}`}><SimulatorScreen stream={stream} onStale={onStale} compact={compact} /></div>
 }
+
+/** Both the switch and the picked simulators live on this Settings page. */
+const OPEN_SETTINGS = { label: 'Open Settings', onClick: () => openSettingsAt('panels') }
 
 /**
  * Every simulator the user picked in Settings, plus any that runs: one row each with
@@ -246,14 +250,14 @@ function DeviceList({ state, view, selection, connected, compact }: {
   // An error about no device, or about one without a row here, shows above the list.
   const rowError = groups.some((group) => group.devices.some((device) => device.udid === state.errorUdid))
   const failure = state.error !== undefined && !rowError ? <p className="m-0 px-0.5 text-label text-danger" role="status">{state.error}</p> : null
-  const empty = (title: string, description: string) => (
+  const empty = (title: string, description: string, action?: typeof OPEN_SETTINGS) => (
     <div className="flex min-h-0 flex-col overflow-y-auto">
       {failure === null ? null : <div className="px-3.5 pt-6">{failure}</div>}
-      <div className="flex-1"><EmptyState icon={SmartPhone01Icon} title={title} description={description} /></div>
+      <div className="flex-1"><EmptyState icon={SmartPhone01Icon} title={title} description={description} action={action} /></div>
     </div>
   )
   if (view.devices.length === 0) return empty('No iOS simulators found', 'Add one in Xcode, under Window, Devices and Simulators.')
-  if (groups.length === 0) return empty('No simulators picked for this list', 'Pick them in Settings, Browser & Simulator.')
+  if (groups.length === 0) return empty('No simulators picked for this list', 'Pick the ones you use in Settings.', OPEN_SETTINGS)
   const pending = state.pending
   return (
     <div className={`flex min-h-0 flex-col gap-4 overflow-y-auto p-3 ${compact ? 'max-h-[440px]' : ''}`}>

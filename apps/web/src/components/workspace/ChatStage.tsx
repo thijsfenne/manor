@@ -218,7 +218,6 @@ export function ChatStage({
           <EmptyState
             icon={CellsIcon}
             title="No session open"
-            description="Open another session or start a new one."
             action={{
               label: 'New session',
               disabled: !canStartChat,
@@ -412,7 +411,12 @@ export function ChatStage({
       ) : (
         <main className="flex min-h-0 min-w-0 justify-center bg-bg">
           {workspace.hasDirectory && workspace.chats.length === 0 ? (
-            <EmptyState icon={BubbleChatIcon} title="No chats yet" description="Create a project or a chat in the sidebar." />
+            <EmptyState
+              icon={BubbleChatIcon}
+              title="No chats yet"
+              description="Start a session here, or pick an agent in the sidebar."
+              action={{ label: 'New session', disabled: !canStartChat, onClick: () => nav.startChat() }}
+            />
           ) : (
             <p className="mx-5 mt-14 mb-0 self-start text-dim">
               {workspace.hasDirectory ? 'Opening a chat…' : 'Connecting to the workspace…'}

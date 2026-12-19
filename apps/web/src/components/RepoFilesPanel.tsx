@@ -6,6 +6,7 @@ import {
   CodeIcon,
   Copy01Icon,
   EyeIcon,
+  File01Icon,
   FloppyDiskIcon,
   RefreshIcon,
   Search01Icon,
@@ -42,6 +43,7 @@ import { REPO_FILE_DRAG } from './RepoFileTree'
 import { Button } from './ui/Button'
 import { DOCK_PANEL_SHELL, dockPanelLayoutClass } from './ui/dockPanel'
 import { DockPanelAside } from './ui/DockPanelAside'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 import { sourceTextExtensions, TextEditor } from './ui/TextEditor'
 
@@ -599,7 +601,7 @@ export function RepoFilesPanel({
             {files === undefined ? (
               <PanelMessage>Loading files…</PanelMessage>
             ) : files.length === 0 ? (
-              <PanelMessage>No files found.</PanelMessage>
+              <EmptyState compact icon={File01Icon} title="No files yet" className="px-3" />
             ) : searching && visibleEntries.length === 0 ? (
               <PanelMessage>No files match “{query}”.</PanelMessage>
             ) : searching ? (

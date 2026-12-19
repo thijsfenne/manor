@@ -30,6 +30,7 @@ function Page({ dm = true, memory = true, notes = sageNotes }) {
       requestEvents={events}
       onLoadSummary={load}
       onTab={setTab}
+      onOpenAccess={vi.fn()}
       onRefreshNotes={refreshNotes}
     />
   )
@@ -84,7 +85,7 @@ describe('agent memory page', () => {
     const response = reply(load.mock.calls[0]![1])
     if (response.type !== 'chat_summary') throw new Error('Expected a summary response')
     emit({ ...response, summary: null })
-    expect(content()).toContain('Nothing is saved for this conversation yet')
+    expect(content()).toContain('No agent memory yet')
   })
 
   it('shows a correlated error and retries with a fresh request', () => {

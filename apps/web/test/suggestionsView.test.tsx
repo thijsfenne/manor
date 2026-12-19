@@ -103,8 +103,8 @@ describe('Suggestions', () => {
       />,
     )
 
-    expect(html).toContain('No memory folder on this host')
-    expect(html).toContain('Suggestions are read from the memory folder')
+    expect(html).toMatch(/No memory folder<.*Open Memory/)
+    expect(html).toContain('Suggestions are read from your memory folder')
     expect(html).not.toContain('role="listbox"')
   })
 
@@ -119,7 +119,7 @@ describe('Suggestions', () => {
     )
 
     expect(html).toContain('No suggestions yet')
-    expect(html).toContain('A candidate appears once a session tags one.')
+    expect(html).toContain('A workflow you repeat shows up here once a session tags it.')
   })
 
   it('turns Discuss into a decision prompt rather than an automatic build request', () => {

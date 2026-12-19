@@ -7,6 +7,7 @@ import { Button } from '../ui/Button'
 import { Cancel01Icon, Delete02Icon, FolderAddIcon, FolderExportIcon, Note01Icon, NoteAddIcon, PencilEdit02Icon, Search01Icon, LayoutAlignLeftIcon } from '@hugeicons/core-free-icons'
 import { Icon } from '../Icon'
 import { buildTree, FileTree, folderPaths, type TreeDrag, type TreeNode } from '../ui/FileTree'
+import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { insideVaultEntry } from '@manor/client-runtime/state'
 import { MoveDialog, parentFolder } from './MoveDialog'
@@ -356,7 +357,7 @@ export function NoteRail({
         {files === null ? (
           <RailMessage>Reading the vault…</RailMessage>
         ) : files.length === 0 && folders.length === 0 ? (
-          <RailMessage>This vault has no notes yet.</RailMessage>
+          <EmptyState compact icon={Note01Icon} title="No notes yet" />
         ) : tree.length === 0 ? (
           <RailMessage>No note matches “{filter}”.</RailMessage>
         ) : (

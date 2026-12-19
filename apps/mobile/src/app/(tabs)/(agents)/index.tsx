@@ -53,6 +53,7 @@ function DirectOrLimited() {
 function DirectList() {
   const listed = useWorkspaceListed()
   const status = useWorkspaceStatus()
+  const hasDirectory = useWorkspaceSelector((workspace) => workspace.hasDirectory)
   const { openChat, prefetchChat, createChat, clearCreatedChat } = useWorkspaceActions()
   const { createdChat } = useWorkspaceCreated()
   const notice = useWorkspaceSelector((workspace) => workspace.notice)
@@ -144,7 +145,9 @@ function DirectList() {
       data={items}
       extraData={focused}
       keyExtractor={(item) => (item === PINNED ? PINNED : item.key)}
-      ListEmptyComponent={<EmptyState icon={BotIcon} title="No one to talk to yet" body="Agents show up once your Mac sends them over." />}
+      ListEmptyComponent={hasDirectory
+        ? <EmptyState icon={BotIcon} title="No agents yet" body="Add one under Agents on your Mac." />
+        : <EmptyState icon={BotIcon} title={status === 'offline' ? 'No connection to your Mac' : status === 'connecting' ? 'Connecting to your Mac' : 'Loading agents'} body={status === 'offline' ? 'Open Manor on your Mac.' : undefined} />}
       ListHeaderComponent={error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       onViewableItemsChanged={rowsInView.onViewableItemsChanged}
       renderItem={({ item, index }) => (

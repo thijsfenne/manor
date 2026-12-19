@@ -14,6 +14,7 @@ import { Icon } from './Icon'
 import { Markdown } from './Markdown'
 import { Button } from './ui/Button'
 import { DOCK_FLOAT, DOCK_PANEL_GAP, DOCK_PANEL_SHELL, useMovedWithin } from './ui/dockPanel'
+import { EmptyState } from './ui/EmptyState'
 import { IconButton } from './ui/IconButton'
 
 type Memory = Extract<ServerMessage, { type: 'project_memory' }>
@@ -291,14 +292,15 @@ export function ProjectMemoryPanel(props: Props) {
                 <Button variant="secondary" size="compact" onClick={() => setRevision((value) => value + 1)}>Retry</Button>
               </div>
             ) : null}
-            {!knowledge && memory !== null && files.length === 0 ? (
-              <p className="px-2 text-dim">{memory.truncated ? 'No project memory files could be loaded.' : 'No project memories saved yet.'}</p>
-            ) : null}
+            {!knowledge && memory?.truncated && files.length === 0 ? <p className="px-2 text-dim">No project memory files could be loaded.</p> : null}
             {knowledge && usedPaths.size === 0 && state.kind !== 'error' ? (
-              <p className="px-2 text-dim">No memories selected this turn.</p>
+              <EmptyState compact icon={File01Icon} title="No memories this turn" />
             ) : null}
             {!knowledge && memory?.truncated && files.length > 0 ? <p role="status" className="px-2 text-muted">Some memories could not be included.</p> : null}
             {knowledge ? null : <h3 className={`m-0 px-2.5 ${withSummary ? 'pt-4' : 'pt-1'} pb-1.5 text-meta font-medium text-dim`}>Project folder</h3>}
+            {!knowledge && memory !== null && !memory.truncated && files.length === 0 ? (
+              <EmptyState compact icon={File01Icon} title="No project memories yet" />
+            ) : null}
             <ol className="m-0 list-none p-0">
               {listItems.map(({ file, listed }, index) => {
                 const used = usedPaths.has(file.path)
@@ -472,7 +474,7 @@ function NoteRows({ rows, onOpenSession }: { rows: NonNullable<Memory['noteRows'
           ))}
         </AnimatePresence>
       </ol>
-      {rows.length === 0 ? <p className="m-0 text-dim">No notes yet.</p> : null}
+      {rows.length === 0 ? <EmptyState compact icon={CheckmarkSquare02Icon} title="No notes yet" className="px-0" /> : null}
     </>
   )
 }

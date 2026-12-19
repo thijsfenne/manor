@@ -275,7 +275,7 @@ export function DesignPage({ manor, phone, sidebarSlot, sidebarCollapsed, sideba
               icon={PaintBoardIcon}
               title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
               description={openFolder === undefined
-                ? 'Design with your agents beside a chat. Every design shows up here, and you can start one yourself.'
+                ? 'Design with your agents beside a chat. Ask one for a layout, or start one yourself.'
                 : 'Move a design here with a right click on it, or start a new one in this folder.'}
               action={{ label: 'Create design', onClick: create, disabled: !connected || creating }}
             />

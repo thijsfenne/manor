@@ -120,13 +120,15 @@ interface Props {
   onTab: (tab: AgentMemoryTab) => void
   /** Reads the notes file again; the summary asks again by itself. */
   onRefreshNotes: () => void
+  /** The page that holds the memory switch. */
+  onOpenAccess: () => void
 }
 
 /**
  * What an agent carries between turns, read-only by design: the compacted conversation
  * of its DM and its standing notes. The Memory page of Agent settings, in both hosts.
  */
-export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requestEvents, onLoadSummary, onTab, onRefreshNotes }: Props) {
+export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requestEvents, onLoadSummary, onTab, onRefreshNotes, onOpenAccess }: Props) {
   const [revision, setRevision] = useState(0)
   const state = useChatSummary(chatId, status, requestEvents, onLoadSummary, revision, 'agent memory')
   const hasSummary = chatId !== undefined && onLoadSummary !== undefined
@@ -155,7 +157,7 @@ export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requ
         aria-labelledby={`agent-memory-tab-${view}`}
         className="min-h-0 flex-1 overflow-y-auto text-label text-text"
       >
-        {view === 'notes' ? <StandingNotes name={name} memory={memory} notes={notes} /> : (
+        {view === 'notes' ? <StandingNotes name={name} memory={memory} notes={notes} onOpenAccess={onOpenAccess} /> : (
           <>
             {state.kind === 'loading' ? <p role="status" className="m-0 px-5 py-4 text-dim">Loading agent memory…</p> : null}
             {state.kind === 'error' ? (
@@ -165,7 +167,7 @@ export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requ
               </div>
             ) : null}
             {state.kind !== 'ready' ? null : state.summary === null
-              ? <EmptyState icon={Brain02Icon} title="No agent memory yet" description="Nothing is saved for this conversation yet." />
+              ? <EmptyState icon={Brain02Icon} title="No agent memory yet" description="Manor writes a summary here when this conversation gets long." />
               : <ChatSummaryView summary={state.summary} />}
           </>
         )}
@@ -175,9 +177,9 @@ export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requ
 }
 
 /** The notes file as the agent's next turn gets it, or the honest reason there is none. */
-function StandingNotes({ name, memory, notes }: { name: string; memory: boolean; notes: AgentNotesLoad }) {
+function StandingNotes({ name, memory, notes, onOpenAccess }: { name: string; memory: boolean; notes: AgentNotesLoad; onOpenAccess: () => void }) {
   if (!memory) {
-    return <EmptyState icon={Brain02Icon} title="Memory is off" description={`${name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.`} />
+    return <EmptyState icon={Brain02Icon} title="Memory is off" description={`${name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.`} action={{ label: 'Open Access', onClick: onOpenAccess }} />
   }
   if (notes.kind === 'loading') return <p role="status" className="m-0 px-5 py-4 text-dim">Loading notes…</p>
   if (notes.kind === 'error') return <p role="alert" className="m-0 px-5 py-4 text-danger">{notes.message}</p>

@@ -301,14 +301,14 @@ export function CanvasPanel({ chatId, designs, overview, projects, bodies, conne
             <div className="min-h-0 overflow-y-auto p-3.5">
               {wide ? <h3 className="m-0 mb-3 text-label font-medium text-text">{sectionTitle}</h3> : null}
               {listed.length === 0 ? (
-                section === 'chat' ? (
+                section !== 'chat' && overview === null ? <p className="m-0 py-2 text-label text-dim">Loading designs…</p> : (
                   <EmptyState
-                    icon={PaintBoardIcon}
-                    title="No designs yet"
-                    description="Design with your agents beside the chat. Ask one for a layout, or start one yourself."
+                    icon={openFolder === undefined ? PaintBoardIcon : Folder01Icon}
+                    title={openFolder === undefined ? 'No designs yet' : 'This folder is empty'}
+                    description={openFolder === undefined ? 'Design with your agents beside the chat. Ask one for a layout, or start one yourself.' : undefined}
                     action={{ label: 'Create design', onClick: create, disabled: !canCreate }}
                   />
-                ) : <p className="m-0 py-2 text-label text-dim">{overview === null ? 'Loading designs…' : 'No designs here.'}</p>
+                )
               ) : (
                 <ul ref={list} className="m-0 grid list-none p-0" style={{ gap: CARD_GAP, gridTemplateColumns: `repeat(${cards.columns}, ${cards.width}px)` }}>
                   {listed.map((design) => (

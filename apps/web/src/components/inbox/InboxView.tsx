@@ -3,6 +3,7 @@ import {
   Archive04Icon,
   ArchiveRestoreIcon,
   BubbleChatIcon,
+  CellsIcon,
   CheckmarkCircle02Icon,
   CircleCheckIcon,
   Delete02Icon,
@@ -19,6 +20,7 @@ import { DeleteChatConfirm } from '../Confirm'
 import { Icon } from '../Icon'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
 import { SETTLED_LIST_VARIANTS, prefersReducedMotion } from '../../motion'
+import { EmptyState } from '../ui/EmptyState'
 import { FoldChevron, FoldItem, FoldList } from '../ui/Fold'
 import { SelectionMarker, SIDEBAR_ROW_MARKER } from '../ui/SelectionMarker'
 import { useHoverCard } from '../ui/useHoverCard'
@@ -29,7 +31,7 @@ import { useSplitDragGrab } from '../SplitDrag'
 import { InboxCard } from './InboxCard'
 import { SubagentChildRows, SubagentDisclosure } from '../SubagentChildRows'
 import { useCollapsedSubagentRows } from '../../subagentCollapse'
-import { QUIET_PAGE_SIZE } from '@manor/client-runtime/session-overview-ui'
+import { QUIET_PAGE_SIZE, sessionsListEmpty } from '@manor/client-runtime/session-overview-ui'
 import { ShowMoreRow } from './ShowMoreRow'
 
 const ROW_EXIT_MS = 140
@@ -69,7 +71,7 @@ interface InboxViewProps {
   onSetArchived: (chatId: string, archived: boolean) => boolean
   /** Keeps a peeking sidebar on screen for as long as a settled row's card is up. */
   onHoldPeek: (claim: boolean) => void
-  /** A project thread has a Session running or waiting, which this list leaves out; its empty line then says so. */
+  /** A project thread has a Session running or waiting, which this list leaves out; its empty state then says so. */
   projectWorkOpen?: boolean
   /** Delegated children by parent chat id, nested under the live rows that started them. */
   subagentGroups?: Record<string, SubagentGroup>
@@ -215,8 +217,12 @@ export function InboxView({
         }`}
       >
         {unsettled.length === 0 ? (
-          <li className="m-0 px-3 py-2 text-[12px] text-dim">
-            {settled.length === 0 ? 'No sessions yet' : projectWorkOpen ? 'Nothing else open' : 'All settled'}
+          <li className="m-0">
+            <EmptyState
+              compact
+              icon={settled.length === 0 || projectWorkOpen ? CellsIcon : CircleCheckIcon}
+              title={sessionsListEmpty(settled.length, projectWorkOpen)}
+            />
           </li>
         ) : (
           unsettled.map((entry) => {
