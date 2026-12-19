@@ -1115,7 +1115,7 @@ async function main(): Promise<void> {
         askMode: askModeFor(permissions?.driver ?? agent.driver),
         allowDraft: permissions?.allowDraft ?? true,
         allowRelay: permissions?.allowRelay ?? false,
-        ...(permissions?.allowSubagents === true ? { subagents: service.subagentCatalog(agent.id) } : {}),
+        ...(permissions?.allowSubagents === true ? { subagents: service.subagentCatalog(agent.id, permissions?.driver ?? agent.driver) } : {}),
         allowDeliver: permissions?.allowDeliver ?? false,
         allowReact: permissions?.allowReact ?? false,
         allowGoal: permissions?.allowGoal ?? false,
@@ -1142,7 +1142,7 @@ async function main(): Promise<void> {
       {
         allowAsk: tools.ask,
         allowDraft: false,
-        ...(tools.delegate ? { subagents: service.subagentCatalog(personaId), subagentBrokerUrl } : {}),
+        ...(tools.delegate ? { subagents: service.subagentCatalog(personaId, agent.driver), subagentBrokerUrl } : {}),
       },
     ), USER_INPUT_CAPABILITY_ENV, interactionMcpServer, turnId),
     routineMcp: (chatId, agent, turnId) => serveBuiltIn(routineMcpAttachment(
@@ -2540,14 +2540,14 @@ async function handleSubagentRequest(
     const report = await (async () => {
       switch (body.action) {
         case 'delegate_task': {
-          const [task, model, effort, role, title, wait] = [text('task'), text('model'), text('effort'), text('role'), text('title'), flag('wait')]
+          const [task, model, effort, title, wait] = [text('task'), text('model'), text('effort'), text('title'), flag('wait')]
           if (task === undefined || model === undefined || effort === undefined) throw new SubagentRefusal('delegate_task needs a task, a model and an effort.')
           return subagents.delegate(context, {
             task, model, effort,
-            ...(role === undefined ? {} : { role }),
             ...(title === undefined ? {} : { title }),
             ...(wait === undefined ? {} : { wait }),
             ...(flag('review') === true ? { review: true } : {}),
+            ...(flag('advice') === true ? { advice: true } : {}),
           })
         }
         case 'task_result':

@@ -13,7 +13,7 @@ import { autoBranchName } from '../src/worktree.js'
 
 const visibleNotes = (content: string) => content.split('\n').map(noteText).join('\n')
 import { shellWriteDestinations } from '../src/drivers/shellWrites.js'
-import { PROJECT_THREAD_RUNTIME_RULE, SESSION_PLAN_RULE } from '../src/composer.js'
+import { PROJECT_THREAD_RUNTIME_RULE, SESSION_PLAN_RULE, WORK_HANDOFF_RUNTIME_RULE } from '../src/composer.js'
 import { ProjectThreads, quotesPreference, SELF_ANSWER_STREAK_MAX, type ForwardedMessage, type ProjectThreadOrigin, type ThreadWakeMessage } from '../src/projectThreads.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
@@ -399,6 +399,7 @@ describe('runtime proposals on thread cards', () => {
     return { mode: chat?.mode, model: chat?.singleOverride?.model, effort: chat?.singleOverride?.effort }
   }
   const sonnet = { provider: 'claude', model: 'claude-sonnet-5-5', effort: 'high', runtimeReason: 'small UI change' }
+  const sol = { provider: 'codex', model: 'gpt-6.2-sol', effort: 'high', runtimeReason: 'performance work' }
 
   it('opens a card on the proposed runtime, Single by default, and lets Accept override it', async () => {
     const h = await harness()
@@ -425,17 +426,54 @@ describe('runtime proposals on thread cards', () => {
     expect(await sessionRuntime(h, session)).toEqual({ mode: 'single', model: 'claude-opus-5-5', effort: 'high' })
   })
 
-  it('refuses an unknown model with the valid list, a partial runtime, and a runtime from a persona', async () => {
+  it('refuses an unknown model with the valid list and a partial runtime, from the thread and from a persona alike', async () => {
     const h = await harness()
     await expect(card(h, 'bad', { ...sonnet, model: 'claude-sonnet-9' }))
       .rejects.toThrow(/Unknown claude model "claude-sonnet-9"\. Valid claude models: .*claude-sonnet-5-5/)
     await expect(card(h, 'bad-effort', { ...sonnet, provider: 'grok', model: 'grok-4.7', effort: 'max' })).rejects.toThrow(/Valid efforts: low, medium, high, xhigh\./)
     await expect(card(h, 'partial', { model: 'claude-sonnet-5-5' })).rejects.toThrow(/together, or none/)
     const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
-    await expect(h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: 'dm_runtime' }, {
-      assignmentKey: 'persona', project: h.projectId, title: 'Label', task: 'Rename it.', firstExecutor: 'Wren', ...sonnet,
-    })).rejects.toThrow(/Only a project thread proposes a runtime/)
+    const fromDm = (key: string, runtime: Record<string, string>) => h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${key}` }, {
+      assignmentKey: key, project: h.projectId, title: 'Label', task: 'Rename it.', firstExecutor: 'Wren', ...runtime,
+    })
+    await expect(fromDm('bad', { ...sol, model: 'gpt-9' })).rejects.toThrow(/Unknown codex model "gpt-9"\. Valid codex models: .*gpt-6\.2-sol/)
+    await expect(fromDm('partial', { model: 'gpt-6.2-sol' })).rejects.toThrow(/together, or none/)
     expect((await h.store.listWorkHandoffs()).filter((row) => row.version > 0)).toEqual([])
+  })
+
+  it('lets a DM agent propose a model from another provider, which the brief then starts on unless the user picks another', async () => {
+    const h = await harness()
+    const dm = await h.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const fromDm = (key: string) => h.work.useTool({ chatId: dm.id, agentId: 'sage', turnId: `dm_${key}` }, {
+      assignmentKey: key, project: h.projectId, title: 'Speed up the list', task: 'Make the list faster.', firstExecutor: 'Wren', ...sol,
+    }) as Promise<{ workHandoffId: string; proposedRuntime?: unknown }>
+    const briefSession = async (briefId: string, turnId: string) => {
+      const started = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId }, {
+        assignmentKey: `brief-${briefId}`, project: h.projectId, title: 'Speed up the list', task: 'Make the list faster.',
+      }) as { workChatId: string }
+      return sessionRuntime(h, started.workChatId)
+    }
+    // The agent hears back what its card proposes, and the row the card draws from carries it.
+    const proposed = await fromDm('speed')
+    expect(proposed.proposedRuntime).toEqual({ runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' })
+    const row = (await h.store.listWorkHandoffs()).find((candidate) => candidate.id === proposed.workHandoffId)!
+    expect(row).toMatchObject({ authorAgentId: 'sage', proposedRuntime: { runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' } })
+    // An Accept that names no model takes the proposed one along to the project thread.
+    expect(await h.work.accept(row.id)).toBe(h.threadChatId)
+    expect(await briefSession(row.id, 'thread_speed')).toEqual({ mode: 'single', model: 'gpt-6.2-sol', effort: 'high' })
+
+    // The user's own pick at Accept still wins over the agent's proposal.
+    const second = await fromDm('speed-2')
+    await h.work.accept(second.workHandoffId, { mode: 'single', runtime: { driver: 'claude', model: 'claude-opus-5-5', effort: 'xhigh' } })
+    expect(await briefSession(second.workHandoffId, 'thread_speed_2')).toEqual({ mode: 'single', model: 'claude-opus-5-5', effort: 'xhigh' })
+  })
+
+  it('lets the project thread propose a model from another provider too', async () => {
+    const h = await harness()
+    const result = await card(h, 'speed', sol) as { proposedRuntime?: unknown }
+    expect(result.proposedRuntime).toEqual({ runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' })
+    const proposed = (await h.store.listWorkHandoffs()).find((row) => row.assignmentKey === 'speed')!
+    expect(await sessionRuntime(h, await h.work.accept(proposed.id))).toEqual({ mode: 'single', model: 'gpt-6.2-sol', effort: 'high' })
   })
 })
 
@@ -2269,9 +2307,9 @@ describe('project thread turns', () => {
     const rule = (model: string) => ({ performance: { description: 'Make it faster.', driver: 'codex' as const, model, effort: 'high' as const } })
     let rules: import('@manor/contracts').AutoRules | undefined = rule('gpt-6.1-sol')
     const { interactionMcpAttachment } = await import('../src/mcp/interactionAttachment.js')
-    const subagents = { models: [{ model: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'codex', efforts: ['high'] }], maxConcurrent: 2 }
+    const subagents = { models: [{ model: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'codex', efforts: ['high'] }], maxConcurrent: 2, lead: 'claude' }
     const t = await turns(undefined, undefined, [], {
-      // With subagents on, whose rule reads the same map.
+      // With subagents on: their rule names the thread's own provider and never reads the map.
       interactionMcp: (_chatId, _agent, _turnId, allowAsk) => interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, subagents }),
       modelRules: () => Promise.resolve(rules),
       offModels: () => ['gpt-6-luna'],
@@ -2285,9 +2323,11 @@ describe('project thread turns', () => {
     rules = rule('gpt-6.2-sol')
     await t.orchestrator.submitUserMessage(t.thread.id, 'And the search.')
     expect(block(1)).toContain('model gpt-6.2-sol, effort high.')
-    // The order stands in the prompt; what changes does not, for cards and subagents alike.
+    // The order stands in the prompt; what changes does not.
     expect(t.seen[0]?.agent.character).toContain(PROJECT_THREAD_RUNTIME_RULE)
-    expect(t.seen[0]?.agent.character).toContain('the task map, the user\'s model rules in your newest "runtimes" context')
+    // The subagent rule no longer reads that map: work stays on the thread's own provider.
+    expect(t.seen[0]?.agent.character).not.toContain('task map')
+    expect(t.seen[0]?.agent.character).toContain('A subagent that does work (search, implementation, research) runs on your own provider')
     expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
     expect(PROJECT_THREAD_RUNTIME_RULE).not.toMatch(/claude-|gpt-|grok-/)
     rules = undefined
@@ -2296,6 +2336,26 @@ describe('project thread turns', () => {
     await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the corners.')
     expect(t.seen).toHaveLength(4)
     expect(block(3)).toBe('')
+  })
+
+  it('hands a DM agent that holds start_work the same rules and models in its message, never in its prompt', async () => {
+    const rule = (model: string) => ({ performance: { description: 'Make it faster.', driver: 'codex' as const, model, effort: 'high' as const } })
+    let rules = rule('gpt-6.1-sol')
+    const t = await turns(undefined, undefined, [], { modelRules: () => Promise.resolve(rules), unavailableProviders: () => ['grok'] })
+    const dm = await t.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
+    const block = (index: number) => t.seen[index]?.volatileBlocks?.find((entry) => entry.key === 'runtimes')?.text ?? ''
+    await t.orchestrator.submitUserMessage(dm.id, 'Can someone speed up the list?')
+    expect(t.tools(0)).toContain('start_work')
+    expect(block(0)).toContain('- performance: Make it faster. Runs on provider codex, model gpt-6.1-sol, effort high.')
+    expect(block(0)).not.toContain('- grok:')
+    expect(t.seen[0]?.agent.character).toContain(WORK_HANDOFF_RUNTIME_RULE)
+    expect(t.seen[0]?.agent.character).not.toContain(PROJECT_THREAD_RUNTIME_RULE)
+    rules = rule('gpt-6.2-sol')
+    await t.orchestrator.submitUserMessage(dm.id, 'And the search?')
+    expect(block(1)).toContain('model gpt-6.2-sol, effort high.')
+    // A saved rule moves the message only, so the prompt and its cache stand.
+    expect(t.seen[1]?.agent.character).toBe(t.seen[0]?.agent.character)
+    expect(t.seen[1]?.agent.character).not.toContain('Make it faster.')
   })
 
   it('offers every thread turn the same tools and lets only the right turns use them', async () => {

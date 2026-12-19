@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  PROVIDER_NAME,
   SUBAGENT_MAX_DEPTH,
   SUBAGENT_TEXT_MAX,
   SUBAGENT_VOICE,
@@ -15,7 +16,9 @@ import {
   type PreferenceSource,
   type ServerMessage,
   type SubagentChild,
+  type SubagentChoice,
   type SubagentPolicy,
+  type SubagentPurpose,
   type SubagentState,
   type SubagentSummary,
   type ThreadEvent,
@@ -25,7 +28,7 @@ import {
   type UserInputQuestion,
 } from '@manor/contracts'
 import { attachedMcpEnvironment, redactGrantedEnvValues } from './childEnv.js'
-import { subagentReviewRule } from './composer.js'
+import { ADVISER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from './composer.js'
 import type { UserInputContext } from './interactionCapability.js'
 import { mcpEnvironmentKeys } from './mcp/httpHeaders.js'
 import { askModeFor } from './mcp/interactionAttachment.js'
@@ -35,7 +38,6 @@ import { createTurnStream } from './turnStream.js'
 
 export const SUBAGENT_TASK_MAX = 8_000
 export const SUBAGENT_TITLE_MAX = 200
-export const SUBAGENT_ROLE_MAX = 2_000
 /**
  * How long one waiting call holds the parent's tool call before it answers "still
  * running". Below the 300 s header timeout of the MCP process's `fetch` and Codex's
@@ -82,12 +84,13 @@ export interface DelegateRequest {
   task: string
   model: string
   effort: string
-  role?: string
   title?: string
   /** False starts the child and returns at once; collect it later with `result`. */
   wait?: boolean
-  /** Marks a child as a code reviewer in the Session trace. */
+  /** Marks a child as a code reviewer in the Session trace. It may run on any provider that reviews. */
   review?: boolean
+  /** A child asked for advice only: any provider, held to reading, and never a code review. */
+  advice?: boolean
 }
 
 /** What every subagent tool answers with, as JSON the calling model reads. */
@@ -158,7 +161,7 @@ export interface SubagentsOptions {
 /**
  * Manor-run children on any provider the house runs, started by a persona's
  * `delegate_task`. Each child gets its own read-only thread under the parent chat, the
- * task and an optional role but none of the parent's transcript, and the parent's own
+ * task but none of the parent's transcript, and the parent's own
  * tools only where its provider can hold them to that. A child outlives the turn that
  * started it so a later turn can still collect it; a Stop on that turn, its own Stop,
  * deleting the parent or a restart end it.
@@ -184,13 +187,12 @@ export class Subagents {
     if (task.length === 0 || request.task.length > SUBAGENT_TASK_MAX) {
       throw new SubagentRefusal(`The task must be between 1 and ${SUBAGENT_TASK_MAX} characters.`)
     }
-    const role = request.role?.trim()
-    if (role !== undefined && role.length > SUBAGENT_ROLE_MAX) throw new SubagentRefusal(`The role is longer than ${SUBAGENT_ROLE_MAX} characters.`)
     const nestedIn = this.liveFor(context)
     const workspace = nestedIn?.workspace ?? this.options.parent(context)
     if (workspace === undefined) throw new SubagentRefusal('This turn can no longer start a subagent.')
     const policy = this.options.policy()
     const depth = (nestedIn?.child.depth ?? 0) + 1
+    if (nestedIn?.child.advice === true) throw new SubagentRefusal('An adviser answers the question itself and starts no subagent.')
     if (depth > 1 && (!policy.allowNested || depth > SUBAGENT_MAX_DEPTH)) {
       throw new SubagentRefusal(policy.allowNested
         ? 'A subagent of a subagent may not delegate further.'
@@ -199,9 +201,18 @@ export class Subagents {
     // Narrowing follows the persona the whole tree works for.
     const personaId = nestedIn === undefined ? context.agentId : this.personaOf(nestedIn)
     const off = this.options.offModels?.() ?? []
+    if (request.review === true && request.advice === true) {
+      throw new SubagentRefusal('Set review or advice, not both: a review judges code changes, advice answers a question.')
+    }
+    const purpose: SubagentPurpose = request.advice === true ? 'advice' : request.review === true ? 'review' : 'work'
+    // A child that delegates is a lead on its own provider, not on its persona's.
+    const lead = nestedIn?.child.driver ?? workspace.agent.driver
     const choice = checkSubagentChoice(policy, personaId, request.model, request.effort, off)
-    if (!choice.ok) throw new SubagentRefusal(`${choice.reason} ${allowedLine(policy, personaId, off)}`)
-    if (request.review === true && isAttendedOnly(choice.driver)) throw new SubagentRefusal(`${request.model} does not review. Pick another provider for the review.`)
+    if (!choice.ok) throw new SubagentRefusal(`${choice.reason} ${allowedLine(subagentChoices(policy, personaId, off), lead)}`)
+    if (purpose === 'work' && choice.driver !== lead) {
+      throw new SubagentRefusal(`${request.model} runs on another provider than yours, and a subagent that does work stays on your own. ${allowedLine(subagentChoices(policy, personaId, off), lead)}`)
+    }
+    if (purpose === 'review' && isAttendedOnly(choice.driver)) throw new SubagentRefusal(`${request.model} does not review. Pick another provider for the review.`)
     const rootChatId = nestedIn?.rootChatId ?? context.chatId
     const running = this.runningIn(rootChatId) + (this.reserved.get(rootChatId) ?? 0)
     if (running >= policy.maxConcurrent) {
@@ -210,7 +221,7 @@ export class Subagents {
     this.reserved.set(rootChatId, (this.reserved.get(rootChatId) ?? 0) + 1)
     let live: Live
     try {
-      live = await this.start(context, workspace, rootChatId, task, role, request.title, choice.driver, request.model, choice.effort, depth, request.review === true)
+      live = await this.start(context, workspace, rootChatId, task, request.title, choice.driver, request.model, choice.effort, depth, purpose)
     } finally {
       const left = (this.reserved.get(rootChatId) ?? 1) - 1
       if (left === 0) this.reserved.delete(rootChatId)
@@ -246,11 +257,14 @@ export class Subagents {
     const personaId = nestedIn === undefined ? context.agentId : this.personaOf(nestedIn)
     const depth = (nestedIn?.child.depth ?? 0) + 1
     const rootChatId = nestedIn?.rootChatId ?? context.chatId
+    const lead = nestedIn?.child.driver ?? this.options.parent(context)?.agent.driver
     const children = (await this.options.store.listChats())
       .filter((chat) => chat.kind === 'subagent' && chat.parentChatId === context.chatId && chat.subagent?.agentId === context.agentId)
       .slice(0, 10)
     return {
-      models: subagentChoices(policy, personaId, this.options.offModels?.() ?? []).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts })),
+      models: subagentChoices(policy, personaId, this.options.offModels?.() ?? []).map(({ driver, model, label, efforts }) => ({
+        model, label, provider: driver, efforts, use: subagentUse(driver, lead),
+      })),
       maxConcurrent: policy.maxConcurrent,
       runningInThisChat: this.runningIn(rootChatId),
       mayDelegate: depth === 1 || (policy.allowNested && depth <= SUBAGENT_MAX_DEPTH),
@@ -473,23 +487,23 @@ export class Subagents {
     workspace: ParentWorkspace,
     rootChatId: string,
     task: string,
-    role: string | undefined,
     requestedTitle: string | undefined,
     driver: DriverName,
     model: string,
     effort: SubagentChild['effort'],
     depth: number,
-    review: boolean,
+    purpose: SubagentPurpose,
   ): Promise<Live> {
     const { store } = this.options
     const toolCallId = `subagent_${randomUUID()}`
     const redact = redactorFor(workspace)
     const title = redact(titleOf(requestedTitle ?? task))
     const startedAt = Date.now()
+    // One marker at most, so advice never reads as the code review.
+    const marker = purpose === 'review' ? { review: true as const } : purpose === 'advice' ? { advice: true as const } : {}
     const child: SubagentChild = {
       agentId: context.agentId, turnId: context.turnId, toolCallId, driver, model, effort,
-      ...(role === undefined || role.length === 0 ? {} : { role: redact(role) }),
-      ...(review ? { review: true as const } : {}),
+      ...marker,
       state: 'running', startedAt, depth,
     }
     const chat = await store.createSubagentChat(context.chatId, title, child)
@@ -506,7 +520,7 @@ export class Subagents {
       await this.appendScrubbed(live, context.chatId, {
         type: 'tool_use', agentId: context.agentId, turnId: context.turnId, toolCallId,
         tool: 'spawn_subagent', agentType: modelLabel(driver, model), subject: title,
-        subagent: { title, prompt: task, model, effort, driver, childChatId: chat.id, ...(child.role === undefined ? {} : { role: child.role }), ...(review ? { review: true as const } : {}) },
+        subagent: { title, prompt: task, model, effort, driver, childChatId: chat.id, ...marker },
       })
     } catch (error: unknown) {
       this.live.delete(chat.id)
@@ -550,6 +564,7 @@ export class Subagents {
         ...(live.workspace.repoAccess === undefined ? {} : { repoAccess: live.workspace.repoAccess }),
         ...(nestedMcp === undefined ? {} : { mcpServers: [nestedMcp] }),
         catchUp: [catchUp], isFullCatchUp: true, infrastructure: true, delegated: true,
+        ...(child.advice === true ? { readOnly: true as const } : {}),
       })
       if (live.cancelReason !== undefined) live.handle.stop()
       const outcome = await stream.consume(live.handle, live.turnId)
@@ -626,10 +641,13 @@ export class Subagents {
     const { child, workspace } = live
     const parentName = child.agentId === SUBAGENT_VOICE.id ? 'another subagent' : this.options.agentName(child.agentId)
     const delegates = this.mayDelegate(child)
+    const policy = this.options.policy()
     return {
       id: SUBAGENT_VOICE.id, name: SUBAGENT_VOICE.name, color: SUBAGENT_VOICE.color,
       driver: child.driver, model: child.model, effort: child.effort,
-      allowedTools: childTools(workspace.agent.allowedTools, child.driver),
+      allowedTools: child.advice === true
+        ? adviserTools(workspace.agent.allowedTools, workspace.repoPaths.length > 0)
+        : childTools(workspace.agent.allowedTools, child.driver),
       mcpServers: [], skillIds: [], mentionAllowlist: [], memoryScope: false,
       description: '', role: '', isCos: false,
       character: [
@@ -639,17 +657,18 @@ export class Subagents {
         this.mayAsk(child)
           ? 'Make reasonable assumptions and state them in the result. Use ask_user only when you cannot go on without the user: it holds you until they answer in the chat that started you.'
           : 'Nobody can answer questions while you work: make reasonable assumptions and state them in the result.',
-        ...(child.role === undefined ? [] : [`Your role: ${child.role}`]),
+        ...(child.advice === true ? [ADVISER_RULE] : []),
         delegates
-          ? 'You may split off a separable part with delegate_task, within the limits it reports. Prefer the newest allowed Haiku for purely mechanical parts (renames, formatting, finding every occurrence).'
+          ? `You may split off a separable part with delegate_task, within the limits it reports. ${subagentWorkRule(child.driver, subagentChoices(policy, this.personaOf(live), this.options.offModels?.() ?? []))}`
           : 'Do not delegate or start other agents.',
-        ...(delegates ? [subagentReviewRule(this.options.policy().reviewers)] : []),
+        ...(delegates ? [subagentReviewRule(policy.reviewers), SUBAGENT_ADVICE_RULE] : []),
       ].join(' '),
     }
   }
 
+  /** An adviser answers one question by itself, on any provider. */
   private mayDelegate(child: SubagentChild): boolean {
-    return this.options.policy().allowNested && child.depth < SUBAGENT_MAX_DEPTH &&
+    return child.advice !== true && this.options.policy().allowNested && child.depth < SUBAGENT_MAX_DEPTH &&
       waitsOnToolCalls(child.driver) && this.options.nestedMcp !== undefined
   }
 
@@ -759,6 +778,22 @@ export function childTools(parentTools: readonly string[], driver: DriverName): 
   return parentTools.includes('Bash') ? ['Bash'] : []
 }
 
+/** What an adviser reads with. Nothing here writes, runs a command or starts an agent. */
+const ADVISER_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']
+
+/**
+ * An adviser's built-ins: the reading ones its parent holds, or all of them in linked
+ * folders, where the parent has the full set. Claude and Grok gate per tool; Codex and
+ * Antigravity go by the turn's `readOnly`, which runs them in their reading sandbox.
+ */
+export function adviserTools(parentTools: readonly string[], linkedFolders: boolean): string[] {
+  return linkedFolders ? [...ADVISER_TOOLS] : ADVISER_TOOLS.filter((tool) => parentTools.includes(tool))
+}
+
+/** Whether a lead may hand this provider's models work, or only a review or a question. */
+export const subagentUse = (driver: DriverName, lead: DriverName | undefined): 'work, review or advice' | 'review or advice only' =>
+  driver === lead ? 'work, review or advice' : 'review or advice only'
+
 type ChildChat = Chat & { subagent: SubagentChild; parentChatId: string }
 
 const isChildChat = (chat: Chat): chat is ChildChat =>
@@ -819,10 +854,17 @@ function titleOf(text: string): string {
   return text.trim().split(/\r?\n|[.!?](?=\s|$)/, 1)[0]?.trim().slice(0, SUBAGENT_TITLE_MAX) || 'Subagent task'
 }
 
-function allowedLine(policy: SubagentPolicy, agentId: string, off: readonly string[]): string {
-  const choices = subagentChoices(policy, agentId, off)
+/** What a refusal names: the lead's own models for work, and the rest as the read-only options. */
+function allowedLine(choices: readonly SubagentChoice[], lead: DriverName): string {
   if (choices.length === 0) return 'Settings allow no subagent models for this agent.'
-  return `Allowed: ${choices.map((choice) => `${choice.model} (${choice.efforts.join(', ')})`).join('; ')}.`
+  const list = (models: readonly SubagentChoice[]) => models.map((choice) => `${choice.model} (${choice.efforts.join(', ')})`).join('; ')
+  const own = choices.filter((choice) => choice.driver === lead)
+  const others = choices.filter((choice) => choice.driver !== lead)
+  const provider = lead === 'mock' ? lead : PROVIDER_NAME[lead]
+  return [
+    own.length === 0 ? `Settings allow no ${provider} model for work, so do it yourself.` : `Allowed for work: ${list(own)}.`,
+    ...(others.length === 0 ? [] : [`Other providers only judge, read-only, with review or advice set to true: ${list(others)}.`]),
+  ].join(' ')
 }
 
 /** Values of the parent's attached MCP secrets, kept out of everything a child stores. */

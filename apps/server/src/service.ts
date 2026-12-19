@@ -932,12 +932,13 @@ export class ManorService {
     return this.orchestrator.subagents
   }
 
-  /** What one persona may delegate to right now, as the tool schema states it. */
-  subagentCatalog(agentId: string): SubagentToolCatalog {
+  /** What one persona may delegate to right now, as the tool schema states it. `lead` is the provider its turn runs on. */
+  subagentCatalog(agentId: string, lead: DriverName): SubagentToolCatalog {
     const policy = this.subagentPolicy
     return {
       models: subagentChoices(policy, agentId, this.settings.disabledModels).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts })),
       maxConcurrent: policy.maxConcurrent,
+      lead,
     }
   }
 

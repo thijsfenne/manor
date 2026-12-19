@@ -40,14 +40,17 @@ async function brokerBody(text: string) {
 }
 
 describe('mock driver delegation form', () => {
-  it('passes a quoted role to the broker and keeps the task after the colon', async () => {
-    const body = await brokerBody('subagent gpt-6.1-sol high role "You are a skeptical reviewer.": read the notes')
-    expect(body).toMatchObject({ action: 'delegate_task', model: 'gpt-6.1-sol', effort: 'high', task: 'read the notes', role: 'You are a skeptical reviewer.' })
+  it('sends the model, the effort and the task after the colon, and never a role', async () => {
+    const body = await brokerBody('subagent gpt-6.1-sol high: read the notes')
+    expect(body).toEqual({ action: 'delegate_task', model: 'gpt-6.1-sol', effort: 'high', task: 'read the notes', wait: true })
   })
 
-  it('leaves the role out of the legacy forms', async () => {
-    const body = await brokerBody('review subagent gpt-6.1-sol low: check the diff')
-    expect(body).toMatchObject({ task: 'check the diff', review: true })
-    expect(body).not.toHaveProperty('role')
+  it('marks a reviewer and an adviser, each with its own flag', async () => {
+    const review = await brokerBody('review subagent gpt-6.1-sol low: check the diff')
+    expect(review).toMatchObject({ task: 'check the diff', review: true })
+    expect(review).not.toHaveProperty('advice')
+    const advice = await brokerBody('background advice subagent gpt-6.1-sol high: which store fits?')
+    expect(advice).toMatchObject({ task: 'which store fits?', advice: true, wait: false })
+    expect(advice).not.toHaveProperty('review')
   })
 })

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { buildMcpArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexMcpArgs } from '../src/drivers/codexDriver.js'
 import { askModeFor, interactionMcpAttachment } from '../src/mcp/interactionAttachment.js'
-import { interactionMcpServer } from '../src/mcp/interactionServer.js'
+import { interactionMcpServer, subagentModelsLine } from '../src/mcp/interactionServer.js'
 import { toolServerRpc, type JsonRecord } from '../src/mcp/stdio.js'
 
 /** Serves the attachment's flags through the dispatcher the HTTP host mounts, under its own capability. */
@@ -97,7 +97,7 @@ describe('the built-in Manor interaction MCP attachment', () => {
   })
 
   it('withholds only delegate_task with an empty catalog, and lets Codex hold the waits', async () => {
-    const none = interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'c', { subagents: { models: [], maxConcurrent: 3 } })
+    const none = interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'c', { subagents: { models: [], maxConcurrent: 3, lead: 'claude' } })
     // Children started before Settings narrowed stay collectable and cancellable.
     expect(none.server.tools).toEqual(['ask_user', 'prepare_outbound_draft', 'task_result', 'task_cancel', 'subagent_capabilities'])
     expect(buildCodexMcpArgs([none]).join(' ')).not.toContain('delegate_task')
@@ -119,7 +119,13 @@ describe('the built-in Manor interaction MCP attachment', () => {
     await once(broker, 'listening')
     const address = broker.address()
     if (address === null || typeof address === 'string') throw new Error('the broker should have a TCP address')
-    const catalog = { models: [{ model: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', provider: 'codex', efforts: ['low', 'high'] }], maxConcurrent: 3 }
+    const catalog = {
+      models: [
+        { model: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', provider: 'codex', efforts: ['low', 'high'] },
+        { model: 'claude-sonnet-5-5', label: 'Sonnet 5.5', provider: 'claude', efforts: ['high'] },
+      ],
+      maxConcurrent: 3, lead: 'claude',
+    }
     const attachment = interactionMcpAttachment(
       `http://127.0.0.1:${address.port}/internal/user-input`, 'subagent-capability',
       { allowAsk: false, allowDraft: false, subagents: catalog },
@@ -134,15 +140,27 @@ describe('the built-in Manor interaction MCP attachment', () => {
     try {
       const listed = await send({ id: 1, method: 'tools/list' })
       expect(listed).toMatchObject({ result: { tools: [
-        { name: 'delegate_task', inputSchema: { properties: { model: { enum: ['gpt-6.1-sol'] }, effort: { enum: ['low', 'high'] } } } },
+        { name: 'delegate_task', inputSchema: { properties: { model: { enum: ['gpt-6.1-sol', 'claude-sonnet-5-5'] }, effort: { enum: ['low', 'high'] }, review: { type: 'boolean' }, advice: { type: 'boolean' } } } },
         { name: 'task_result' }, { name: 'task_cancel' }, { name: 'subagent_capabilities' },
       ] } })
+      // The lead reads which models do work for it and which only judge, and is offered no role to hand out.
+      const delegateTool = (listed as { result: { tools: { description: string; inputSchema: { properties: object } }[] } }).result.tools[0]!
+      expect(delegateTool.description).toContain(
+        'A subagent that does work runs on your own provider; another provider\'s model is refused for work. '
+        + 'Models and efforts for work: claude-sonnet-5-5 (Sonnet 5.5, claude: high). '
+        + 'Only for a code review (review true) or advice (advice true): gpt-6.1-sol (GPT-6.1 Sol, codex: low, high).',
+      )
+      expect(delegateTool.description).not.toContain('role')
+      expect(delegateTool.inputSchema.properties).not.toHaveProperty('role')
+      expect(subagentModelsLine({ ...catalog, lead: 'grok' })).toContain('Settings allow no model of your provider now, so do that work yourself. Only for a code review')
       expect(await send({ id: 2, method: 'tools/call', params: { name: 'delegate_task', arguments: { task: 'Add 2 and 2.', model: 'gpt-6.1-sol', effort: 'high' } } })).toMatchObject({ result: { content: [{ text: JSON.stringify({ taskId: 'chat_9', status: 'done', result: 'Four.' }) }] } })
       expect(await send({ id: 3, method: 'tools/call', params: { name: 'delegate_task', arguments: { task: 'x', model: 'claude-opus-5-5', effort: 'high' } } })).toMatchObject({ result: { isError: true, content: [{ text: 'claude-opus-5-5 is not allowed for subagents in Settings.' }] } })
       expect(bodies[0]).toEqual({
         url: '/internal/subagent', capability: 'subagent-capability',
         body: { action: 'delegate_task', task: 'Add 2 and 2.', model: 'gpt-6.1-sol', effort: 'high' },
       })
+      await send({ id: 4, method: 'tools/call', params: { name: 'delegate_task', arguments: { task: 'Which store fits?', model: 'gpt-6.1-sol', effort: 'high', advice: true } } })
+      expect(bodies.at(-1)).toMatchObject({ body: { action: 'delegate_task', model: 'gpt-6.1-sol', advice: true } })
     } finally {
       broker.close()
       await once(broker, 'close')

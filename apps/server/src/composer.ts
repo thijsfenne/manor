@@ -26,8 +26,11 @@ import {
   type SessionMention,
   type ThreadEvent,
   type TurnInput,
-  type AutoRules,
+  PROVIDER_NAME,
+  workModelsFor,
+  type DriverName,
   type Reviewer,
+  type SubagentChoice,
 } from '@manor/contracts'
 import { connectionCatalogEntry } from './mcp/capabilityCatalog.js'
 import { agentNotesPath, type MemoryTarget } from './memoryTarget.js'
@@ -995,16 +998,29 @@ export function withProjectThreadRule(agent: AgentConfig, projectName: string): 
   return { ...agent, name: projectName, character: `${agent.character}\n\n${block}` }
 }
 
-/**
- * How the thread picks the Single runtime per card: the user's model rules, the same map
- * Auto and the subagent rule read. The rules and the models available now change, so they
- * travel in the turn's `runtimes` block (`workRuntimesBlock`) and only the order stands here.
- */
-export const PROJECT_THREAD_RUNTIME_RULE = [
-  'Each start_work card opens as a Single Session on the runtime you propose: set provider, model, effort and runtimeReason (one short clause, such as "small UI change" or "Claude 5h window at 18%"). The user can still change it at Accept. A card for a forwarded brief (assignmentKey brief-…) is the exception: pass no runtime, since Manor starts it at once with what the user chose in the DM.',
+const CARD_RUNTIME_RULES = [
   'Choose in this order. First, a model the user names for this assignment, at high effort unless they name one. Second, the user\'s model rules in your newest "runtimes" context: take the category whose description fits the assignment best and copy its provider, model and effort. Third, when no category fits or there are no rules, leave all four fields out; the card then opens on the workspace default.',
   'When the category\'s model is marked NOT AVAILABLE, or the limits Manor gives you this turn show its provider nearly spent (under about 25% left of a 5-hour window, or a weekly window near its cap), propose a suitable available model from the same context and say why in runtimeReason.',
   'Never tell the user that a model or provider is impossible because your start_work definition does not list it. Make the call first; only a refusal from Manor means no, and it names what is valid.',
+]
+
+/**
+ * How the thread picks the Single runtime per card: the user's model rules, the same map
+ * Auto reads. The rules and the models available now change, so they travel in the
+ * turn's `runtimes` block (`workRuntimesBlock`) and only the order stands here.
+ */
+export const PROJECT_THREAD_RUNTIME_RULE = [
+  'Each start_work card opens as a Single Session on the runtime you propose: set provider, model, effort and runtimeReason (one short clause, such as "small UI change" or "Claude 5h window at 18%"). The user can still change it at Accept. A card for a forwarded brief (assignmentKey brief-…) is the exception: pass no runtime, since Manor starts it at once with what the user chose in the DM.',
+  ...CARD_RUNTIME_RULES,
+].join(' ')
+
+/**
+ * The same choice for a chat persona's card (2026-12-19). The card is where work goes to
+ * another provider, since a subagent stays on its lead's own.
+ */
+export const WORK_HANDOFF_RUNTIME_RULE = [
+  'Propose the model a card runs on as Single: set provider, model, effort and runtimeReason (one short clause, such as "small UI change" or "Claude 5h window at 18%") together, from any provider. This card is how work reaches another provider than yours; a subagent of yours cannot take it there. The user can still change the model at Accept, and Multiple runs its personas on their own models. A follow-up for a running Session (`session`) keeps that Session\'s model, so pass none.',
+  ...CARD_RUNTIME_RULES,
 ].join(' ')
 
 /**
@@ -1047,14 +1063,14 @@ export function withChatCodeChangeRule(agent: AgentConfig): AgentConfig {
 const SUBAGENT_GUIDANCE = 'Delegate when parts of the work are independent or span many files and a separate context helps; do a handful of tool calls yourself.'
 
 /**
- * What the subagent rule is built from, read from Settings and the task map file on
- * every turn, so a change needs no restart. No task map (missing or broken file) keeps
- * the built-in Sonnet and Opus line.
+ * What the subagent rule is built from, read on every turn, so a save in Settings needs
+ * no restart: the reviewers, the provider this lead runs on, and the models Settings
+ * leave its subagents.
  */
 export interface SubagentRouting {
   reviewers: readonly Reviewer[]
-  /** `runtimes` points a project thread at the rules in its message, so a saved rule leaves its prompt alone. */
-  taskMap?: AutoRules | 'runtimes'
+  lead: DriverName
+  choices: readonly SubagentChoice[]
 }
 
 /**
@@ -1068,41 +1084,71 @@ export function subagentReviewRule(reviewers: readonly Reviewer[]): string {
   if (reviewers.length === 0) throw new Error('a review rule needs at least one reviewer')
   const named = reviewers.map((reviewer) => `${reviewer.model} at ${reviewer.effort}`)
   const order = reviewers.length === 1
-    ? `For code review or a second opinion, use ${named[0]}.`
-    : `For code review or a second opinion, use these reviewers in this order: ${named.join(', then ')}. Skip one that is unavailable and take the next. Try reviewers from your own provider last, so your work is not reviewed by its own provider first.`
+    ? `For code review, use ${named[0]}.`
+    : `For code review, use these reviewers in this order: ${named.join(', then ')}. Skip one that is unavailable and take the next. Try reviewers from your own provider last, so your work is not reviewed by its own provider first.`
   return [
     order,
+    'Start a reviewer with review set to true: that is what lets it run on another provider.',
     'A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit.',
     'Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Never fall back to GPT Astra, Haiku or an Antigravity model.',
     'Name the reviewer in your report, and say it was a fallback when it came from one, so the user can weigh it. Report a blocker instead of claiming a review or reporting Done only when no model at all can review.',
-    'GPT and Grok review code better, and Claude Opus writes the nicest code: a review that calls for a full rewrite sends the rewrite to the newest allowed Opus, not the review.',
+    'A reviewer only reviews. A rewrite it calls for is work: do it yourself or hand it to a subagent on your own provider.',
     'Findings are input, not a task list. A reviewer, GPT Sol above all, is over-thorough and reports edge cases that real use will not hit, often under a high label. Judge each finding yourself and fix only a must: a failure that real use can hit, a realistic security or data loss risk, a broken project rule, or a missing requirement of the task. Leave the rest unfixed.',
   ].join(' ')
 }
 
-const firstSentence = (text: string) => text.trim().split(/(?<=[.!?])\s/)[0] ?? text
+/**
+ * Advice is the one other thing a model of another provider may be asked for: a view on a
+ * decision, never work. It has its own marker on delegate_task, so it cannot stand in for
+ * the code review. The review fallback's ban on Antigravity is about code review only.
+ */
+export const SUBAGENT_ADVICE_RULE = [
+  'For a hard decision you may ask a model of another provider for advice: call delegate_task with advice set to true, give it the question and the context it needs, and ask for its recommendation, what it advises against and where it has doubts.',
+  'An adviser only reads and answers: it changes no files and delegates nothing, and its answer never counts as a code review.',
+  'Use advice sparingly: ask one adviser, and only when a second view can change a costly decision. Ask several at once (a council) only when the user asks for it or a skill they selected calls for it; every member starts with advice set to true, and any allowed model may advise, an Antigravity model included.',
+  'Weigh the answers yourself, decide, and report real disagreement, between advisers or with you.',
+].join(' ')
+
+/** What a child started with advice set to true is told; its driver holds it to reading where it can. */
+export const ADVISER_RULE =
+  'You were asked for advice only. Read what you need, then answer with your recommendation, what you advise against and where you have doubts. Change no files, run nothing that changes state, and hand the question to nobody else.'
+
+const WORK_USES = {
+  search: 'cheap, broad work: locating code (where X is defined, every use of Y), gathering and summarizing files, or trying many variants in parallel, asking for file:line hits and the searches it ran',
+  light: 'light work: a part that needs understanding or judgment, or implementation with a clear spec',
+  strong: 'complex work that needs deep reasoning',
+} as const
 
 /**
- * Which model and effort the rest of the work gets. With a task map that is Auto's own
- * map (one map, which Session cards also follow); the lead matches each part to a category itself.
+ * Which models do a lead's delegated work: only its own provider's, since a model works
+ * best with subagents of its own kind (2026-12-19). The picks come from the live catalog
+ * and Settings through `workModelsFor`; the model rules no longer choose here.
  */
-function subagentWorkLine(taskMap: SubagentRouting['taskMap']): string {
-  const builtIn = 'Use the newest allowed Sonnet at high when a part needs understanding or judgment, and for implementation with a clear spec. Pick Opus when a part needs deep reasoning.'
-  if (taskMap === undefined) return builtIn
-  if (taskMap === 'runtimes') {
-    return `For every other part, take the model and effort from the task map, the user's model rules in your newest "runtimes" context: pick the category whose description fits that part best. When its model is not allowed, use the closest allowed model. When that context has no rules: ${builtIn}`
+export function subagentWorkRule(lead: DriverName, choices: readonly SubagentChoice[]): string {
+  const provider = lead === 'mock' ? lead : PROVIDER_NAME[lead]
+  const own = `A subagent that does work (search, implementation, research) runs on your own provider, ${provider}; delegate_task refuses another provider's model for work.`
+  const models = workModelsFor(lead, choices)
+  if (models === undefined) return `${own} Settings allow you no ${provider} model for subagents now, so do that work yourself.`
+  const uses = new Map<string, string[]>()
+  for (const weight of ['search', 'light', 'strong'] as const) {
+    const pick = `${models[weight].model} at ${models[weight].effort}`
+    uses.set(pick, [...(uses.get(pick) ?? []), WORK_USES[weight]])
   }
-  const rows = Object.entries(taskMap).map(([key, rule]) => `${key} (${firstSentence(rule.description)}) runs ${rule.model} at ${rule.effort}`)
-  return `For every other part, take the model and effort from the task map, the same map Auto uses: pick the category whose description fits that part best. When its model is not allowed, use the closest allowed model. The map: ${rows.join('; ')}.`
+  if (uses.size === 1) return `${own} Use ${[...uses.keys()][0]} for every part you hand off.`
+  const lines = [...uses].map(([pick, kinds]) => `Use ${pick} for ${kinds.join('; and for ')}.`)
+  // A model that only searches is too light to judge its own or anyone's work.
+  if (uses.get(`${models.search.model} at ${models.search.effort}`)?.length === 1) lines.splice(1, 0, 'Never use it to review or verify.')
+  return [own, ...lines].join(' ')
 }
 
-export function subagentRule({ reviewers, taskMap }: SubagentRouting): string {
+export function subagentRule({ reviewers, lead, choices }: SubagentRouting): string {
   return [
     '[Manor] Subagents:',
     SUBAGENT_GUIDANCE,
     'Start every subagent with delegate_task, never a built-in agent or task tool, so the Settings limits apply and the user sees each child.',
-    `Use the newest allowed Haiku at high for cheap, broad work: locating code (where X is defined, every use of Y), gathering and summarizing files, or trying many variants in parallel; ask for file:line hits and the searches it ran. Never use it to review or verify. ${subagentWorkLine(taskMap)}`,
+    subagentWorkRule(lead, choices),
     subagentReviewRule(reviewers),
+    SUBAGENT_ADVICE_RULE,
     'Write each task as a complete brief with observable done criteria. Keep design decisions, integration and final verification yourself.',
     'A subagent’s result is a claim: check it with the cheapest probe (one grep, one test, one file read) before you build on it. Only report subagent work that actually ran.',
   ].join('\n')
@@ -1127,7 +1173,7 @@ export const SINGLE_REVIEW_LOOP_RULES = [
 
 export const singleSubagentRule = (routing: SubagentRouting): string => [
   subagentRule(routing).replace(SUBAGENT_GUIDANCE,
-    `Default to delegation for broad code search across files you have not opened (newest allowed Haiku at high, file:line hits and searches run), independent implementation slices with a clear spec (${routing.taskMap === undefined ? 'newest allowed Sonnet at high' : 'the task map below'}), and code review (the reviewer order below). Keep small lookups with the lead.`),
+    'Default to delegation for broad code search across files you have not opened (file:line hits and searches run) and independent implementation slices with a clear spec, both on the models of your own provider named below, and for code review (the reviewer order below). Keep small lookups with the lead.'),
   'Review only significant code changes in Single Sessions. Judge the actual final diff against the threshold below. For a non-significant diff, skip review and report Done or call goal_reached without a review child. If no code changed, skip the review.',
   'A significant change requires one read-only review subagent through delegate_task with review set to true before reporting Done and before calling goal_reached when available. Use that single reviewer for code-review on both the Standards and Spec axes, and anti-slop in after-implementation mode. The single reviewer checks correctness and safety first, then reports anti-slop in a separate section. Significant means any of: more than three files changed, a new module, component or behaviour, a schema or contract change, or roughly 150 or more changed lines. Review again after fixing, and keep going while a must is open that you rank P0, P1 or alarming P2 yourself, whatever the reviewer called it. Other findings end the review instead of starting another round: name what you left in one short line.',
   ...SINGLE_REVIEW_LOOP_RULES,
@@ -1189,7 +1235,9 @@ export function withWorkHandoffRule(agent: AgentConfig, projects: readonly { id:
     `\nAvailable Session personas: ${sessionAgents.map((candidate) => `${candidate.name} (${candidate.description})`).join('; ')}.`
   // Only the project thread may leave the lead out; a chat persona's card still needs one.
   const block = projectThread && sessionAgents.length === 0 ? WORK_HANDOFF_THREAD_SOLO_BLOCK : WORK_HANDOFF_BLOCK
-  return { ...agent, character: `${agent.character}\n\n${block}\n${context}${executors}` }
+  // The thread reads its own runtime rule in `withProjectThreadRule`.
+  const runtime = projectThread ? '' : `\n${WORK_HANDOFF_RUNTIME_RULE}`
+  return { ...agent, character: `${agent.character}\n\n${block}${runtime}\n${context}${executors}` }
 }
 
 /**

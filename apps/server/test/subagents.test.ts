@@ -12,9 +12,9 @@ import {
 } from '@manor/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
-import { subagentReviewRule } from '../src/composer.js'
+import { ADVISER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from '../src/composer.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
-import { Subagents, SubagentRefusal, childTools, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
+import { Subagents, SubagentRefusal, adviserTools, childTools, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
 import { smith } from './helpers.js'
 
 const policy: SubagentPolicy = {
@@ -60,6 +60,11 @@ describe('the subagent policy check', () => {
   })
 })
 
+/** The parent of most cases: a lead on Codex, whose own models are the GPT ones. */
+const codexSmith: AgentConfig = { ...smith, driver: 'codex', model: 'gpt-6.1-sol' }
+const claudeSmith: AgentConfig = { ...smith, driver: 'claude', model: 'claude-opus-5-5' }
+const antigravitySmith: AgentConfig = { ...smith, driver: 'antigravity', model: 'antigravity:pro' }
+
 /** A driver whose turns finish only when the test says so. */
 function controllableDriver() {
   const turns: { input: TurnInput; queue: AsyncQueue<RuntimeEvent>; stop: ReturnType<typeof vi.fn> }[] = []
@@ -93,7 +98,7 @@ async function setup(options: {
   const driver = controllableDriver()
   const emitted: ServerMessage[] = []
   const changed = vi.fn()
-  const workspace: ParentWorkspace = { agent: options.parent ?? smith, cwd: '/scratch', repoPaths: ['/repo'] }
+  const workspace: ParentWorkspace = { agent: options.parent ?? codexSmith, cwd: '/scratch', repoPaths: ['/repo'] }
   const subagents = new Subagents({
     store,
     policy: () => options.policy ?? policy,
@@ -114,11 +119,11 @@ async function setup(options: {
 describe('a delegated child', () => {
   it('runs in its own thread on the chosen model with only the task, and reports back to the parent', async () => {
     const { store, parentChat, driver, subagents, context, emitted } = await setup()
-    const pending = subagents.delegate(context, { task: 'Count the files. Report the number.', model: 'gpt-6.1-sol', effort: 'high', role: 'You are terse.' })
+    const pending = subagents.delegate(context, { task: 'Count the files. Report the number.', model: 'gpt-6.1-sol', effort: 'high' })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     const { input } = driver.turns[0]!
     expect(input.agent).toMatchObject({ id: SUBAGENT_VOICE.id, driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', memoryScope: false, allowedTools: ['Bash'] })
-    expect(input.agent.character).toContain('Your role: You are terse.')
+    expect(input.agent.character).not.toContain('Your role')
     expect(input.catchUp).toHaveLength(1)
     expect(input.catchUp[0]).toMatchObject({ text: 'Count the files. Report the number.' })
     expect(input).toMatchObject({ cwd: '/scratch', repoPaths: ['/repo'], infrastructure: true })
@@ -130,7 +135,7 @@ describe('a delegated child', () => {
     const child = await store.getChat(report.taskId)
     expect(child).toMatchObject({
       kind: 'subagent', parentChatId: parentChat.id, title: 'Count the files',
-      subagent: { agentId: 'smith', turnId: 'turn_1', driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', role: 'You are terse.', state: 'done', depth: 1 },
+      subagent: { agentId: 'smith', turnId: 'turn_1', driver: 'codex', model: 'gpt-6.1-sol', effort: 'high', state: 'done', depth: 1 },
     })
     const childEvents = await store.loadEvents(report.taskId)
     expect(childEvents.map((event) => event.type)).toEqual(['user_message', 'agent_message', 'turn_result'])
@@ -138,7 +143,7 @@ describe('a delegated child', () => {
     const parentEvents = await store.loadEvents(parentChat.id)
     expect(parentEvents[0]).toMatchObject({
       type: 'tool_use', tool: 'spawn_subagent', turnId: 'turn_1',
-      subagent: { model: 'gpt-6.1-sol', effort: 'high', childChatId: report.taskId, role: 'You are terse.' },
+      subagent: { model: 'gpt-6.1-sol', effort: 'high', childChatId: report.taskId },
     })
     expect(parentEvents.at(-1)).toMatchObject({ type: 'tool_result', outcome: 'success', output: 'There are 4 files.', usage: { inputTokens: 100 } })
     expect(emitted.filter((message) => message.type === 'turn_state').map((message) => message.type === 'turn_state' && message.state)).toEqual(['running', 'done'])
@@ -146,7 +151,7 @@ describe('a delegated child', () => {
 
   it('starts without waiting, outlives the turn that started it, and is collected from a later turn', async () => {
     let ended = false
-    const { driver, subagents, context, store } = await setup({ parentEnded: () => ended })
+    const { driver, subagents, context, store } = await setup({ parentEnded: () => ended, parent: claudeSmith })
     const started = await subagents.delegate(context, { task: 'Summarise the plan.', model: 'claude-sonnet-5-5', effort: 'low', wait: false })
     expect(started).toMatchObject({ status: 'running' })
     ended = true
@@ -183,7 +188,7 @@ describe('a delegated child', () => {
 
   it('answers a parent on Antigravity before its call times out', async () => {
     expect(waitsOnToolCalls('antigravity')).toBe(false)
-    const { subagents, context, driver } = await setup({ parent: { ...smith, driver: 'antigravity', model: 'antigravity:pro' } })
+    const { subagents, context, driver } = await setup({ parent: antigravitySmith })
     vi.useFakeTimers()
     try {
       const brief = { task: 'Review it.', model: 'gpt-6.1-sol', effort: 'high', review: true } as const
@@ -203,7 +208,7 @@ describe('a delegated child', () => {
   it('refuses a request outside the policy before anything starts', async () => {
     const { subagents, context, driver, store, parentChat } = await setup()
     await expect(subagents.delegate(context, { task: 'x', model: 'claude-opus-5-5', effort: 'high' }))
-      .rejects.toThrow(/not allowed for subagents in Settings\. Allowed: claude-sonnet-5-5 \(low, medium, high\)/)
+      .rejects.toThrow('claude-opus-5-5 is not allowed for subagents in Settings. Allowed for work: gpt-6.1-sol (low, medium, high). Other providers only judge, read-only, with review or advice set to true: claude-sonnet-5-5 (low, medium, high); grok-4.6 (low, medium, high).')
     await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'xhigh' })).rejects.toBeInstanceOf(SubagentRefusal)
     expect(driver.turns).toHaveLength(0)
     expect(await store.loadEvents(parentChat.id)).toHaveLength(0)
@@ -213,7 +218,7 @@ describe('a delegated child', () => {
     let off: string[] = ['gpt-6.1-sol']
     const { subagents, context, driver } = await setup({ offModels: () => off })
     await expect(subagents.delegate(context, { task: 'x', model: 'gpt-6.1-sol', effort: 'high' }))
-      .rejects.toThrow(/^gpt-6\.1-sol is turned off in Settings, Models\. Allowed: claude-sonnet-5-5 \(low, medium, high\); grok-4\.6/)
+      .rejects.toThrow(/^gpt-6\.1-sol is turned off in Settings, Models\. Settings allow no Codex model for work, so do it yourself\. Other providers only judge, read-only, with review or advice set to true: claude-sonnet-5-5 \(low, medium, high\); grok-4\.6/)
     expect(driver.turns).toHaveLength(0)
     const listed = async () => ((await subagents.capabilities(context)).models as { model: string }[]).map((choice) => choice.model)
     expect(await listed()).toEqual(['claude-sonnet-5-5', 'grok-4.6'])
@@ -227,7 +232,7 @@ describe('a delegated child', () => {
   it('runs a child on Antigravity as work the user started, and never as a reviewer', async () => {
     setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
     try {
-      const { subagents, context, driver } = await setup({ policy: { ...policy, models: ['antigravity:pro'] } })
+      const { subagents, context, driver } = await setup({ policy: { ...policy, models: ['antigravity:pro'] }, parent: antigravitySmith })
       const brief = { task: 'Work.', model: 'antigravity:pro', effort: 'high', wait: false } as const
       await expect(subagents.delegate(context, { ...brief, review: true })).rejects.toThrow('does not review')
       await subagents.delegate(context, brief)
@@ -265,18 +270,144 @@ describe('a delegated child', () => {
     }))
     setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
     onTestFinished(() => setAntigravityModels([]))
-    const { driver, subagents, context } = await setup({ policy: { ...policy, models: [...policy.models, 'antigravity:pro'], allowNested: true }, nestedMcp })
+    const nested = { ...policy, models: [...policy.models, 'antigravity:pro'], allowNested: true }
+    const { driver, subagents, context } = await setup({ policy: nested, nestedMcp })
     await subagents.delegate(context, { task: 'Codex work.', model: 'gpt-6.1-sol', effort: 'low', wait: false })
-    await subagents.delegate(context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
-    await vi.waitFor(() => expect(driver.turns).toHaveLength(2))
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(nestedMcp.mock.calls[0]![3]).toBe('smith')
     expect(driver.turns[0]!.input.mcpServers).toHaveLength(1)
-    expect(driver.turns[0]!.input.agent.character).toContain('delegate_task')
-    expect(driver.turns[0]!.input.agent.character).toContain(subagentReviewRule(policy.reviewers))
-    expect(driver.turns[1]!.input.mcpServers).toBeUndefined()
-    expect(driver.turns[1]!.input.agent.character).toContain('Do not delegate')
-    expect(driver.turns[1]!.input.agent.character).not.toContain(subagentReviewRule(policy.reviewers))
+    const character = driver.turns[0]!.input.agent.character
+    expect(character).toContain('delegate_task')
+    expect(character).toContain(subagentReviewRule(policy.reviewers))
+    // The child is a lead on its own provider now: its work stays there, whatever its parent runs on.
+    expect(character).toContain(subagentWorkRule('codex', subagentChoices(nested, 'smith')))
+    expect(character).toContain(SUBAGENT_ADVICE_RULE)
+    expect(character).not.toContain('newest allowed Haiku')
+
+    const attended = await setup({ policy: nested, nestedMcp, parent: antigravitySmith })
+    await attended.subagents.delegate(attended.context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
+    await vi.waitFor(() => expect(attended.driver.turns).toHaveLength(1))
+    expect(nestedMcp).toHaveBeenCalledTimes(1)
+    expect(attended.driver.turns[0]!.input.mcpServers).toBeUndefined()
+    expect(attended.driver.turns[0]!.input.agent.character).toContain('Do not delegate')
+    expect(attended.driver.turns[0]!.input.agent.character).not.toContain(subagentReviewRule(policy.reviewers))
+  })
+})
+
+describe('own provider for work, any provider to judge', () => {
+  const work = (model: string) => ({ task: 'Build the list.', model, effort: 'high', wait: false }) as const
+
+  it.each([
+    { lead: 'Claude', parent: claudeSmith, own: 'claude-sonnet-5-5', foreign: ['gpt-6.1-sol', 'grok-4.6'] },
+    { lead: 'Codex', parent: codexSmith, own: 'gpt-6.1-sol', foreign: ['claude-sonnet-5-5', 'grok-4.6'] },
+  ])('refuses a $lead lead a working subagent on another provider, and allows one on its own', async ({ parent, own, foreign }) => {
+    const { subagents, context, driver, store, parentChat } = await setup({ parent, policy: { ...policy, maxConcurrent: 3 } })
+    for (const model of foreign) {
+      const refusal = await subagents.delegate(context, work(model)).catch((error: unknown) => error)
+      expect(refusal).toBeInstanceOf(SubagentRefusal)
+      expect((refusal as Error).message).toBe(
+        `${model} runs on another provider than yours, and a subagent that does work stays on your own. `
+        + `Allowed for work: ${own} (low, medium, high). `
+        + `Other providers only judge, read-only, with review or advice set to true: ${foreign.map((other) => `${other} (low, medium, high)`).join('; ')}.`,
+      )
+    }
+    // A refusal starts nothing and leaves no row.
+    expect(driver.turns).toHaveLength(0)
+    expect(await store.loadEvents(parentChat.id)).toHaveLength(0)
+    const started = await subagents.delegate(context, work(own))
+    expect(started).toMatchObject({ status: 'running', model: own })
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
+    expect(driver.turns[0]!.input.readOnly).toBeUndefined()
+    const child = (await store.getChat(started.taskId))!.subagent!
+    expect(child).not.toHaveProperty('advice')
+    expect(child).not.toHaveProperty('review')
+  })
+
+  it('marks each model in subagent_capabilities for work or for judging only, by the lead\'s provider', async () => {
+    const uses = async (parent: AgentConfig) => {
+      const { subagents, context } = await setup({ parent })
+      return Object.fromEntries(((await subagents.capabilities(context)).models as { model: string; use: string }[]).map(({ model, use }) => [model, use]))
+    }
+    expect(await uses(claudeSmith)).toEqual({
+      'claude-sonnet-5-5': 'work, review or advice', 'gpt-6.1-sol': 'review or advice only', 'grok-4.6': 'review or advice only',
+    })
+    expect(await uses(codexSmith)).toEqual({
+      'claude-sonnet-5-5': 'review or advice only', 'gpt-6.1-sol': 'work, review or advice', 'grok-4.6': 'review or advice only',
+    })
+  })
+
+  it('still runs a code review on another provider, each reviewer of the Settings order in turn', async () => {
+    const reviewing = { ...policy, models: ['grok-4.7', 'gpt-6.2-sol', 'claude-opus-5-5', 'claude-sonnet-5-5'], maxConcurrent: 3 }
+    const { subagents, context, driver, store, parentChat } = await setup({ parent: claudeSmith, policy: reviewing })
+    for (const reviewer of reviewing.reviewers) {
+      await expect(subagents.delegate(context, { task: 'Review the diff.', model: reviewer.model, effort: 'high', review: true, wait: false }))
+        .resolves.toMatchObject({ status: 'running', model: reviewer.model })
+    }
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(3))
+    expect(driver.turns.map(({ input }) => input.agent.driver)).toEqual(['grok', 'codex', 'claude'])
+    // A reviewer keeps its tools: it may run a probe. It is not an adviser.
+    for (const { input } of driver.turns) {
+      expect(input.readOnly).toBeUndefined()
+      expect(input.agent.character).not.toContain(ADVISER_RULE)
+    }
+    const launches = (await store.loadEvents(parentChat.id)).filter((event) => event.type === 'tool_use')
+    expect(launches).toHaveLength(3)
+    for (const launch of launches) {
+      expect(launch).toMatchObject({ subagent: { review: true } })
+      expect((launch as { subagent: object }).subagent).not.toHaveProperty('advice')
+    }
+  })
+
+  it('lets another provider advise: read-only, without delegating, and never as the code review', async () => {
+    const nestedMcp = vi.fn((_chatId: string, _agent: unknown, _turnId: string, personaId: string) => ({
+      server: { id: 'builtin_manor', name: 'manor', command: 'node', args: [personaId], envKeys: [], description: '', writes: false, effectPolicy: 'trusted' as const, tools: [], readOnlyTools: [], schemaChars: 0 },
+      disabledTools: [],
+    }))
+    const parent = { ...claudeSmith, allowedTools: ['Read', 'Edit', 'Bash', 'WebSearch'] }
+    const { subagents, context, driver, store, parentChat } = await setup({ parent, policy: { ...policy, allowNested: true }, nestedMcp })
+    const started = await subagents.delegate(context, { task: 'Is one queue per chat the right call?', model: 'gpt-6.1-sol', effort: 'high', advice: true, wait: false })
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
+    const { input } = driver.turns[0]!
+    expect(input.readOnly).toBe(true)
+    expect(input.agent).toMatchObject({ driver: 'codex', model: 'gpt-6.1-sol', allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] })
+    expect(input.agent.character).toContain(ADVISER_RULE)
+    // Delegation by subagents is on, and an adviser still gets no Manor tools and no rule for them.
+    expect(nestedMcp).not.toHaveBeenCalled()
+    expect(input.mcpServers).toBeUndefined()
+    expect(input.agent.character).toContain('Do not delegate')
+    expect(input.agent.character).not.toContain(SUBAGENT_ADVICE_RULE)
+    const asAdviser = { chatId: started.taskId, agentId: SUBAGENT_VOICE.id, turnId: subagents.activeTurn(started.taskId)!.turnId }
+    await expect(subagents.delegate(asAdviser, work('gpt-6.1-sol'))).rejects.toThrow('An adviser answers the question itself and starts no subagent.')
+
+    // Its own marker, on the child and on the launch row: nothing that reads `review` sees an adviser.
+    const child = (await store.getChat(started.taskId))!.subagent!
+    expect(child).toMatchObject({ advice: true, driver: 'codex' })
+    expect(child).not.toHaveProperty('review')
+    const launch = (await store.loadEvents(parentChat.id)).find((event) => event.type === 'tool_use') as { subagent: object }
+    expect(launch.subagent).toMatchObject({ advice: true })
+    expect(launch.subagent).not.toHaveProperty('review')
+    await expect(subagents.delegate(context, { task: 'Judge it.', model: 'gpt-6.1-sol', effort: 'high', advice: true, review: true }))
+      .rejects.toThrow('Set review or advice, not both')
+    driver.answer(0, 'Keep one queue. Doubt: the wake order.')
+    await expect(subagents.result(context, started.taskId)).resolves.toMatchObject({ status: 'done', result: 'Keep one queue. Doubt: the wake order.' })
+  })
+
+  it('gives an adviser outside a linked folder only the reading tools its parent holds', () => {
+    expect(adviserTools(['Read', 'Edit', 'Bash', 'WebSearch'], false)).toEqual(['Read', 'WebSearch'])
+    expect(adviserTools([], true)).toEqual(['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'])
+  })
+
+  it('lets an Antigravity model advise a lead on another provider, while it still never reviews or works for it', async () => {
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    onTestFinished(() => setAntigravityModels([]))
+    const { subagents, context, driver } = await setup({ parent: claudeSmith, policy: { ...policy, models: [...policy.models, 'antigravity:pro'] } })
+    const brief = { task: 'Which store fits?', model: 'antigravity:pro', effort: 'high', wait: false } as const
+    await expect(subagents.delegate(context, { ...brief, review: true })).rejects.toThrow('does not review')
+    await expect(subagents.delegate(context, brief)).rejects.toThrow('runs on another provider than yours')
+    await expect(subagents.delegate(context, { ...brief, advice: true })).resolves.toMatchObject({ status: 'running' })
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
+    expect(driver.turns[0]!.input).toMatchObject({ readOnly: true, delegated: true, agent: { driver: 'antigravity' } })
   })
 })
 
@@ -291,19 +422,24 @@ describe('a child that needs the user', () => {
     const nestedMcp = vi.fn(manorTools)
     setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
     onTestFinished(() => setAntigravityModels([]))
-    const { driver, subagents, context } = await setup({ policy: { ...policy, models: [...policy.models, 'antigravity:pro'] }, nestedMcp })
+    const withAntigravity = { ...policy, models: [...policy.models, 'antigravity:pro'] }
+    const { driver, subagents, context } = await setup({ policy: withAntigravity, nestedMcp, parent: claudeSmith })
     await subagents.delegate(context, { task: 'Claude work.', model: 'claude-sonnet-5-5', effort: 'low', wait: false })
-    await subagents.delegate(context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
-    await vi.waitFor(() => expect(driver.turns).toHaveLength(2))
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(nestedMcp.mock.calls[0]![4]).toEqual({ ask: true, delegate: false })
     expect(driver.turns[0]!.input.agent.character).toContain('ask_user')
-    expect(driver.turns[1]!.input.mcpServers).toBeUndefined()
-    expect(driver.turns[1]!.input.agent.character).toContain('Nobody can answer questions')
+
+    const attended = await setup({ policy: withAntigravity, nestedMcp, parent: antigravitySmith })
+    await attended.subagents.delegate(attended.context, { task: 'Antigravity work.', model: 'antigravity:pro', effort: 'high', wait: false })
+    await vi.waitFor(() => expect(attended.driver.turns).toHaveLength(1))
+    expect(nestedMcp).toHaveBeenCalledTimes(1)
+    expect(attended.driver.turns[0]!.input.mcpServers).toBeUndefined()
+    expect(attended.driver.turns[0]!.input.agent.character).toContain('Nobody can answer questions')
   })
 
   it('records the question in its own thread, lists it for the parent, and clears it on the answer', async () => {
-    const { driver, store, subagents, context, changed } = await setup({ nestedMcp: manorTools })
+    const { driver, store, subagents, context, changed } = await setup({ nestedMcp: manorTools, parent: claudeSmith })
     const { taskId } = await subagents.delegate(context, { task: 'Pick one.', model: 'claude-sonnet-5-5', effort: 'low', wait: false })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     const turnId = subagents.activeTurn(taskId)!.turnId
@@ -321,7 +457,7 @@ describe('a child that needs the user', () => {
   })
 
   it('refuses a question from a stale turn, and drops an open one when the child ends', async () => {
-    const { driver, subagents, context } = await setup({ nestedMcp: manorTools })
+    const { driver, subagents, context } = await setup({ nestedMcp: manorTools, parent: claudeSmith })
     const { taskId } = await subagents.delegate(context, { task: 'Pick one.', model: 'claude-sonnet-5-5', effort: 'low', wait: false })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     expect(await subagents.recordAsk(taskId, SUBAGENT_VOICE.id, 'turn_old', 'req_1', question)).toBe(false)
@@ -332,7 +468,7 @@ describe('a child that needs the user', () => {
   })
 
   it('stops offering a question once its child is told to stop, before it has shut down', async () => {
-    const { driver, store, subagents, context, parentChat, changed } = await setup({ nestedMcp: manorTools })
+    const { driver, store, subagents, context, parentChat, changed } = await setup({ nestedMcp: manorTools, parent: claudeSmith })
     const { taskId } = await subagents.delegate(context, { task: 'Pick one.', model: 'claude-sonnet-5-5', effort: 'low', wait: false })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     await subagents.recordAsk(taskId, SUBAGENT_VOICE.id, subagents.activeTurn(taskId)!.turnId, 'req_1', question)

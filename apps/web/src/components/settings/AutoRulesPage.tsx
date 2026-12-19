@@ -148,9 +148,9 @@ interface AutoRulesPageProps {
 }
 
 /**
- * The model rules as a form: which runtime does which kind of work. Auto, the subagent
- * rule and a project thread's Session cards each match an assignment against these
- * descriptions. Reachable on a host without Auto too, because the other two need no classifier.
+ * The model rules as a form: which runtime does which kind of work. Auto and the Session
+ * cards a project thread or an agent proposes each match an assignment against these
+ * descriptions. Reachable on a host without Auto too, because the cards need no classifier.
  *
  * A save replaces the file whole, which is why an unread file disables both Save and
  * Add: a form seeded from nothing would otherwise write its own emptiness over six
@@ -227,7 +227,7 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
   return (
     <SettingsPage
       title="Model rules"
-      description={`${hostAuto ? 'Auto, subagents' : 'Subagents'} and Session cards from a project thread pick the rule that fits the work and use its model. They apply to every project.`}
+      description={`${hostAuto ? 'Auto and Session cards' : 'Session cards'} pick the rule that fits the work and use its model. Subagents stay on their agent’s own provider. The rules apply to every project.`}
       onSaveShortcut={save}
     >
       {rules === null ? (
@@ -423,7 +423,7 @@ function RuleFields({
         </Field>
       </div>
       {hostAuto && isAttendedOnly(rule.driver) ? (
-        <p className="m-0 px-0.5 text-label text-dim">Auto skips Antigravity and keeps the chat’s own model. Subagents and Session cards do use it.</p>
+        <p className="m-0 px-0.5 text-label text-dim">Auto skips Antigravity and keeps the chat’s own model. Session cards do use it.</p>
       ) : null}
     </div>
   )

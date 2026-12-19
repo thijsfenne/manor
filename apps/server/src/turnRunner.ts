@@ -41,6 +41,7 @@ import {
   userInputAnswerText,
   BROWSER_HOME_SESSION_ID,
   DEFAULT_SUBAGENT_POLICY,
+  subagentChoices,
 } from '@manor/contracts'
 import { groupTurnTranscript } from './groupTurnRouter.js'
 import { preferenceAnswerText, type AnsweredQuestion } from './interactionBroker.js'
@@ -1510,8 +1511,8 @@ export class TurnRunner {
     const notesBefore = notesPath === undefined ? undefined : await readNotesFile(notesPath)
     const delegates = allowSubagents && interactionMcp !== undefined &&
       (!single || interactionMcp.server.tools.includes('delegate_task'))
-    // Read each turn, so a saved reviewer order or an edited rule applies without a restart.
-    const taskMap = delegates || threadTurn ? await this.options.modelRules?.().catch(() => undefined) : undefined
+    // Read each turn, so an edited rule reaches the next card without a restart.
+    const modelRules = offersWork ? await this.options.modelRules?.().catch(() => undefined) : undefined
     // What changes between turns travels in the turn's message rather than the prompt,
     // each block only when it changed for that provider session (`resumedContext`), so
     // the prompt prefix and the provider's cache survive a notes write or a wake.
@@ -1523,9 +1524,12 @@ export class TurnRunner {
             { key: 'notes' as const, text: `[Manor] Current notes.md for ${project.name}, from ${threadPaths.notes}:\n${notesContext(notesText) || '(no notes yet)'}` },
             // Every thread turn, so a wake does not withdraw it; only the user's turn can act on it.
             { key: 'sessions' as const, text: threadSessionsText },
-            { key: 'runtimes' as const, text: workRuntimesBlock({ rules: taskMap, off: this.options.offModels?.() ?? [], unavailable: this.options.unavailableProviders?.() ?? [] }) },
           ]
         : []),
+      // Whoever may propose a card picks its model: a thread on every turn, so a wake does not withdraw it.
+      ...(!offersWork
+        ? []
+        : [{ key: 'runtimes' as const, text: workRuntimesBlock({ rules: modelRules, off: this.options.offModels?.() ?? [], unavailable: this.options.unavailableProviders?.() ?? [] }) }]),
     ]
     const currentPreferences = threadPaths === undefined || project === undefined
       ? undefined
@@ -1550,9 +1554,13 @@ export class TurnRunner {
           mode: resolvedRelay?.handoff === true ? 'handoff' as const : room?.kind === 'dm' ? 'async' as const : 'sync' as const,
         }
       : undefined
+    // Read each turn, so a saved reviewer order or subagent model applies without a restart.
+    const subagentPolicy = this.options.subagentPolicy?.() ?? DEFAULT_SUBAGENT_POLICY
     const subagentRouting = {
-      reviewers: (this.options.subagentPolicy?.() ?? DEFAULT_SUBAGENT_POLICY).reviewers,
-      ...(threadTurn ? { taskMap: 'runtimes' as const } : taskMap === undefined ? {} : { taskMap }),
+      reviewers: subagentPolicy.reviewers,
+      // The provider this turn runs on, which a chat's pinned runtime can move off the persona's own.
+      lead: single ? acting.driver : runningOn,
+      choices: subagentChoices(subagentPolicy, agent.id, this.options.offModels?.() ?? []),
     }
     // House style is applied last, after this stack: last-instruction-wins, and a
     // brevity rule at the front is drowned by the project memory and skills that

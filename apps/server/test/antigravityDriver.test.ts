@@ -135,6 +135,14 @@ describe('an Antigravity turn', () => {
     expect(result(events)).toMatchObject({ text: 'All done.', usage: { inputTokens: 900, outputTokens: 30 }, contextTokens: 1234, contextWindow: 200000 })
   })
 
+  it('sandboxes a read-only turn even in linked folders, which stay readable', () => {
+    const fields = { agent: { ...sage, allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] }, repoPaths: ['/a'] }
+    expect(buildAntigravityArgs(turn('advise', fields))).not.toContain('--sandbox')
+    expect(buildAntigravityArgs(turn('advise', { ...fields, readOnly: true }))).toEqual([
+      'acp', '--process-per-session', '--gemini-dir', dataPaths().antigravityHome, '--sandbox', '--add-dir', '/a',
+    ])
+  })
+
   it('changes nothing for a persona without tools', async () => {
     const input = turn('FAKE tools', { agent: { ...sage, allowedTools: [] }, mcpServers: [{ ...manor, server: { ...manor.server, writes: true } }] })
     expect(buildAntigravityArgs(input)).toContain('--sandbox')

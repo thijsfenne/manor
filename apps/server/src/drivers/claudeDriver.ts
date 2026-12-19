@@ -340,9 +340,9 @@ export function claudeAutocompactTokens(): number | undefined {
  *
  * A project with linked folders replaces that toolset with the CLI's own default,
  * the full built-in set: they are the user's real working copies and a persona that may
- * work in them needs the tools to do so. Both `--tools` and `--add-dir` are
- * variadic, so whichever of the two is used ends the argv; a flag after either would
- * be eaten as another value.
+ * work in them needs the tools to do so. A read-only turn is the exception and keeps
+ * its own toolset there. Both `--tools` and `--add-dir` are variadic, so the argv ends
+ * on them; a value after either would be eaten as another tool or directory.
  *
  * Permissions default to bypassPermissions (full access), overridable via
  * `MANOR_CLAUDE_PERMISSION_MODE` (set it to an empty string to fall back to the
@@ -419,7 +419,11 @@ export function buildArgs(input: TurnInput): string[] {
     // is the only way to load one, so attached servers bring it along. It grants
     // nothing: the attachment already decided access.
     args.push('--tools', claudeBuiltInTools(input).join(','))
-  } else args.push('--add-dir', ...input.repoPaths)
+  } else {
+    // A read-only turn keeps its own toolset in linked folders too: the full set would let it write there.
+    if (input.readOnly === true) args.push('--tools', claudeBuiltInTools(input).join(','))
+    args.push('--add-dir', ...input.repoPaths)
+  }
   return args
 }
 

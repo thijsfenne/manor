@@ -367,7 +367,7 @@ const requestedServiceTier = (input: TurnInput): 'fast' | null =>
   wantsFast(input) ? 'fast' : null
 
 function sandboxMode(input: TurnInput): 'read-only' | 'workspace-write' | 'danger-full-access' {
-  const acts = input.repoPaths.length > 0 || input.agent.allowedTools.length > 0
+  const acts = input.readOnly !== true && (input.repoPaths.length > 0 || input.agent.allowedTools.length > 0)
   if (!acts) return 'read-only'
   const forced = process.env.MANOR_CODEX_SANDBOX
   if (forced === 'read-only' || forced === 'workspace-write' || forced === 'danger-full-access') return forced

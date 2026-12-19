@@ -109,7 +109,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
   return (
     <SettingsPage
       title="Subagents"
-      description="Agents start subagents on any model and level allowed here."
+      description="An agent’s subagents do work on its own provider, on the models and levels allowed here. Other providers only review or advise."
     >
       <SettingsGroup
         title="Allowed"

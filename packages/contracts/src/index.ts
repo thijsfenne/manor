@@ -1609,12 +1609,15 @@ export const SubagentLaunchSchema = z.object({
   // The provider it ran on, which Manor stamps rather than the provider reporting it.
   // A provider's own helper always runs on the provider of the turn that launched it.
   driver: DriverSchema.optional(),
-  // A Manor-run child: its own thread, and the role it was given beside the task.
+  // A Manor-run child: its own thread. `role` is what a child was given beside the task
+  // until 2026-12-19; nothing sets it now, and it stays for the rows that hold one.
   childChatId: z.string().optional(),
   role: z.string().max(2_000).optional(),
   // A child the parent started as a code reviewer. A Single goal Session that changed
   // code is reached only after one of these ended done since its last change.
   review: z.literal(true).optional(),
+  // A child asked for advice only. Never set together with `review`, so advice cannot stand in for a code review.
+  advice: z.literal(true).optional(),
 })
 export type SubagentLaunch = z.infer<typeof SubagentLaunchSchema>
 
@@ -3621,6 +3624,53 @@ export function subagentChoices(policy: SubagentPolicy, agentId: string, off: re
     .filter((choice) => choice.efforts.length > 0))
 }
 
+/** What a lead starts a child for. Work stays on the lead's own provider; a review or advice may come from any. */
+export type SubagentPurpose = 'work' | 'review' | 'advice'
+
+/**
+ * A provider's model families by weight, as id fragments: the one for cheap broad search,
+ * the one for light work and the one for complex work. A provider without an entry has a
+ * line-up Manor cannot rank, so its default model stands for all three.
+ */
+const WORK_FAMILIES: Partial<Record<DriverName, { search: string[]; light: string[]; strong: string[] }>> = {
+  claude: { search: ['haiku'], light: ['sonnet'], strong: ['opus'] },
+  codex: { search: ['luna'], light: ['luna', 'terra'], strong: ['sol', 'terra'] },
+}
+
+/** The models of its own provider a lead hands work to, each at the level it runs. */
+export interface WorkModels {
+  search: { model: string; effort: Effort }
+  light: { model: string; effort: Effort }
+  strong: { model: string; effort: Effort }
+}
+
+/**
+ * Which of a lead's allowed models do its subagents' work, read from the live catalog:
+ * `choices` is what `subagentChoices` leaves for the persona. Only the lead's own
+ * provider counts. A weight with no allowed model of its family takes the next heavier
+ * one, a provider with one allowed model uses it for everything, and another brand a
+ * provider resells is never picked, since it can spend paid credit. Undefined when
+ * Settings leave the lead no model of its own provider.
+ */
+export function workModelsFor(driver: DriverName, choices: readonly SubagentChoice[]): WorkModels | undefined {
+  const own = choices.filter((choice) => choice.driver === driver && !choice.model.startsWith(GROK_MODEL_PREFIX))
+  const fallback = own.find((choice) => choice.model === defaultModel(driver)) ?? own.at(-1)
+  if (fallback === undefined) return undefined
+  const families = WORK_FAMILIES[driver]
+  // The catalog lists a family's newest model last.
+  const newestOf = (fragments: readonly string[] | undefined): SubagentChoice | undefined => {
+    for (const fragment of fragments ?? []) {
+      const match = own.filter((choice) => choice.model.includes(fragment)).at(-1)
+      if (match !== undefined) return match
+    }
+    return undefined
+  }
+  const run = (choice: SubagentChoice) => ({ model: choice.model, effort: choice.efforts.includes('high') ? 'high' as const : choice.efforts.at(-1)! })
+  const strong = newestOf(families?.strong) ?? fallback
+  const light = newestOf(families?.light) ?? strong
+  return { search: run(newestOf(families?.search) ?? light), light: run(light), strong: run(strong) }
+}
+
 /**
  * Whether a lead could start this reviewer now, as far as Settings decides it: the model
  * is on, allowed for subagents, and its effort is allowed. Sign-in and usage limits are
@@ -3682,8 +3732,11 @@ export const SubagentChildSchema = z.object({
   driver: DriverSchema,
   model: z.string().max(100),
   effort: EffortSchema,
+  /** Only on a child from before 2026-12-19, when a parent could still give one. */
   role: z.string().max(2_000).optional(),
   review: z.literal(true).optional(),
+  /** Asked for advice only: it reads and answers, and is never a code review. */
+  advice: z.literal(true).optional(),
   state: SubagentStateSchema,
   // Why it failed or was cancelled, in a sentence the user and the parent can both read.
   reason: z.string().max(500).optional(),
@@ -6340,6 +6393,11 @@ export interface TurnInput {
   review?: true
   /** A `delegate_task` child: `infrastructure` for its prompt, but work an agent on a user's turn asked for. */
   delegated?: true
+  /**
+   * The turn reads and answers but changes nothing, linked folders included: a
+   * `delegate_task` adviser. Each driver holds it to that with what its CLI offers.
+   */
+  readOnly?: true
   /** A DM turn: prose before a tool call shows as its own bubble, so the house style pin carries the DM rule. */
   dm?: true
   /** Disposable jobs may disable prompt caching. Claude honours this; other drivers use their native default. */

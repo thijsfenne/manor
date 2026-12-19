@@ -1,10 +1,11 @@
-import type { AgentConfig, ThreadEvent } from '@manor/contracts'
-import { DEFAULT_SUBAGENT_POLICY, formatImageRef, mailContextText, renumberImageRefs } from '@manor/contracts'
+import type { AgentConfig, DriverName, ThreadEvent } from '@manor/contracts'
+import { DEFAULT_SUBAGENT_POLICY, formatImageRef, mailContextText, renumberImageRefs, subagentChoices } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { agents } from '../src/agents.js'
 import {
   WORK_HANDOFF_BLOCK,
   WORK_HANDOFF_NO_PERSONAS_RULE,
+  WORK_HANDOFF_RUNTIME_RULE,
   withWorkHandoffRule,
   FULL_CATCH_UP_NOTE,
   AVAILABLE_SKILLS_HEADING,
@@ -56,25 +57,28 @@ import {
   selectedSkillsText,
   subagentRule,
   subagentReviewRule,
+  subagentWorkRule,
   singleSubagentRule,
   REVIEW_SKILL_PATHS,
   withSubagentRule,
   annotationNote,
 } from '../src/composer.js'
 
-const DEFAULT_ROUTING = { reviewers: DEFAULT_SUBAGENT_POLICY.reviewers }
+const DEFAULT_CHOICES = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'smith')
+const routingFor = (lead: DriverName) => ({ reviewers: DEFAULT_SUBAGENT_POLICY.reviewers, lead, choices: DEFAULT_CHOICES })
+const DEFAULT_ROUTING = routingFor('claude')
 const SUBAGENT_RULE = subagentRule(DEFAULT_ROUTING)
 const SINGLE_SUBAGENT_RULE = singleSubagentRule(DEFAULT_ROUTING)
 
 describe('Single subagent guidance', () => {
-  it('requires review only for significant diffs and retains family routing', () => {
+  it('requires review only for significant diffs and names the lead\'s own models', () => {
     const agent = agents[0]!
     const character = withSubagentRule(agent, DEFAULT_ROUTING, true).character
     expect(character).toBe(`${agent.character}\n\n${SINGLE_SUBAGENT_RULE}`)
     for (const instruction of [
       'Default to delegation for broad code search across files you have not opened',
       'Keep small lookups with the lead',
-      'newest allowed Haiku at high', 'newest allowed Sonnet at high',
+      'claude-haiku-5-5 at high for cheap, broad work', 'claude-sonnet-5-5 at high for light work',
       'in this order: gpt-6.2-sol at high', 'Never use it to review or verify',
       'never a built-in agent or task tool', 'A subagent’s result is a claim',
       'Review only significant code changes in Single Sessions. Judge', 'one read-only review subagent through delegate_task',
@@ -120,7 +124,8 @@ describe('Single subagent guidance', () => {
     expect(rule).toContain('Never fall back to GPT Astra, Haiku or an Antigravity model')
     expect(rule).toContain('say it was a fallback when it came from one, so the user can weigh it')
     expect(rule).toContain('Report a blocker instead of claiming a review or reporting Done only when no model at all can review')
-    expect(rule).toContain('a review that calls for a full rewrite sends the rewrite to the newest allowed Opus, not the review')
+    expect(rule).toContain('Start a reviewer with review set to true: that is what lets it run on another provider.')
+    expect(rule).toContain('A reviewer only reviews. A rewrite it calls for is work: do it yourself or hand it to a subagent on your own provider.')
     expect(rule).toContain('Judge each finding yourself and fix only a must')
     expect(rule).toContain('Leave the rest unfixed')
   })
@@ -133,30 +138,54 @@ describe('Single subagent guidance', () => {
     expect(rule).toContain('Only when none of these reviewers is available, fall back')
     expect(rule).not.toContain('never use a Claude model')
     const one = subagentReviewRule([{ model: 'grok-4.7', effort: 'xhigh' }])
-    expect(one).toContain('For code review or a second opinion, use grok-4.7 at xhigh. A model is unavailable')
+    expect(one).toContain('For code review, use grok-4.7 at xhigh. Start a reviewer with review set to true')
     expect(one).not.toContain('in this order')
     // The list reaches both the persona and the Single block.
     const agent = agents[0]!
     const grokFirst = [{ model: 'grok-4.7', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'high' }] as const
-    expect(withSubagentRule(agent, { reviewers: [...grokFirst] }).character).toContain('in this order: grok-4.7 at high, then gpt-6.2-sol at high')
-    expect(withSubagentRule(agent, { reviewers: [...grokFirst] }, true).character).toContain('in this order: grok-4.7 at high, then gpt-6.2-sol at high')
+    expect(withSubagentRule(agent, { ...DEFAULT_ROUTING, reviewers: [...grokFirst] }).character).toContain('in this order: grok-4.7 at high, then gpt-6.2-sol at high')
+    expect(withSubagentRule(agent, { ...DEFAULT_ROUTING, reviewers: [...grokFirst] }, true).character).toContain('in this order: grok-4.7 at high, then gpt-6.2-sol at high')
   })
 
-  it('routes the other subagent work by the task map Auto uses, and keeps the built-in line without one', () => {
-    const taskMap = {
-      ui: { description: 'Front-end and UI work. Layout, components and styling.', driver: 'claude', model: 'claude-sonnet-5-5', effort: 'high' },
-      performance: { description: 'Profile and speed up slow code.', driver: 'codex', model: 'gpt-6.1-sol', effort: 'xhigh' },
-    } as const
-    const routing = { reviewers: DEFAULT_SUBAGENT_POLICY.reviewers, taskMap: { ui: { ...taskMap.ui }, performance: { ...taskMap.performance } } }
-    const rule = subagentRule(routing)
-    expect(rule).toContain('take the model and effort from the task map, the same map Auto uses')
-    expect(rule).toContain('ui (Front-end and UI work.) runs claude-sonnet-5-5 at high; performance (Profile and speed up slow code.) runs gpt-6.1-sol at xhigh.')
-    expect(rule).not.toContain('Use the newest allowed Sonnet at high when a part needs understanding')
-    // Haiku keeps the cheap search work either way.
-    expect(rule).toContain('Use the newest allowed Haiku at high for cheap, broad work')
-    expect(singleSubagentRule(routing)).toContain('independent implementation slices with a clear spec (the task map below)')
-    expect(SUBAGENT_RULE).toContain('Use the newest allowed Sonnet at high when a part needs understanding or judgment')
-    expect(SINGLE_SUBAGENT_RULE).toContain('independent implementation slices with a clear spec (newest allowed Sonnet at high)')
+  it('keeps working subagents on the lead\'s own provider, with a search, a light and a strong pick', () => {
+    expect(subagentWorkRule('claude', DEFAULT_CHOICES)).toBe(
+      'A subagent that does work (search, implementation, research) runs on your own provider, Claude; delegate_task refuses another provider\'s model for work. '
+      + 'Use claude-haiku-5-5 at high for cheap, broad work: locating code (where X is defined, every use of Y), gathering and summarizing files, or trying many variants in parallel, asking for file:line hits and the searches it ran. Never use it to review or verify. '
+      + 'Use claude-sonnet-5-5 at high for light work: a part that needs understanding or judgment, or implementation with a clear spec. '
+      + 'Use claude-opus-5-5 at high for complex work that needs deep reasoning.',
+    )
+    // A provider without a search tier folds search into its light pick.
+    const codex = subagentWorkRule('codex', DEFAULT_CHOICES)
+    expect(codex).toContain('runs on your own provider, Codex')
+    expect(codex).toContain('Use gpt-6-luna at high for cheap, broad work')
+    expect(codex).toContain('and for light work')
+    expect(codex).toContain('Use gpt-6.2-sol at high for complex work that needs deep reasoning.')
+    expect(codex).not.toContain('Never use it to review or verify')
+    // One usable model does everything; none leaves the work with the lead.
+    expect(subagentWorkRule('grok', DEFAULT_CHOICES)).toContain('Use grok-4.7 at high for every part you hand off.')
+    const sonnetOnly = DEFAULT_CHOICES.filter((choice) => choice.model === 'claude-sonnet-5-5' || choice.driver !== 'claude')
+    expect(subagentWorkRule('claude', sonnetOnly)).toContain('Use claude-sonnet-5-5 at high for every part you hand off.')
+    expect(subagentWorkRule('antigravity', DEFAULT_CHOICES)).toContain('Settings allow you no Antigravity model for subagents now, so do that work yourself.')
+  })
+
+  it.each(['claude', 'codex', 'grok', 'antigravity'] as const)('names no other provider\'s model for the work of a %s lead, in either block', (lead) => {
+    const foreign = DEFAULT_CHOICES.filter((choice) => choice.driver !== lead).map((choice) => choice.model)
+    for (const rule of [subagentRule(routingFor(lead)), singleSubagentRule(routingFor(lead))]) {
+      const work = rule.split('\n').find((line) => line.startsWith('A subagent that does work'))!
+      for (const model of foreign) expect(work).not.toContain(model)
+      // Another provider is only named where it judges: the reviewers and the advice paragraph.
+      for (const line of rule.split('\n')) {
+        if (!foreign.some((model) => line.includes(model))) continue
+        expect(line.startsWith('For code review, use')).toBe(true)
+      }
+      expect(rule).not.toContain('task map')
+      expect(rule).not.toContain('newest allowed')
+      expect(rule).not.toContain('second opinion')
+      expect(rule).toContain('you may ask a model of another provider for advice: call delegate_task with advice set to true')
+      expect(rule).toContain('its answer never counts as a code review')
+      expect(rule).toContain('Use advice sparingly: ask one adviser, and only when a second view can change a costly decision.')
+      expect(rule).toContain('Ask several at once (a council) only when the user asks for it or a skill they selected calls for it')
+    }
   })
 
   it('caps the Single review loop with delta rounds, push back and deadlock to the user', () => {
@@ -183,8 +212,8 @@ describe('Single subagent guidance', () => {
 
   it.each(['claude', 'codex', 'grok', 'antigravity'] as const)('gives a %s lead the same review block', (driver) => {
     const agent = { ...agents[0]!, driver }
-    const character = withSubagentRule(agent, DEFAULT_ROUTING, true).character
-    expect(character).toBe(`${agent.character}\n\n${SINGLE_SUBAGENT_RULE}`)
+    const character = withSubagentRule(agent, routingFor(driver), true).character
+    expect(character).toBe(`${agent.character}\n\n${singleSubagentRule(routingFor(driver))}`)
     expect(character).toContain('Round cap: at most 3 review rounds')
     expect(character).toContain('Only when none of these reviewers is available, fall back')
   })
@@ -1884,10 +1913,18 @@ describe('Work handoff rule', () => {
     expect(text).not.toContain(WORK_HANDOFF_NO_PERSONAS_RULE)
   })
 
-  it('keeps a chat persona\'s rule as it was', () => {
+  it('tells a chat persona how to propose the card\'s model, from any provider, and leaves the thread its own rule', () => {
     const text = withWorkHandoffRule(thread, projects, 'p1', []).character
     expect(text).toContain(WORK_HANDOFF_BLOCK)
     expect(text).not.toContain(WORK_HANDOFF_NO_PERSONAS_RULE)
+    expect(text).toContain(WORK_HANDOFF_RUNTIME_RULE)
+    expect(WORK_HANDOFF_RUNTIME_RULE).toContain('set provider, model, effort and runtimeReason')
+    expect(WORK_HANDOFF_RUNTIME_RULE).toContain('This card is how work reaches another provider than yours; a subagent of yours cannot take it there.')
+    // The same order the thread follows, and no model named in the prompt: those travel in the message.
+    expect(WORK_HANDOFF_RUNTIME_RULE).toContain('First, a model the user names for this assignment')
+    expect(WORK_HANDOFF_RUNTIME_RULE).toContain('the user\'s model rules in your newest "runtimes" context')
+    expect(WORK_HANDOFF_RUNTIME_RULE).not.toMatch(/claude-|gpt-|grok-/)
+    expect(withWorkHandoffRule(thread, projects, 'p1', [], true).character).not.toContain(WORK_HANDOFF_RUNTIME_RULE)
   })
 })
 

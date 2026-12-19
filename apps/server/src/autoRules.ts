@@ -5,8 +5,8 @@ import { AutoRulesSchema, moveCursorRuntimes, type AutoRules } from '@manor/cont
 import { checkoutFile, hasCheckoutServerDir, readBuildInfo, serverFile } from './serverRoot.js'
 
 /**
- * The model rules: what Auto classifies against, and what the subagent rule and a project
- * thread's Session cards follow. Edited in Settings, Model rules.
+ * The model rules: what Auto classifies against, and what the Session cards of a project
+ * thread or a chat agent follow. Edited in Settings, Model rules.
  * Run from source (or a checkout bundle) it is the file in the package folder. A
  * packaged app bundle is read-only, so there the rules live in the data folder and
  * read as the bundled defaults until the first save.

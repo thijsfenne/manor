@@ -63,11 +63,11 @@ export function workProposalStart(row: Pick<WorkHandoffRow, 'proposedRuntime'>, 
 /**
  * The card's defaults with the user's edits on top. A card that starts in a project thread is
  * always Single (2026-11-17, DM briefs 2026-11-21), on the runtime the thread proposed; any other card is Multiple for a team and Single
- * for one agent. `household` is every agent, for the Multiple block; it defaults to `agents`.
+ * for one agent, or for a card that proposes a model, which only Single runs on. `household` is every agent, for the Multiple block; it defaults to `agents`.
  */
 export function workProposalDraft(row: WorkHandoffRow, agents: readonly AgentConfig[], changed = readWorkProposalEdits(row.handoffId), household: readonly AgentConfig[] = agents, off: readonly string[] = readOffModels()): WorkProposalDraft {
   const draft: WorkProposalDraft = {
-    mode: row.supportingAgentIds.length === 0 ? 'single' : 'house',
+    mode: row.supportingAgentIds.length === 0 || row.proposedRuntime !== undefined ? 'single' : 'house',
     runtime: workProposalStart(row, agents, off),
     isolate: true,
     accepting: false,

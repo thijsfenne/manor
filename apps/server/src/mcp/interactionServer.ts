@@ -226,26 +226,40 @@ const relayTool = (mode: 'async' | 'sync' | 'handoff') => ({
 export interface SubagentToolCatalog {
   models: { model: string; label: string; provider: string; efforts: string[] }[]
   maxConcurrent: number
+  /** The provider this turn runs on: its models do work, the others only review or advise. */
+  lead: string
+}
+
+/** Which of the allowed models do work for this lead, and which only review or advise. */
+export function subagentModelsLine(catalog: SubagentToolCatalog): string {
+  const list = (models: SubagentToolCatalog['models']) =>
+    models.map((choice) => `${choice.model} (${choice.label}, ${choice.provider}: ${choice.efforts.join(', ')})`).join('; ')
+  const own = catalog.models.filter((choice) => choice.provider === catalog.lead)
+  const others = catalog.models.filter((choice) => choice.provider !== catalog.lead)
+  return [
+    'A subagent that does work runs on your own provider; another provider\'s model is refused for work.',
+    own.length === 0 ? 'Settings allow no model of your provider now, so do that work yourself.' : `Models and efforts for work: ${list(own)}.`,
+    ...(others.length === 0 ? [] : [`Only for a code review (review true) or advice (advice true): ${list(others)}.`]),
+  ].join(' ')
 }
 
 const subagentTools = (catalog: SubagentToolCatalog) => {
   const efforts = [...new Set(catalog.models.flatMap((choice) => choice.efforts))]
-  const allowed = catalog.models.map((choice) => `${choice.model} (${choice.label}, ${choice.provider}: ${choice.efforts.join(', ')})`).join('; ')
   const taskId = { type: 'string', minLength: 1, maxLength: 200, description: 'The taskId delegate_task returned.' }
   return [
     {
       name: 'delegate_task',
-      description: `Start a subagent on another model for one self-contained task. It gets only the task and the optional role, not your conversation or tools beyond your file access, so write the task as a complete brief. By default this waits for the result; set wait false to start several and collect each with task_result. A wait that returns waitTimedOut means the child is still running: call task_result to keep waiting. A child keeps running after your turn ends until it finishes or is cancelled. At most ${catalog.maxConcurrent} run at once in this chat. Allowed models and efforts: ${allowed}. The user sees each child under this chat with its model, effort and status.`,
+      description: `Start a subagent on another model for one self-contained task. It gets only the task, not your conversation or tools beyond your file access, so write the task as a complete brief. By default this waits for the result; set wait false to start several and collect each with task_result. A wait that returns waitTimedOut means the child is still running: call task_result to keep waiting. A child keeps running after your turn ends until it finishes or is cancelled. At most ${catalog.maxConcurrent} run at once in this chat. ${subagentModelsLine(catalog)} The user sees each child under this chat with its model, effort and status.`,
       inputSchema: {
         type: 'object',
         properties: {
           task: { type: 'string', minLength: 1, maxLength: 8_000, description: 'The complete brief.' },
           model: { type: 'string', enum: catalog.models.map((choice) => choice.model) },
           effort: { type: 'string', enum: efforts, description: 'Must be one the chosen model allows.' },
-          role: { type: 'string', maxLength: 2_000, description: 'Optional standing instruction, such as "You are a skeptical reviewer".' },
           title: { type: 'string', maxLength: 200, description: 'Optional short label the user sees; defaults to the first sentence of the task.' },
           wait: { type: 'boolean', description: 'False returns at once with the taskId. Defaults to true.' },
-          review: { type: 'boolean', description: 'True when this child reviews code changes. Single Sessions require review only for significant changes, as defined in their instructions; smaller diffs may report Done without review.' },
+          review: { type: 'boolean', description: 'True when this child reviews code changes, on any provider that reviews. Single Sessions require review only for significant changes, as defined in their instructions; smaller diffs may report Done without review.' },
+          advice: { type: 'boolean', description: 'True when this child only advises on a decision, on any provider: it reads and answers with its recommendation, changes no files and does not delegate. Never together with review, and never a code review.' },
         },
         required: ['task', 'model', 'effort'],
         additionalProperties: false,
@@ -268,7 +282,7 @@ const subagentTools = (catalog: SubagentToolCatalog) => {
     },
     {
       name: 'subagent_capabilities',
-      description: 'List the models and effort levels you may delegate to right now, the concurrency limit and how many run in this chat, and the subagent tasks you started here with their status.',
+      description: 'List the models and effort levels you may delegate to right now, each marked for work or for review and advice only, the concurrency limit and how many run in this chat, and the subagent tasks you started here with their status.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
   ]

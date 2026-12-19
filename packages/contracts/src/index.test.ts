@@ -318,6 +318,36 @@ test('a pairing link reads the same as a browser link and as an app link', () =>
   ]) assert.equal(parsePairingLink(wrong), null, wrong)
 })
 
+test('a lead hands work to its own provider only: a search, a light and a strong model from what Settings allow', async () => {
+  const { DEFAULT_SUBAGENT_POLICY, subagentChoices, workModelsFor } = await import('./index.js')
+  const all = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'wren')
+  assert.deepEqual(workModelsFor('claude', all), {
+    search: { model: 'claude-haiku-5-5', effort: 'high' },
+    light: { model: 'claude-sonnet-5-5', effort: 'high' },
+    strong: { model: 'claude-opus-5-5', effort: 'high' },
+  })
+  // The newest of a family, and no search tier of its own: the light model searches too.
+  assert.deepEqual(workModelsFor('codex', all), {
+    search: { model: 'gpt-6-luna', effort: 'high' },
+    light: { model: 'gpt-6-luna', effort: 'high' },
+    strong: { model: 'gpt-6.2-sol', effort: 'high' },
+  })
+  // A weight whose family is not allowed takes the next heavier one, never another provider's model.
+  const noHaiku = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'wren', ['claude-haiku-5-5', 'claude-sonnet-5-5'])
+  assert.deepEqual(workModelsFor('claude', noHaiku), {
+    search: { model: 'claude-opus-5-5', effort: 'high' },
+    light: { model: 'claude-opus-5-5', effort: 'high' },
+    strong: { model: 'claude-opus-5-5', effort: 'high' },
+  })
+  // A line-up without families runs everything on its default model, at the highest level left.
+  const lowOnly = subagentChoices({ ...DEFAULT_SUBAGENT_POLICY, efforts: ['low', 'medium'] }, 'wren')
+  const grok = workModelsFor('grok', lowOnly)
+  assert.deepEqual(grok, { search: grok?.strong, light: grok?.strong, strong: { model: 'grok-4.7', effort: 'medium' } })
+  // No model of its own provider allowed: nothing to hand work to.
+  assert.equal(workModelsFor('claude', all.filter((choice) => choice.driver !== 'claude')), undefined)
+  assert.equal(workModelsFor('antigravity', all), undefined)
+})
+
 test('a model turned off in Settings, Models is refused by the subagent policy and left out of its choices', async () => {
   const { DEFAULT_SUBAGENT_POLICY, checkSubagentChoice, subagentChoices } = await import('./index.js')
   const off = ['claude-haiku-5-5']

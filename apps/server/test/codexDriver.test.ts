@@ -421,6 +421,19 @@ describe('Codex app-server requests', () => {
     })
   })
 
+  it('runs a read-only turn in the reading sandbox, linked folders and a forced sandbox included', () => {
+    const adviser = { ...smith, allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] }
+    const working = turnInput(adviser, { repoPaths: ['/repos/manor'] })
+    expect(buildCodexThreadRequest(working, '/work').params).toMatchObject({ sandbox: 'danger-full-access' })
+    const advising = { ...working, readOnly: true as const }
+    expect(buildCodexThreadRequest(advising, '/work').params).toMatchObject({ sandbox: 'read-only' })
+    expect(buildCodexTurnRequest(advising, '/work', 'Which store fits?', 'thread-1').params)
+      .toMatchObject({ sandboxPolicy: { type: 'readOnly', networkAccess: false } })
+    vi.stubEnv('MANOR_CODEX_SANDBOX', 'danger-full-access')
+    expect(buildCodexThreadRequest(advising, '/work').params).toMatchObject({ sandbox: 'read-only' })
+    vi.unstubAllEnvs()
+  })
+
   it('resumes the stored thread and preserves model, effort and infrastructure policy', () => {
     const input = turnInput(smith, { sessionId: 'thread-old' })
     expect(buildCodexThreadRequest(input, '/work', { reasoningEffort: 'medium' })).toMatchObject({

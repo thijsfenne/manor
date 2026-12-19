@@ -69,7 +69,7 @@ async function session() {
     if (text.startsWith('delegate')) {
       reportOnWake = text.includes('report')
       readOnly = text.includes('read only')
-      await orchestrator.subagents.delegate(turn, { task: 'Change a.ts.', model: 'gpt-6.1-sol', effort: 'high', wait: false })
+      await orchestrator.subagents.delegate(turn, { task: 'Change a.ts.', model: 'claude-sonnet-5-5', effort: 'high', wait: false })
       yield { type: 'result', text: 'Started.', sessionId: 's' }
       return
     }

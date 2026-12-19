@@ -143,6 +143,14 @@ describe('buildGrokArgs', () => {
     expect(args).toContain('--disable-web-search')
   })
 
+  it('gives an adviser\'s reading toolset no built-in that writes or runs a command, linked folders or not', () => {
+    const adviser = { ...smith, allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] }
+    for (const repoPaths of [[], ['/repos/manor']]) {
+      const tools = valueAfter(buildGrokArgs(turnInput(adviser, { repoPaths, readOnly: true })), '--tools')?.split(',')
+      expect(tools).toEqual(['read_file', 'grep', 'list_dir', 'web_search', 'web_fetch'])
+    }
+  })
+
   it('maps Manor tool names, and caps Max at high', () => {
     const args = buildGrokArgs(turnInput(smith))
 

@@ -82,7 +82,7 @@ const valuesAfter = (args: string[], flag: string): string[] => {
 describe('claude driver, MCP argv', () => {
   it('loads Manor in-turn tools upfront in every room, including resumed Work, without loading registered connectors', () => {
     const manor = interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'test-capability', {
-      subagents: { models: [{ model: 'gpt-6.1-sol', label: 'Sol', provider: 'codex', efforts: ['high'] }], maxConcurrent: 3 },
+      subagents: { models: [{ model: 'gpt-6.1-sol', label: 'Sol', provider: 'codex', efforts: ['high'] }], maxConcurrent: 3, lead: 'claude' },
     })
     expect(manor.server.tools).toEqual(expect.arrayContaining(['delegate_task', 'task_result']))
     const attached = [manor, attach()]

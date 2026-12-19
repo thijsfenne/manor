@@ -85,9 +85,10 @@ export const ANTIGRAVITY_NO_REVIEW = 'Antigravity does not review code in Manor.
  * call to one is decided by itself.
  */
 const mayAct = (input: TurnInput): boolean =>
-  input.manorFollowUp === true ||
-  input.repoPaths.length > 0 ||
-  input.agent.allowedTools.length > 0
+  input.readOnly !== true && (
+    input.manorFollowUp === true ||
+    input.repoPaths.length > 0 ||
+    input.agent.allowedTools.length > 0)
 
 export function buildAntigravityArgs(input: TurnInput): string[] {
   return [...acpArgs(), ...(mayAct(input) ? [] : ['--sandbox']), ...input.repoPaths.flatMap((repoPath) => ['--add-dir', repoPath])]

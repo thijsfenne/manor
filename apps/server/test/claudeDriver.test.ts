@@ -417,6 +417,14 @@ describe('buildArgs', () => {
     expect(args.slice(-2)).toEqual(['--add-dir', '/repos/manor'])
   })
 
+  it('keeps a read-only turn on its own tools in linked folders, where any other turn gets the full set', () => {
+    const adviser = { ...sage, allowedTools: ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'] }
+    const args = buildArgs(turnInput(adviser, { repoPaths: ['/repos/manor'], readOnly: true }))
+    // The folder is still readable, and nothing that writes or runs a command is offered.
+    expect(args.slice(-4)).toEqual(['--tools', 'Read,Grep,Glob,WebSearch,WebFetch', '--add-dir', '/repos/manor'])
+    expect(buildArgs(turnInput(adviser, { repoPaths: ['/repos/manor'] }))).not.toContain('--tools')
+  })
+
   it('hands every linked folder to the one variadic --add-dir, last in the argv', () => {
     const args = buildArgs(turnInput(sage, { repoPaths: ['/repos/manor', '/home/sam/notes'] }))
 

@@ -1,4 +1,4 @@
-import { ANTIGRAVITY_COMPACT_TOKENS, DEFAULT_SUBAGENT_POLICY, type AutoRules, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
+import { ANTIGRAVITY_COMPACT_TOKENS, DEFAULT_SUBAGENT_POLICY, subagentChoices, type DriverName, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { chmod, mkdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
@@ -29,8 +29,10 @@ import {
   SESSION_PLAN_RULE,
 } from '../src/composer.js'
 
-const SUBAGENT_RULE = subagentRule({ reviewers: DEFAULT_SUBAGENT_POLICY.reviewers })
-const SINGLE_SUBAGENT_RULE = singleSubagentRule({ reviewers: DEFAULT_SUBAGENT_POLICY.reviewers })
+/** The routing a lead on `lead` gets under the default subagent settings. */
+const routingFor = (lead: DriverName, policy = DEFAULT_SUBAGENT_POLICY) => ({ reviewers: policy.reviewers, lead, choices: subagentChoices(policy, 'sage') })
+// The test personas run on the mock driver, which has no models of its own.
+const SUBAGENT_RULE = subagentRule(routingFor('mock'))
 import { RESUME_FAILURE_PREFIX } from '../src/drivers/resumeFailure.js'
 import {
   LIVE_COMPACT_DONE,
@@ -7051,7 +7053,7 @@ describe('Single review prompt composition', () => {
   const interaction: NonNullable<HarnessOptions['interactionMcp']> = (_chat, _agent, _turn, allowAsk, permissions) =>
     interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'test-capability', {
       allowAsk,
-      ...(permissions?.allowSubagents ? { subagents: { models, maxConcurrent: 3 } } : {}),
+      ...(permissions?.allowSubagents ? { subagents: { models, maxConcurrent: 3, lead: 'claude' } } : {}),
     })
 
   it.each([
@@ -7081,7 +7083,7 @@ describe('Single review prompt composition', () => {
     expect(seen).toHaveLength(2)
     for (const input of seen) {
       expect(input.singleSession).toBe(true)
-      expect(input.agent.character).toContain(SINGLE_SUBAGENT_RULE)
+      expect(input.agent.character).toContain(singleSubagentRule(routingFor(runtime.driver)))
       expect(input.agent.character).not.toContain('Manor refuses goal_reached until a review subagent')
       expect(input.agent.character).not.toContain('do a handful of tool calls yourself')
       expect(input.mcpServers?.find(({ server }) => server.id === 'builtin_manor')?.server.tools)
@@ -7089,22 +7091,43 @@ describe('Single review prompt composition', () => {
     }
   })
 
-  it('gives the next turn the reviewers saved in Settings and the current task map, without a restart', async () => {
+  it('gives the next turn the reviewers and the allowed models saved in Settings, without a restart or the model rules', async () => {
     const seen: TurnInput[] = []
     let policy = DEFAULT_SUBAGENT_POLICY
-    let taskMap: AutoRules | undefined
+    const modelRules = vi.fn(() => Promise.resolve({ ui: { description: 'Front-end work.', driver: 'claude' as const, model: 'claude-opus-5-5', effort: 'high' as const } }))
     const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
+      agents: roster.map((agent) => agent.id === 'sage' ? { ...agent, driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } : agent),
       interactionMcp: interaction,
       subagentPolicy: () => policy,
-      modelRules: () => Promise.resolve(taskMap),
+      modelRules,
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
     expect(seen[0]?.agent.character).toContain('in this order: gpt-6.2-sol at high')
-    expect(seen[0]?.agent.character).toContain('Use the newest allowed Sonnet at high when a part needs understanding')
-    policy = { ...DEFAULT_SUBAGENT_POLICY, reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'claude-opus-5-5', effort: 'high' }] }
-    taskMap = { ui: { description: 'Front-end work.', driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } }
+    expect(seen[0]?.agent.character).toContain('Use claude-sonnet-5-5 at high for light work')
+    policy = {
+      ...DEFAULT_SUBAGENT_POLICY,
+      models: DEFAULT_SUBAGENT_POLICY.models.filter((model) => model !== 'claude-sonnet-5-5'),
+      reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'claude-opus-5-5', effort: 'high' }],
+    }
     await orchestrator.submitUserMessage(chatId, '@Sage inspect it again.')
-    expect(seen[1]?.agent.character).toContain(subagentRule({ reviewers: policy.reviewers, taskMap }))
+    expect(seen[1]?.agent.character).toContain(subagentRule(routingFor('claude', policy)))
+    expect(seen[1]?.agent.character).not.toContain('claude-sonnet-5-5')
+    // The model rules pick Auto and Session cards. A persona turn without start_work never reads them.
+    expect(seen[1]?.agent.character).not.toContain('Front-end work.')
+    expect(modelRules).not.toHaveBeenCalled()
+  })
+
+  it('names the work models of the provider a pinned chat runs on, not of the persona', async () => {
+    const seen: TurnInput[] = []
+    const { orchestrator, chatId } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen), {
+      agents: roster.map((agent) => agent.id === 'sage' ? { ...agent, driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } : agent),
+      interactionMcp: interaction,
+    })
+    await orchestrator.setOverride(chatId, 'sage', { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' })
+    await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
+    expect(seen[0]?.agent.driver).toBe('codex')
+    expect(seen[0]?.agent.character).toContain(subagentRule(routingFor('codex')))
+    expect(seen[0]?.agent.character).not.toContain('runs on your own provider, Claude')
   })
 
   it('leaves Multiple guidance unchanged and withholds the Single rule on empty Settings', async () => {
@@ -7120,12 +7143,12 @@ describe('Single review prompt composition', () => {
     const empty = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), bare), {
       interactionMcp: (_chat, _agent, _turn, allowAsk) =>
         interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'test-capability', {
-          allowAsk, subagents: { models: [], maxConcurrent: 3 },
+          allowAsk, subagents: { models: [], maxConcurrent: 3, lead: 'claude' },
         }),
     })
     const single = await empty.store.createChat({ projectId: empty.projectId, mode: 'single' })
     await empty.orchestrator.submitUserMessage(single.id, 'Inspect the change.')
-    expect(bare[0]?.agent.character).not.toContain(SINGLE_SUBAGENT_RULE)
+    expect(bare[0]?.agent.character).not.toContain('Review only significant code changes in Single Sessions')
     expect(bare[0]?.mcpServers?.find(({ server }) => server.id === 'builtin_manor')?.server.tools)
       .toContain('task_result')
   })
@@ -7164,7 +7187,7 @@ describe('Orchestrator, Single goal Sessions', () => {
         turn = { chatId, agentId: agent.id, turnId }
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', {
           allowAsk, allowGoal: permissions?.allowGoal === true,
-          ...(permissions?.allowSubagents ? { subagents: { models: allowed, maxConcurrent: 3 } } : {}),
+          ...(permissions?.allowSubagents ? { subagents: { models: allowed, maxConcurrent: 3, lead: 'claude' } } : {}),
         })
       },
     })
@@ -8082,7 +8105,14 @@ describe('a one-time routine turn', () => {
   })
 })
 
+/** The shared harness, for the wake cases that run it with personas on a real provider. */
+const plainHarness = harness
+
 describe('Orchestrator, background wakes', () => {
+  // A working child stays on its lead's provider, so these personas run on the one their children use.
+  const harness: typeof plainHarness = (driver, options = {}) =>
+    plainHarness(driver, { ...options, agents: (options.agents ?? roster).map((agent) => agent.driver === 'mock' ? { ...agent, driver: 'codex' as const, model: 'gpt-6.1-sol' } : agent) })
+
   /** Every turn, persona or child, runs until the test ends it. */
   function held() {
     const turns: { input: TurnInput; queue: AsyncQueue<RuntimeEvent>; stop: ReturnType<typeof vi.fn> }[] = []
@@ -8227,7 +8257,7 @@ describe('Orchestrator, background wakes', () => {
     })
     await orchestrator.submitUserMessage(chatId, '@Sage hello there')
     expect(grants).toEqual([['grok', true]])
-    expect(seen[0]?.agent.character).toContain(SUBAGENT_RULE)
+    expect(seen[0]?.agent.character).toContain(subagentRule(routingFor('grok')))
 
     const bare: TurnInput[] = []
     const plain = await harness(scripted(() => [{ type: 'result', text: 'Done.' }], bare))

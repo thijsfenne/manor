@@ -281,7 +281,7 @@ export interface OrchestratorOptions {
   broadcastDirectory?: () => Promise<void>
   /** What delegate_task may start; the default policy when absent. */
   subagentPolicy?: () => SubagentPolicy
-  /** The model rules: Auto's task map, which the subagent rule and a project thread's cards also follow. Undefined when unreadable. */
+  /** The model rules: Auto's task map, which Session cards also follow. Undefined when unreadable. */
   modelRules?: () => Promise<AutoRules | undefined>
   /** Models turned off in Settings, Models: subagents may not run them and Auto never lands on one. */
   offModels?: () => readonly string[]

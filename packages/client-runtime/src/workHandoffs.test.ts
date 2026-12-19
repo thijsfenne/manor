@@ -3,7 +3,7 @@ import { ClientMessageSchema } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { evidenceVisibleCount, firstSentence, goalReportEventId, messageBrief, rowsOf, threadWorkCard, workByline, openWorkDecisions, projectWorkHandoffs, sessionReadyRow, workCardInView, workCardLine, workBlockedReason, workCardStatus, workConfirmTitle, pickWorkChoice, workChangesAsked, workChoicePicked, workConfirmWait, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type Row, type WorkHandoffRow } from './transcriptState'
 import { emptyThread } from './threadState'
-import { acceptWorkProposal, updateWorkProposal, workProposalDraft, workProposalOptions, workProposalSingleOnly } from './workProposals'
+import { acceptWorkProposal, updateWorkProposal, workProposalDraft, workProposalOptions, workProposalRuntimeName, workProposalSingleOnly, workProposalStart } from './workProposals'
 import { createWorkspaceCommands } from './commands'
 import { emptyWorkspace, reduce } from './workspaceState'
 
@@ -426,6 +426,24 @@ describe('the shared Work handoff projection', () => {
     expect(workProposalDraft(solo, [codexCos]).runtime).toEqual({ driver: 'codex', model: 'gpt-6-luna', effort: 'medium' })
     updateWorkProposal('cos-default', { runtime: { driver: 'claude', model: 'claude-sonnet-5-5', effort: 'high' } })
     expect(workProposalDraft(solo, [claudeCos]).runtime.model).toBe('claude-sonnet-5-5')
+  })
+
+  it('opens a chat agent\'s card as Single on the model it proposed from another provider, with Multiple still a choice', () => {
+    const proposedRuntime = { runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' } as const, reason: 'performance work' }
+    const sessionLead = { ...lead, placement: 'session' as const }
+    const base = projectWorkHandoffs(rows, [{ ...handoff, workChatId: null, proposedRuntime }], [], [project], [sessionLead, support])
+      .find((candidate): candidate is WorkHandoffRow => candidate.kind === 'work_handoff')!
+    const row = { ...base, handoffId: 'chat-card' }
+    expect(row).toMatchObject({ proposedRuntime })
+    expect(row.threadAuthored).not.toBe(true)
+    // A team would start as Multiple; the proposed model is why this card starts as Single.
+    expect(row.supportingAgentIds.length).toBeGreaterThan(0)
+    expect(workProposalDraft({ ...row, proposedRuntime: undefined }, [sessionLead]).mode).toBe('house')
+    expect(workProposalDraft(row, [sessionLead])).toMatchObject({ mode: 'single', runtime: proposedRuntime.runtime })
+    expect(workProposalRuntimeName(workProposalStart(row, [sessionLead]))).toBe('GPT-6.2 Sol, High')
+    expect(workProposalSingleOnly(row, [sessionLead])).toBe(false)
+    updateWorkProposal('chat-card', { mode: 'house' })
+    expect(workProposalDraft(row, [sessionLead]).mode).toBe('house')
   })
 
   it('keeps a thread card Single on its proposed runtime, whatever mode an old draft holds, and accepts it as Single', async () => {

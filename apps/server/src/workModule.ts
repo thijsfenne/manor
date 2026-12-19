@@ -325,13 +325,10 @@ export class WorkModule {
       ? { id: SINGLE_CHAT_VOICE.id, name: PROJECT_THREAD_WRITER, placement: 'chat' }
       : this.options.agents().find((agent) => agent.id === context.agentId)
     if (author === undefined) throw new Error('The handoff author no longer exists.')
-    // The runtime choice is the project thread's own; persona cards keep the house default.
+    // Any author may propose the Single runtime (a chat persona since 2026-12-19); without one the card opens on the house default.
     // A thread's card for a forwarded brief starts at once with the runtime the user chose in the DM.
     const briefCard = threadAuthor && input.assignmentKey.startsWith('brief-')
     const runtimeProposal = briefCard ? undefined : proposedRuntime(input, this.options.offModels?.())
-    if (runtimeProposal !== undefined && !threadAuthor) {
-      throw new Error('Only a project thread proposes a runtime. Leave provider, model, effort and runtimeReason out.')
-    }
     const firstExecutor = input.firstExecutor === undefined ? undefined : this.resolveAgent(input.firstExecutor)
     if (firstExecutor !== undefined) this.validateExecutor(firstExecutor.id, author.id)
     const named = [...new Set([...(input.supportingPersonas ?? []), ...(input.firstExecutor === undefined ? [] : [input.firstExecutor])])]
@@ -403,7 +400,8 @@ export class WorkModule {
         supportingAgentIds: supporting.map((agent) => agent.id),
         supportingAgentNames: supporting.map((agent) => agent.name),
         ...(revision > 1 ? { revision } : {}),
-        ...(runtimeProposal === undefined ? {} : { proposedRuntime: runtimeProposal }),
+        // A follow-up runs in its Session, on that Session's runtime.
+        ...(runtimeProposal === undefined || followUp !== undefined ? {} : { proposedRuntime: runtimeProposal }),
         ...(attachments.length === 0 ? {} : { attachments }),
         ...(followUp === undefined ? {} : { followUp }),
       })
@@ -536,10 +534,12 @@ export class WorkModule {
       const attachments = awaiting ? await loadHandoffAttachments(store, handoff.attachments ?? []) : undefined
       if (awaiting && handoff.followUp !== undefined && attachments !== undefined) return this.sendFollowUp(handoff, edit, attachments)
       // The thread receives the prompt the user approved, their edit included. Its card is
-      // always Single, so the mode does not travel.
+      // always Single, so the mode does not travel. The model does: the one the user picked,
+      // or else the one the card proposed and they accepted.
+      const briefRuntime = options.runtime ?? handoff.proposedRuntime?.runtime
       if (awaiting &&
           await this.options.projectThreads?.forwardBrief(handoff, {
-            ...(options.runtime === undefined ? {} : { runtime: options.runtime }),
+            ...(briefRuntime === undefined ? {} : { runtime: briefRuntime }),
             ...(checkout === undefined ? {} : { checkout }),
           }, edit) === true) {
         const project = await store.getProject(handoff.projectId)
@@ -555,14 +555,15 @@ export class WorkModule {
         return handoff.workChatId
       }
       if (handoff.state !== 'active') throw new Error('This session is no longer awaiting acceptance.')
-      // A project thread's card is Single unless the user picks Multiple, on the thread's
-      // proposed runtime or else the house default. A persona's card names its own mode.
+      // A project thread's card is Single unless the user picks Multiple, on the proposed
+      // runtime or else the house default. A persona's card names its own mode, and is
+      // Single too when it proposes a model, since only Single runs on one.
       // The card for a forwarded brief is always Single (2026-11-21), whatever mode the
       // brief's stored choices or an Accept from an older client send.
       const threadCard = handoff.authorAgentId === SINGLE_CHAT_VOICE.id
       const briefCard = threadCard && BRIEF_KEY.test(handoff.assignmentKey ?? '')
-      const single = briefCard || (options.mode ?? (threadCard ? 'single' : 'house')) === 'single'
-      const fallback = threadCard ? handoff.proposedRuntime?.runtime ?? workSingleDefault(this.options.agents(), this.options.offModels?.()) : undefined
+      const single = briefCard || (options.mode ?? (threadCard || handoff.proposedRuntime !== undefined ? 'single' : 'house')) === 'single'
+      const fallback = handoff.proposedRuntime?.runtime ?? (threadCard ? workSingleDefault(this.options.agents(), this.options.offModels?.()) : undefined)
       const runtime = single ? singleRuntime(options.runtime ?? fallback) : undefined
       if (!single && options.runtime !== undefined) throw new Error('Runtime selection requires Single mode.')
       if (!single) {

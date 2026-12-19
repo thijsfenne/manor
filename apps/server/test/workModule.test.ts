@@ -213,6 +213,25 @@ describe('WorkModule creation', () => {
     expect(h.started[0]?.origin.firstExecutorAgentId).toBe('smith')
   })
 
+  it('opens a chat author\'s card as Single on the model it proposed, from any provider, and as Multiple only when asked', async () => {
+    const h = await harness('dm', { agents: [{ ...lead, placement: 'chat', mentionAllowlist: [] }, smith] })
+    const propose = async (assignmentKey: string) => (await h.module.useTool({ ...context, chatId: h.source.id, turnId: assignmentKey }, {
+      ...input(h.projectId), assignmentKey, firstExecutor: 'Smith',
+      provider: 'codex', model: 'gpt-6.2-sol', effort: 'high', runtimeReason: 'performance work',
+    }) as { workHandoffId: string }).workHandoffId
+    const runtimeOf = async (chatId: string) => {
+      const chat = await h.store.getChat(chatId)
+      return { mode: chat?.mode, model: chat?.singleOverride?.model }
+    }
+    const first = await propose('proposed')
+    expect((await h.store.listWorkHandoffs()).find((row) => row.id === first)?.proposedRuntime)
+      .toEqual({ runtime: { driver: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, reason: 'performance work' })
+    expect(await runtimeOf(await h.module.accept(first))).toEqual({ mode: 'single', model: 'gpt-6.2-sol' })
+    expect(await runtimeOf(await h.module.accept(await propose('picked'), { mode: 'single', runtime: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' } })))
+      .toEqual({ mode: 'single', model: 'claude-opus-5-5' })
+    expect(await runtimeOf(await h.module.accept(await propose('team'), { mode: 'house' }))).toEqual({ mode: 'house', model: undefined })
+  })
+
   it.each(['Missing', 'Blocked', 'DM', 'Duplicate'])('refuses an invalid explicit executor: %s', async (firstExecutor) => {
     const h = await harness('dm', { agents: [lead, smith,
       { ...smith, id: 'blocked', name: 'Blocked' },
