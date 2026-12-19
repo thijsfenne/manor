@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- On the Mac and the web, the Agents list no longer shows a row for each subagent an agent is running. A Session still shows its subagents in the sidebar.
+
 - On the Mac and the web, Settings → Auto mode rules is now Model rules, and a project thread follows those rules too. Say there once which model does which kind of work, and Auto, subagents and the Session cards a thread proposes all use it. A model you name in your message still wins, and when a rule's model cannot run, the thread picks another one and tells you why. A change counts from the thread's next message. A rule can now name an Antigravity model, which Auto skips. The page is there without a key for Auto as well. A thread that started before a model was added to Manor can now put it on a card.
 
 - On the Mac and the web, Settings → Models now has Session titles, where you pick the model and effort that name new chats and Sessions. The default is now Sonnet 5.5 at medium effort; it was Haiku 5.5 at low. A change counts from the next title, and when your model cannot answer, another one takes over.

@@ -70,7 +70,7 @@ export const providerName = (driver: SubagentSummary['driver']): string =>
  * `SubagentDisclosure`; the child whose view is open lights instead of that row and
  * opens every fold above it.
  */
-export function SubagentChildRows({ group, rowKey, activeId, marked = false, indent = CHILD_INDENT, onOpen }: {
+export function SubagentChildRows({ group, rowKey, activeId, marked = false, onOpen }: {
   group: SubagentGroup | undefined
   /** The key the row it hangs off folds under: that row's chat id. */
   rowKey: string
@@ -78,8 +78,6 @@ export function SubagentChildRows({ group, rowKey, activeId, marked = false, ind
   activeId?: string | undefined
   /** The lit child carries the list's travelling fill rather than a fill of its own. */
   marked?: boolean
-  /** Where a child's mark starts, in line with the text of the row it hangs off. */
-  indent?: number
   /** Opens the parent with this child's view, by its launch call id. */
   onOpen: (toolCallId: string) => void
 }) {
@@ -100,7 +98,7 @@ export function SubagentChildRows({ group, rowKey, activeId, marked = false, ind
         <motion.ul
           key="children"
           className={`m-0 mb-1 flex list-none flex-col gap-px overflow-hidden p-0 ${CHILD_RAIL}`}
-          style={{ marginLeft: indent - RAIL_TO_TEXT }}
+          style={{ marginLeft: CHILD_INDENT - RAIL_TO_TEXT }}
           aria-label="Subagents"
           {...fold}
         >

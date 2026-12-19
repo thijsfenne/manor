@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { type AgentConfig, type Chat, type Project, type Routine } from '@manor/contracts'
+import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project, type Routine } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { NavRail } from '../src/components/NavRail'
 import { navigateSidebarRows, Sidebar } from '../src/components/Sidebar'
 import { navDestinationOf, sidebarPanelOf } from '../src/navDestination'
 import { landingChat, LEFT_ON_NEW_SESSION } from '../src/useSidebar'
-import { chatList, emptyWorkspace, inbox } from '../src/state'
+import { chatList, emptyWorkspace, inbox, subagentGroups, type WorkspaceState } from '../src/state'
 import { useWorkspaceNav } from '../src/useWorkspaceNav'
 import { readReloadLocation, writeReloadLocation, type WorkspaceLocation } from '../src/useViewHistory'
 
@@ -86,6 +86,55 @@ const renderRail = (extra: Partial<ComponentProps<typeof NavRail>> = {}) =>
       {...extra}
     />,
   )
+
+describe('subagent rows', () => {
+  const agent = { id: 'sage', name: 'Sage', color: '#888888', allowedTools: [] } as unknown as AgentConfig
+  const chat = (kind: 'dm' | 'project'): Chat => ({
+    id: 'parent', projectId: null, kind, routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
+    memberIds: ['sage'], agentIds: ['sage'], lastMessagePreview: 'Looking it up', title: 'Parent row',
+    createdAt: 1, lastMessageAt: 1, settledAt: null, archivedAt: null, checkout: CURRENT_CHECKOUT,
+  })
+  const renderWithHelpers = (panel: 'chats' | 'work', { pinned = false, viewing = false } = {}) => {
+    const agents = [{ ...agent, pinned }]
+    const workspace = {
+      ...emptyWorkspace,
+      agents,
+      hasRoster: true,
+      hasDirectory: true,
+      openChatId: 'parent',
+      chats: [chat(panel === 'chats' ? 'dm' : 'project')],
+      nativeSubagents: [{ parentChatId: 'parent', toolCallId: 'native', driver: 'claude' as const, title: 'Native helper', startedAt: 1 }],
+      subagents: [{
+        id: 'child', parentChatId: 'parent', toolCallId: 'delegated', driver: 'codex' as const, model: 'gpt-6-luna',
+        effort: 'medium' as const, title: 'Delegated helper', state: 'running' as const, startedAt: 2,
+      }],
+    } as unknown as WorkspaceState
+    return render(panel, {
+      agents,
+      chats: chatList(workspace),
+      inbox: inbox(workspace),
+      subagentGroups: subagentGroups(workspace),
+      activeSubagents: viewing ? { parent: 'child' } : {},
+      onOpenSubagent: () => {},
+    })
+  }
+
+  it.each([{ pinned: false }, { pinned: true }])('shows none under an open DM (pinned: $pinned), which keeps the selection', ({ pinned }) => {
+    const html = renderWithHelpers('chats', { pinned, viewing: true })
+    expect(html).toContain('Sage')
+    expect(html).not.toContain('aria-label="Subagents"')
+    expect(html).not.toContain('Native helper')
+    expect(html).not.toContain('Delegated helper')
+    expect(html.match(/aria-current="page"/g)?.length).toBe(1)
+  })
+
+  it('still shows both kinds under a Session', () => {
+    const html = renderWithHelpers('work')
+    expect(html).toContain('aria-label="Subagents"')
+    expect(html).toContain('Native helper')
+    expect(html).toContain('Delegated helper')
+  })
+})
 
 describe('navigation rail', () => {
   it('lists the nine destinations in order, Agents first and Sessions apart', () => {

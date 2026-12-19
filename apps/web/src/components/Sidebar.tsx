@@ -122,7 +122,7 @@ interface SidebarProps {
    * away the moment the pointer reaches for it.
    */
   onHoldPeek: (claim: boolean) => void
-  /** Delegated children by parent chat id, nested under the rows that started them. */
+  /** Delegated children by parent chat id, nested under the Session rows that started them. The Agents list shows none. */
   subagentGroups?: Record<string, SubagentGroup>
   /** The child whose view lies over each chat, which is the row that is active instead of the chat's own. */
   activeSubagents?: Readonly<Record<string, string>>
@@ -346,9 +346,6 @@ function SidebarNav({
       onEditGroup={onEditGroup}
       onDeleteChat={onDeleteChat}
       onSetPins={onSetAgentPins}
-      {...(subagentGroups === undefined ? {} : { subagentGroups })}
-      {...(activeSubagents === undefined ? {} : { activeSubagents })}
-      {...(onOpenSubagent === undefined ? {} : { onOpenSubagent })}
     />
   ) : panel === 'knowledge' ? (
     <div ref={knowledgeSlot} className="min-w-0" />

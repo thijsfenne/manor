@@ -1,7 +1,7 @@
-import { Fragment, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useState, type MouseEvent, type PointerEvent } from 'react'
 import { Delete02Icon, LayoutLeftIcon, PinIcon, PinOffIcon, Settings01Icon, UserMultiple02Icon } from '@hugeicons/core-free-icons'
 import type { AgentConfig } from '@manor/contracts'
-import { CHAT_LIST_PIN_LIMIT, chatListPins, personaOf, type ChatListRow, type SubagentGroup } from '../../state'
+import { CHAT_LIST_PIN_LIMIT, chatListPins, personaOf, type ChatListRow } from '../../state'
 import { useMinuteClock } from '../../useMinuteClock'
 import { DmAvatar } from '../DmAvatar'
 import { DeleteChatConfirm } from '../Confirm'
@@ -11,7 +11,6 @@ import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
 import { RoleBadge } from '../ui/RoleBadge'
 import { SelectionMarker, SIDEBAR_ROW_MARKER } from '../ui/SelectionMarker'
 import { useSplitDragGrab } from '../SplitDrag'
-import { SubagentChildRows } from '../SubagentChildRows'
 
 /** The faces column, so a group's stack and a DM's portrait start their text at the same x. */
 const FACE_WIDTH = 48
@@ -48,12 +47,6 @@ interface ChatListViewProps {
   onDeleteChat: (chatId: string) => void
   /** Flips one of a persona's two pins, through the same save as her settings. */
   onSetPins: (agentId: string, pins: AgentPins) => void
-  /** Delegated children by parent chat id, nested under the conversation that started them. */
-  subagentGroups?: Record<string, SubagentGroup>
-  /** The child whose view lies over a chat: its row is the active one, the chat's own is not. */
-  activeSubagents?: Readonly<Record<string, string>>
-  /** Opens a parent with one child, or the whole list (null), in its Subagents panel. */
-  onOpenSubagent?: (parentChatId: string, toolCallId: string | null) => void
 }
 
 export type AgentPins = { pinned: boolean } | { railPinned: boolean }
@@ -80,15 +73,12 @@ export function pinMenuItems(agent: AgentConfig, agents: readonly AgentConfig[],
   ]
 }
 
-/** A list row's text starts after the face column; its children line up under that text, clear of the face. */
-const CHILD_INDENT = 10 + FACE_WIDTH + 6
-
 /**
  * Everyone in the house as one messaging list: a row per persona whether or not
  * there is a conversation behind it yet, the groups mixed in, most recent first. The
  * panel's other view answers "what is still waiting for me"; this one answers "who
  * am I talking to", which is why nothing here is grouped and why a name with no
- * history still gets a row.
+ * history still gets a row. Subagents are Session work, so none is listed here.
  */
 export function ChatListView({
   rows,
@@ -106,9 +96,6 @@ export function ChatListView({
   onEditGroup,
   onDeleteChat,
   onSetPins,
-  subagentGroups,
-  activeSubagents,
-  onOpenSubagent,
 }: ChatListViewProps) {
   const now = useMinuteClock()
   // A DM drags onto the stage like a Sessions row, opening beside the DM already there.
@@ -119,8 +106,6 @@ export function ChatListView({
     if (grab === null || agentId === null || row.kind !== 'dm' || occupied(row)) return undefined
     return (event: PointerEvent<HTMLElement>) => grab({ kind: 'agent', agentId }, event)
   }
-  // The fill a split pane gives its chat goes to the child that lies over it.
-  const filled = (row: ChatListRow) => occupied(row) && (row.chat === null || activeSubagents?.[row.chat.id] === undefined)
   const shown = rows.filter((row) => row.kind !== 'pair')
   // Resolved once for the whole list rather than per row: the travelling fill is a
   // single surface, so exactly one row may claim it even if the stage somehow lights
@@ -130,10 +115,6 @@ export function ChatListView({
       ? draftAgentId !== null && row.agentId === draftAgentId
       : showChatSelection && row.selected,
   )?.key
-  // A subagent's view over the lit chat carries the travelling fill onto its row.
-  const markedKey = shown.some((row) => row.key === litKey && row.chat !== null && activeSubagents?.[row.chat.id] !== undefined)
-    ? undefined
-    : litKey
   // Whoever the user pinned, at most two, is lifted out of the recency order and given
   // a card above it, the same shape the phone uses. Chief first, then roster order.
   const heads = chatListPins(agents).flatMap((agent) => {
@@ -144,29 +125,14 @@ export function ChatListView({
   const listRows = shown.filter((row) => !headKeys.has(row.key))
   const armedRow = shown.find((row) => row.key === armed)
   const armedChatId = armedRow?.chat?.id
-  const childrenOf = (row: ChatListRow, indent?: number) => {
-    const chat = row.chat
-    const group = chat === null ? undefined : subagentGroups?.[chat.id]
-    if (chat === null || group === undefined || onOpenSubagent === undefined) return null
-    return (
-      <SubagentChildRows
-        group={group}
-        rowKey={chat.id}
-        marked={row.key === litKey}
-        {...(activeSubagents?.[chat.id] === undefined ? {} : { activeId: activeSubagents[chat.id] })}
-        {...(indent === undefined ? {} : { indent })}
-        onOpen={(toolCallId) => onOpenSubagent(chat.id, toolCallId)}
-      />
-    )
-  }
   const renderHead = ({ agent, row }: (typeof heads)[number]) => (
     <HeadCard
       key={row.key}
       agent={agent}
       row={row}
       compact={heads.length > 1}
-      selected={row.key === markedKey}
-      occupied={filled(row)}
+      selected={row.key === litKey}
+      occupied={occupied(row)}
       onGrab={dragOf(row)}
       onArm={onArm}
       onOpen={() => (row.chat !== null ? onOpenChat(row.chat.id) : onOpenDm(agent.id))}
@@ -191,21 +157,18 @@ export function ChatListView({
           ) : heads.length > 1 ? (
             <div className="my-2 flex gap-1">{heads.map(renderHead)}</div>
           ) : null}
-          {/* A pinned card has no text column to indent from, so its children sit at
-              the list's own first level, below the card or the pair of them. */}
-          {heads.map((head) => <Fragment key={head.row.key}>{childrenOf(head.row)}</Fragment>)}
           {listRows.length === 0 ? null : (
             <ul className="m-0 flex list-none flex-col gap-[2px] p-0">
               {listRows.map((row) => (
-                <Fragment key={row.key}>
                 <ChatRow
+                  key={row.key}
                   row={row}
                   agents={agents}
                   // A DM being written for the first time has no chat to be active, so
                   // the stage's own draft is what lights its row. A project draft lights
                   // nothing here: the stage has left this list entirely.
-                  selected={row.key === markedKey}
-                  occupied={filled(row)}
+                  selected={row.key === litKey}
+                  occupied={occupied(row)}
                   onGrab={dragOf(row)}
                   now={now}
                   onArm={onArm}
@@ -216,10 +179,6 @@ export function ChatListView({
                   onEditGroup={onEditGroup}
                   onSetPins={onSetPins}
                 />
-                {row.chat !== null && subagentGroups?.[row.chat.id] !== undefined ? (
-                  <li className="m-0 list-none">{childrenOf(row, CHILD_INDENT)}</li>
-                ) : null}
-                </Fragment>
               ))}
             </ul>
           )}
