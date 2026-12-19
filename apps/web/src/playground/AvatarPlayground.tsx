@@ -15,7 +15,7 @@ import { FormField, formFieldClass, formHintClass, formInputClass, formLabelClas
 import { Select } from '../components/ui/Select'
 import { Switch } from '../components/ui/Switch'
 import { BUSY_LOOK, MOVE_IDS, moveInfo, useBusyFace, type BusyLook, type BusyRun } from '../components/busyFace'
-import { useFaceEyes, useFaceGesture } from '../components/faceMotion'
+import { useFaceEyes, useFaceGesture, useFacePose } from '../components/faceMotion'
 
 type Mode = 'resting' | 'working' | 'busy'
 
@@ -318,6 +318,7 @@ function Face({ settings }: { settings: Settings }) {
   const run = useBusyFace(slot, busy, look === undefined ? settings.busy : { speed: settings.busy.speed, play: look.eyes === 'dots' ? 'dots' : 'loop' }, drawn)
   const gesture = look === undefined ? settings.gesture : (look.gesture ?? '')
   useFaceGesture(slot, animate && gesture !== '' ? (gesture as GestureId) : undefined, drawn, look?.passes)
+  useFacePose(slot, animate ? expression : undefined, drawn)
   useFaceEyes(slot, look?.eyes === 'toward' ? look.eyes : undefined, drawn)
   const [now, setNow] = useState<ReturnType<BusyRun['playing']>>()
   useEffect(() => {

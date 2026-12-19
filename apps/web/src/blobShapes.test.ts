@@ -10,7 +10,7 @@ const shapeAt = (trait: number) => _layout('any name', { traits: { shape: trait 
 const banded = BLOB_SHAPES.filter((shape) => shape.from !== undefined)
 
 describe('blobatar shapes', () => {
-  it('rests the eyes as a level, matched pair of upright ovals on the middle of every silhouette', () => {
+  it('rests the eyes as a level, matched pair of upright pills on the middle of every silhouette', () => {
     for (const shape of BLOB_SHAPES) {
       for (const name of ['Jeeves', 'Smith', 'Wren']) {
         const { face, eyes: [left, right] } = _layout(name, { traits: BLOB_FACE_TRAITS, shape: shape.id })
@@ -21,8 +21,27 @@ describe('blobatar shapes', () => {
         expect(right?.rx, at).toBeCloseTo(left?.rx ?? 0)
         expect(right?.ry, at).toBeCloseTo(left?.ry ?? 0)
         expect([left?.rot, right?.rot], at).toEqual([0, 0])
-        expect((left?.ry ?? 0) / (left?.rx ?? 1), at).toBeCloseTo(1.55)
+        expect((left?.ry ?? 0) / (left?.rx ?? 1), at).toBeCloseTo(2.05)
+        // As much room between them as makes them read as two.
+        expect(((right?.cx ?? 0) - (left?.cx ?? 0)) / (left?.rx ?? 1), at).toBeCloseTo(3.7)
       }
+    }
+  })
+
+  it('draws every eye with straight sides and fully round ends', () => {
+    for (const shape of BLOB_SHAPES) {
+      const options = { traits: BLOB_FACE_TRAITS, shape: shape.id }
+      const eyes = _layout('Smith', options).eyes
+      const drawn = [...(blobatar('Smith', options).split('<g fill=').at(-1) ?? '').matchAll(/<path d="([^"]+)"/g)]
+      expect(drawn, shape.id).toHaveLength(2)
+      drawn.forEach(([, d], index) => {
+        const { cx, cy, rx, ry } = eyes[index]!
+        for (const [x, y] of outlinePoints([d ?? ''], [])) {
+          // Every point lies one radius from the line between the middles of the two ends.
+          const past = Math.max(Math.abs(y - cy) - (ry - rx), 0)
+          expect(Math.abs(Math.hypot(x - cx, past) - rx), `${shape.id} at ${x} ${y}`).toBeLessThan(0.03)
+        }
+      })
     }
   })
 

@@ -55,9 +55,8 @@ export interface Shape {
   face?(b: Body): Face;
   decorate?(t: Traits, b: Body, out: Deco): void;
   /**
-   * The core path. Omitted, `superellipse` — free to default to, because the
-   * eyes are superellipses too, so it is in every bundle already. It must hold
-   * the eyes: a working face clips its moving eyes to this path alone.
+   * The core path. Omitted, `superellipse`. It must hold the eyes: a working face
+   * clips its moving eyes to this path alone.
    */
   path?(b: Body): string;
 }

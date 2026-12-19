@@ -8,33 +8,32 @@
  * its lifecycle.
  */
 import type { Palette } from "../color";
-import { superellipse } from "../shape";
+import { pill, superellipse } from "../shape";
 import { fur, furTones } from "../fur";
 import { CLAY, clay, clayTones, paint, sheenInk, type Finish } from "../shading";
 import type { Traits } from "../traits";
 import type { Body, Deco, Ellipse, Face, Shape } from "./shapes";
 
 export interface Eye {
-  cx: number; cy: number; rx: number; ry: number; n: number; rot: number;
+  cx: number; cy: number; rx: number; ry: number; rot: number;
 }
 
 export type Fit = (t: Traits, b: Body, face: Face) => Eye[];
 
 /**
  * Fits the eye cluster against the silhouette's face region on both axes. The eyes
- * are soft upright ovals, a near-matched pair; the seed varies their size, spacing
- * and a slight lean, not their kind.
+ * are upright pills with fully round ends, a near-matched pair; the seed varies their
+ * size and a slight lean, not their kind. The space between them follows their width.
  */
 export const faceFit: Fit = (t, b, face) => {
   const rx = b.rx;
-  const er0 = t.num("eye.rx", 0.1, 0.125) * rx;
-  const ratio = t.num("eye.ratio", 1.55, 1.85);
+  const er0 = t.num("eye.rx", 0.088, 0.11) * rx;
+  const ratio = t.num("eye.ratio", 2.05, 2.3);
   const scale = t.num("eye.scale", 0.95, 1.05);
   const stretch = t.num("eye.stretch", 0.97, 1.03);
-  const clearance = t.num("eye.gap", 0.08, 0.16) * rx;
   const wide = er0 * Math.max(1, scale);
   const tall = er0 * ratio * Math.max(1, scale * stretch);
-  const gap0 = wide + rx * 0.03 + clearance;
+  const gap0 = wide * 1.85;
 
   // A seated pair keeps the height of its face's centre: no gaze up or down, and no lift below.
   const free = face.seated ? 0 : 1;
@@ -62,11 +61,11 @@ export const faceFit: Fit = (t, b, face) => {
   const cx = face.cx + gx * fit;
   const cy = face.cy + gy * fit;
   return [
-    { cx: cx - gap, cy, rx: er, ry: eyeRy, n: t.num("eye.n", 2, 2.3), rot: lean },
+    { cx: cx - gap, cy, rx: er, ry: eyeRy, rot: lean },
     {
       cx: cx + gap, cy: cy + dy * fit,
       rx: er * scale, ry: eyeRy * scale * stretch,
-      n: t.num("eye.n", 2, 2.3), rot: lean2,
+      rot: lean2,
     },
   ];
 };
@@ -141,7 +140,7 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
       l.extra.map(d => `<path d="${d}"/>`).join("") +
       `<path d="${outline}"/>`;
     const sheen = !!p.eye && sheenInk(p.eye);
-    const plain = (e: Eye) => [`<path d="${superellipse(e)}"/>`];
+    const plain = (e: Eye) => [`<path d="${pill(e)}"/>`];
     // A still face is painted from the palette it wears. An animated one reads its
     // colours from the custom properties, and keeps only what may not move with them.
     const dressed = finish?.kind === "fluffy" ? fluffy(finish) : finish && clayed(finish);
@@ -151,9 +150,9 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
       const done = clay(look, shapes);
       // The lip rides under each eye and the sheen over it, both from the clay numbers.
       const eye = (e: Eye) => {
-        const d = superellipse(e);
+        const d = pill(e);
         return [
-          ...(small ? [] : [`<path d="${superellipse({ ...e, cy: e.cy + CLAY.lip.dy })}" ${paint("fill", CLAY.lip.tone, look.tones)} opacity="${CLAY.lip.opacity}"/>`]),
+          ...(small ? [] : [`<path d="${pill({ ...e, cy: e.cy + CLAY.lip.dy })}" ${paint("fill", CLAY.lip.tone, look.tones)} opacity="${CLAY.lip.opacity}"/>`]),
           `<path d="${d}"/>`,
           ...(done.sheen && sheen ? [`<path d="${d}" fill="${done.sheen}"/>`] : []),
         ];

@@ -10,7 +10,7 @@ import { accentHue, accentStyle } from '../accent'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '../blobShapes'
 import { BUSY_LOOK, DOTS_LOOK, useBusyFace } from './busyFace'
 import { useFaceGaze } from './faceGaze'
-import { useFaceBlink, useFaceEyes, useFaceGesture } from './faceMotion'
+import { useFaceBlink, useFaceEyes, useFaceGesture, useFacePose } from './faceMotion'
 import { useWindowFocused, useWindowShown } from '../windowShown'
 
 // A system change also stops a face already working or following the mouse.
@@ -124,6 +124,9 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   const shown = moving && onScreen ? look : undefined
   useFaceGesture(slot, shown?.gesture, drawn, shown?.passes)
   useFaceEyes(slot, shown?.eyes === 'toward' ? shown.eyes : undefined, drawn)
+  const still = showingWork && !lively
+  const pose = look?.pose !== undefined ? POSES[look.pose] : still ? unsure : undefined
+  useFacePose(slot, moving ? pose : undefined, drawn)
   // Blinks only where the face is drawn live and can be seen; the still working face keeps the library's own motion.
   useFaceBlink(slot, moving && onScreen && lively, drawn)
   // Only a face with nothing else to show looks at the mouse. It stays drawn live until its eyes are home.
@@ -150,7 +153,6 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   // seeded or explicitly chosen.
   // The busy face wears her resting traits, so a turn starting moves the face she has
   // rather than drawing a new one; only the still working face pins its own gaze.
-  const still = showingWork && !lively
   const traits = { ...BLOB_FACE_TRAITS, ...(still ? WORKING_GAZE : {}) }
   // A silhouette that draws its ink high in its own viewBox would hover above the
   // name beside it, so it carries a lift, stated in viewBox units and scaled with what
@@ -182,7 +184,7 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
         {...(hue === undefined ? {} : { hue })}
         traits={traits}
         {...(shape === undefined ? {} : { shape })}
-        {...(look?.pose !== undefined ? { expression: POSES[look.pose] } : still ? { expression: unsure } : {})}
+        {...(pose === undefined ? {} : { expression: pose })}
       />
       {still && moving ? <ThoughtDots color={workingDot(name, hue, tone)} size={size} /> : null}
     </span>

@@ -20,8 +20,8 @@ export interface BlobatarOptions {
    * Pins individual traits, so the name drives only what you leave out.
    *
    * Each value is the 0–1 position the hash would have produced for that key —
-   * the same units the layout reads, so `{ "eye.gap": 1 }` is the top of
-   * whatever range `eye.gap` is declared over rather than a measurement in
+   * the same units the layout reads, so `{ "eye.rx": 1 }` is the top of
+   * whatever range `eye.rx` is declared over rather than a measurement in
    * viewBox units. Values outside [0, 1) are clamped.
    *
    * ```ts

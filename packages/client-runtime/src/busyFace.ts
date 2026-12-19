@@ -13,6 +13,7 @@
  * keys with the Web Animations API, the phone as keyframes of its own.
  */
 
+import { pill } from '@manor/blobatar'
 import type { FaceActivity, FaceState } from './faceActivity'
 
 export type Pair = [number, number]
@@ -25,10 +26,10 @@ export const smooth = (u: number) => u * u * (3 - 2 * u)
 // ── Pose ────────────────────────────────────────────────────────────────────────────────
 
 /** The eye shapes a move changes between, as fractions of the head's half-width. */
-const PILL = { ea: 0.17, eb: 0.39, es: 0.27, pill: 1 }
-const SMALL = { ea: 0.135, eb: 0.27, es: 0.235, pill: 1 }
-const DOTS = { ea: 0.2, eb: 0.2, es: 0.28, pill: 1 }
-const WIDE = { ea: 0.27, eb: 0.235, es: 0.275, pill: 0 }
+const PILL = { ea: 0.17, eb: 0.39, es: 0.27 }
+const SMALL = { ea: 0.135, eb: 0.27, es: 0.235 }
+const DOTS = { ea: 0.2, eb: 0.2, es: 0.28 }
+const WIDE = { ea: 0.2, eb: 0.27, es: 0.28 }
 
 /**
  * The working pose, which every move starts from and returns to. Lengths are in units
@@ -252,7 +253,7 @@ const MOVES = {
     .to(3.0, 3.3, { lean: 0, tx: 0, ex: 0, ey: 4 }, 'both')
     .done(3.5),
 
-  /** Looking down: a wide pair of ovals low in the face, reading along a line. */
+  /** Looking down: a short, full pair low in the face, reading along a line. */
   down: move('Look down')
     .to(0, 0.17, WIDE)
     .to(0, 0.3, { ex: -9, ey: 6 })
@@ -265,7 +266,7 @@ const MOVES = {
     .done(4.2),
 
   lines: move('Next line')
-    .to(0, 0.19, { ex: -9, ey: 11, ea: 0.18, eb: 0.29, es: 0.286, pill: 0.35 })
+    .to(0, 0.19, { ex: -9, ey: 11, ea: 0.18, eb: 0.29, es: 0.286 })
     .to(0.07, 0.38, { tx: -2, ty: 1.6, lean: 4 })
     .to(0.31, 0.53, { ex: -2 }, 'both')
     .to(0.64, 1.05, { ex: 9 }, 'sine')
@@ -280,7 +281,7 @@ const MOVES = {
     .done(3.22),
 
   reread: move('Read back')
-    .to(0, 0.23, { ex: -9, ey: 13, ea: 0.172, eb: 0.27, es: 0.29, pill: 0.3 })
+    .to(0, 0.23, { ex: -9, ey: 13, ea: 0.172, eb: 0.27, es: 0.29 })
     .to(0.06, 0.36, { tx: -2.2, ty: 2, lean: 5 })
     .to(0.46, 0.93, { ex: 8 }, 'sine')
     .to(0.55, 1.18, { tx: 3, lean: -6 }, 'sine')
@@ -581,6 +582,15 @@ function boxOf(pts: readonly Pair[]): EyeBox {
 }
 
 /**
+ * An eye as the library drew it, level and unleaned, with its ends reshaped to come out
+ * round under a pose that squashes it by `x` and `y`. A squash alone chisels them.
+ */
+export function posedEye(d: string, x: number, y: number): string {
+  const eye = boxOf(flatten(d))
+  return pill({ cx: eye.x, cy: eye.y, rx: eye.a, ry: eye.b, scale: [x, y] })
+}
+
+/**
  * Measures the library drawing before motion. `parts` are the head's own shapes in the order the
  * library draws them, the core outline last; `eyes` is the path of the left eye and of
  * the right one. Nothing when the face has no core or no pair of eyes to move.
@@ -669,15 +679,13 @@ const SQUINT = 0.5
 const SNUG_ROOM = 0.3
 const SNUGGEST = 0.5
 
-/** One eye as a client draws it, in the head's own space: it leans, slides and scales with the body. */
+/** One eye as a client draws it, a pill with round ends in the head's own space: it leans, slides and scales with the body. */
 export interface EyeShape {
   x: number
   y: number
   /** Half its width and half its height. Both zero while the eye is behind the head. */
   a: number
   b: number
-  /** From 0, an ellipse, to 1, a pill with fully round ends. */
-  round: number
 }
 
 /** What one face draws for one pose. */
@@ -731,17 +739,16 @@ function eyesAt(head: Head, pose: Pose, work: number, snugness = head.snug): [Ey
       y: cy + ry * Math.sin(beta),
       a: shown ? drawn * lerp(box.a, pose.ea * head.hw, work) * across ** 0.8 : 0,
       b: shown ? Math.max(drawn * lerp(box.b, pose.eb * head.hw, work) * pose.open * down ** 0.5, SQUINT) : 0,
-      round: pose.pill * work,
     }
   }
   return [eye(left, -1), eye(right, 1)]
 }
 
 /** The points of an eye that leave a silhouette first: the ends of its two axes and of its straight sides. */
-export function eyeReach({ x, y, a, b, round }: EyeShape): Pair[] {
-  const r = Math.min(a, b) * round
+export function eyeReach({ x, y, a, b }: EyeShape): Pair[] {
+  const r = Math.min(a, b)
   const [fx, fy] = a <= b ? [a, b - r] : [a - r, b]
-  return [[x - a, y], [x + a, y], [x, y - b], [x, y + b], ...(round === 0 ? [] : ([[x - fx, y - fy], [x + fx, y - fy], [x - fx, y + fy], [x + fx, y + fy]] as Pair[]))]
+  return [[x - a, y], [x + a, y], [x, y - b], [x, y + b], [x - fx, y - fy], [x + fx, y - fy], [x - fx, y + fy], [x + fx, y + fy]]
 }
 
 /** Whether a point lies inside a closed outline. */
@@ -836,7 +843,7 @@ export type TopKey = Pick<Figure, 'top'> & { t: number }
 const RATE = 120
 /** How far a dropped key may have been from the line between its neighbours, per value. */
 const BODY_SLACK = { fit: 0.001, x: 0.04, y: 0.04, lean: 0.12, scale: 0.001 }
-const EYE_SLACK = { x: 0.04, y: 0.04, a: 0.03, b: 0.03, round: 0.02 }
+const EYE_SLACK = { x: 0.04, y: 0.04, a: 0.03, b: 0.03 }
 const TOP_SLACK = { top: 0.004 }
 
 /** Drops every key that the straight line between the keys kept around it already says. */
@@ -999,7 +1006,7 @@ export function walk(from: Figure, to: Figure, seconds = WAKE): LoopPlan {
     const t = (seconds * i) / WALK_KEYS
     const u = EASE.both(i / WALK_KEYS)
     body.push({ t, fit: lerp(from.fit, to.fit, u), x: lerp(from.x, to.x, u), y: lerp(from.y, to.y, u), lean: lerp(from.lean, to.lean, u), scale: lerp(from.scale, to.scale, u) })
-    ends.forEach(([a, b], index) => eyes[index]!.push({ t, x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), a: lerp(a.a, b.a, u), b: lerp(a.b, b.b, u), round: lerp(a.round, b.round, u) }))
+    ends.forEach(([a, b], index) => eyes[index]!.push({ t, x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), a: lerp(a.a, b.a, u), b: lerp(a.b, b.b, u) }))
     top.push({ t, top: lerp(from.top, to.top, u) })
   }
   return { seconds, body, eyes, top, marks: [] }

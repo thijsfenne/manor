@@ -36,33 +36,33 @@ export interface Keys {
   seconds: number
   /** Six a key: time, fit, slide across, slide down, lean in degrees, scale. */
   body: number[]
-  /** Per eye, six a key: time, middle across and down, half width, half height, roundness. */
+  /** Per eye, five a key: time, middle across and down, half width, half height. */
   eyes: [number[], number[]]
   /** Two a key: time, and how far the outline is into the top view. */
   top: number[]
 }
 
 const BODY = 6
-const EYE = 6
+const EYE = 5
 const TOP = 2
 
 /**
- * One drawing of a face as sixteen numbers: fit, slide across and down, lean, scale and
- * top view, then each eye's middle, half width, half height and roundness.
+ * One drawing of a face as fourteen numbers: fit, slide across and down, lean, scale and
+ * top view, then each eye's middle, half width and half height.
  */
 export const flat = (drawn: Figure): number[] => [
   drawn.fit, drawn.x, drawn.y, drawn.lean, drawn.scale, drawn.top,
-  ...drawn.eyes.flatMap((eye) => [eye.x, eye.y, eye.a, eye.b, eye.round]),
+  ...drawn.eyes.flatMap((eye) => [eye.x, eye.y, eye.a, eye.b]),
 ]
 
 /** Where the first eye starts in a flat drawing, and how many numbers an eye takes. */
 const EYES_AT = 6
-const EYE_SIZE = 5
+const EYE_SIZE = 4
 
 export const packed = (plan: LoopPlan): Keys => ({
   seconds: plan.seconds,
   body: plan.body.flatMap((key) => [key.t, key.fit, key.x, key.y, key.lean, key.scale]),
-  eyes: [plan.eyes[0], plan.eyes[1]].map((keys) => keys.flatMap((key) => [key.t, key.x, key.y, key.a, key.b, key.round])) as [number[], number[]],
+  eyes: [plan.eyes[0], plan.eyes[1]].map((keys) => keys.flatMap((key) => [key.t, key.x, key.y, key.a, key.b])) as [number[], number[]],
   top: plan.top.flatMap((key) => [key.t, key.top]),
 })
 
@@ -97,10 +97,10 @@ export function bodyAt(keys: Keys, t: number) {
   return at(keys.body, BODY, t) as Five
 }
 
-/** One eye at `t`: middle across and down, half width, half height, roundness. */
+/** One eye at `t`: middle across and down, half width, half height. */
 function eyeAt(keys: Keys, side: 0 | 1, t: number) {
   'worklet'
-  return at(keys.eyes[side], EYE, t) as Five
+  return at(keys.eyes[side], EYE, t) as [number, number, number, number]
 }
 
 /** The slot's side in the face's own units. */
@@ -131,20 +131,20 @@ export function placeAt(keys: Keys, t: number, c: readonly [number, number], uni
 const SPECK = 0.01
 
 /**
- * One eye at `t` as a rect's geometry in box units: an ellipse at no roundness, a pill
- * with fully round ends at full.
+ * One eye at `t` as a rect's geometry in box units: a pill, its
+ * ends as round as it is narrow.
  */
 export function eyeBoxAt(keys: Keys, side: 0 | 1, t: number) {
   'worklet'
-  const [x, y, a, b, round] = eyeAt(keys, side, t)
+  const [x, y, a, b] = eyeAt(keys, side, t)
   const least = Math.min(a, b)
   return {
     x: x - a,
     y: y - b,
     width: Math.max(2 * a, SPECK),
     height: Math.max(2 * b, SPECK),
-    rx: a + (least - a) * round,
-    ry: b + (least - b) * round,
+    rx: least,
+    ry: least,
   }
 }
 
@@ -183,7 +183,7 @@ export function walkTo(from: readonly number[], to: readonly number[], seconds: 
     const a = from.slice(first, first + EYE_SIZE)
     const b = to.slice(first, first + EYE_SIZE)
     const gone = (eye: readonly number[]) => eye[2] === 0 && eye[3] === 0
-    return [gone(a) ? [b[0]!, b[1]!, 0, 0, b[4]!] : a, gone(b) ? [a[0]!, a[1]!, 0, 0, a[4]!] : b] as const
+    return [gone(a) ? [b[0]!, b[1]!, 0, 0] : a, gone(b) ? [a[0]!, a[1]!, 0, 0] : b] as const
   })
   for (let i = 0; i <= WALK_KEYS; i += 1) {
     const t = (seconds * i) / WALK_KEYS

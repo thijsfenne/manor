@@ -100,12 +100,13 @@ describe('a drawing as a view and two rects', () => {
     }
   })
 
-  it('draws an eye as an ellipse at no roundness and a pill at full', () => {
+  it('draws an eye as a pill with round ends, at work and at home', () => {
     const pill = eyeBoxAt(keys, 0, 0)
     const eye = figureAt(plan, 0).eyes[0]
     expect(pill).toEqual({ x: eye.x - eye.a, y: eye.y - eye.b, width: 2 * eye.a, height: 2 * eye.b, rx: Math.min(eye.a, eye.b), ry: Math.min(eye.a, eye.b) })
-    const oval = eyeBoxAt(held(rig.home), 0, 0)
-    expect([oval.rx, oval.ry]).toEqual([oval.width / 2, oval.height / 2])
+    const home = eyeBoxAt(held(rig.home), 0, 0)
+    expect([home.rx, home.ry]).toEqual([home.width / 2, home.width / 2])
+    expect(home.height / home.width).toBeGreaterThan(1.9)
   })
 
   it('keeps a speck of an eye that is behind the head, so its box is never empty', () => {

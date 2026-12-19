@@ -114,7 +114,7 @@
 /**
  * How much of the seeded eye lean the pose overrides, 0–1.
  *
- * The lean lives in the path's own coordinates — `superellipse` bakes rotation
+ * The lean lives in the path's own coordinates — `pill` bakes rotation
  * into what it emits — so this cannot un-draw it. It subtracts the same angle on
  * `.mo-eye`'s `rotate` instead, one layer above the shape, which lands on the
  * same orientation `bakePose` reaches by leaving the lean out of `rot` in the
@@ -707,7 +707,7 @@
   );
   /*
    * The pose's eye scale, bracketed by the eye's own lean — and it must be.
-   * `superellipse` bakes rotation into the emitted coordinates, so a leaned
+   * `pill` bakes rotation into the emitted coordinates, so a leaned
    * capsule reaches the DOM already tilted and this element's local axes are the
    * viewport's, not the capsule's. A bare `scaleY` therefore squashes along
    * screen-Y and shears the capsule rather than closing it across its own width.
@@ -717,7 +717,7 @@
    *
    * is the same scale expressed in the capsule's frame, and it is what makes the
    * animated path agree with `bakePose`, which scales `rx`/`ry` *before*
-   * `superellipse` rotates them.
+   * `pill` rotates them.
    *
    * The three individual properties above resolve in a fixed order —
    * `translate`, then `rotate`, then `scale`, then `transform` — which is
@@ -838,7 +838,7 @@
  * flattens into "hold still" without ever stopping.
  *
  * **Every scale here is bracketed by the eye's own lean, and it must be.**
- * `superellipse` bakes rotation into the emitted coordinates, so a leaned
+ * `pill` bakes rotation into the emitted coordinates, so a leaned
  * capsule reaches the DOM already tilted and this element's local axes are the
  * viewport's, not the capsule's. A bare `scaleY` therefore closes the eye along
  * screen-Y and shears it, rather than closing it across its own width. The seeded

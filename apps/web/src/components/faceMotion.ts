@@ -1,5 +1,7 @@
 import { EYE_MOVE_MS, eyeAt, towardStops, type FaceLook } from '@manor/client-runtime/face-activity'
+import { posedEye } from '@manor/client-runtime/busy-face'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
+import type { Expression } from '@manor/blobatar/expression'
 import { useEffect, useLayoutEffect, type RefObject } from 'react'
 import { bodyMiddle, headParts } from './busyFace'
 import { prefersReducedMotion } from '../motion'
@@ -124,6 +126,26 @@ export function useFaceEyes(slot: RefObject<HTMLElement | null>, move: EyeMove |
     if (move === undefined || host === null) return
     return startEyes(host, move)
   }, [slot, move, face])
+}
+
+/** Keeps the ends of the eyes round while the library holds `pose` by squashing them. The stylesheet eases the way there and back. */
+export function useFacePose(slot: RefObject<HTMLElement | null>, pose: Expression | undefined, face: string) {
+  useLayoutEffect(() => {
+    const host = slot.current
+    if (pose === undefined || host === null) return
+    const { esx, esy, esx2, esy2 } = pose.p
+    const paths = [...host.querySelectorAll('.mo-eye')].flatMap((eye, right) =>
+      [...eye.querySelectorAll('path')].map((path) => ({ path, d: posedEye(path.getAttribute('d') ?? '', esx + right * esx2, esy + right * esy2) })),
+    )
+    for (const { path, d } of paths) path.style.setProperty('d', `path("${d}")`)
+    return () => {
+      for (const { path } of paths) {
+        path.style.removeProperty('d')
+        // The eye under its finish is found by having no style of its own.
+        if (path.getAttribute('style') === '') path.removeAttribute('style')
+      }
+    }
+  }, [slot, pose, face])
 }
 
 /** Where the library's blink closes within its period, and how much of it the blink takes. */

@@ -1779,6 +1779,15 @@ input:focus-visible + .checkbox-box {
   [data-avatar='blobatar'][data-blink]:not([data-working]) .mo-eye > * {
     animation: mo-blink-once calc(var(--mo-blink, 4800ms) * var(--mo-rate, 1) * 0.028) linear;
   }
+
+  /* `useFacePose` reshapes the ends of a squashed eye, on the clock of the pose that
+     squashes it. Fill and stroke are the library's own transition for the lip, kept here. */
+  [data-avatar='blobatar'] .mo-eye path {
+    transition:
+      d var(--mo-morph) var(--mo-morph-ease),
+      fill var(--mo-morph) var(--mo-morph-ease),
+      stroke var(--mo-morph) var(--mo-morph-ease);
+  }
 }
 
 @keyframes mo-blink-once {

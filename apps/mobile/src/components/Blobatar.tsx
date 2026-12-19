@@ -1,6 +1,6 @@
 import { accentHue } from '@manor/client-runtime/accent-hue'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '@manor/client-runtime/blob-shapes'
-import { DOT, DOTS_RATE, WAKE, workAction, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type WorkAction } from '@manor/client-runtime/busy-face'
+import { DOT, DOTS_RATE, WAKE, posedEye, workAction, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type WorkAction } from '@manor/client-runtime/busy-face'
 import { EYE_MOVE_MS, FACE_LOOK, towardStops, type FaceLook, type FaceState } from '@manor/client-runtime/face-activity'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
 import { CLAY, FUR, PILE, clayTones, furPlan, furTones, palette, pileOpacity, sheenInk, traits as seedTraits, type FurTones, type Glow, type Tones } from '@manor/blobatar'
@@ -989,6 +989,7 @@ function EyeLayer({ eye, face, size, still }: { eye: Eye; face: Face; size: numb
   // The array form: RN reads the string form's decimals as a third, z component.
   const origin: (string | number)[] = [`${eye.cx}%`, `${eye.cy}%`, 0]
   const stance = eyeStance(eye, face.pose)
+  const d = useMemo(() => posedEye(eye.d, stance.x, stance.y), [eye.d, stance.x, stance.y])
   // Each number eases from wherever it is to where the pose wants it, which is
   // what the stylesheet does with the custom properties this is derived from.
   const posed: Motion = {
@@ -1029,7 +1030,7 @@ function EyeLayer({ eye, face, size, still }: { eye: Eye; face: Face; size: numb
     <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: origin }, posed]}>
       <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: origin }, blink]}>
         <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
-          <EyeInk d={eye.d} face={face} fill={face.eyeFill} />
+          <EyeInk d={d} face={face} fill={face.eyeFill} />
         </Svg>
       </Animated.View>
     </Animated.View>
@@ -1088,9 +1089,9 @@ function MorphPath({ steps, step }: { steps: string[]; step: SharedValue<number>
 }
 
 /**
- * One working eye: a rounded rect in the head's own space, an ellipse at no roundness
- * and a pill at full, cut off at the edge of the core. It is an SVG of its own, so a
- * frame that moves the eyes redraws two small rects and not the shaded head under them.
+ * One working eye: a pill in the head's own space, cut off at the edge of the core. It
+ * is an SVG of its own, so a frame that moves the eyes redraws two small rects and not
+ * the shaded head under them.
  */
 function WorkEye({ face, size, side, core, step, stage, clock }: {
   face: Face

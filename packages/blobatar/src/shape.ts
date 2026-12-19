@@ -1,8 +1,8 @@
 /**
  * The single primitive.
  *
- * |x/a|^n + |y/b|^n = 1 covers the whole part vocabulary: n=2 is an ellipse
- * (eyes, pupils), n≈4 a squircle (head, background), n→large a rectangle
+ * |x/a|^n + |y/b|^n = 1 covers most of the part vocabulary: n=2 is an ellipse
+ * (a round head), n≈4 a squircle (head, background), n→large a rectangle
  * (brows, mouth lines). One shape function, one continuous knob, so "head
  * shape" is a numeric trait rather than a set of hand-drawn alternatives.
  */
@@ -201,6 +201,39 @@ export function stadium(cx: number, cy: number, rx: number, ry: number): string 
     `C${p(r + ry, cy + k)} ${p(r + k, bottom)} ${p(r, bottom)}H${r2(l)}` +
     `C${p(l - k, bottom)} ${p(l - ry, cy + k)} ${p(l - ry, cy)}` +
     `C${p(l - ry, cy - k)} ${p(l - k, top)} ${p(l, top)}Z`;
+}
+
+export interface Pill {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  /** Degrees, clockwise. Baked into the coordinates, as in `superellipse`. */
+  rot?: number;
+  /** The scale it is drawn at, across and down. Its ends are shaped to come out round after that. */
+  scale?: readonly [number, number];
+}
+
+/**
+ * An eye: straight sides between two semicircles, in one path. It lies flat when `rx`
+ * is the longer half. Each end is two quarter cubics rather than an arc command,
+ * because the clients that measure a face read its path data as curves. All four sides
+ * are always written, so any two pills have the same commands and one can ease into the other.
+ */
+export function pill({ cx, cy, rx, ry, rot = 0, scale: [sx, sy] = [1, 1] }: Pill): string {
+  const r = Math.min(rx * sx, ry * sy);
+  // The corners, and where the straight sides between them end.
+  const [hx, hy] = [r / sx, r / sy];
+  const [ex, ey] = [rx - hx, ry - hy];
+  const [kx, ky] = [ex + 0.5523 * hx, ey + 0.5523 * hy];
+  const t = (rot * Math.PI) / 180;
+  const cos = Math.cos(t);
+  const sin = Math.sin(t);
+  const p = (x: number, y: number) => `${r2(cx + x * cos - y * sin)} ${r2(cy + x * sin + y * cos)}`;
+  return `M${p(rx, -ey)}L${p(rx, ey)}C${p(rx, ky)} ${p(kx, ry)} ${p(ex, ry)}` +
+    `L${p(-ex, ry)}C${p(-kx, ry)} ${p(-rx, ky)} ${p(-rx, ey)}` +
+    `L${p(-rx, -ey)}C${p(-rx, -ky)} ${p(-kx, -ry)} ${p(-ex, -ry)}` +
+    `L${p(ex, -ry)}C${p(kx, -ry)} ${p(rx, -ky)} ${p(rx, -ey)}Z`;
 }
 
 /**

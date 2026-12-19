@@ -147,7 +147,7 @@ const fixed = (value: number) => value.toFixed(3)
 const placed = ([cx, cy]: Pair, key: Pick<Figure, 'fit' | 'x' | 'y' | 'lean' | 'scale'>) =>
   `translate(50px, 50px) scale(${key.fit.toFixed(4)}) translate(${fixed(cx + key.x - 50)}px, ${fixed(cy + key.y - 50)}px) rotate(${fixed(key.lean)}deg) scale(${key.scale.toFixed(4)}) translate(${fixed(-cx)}px, ${fixed(-cy)}px)`
 
-/** One eye as a rect's geometry: an ellipse at no roundness, a pill with round ends at full. `lower` is the lip's drop. */
+/** One eye as a rect's geometry: a pill, its ends as round as it is narrow. `lower` is the lip's drop. */
 function eyeBox(eye: EyeShape, lower: number) {
   const least = Math.min(eye.a, eye.b)
   return {
@@ -155,8 +155,8 @@ function eyeBox(eye: EyeShape, lower: number) {
     y: `${fixed(eye.y + lower - eye.b)}px`,
     width: `${fixed(2 * eye.a)}px`,
     height: `${fixed(2 * eye.b)}px`,
-    rx: `${fixed(eye.a + (least - eye.a) * eye.round)}px`,
-    ry: `${fixed(eye.b + (least - eye.b) * eye.round)}px`,
+    rx: `${fixed(least)}px`,
+    ry: `${fixed(least)}px`,
   }
 }
 
@@ -487,7 +487,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
     const box = path.getBBox()
     const m = to.inverse().multiply(from)
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
-    return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f, a: (box.width / 2) * Math.hypot(m.a, m.b), b: (box.height / 2) * Math.hypot(m.c, m.d), round: 0 }
+    return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f, a: (box.width / 2) * Math.hypot(m.a, m.b), b: (box.height / 2) * Math.hypot(m.c, m.d) }
   }
   /** The library's own drawing of this face as it stands: what a face wakes from and walks home to. */
   const home = (): Figure => {

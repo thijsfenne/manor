@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Every agent's eyes are now upright capsules with straight sides and round ends, a little further apart, in all shapes and finishes. They stay round when a face is done, sad or waiting. This changes the faces on the Mac, the web and the phone; the phone needs a new build of the app.
+
 - On the phone, an agent's face in a direct message now stands in front of the name under it, just over its edge, whatever the shape. The fade behind the header is shorter, so more of the conversation stays clear, and the name or status stays readable over a bright bubble.
 
 - Markdown notes now read cleanly on the phone, in Knowledge and in a direct message's Library. The block of fields at the top shows as small labels for type, status, date and tags, and a link to another note shows its name instead of brackets and a path, in tables too. The Library viewer on the Mac and the web shows notes the same way. In the phone's viewer, text fades out behind the caption and the thumbnails, which now sit at the bottom of the screen and leave more room for the file, and one tap on a picture or a text hides all controls until you tap again. A delivered web page keeps its controls, because it uses taps itself. The phone needs a new build of the app.

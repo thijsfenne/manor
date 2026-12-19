@@ -1,4 +1,4 @@
-import { blobatar } from '@manor/blobatar'
+import { blobatar, pill } from '@manor/blobatar'
 import { describe, expect, it } from 'vitest'
 import { BLOB_FACE_TRAITS, BLOB_SHAPES } from './blobShapes'
 import {
@@ -14,6 +14,8 @@ import {
   measure,
   moveInfo,
   outline,
+  along,
+  posedEye,
   poseAt,
   walk,
   turned,
@@ -174,10 +176,11 @@ describe('the working loop', () => {
   it('walks a face from the drawing it has into the working pose, and home from the middle of a move', () => {
     const { head } = heads[0]!
     const [rest, work] = [figure(head, WORK, 0), figure(head, WORK)]
-    // At no work the eyes are where the library drew them, as ellipses close to its own.
+    // At no work the eyes are where the library drew them, close to its own size.
     rest.eyes.forEach((eye, index) => {
       const drawn = head.eyes[index]!
-      expect(eye).toMatchObject({ x: drawn.x, y: drawn.y, round: 0 })
+      expect(eye.x).toBeCloseTo(drawn.x, 6)
+      expect(eye.y).toBeCloseTo(drawn.y, 6)
       expect(eye.a / drawn.a).toBeGreaterThan(0.95)
       expect(eye.b / drawn.b).toBeGreaterThan(0.95)
     })
@@ -193,6 +196,19 @@ describe('the working loop', () => {
     expect(figureAt(home, home.seconds)).toEqual(rest)
     const half = figureAt(home, home.seconds / 2)
     expect(half.eyes[0].a).toBeCloseTo(rest.eyes[0].a / 2, 5)
+  })
+
+  it('reshapes an eye so that its ends are round once a pose has squashed it', () => {
+    const { head } = heads[0]!
+    const drawn = head.eyes[0]!
+    for (const [x, y] of [[1, 1], [1.72, 0.3], [1.14, 0.22], [0.6, 0.56]] as const) {
+      const squashed = along(posedEye(pill({ cx: drawn.x, cy: drawn.y, rx: drawn.a, ry: drawn.b }), x, y), 200)
+        .map(([px, py]) => [Math.abs(px - drawn.x) * x, Math.abs(py - drawn.y) * y] as const)
+      const [a, b] = [drawn.a * x, drawn.b * y]
+      const r = Math.min(a, b)
+      // Every point lies one radius from the line between the middles of the two ends.
+      for (const [px, py] of squashed) expect(Math.abs(Math.hypot(Math.max(px - (a - r), 0), Math.max(py - (b - r), 0)) - r)).toBeLessThan(0.03)
+    }
   })
 
   it('keeps the eyes inside the core outline and the whole figure inside its slot through every move on every silhouette', () => {

@@ -77,7 +77,7 @@ export interface Pose {
    *
    * **What that reads as depends on the eye's orientation, and the sign flips
    * when it changes.** On a *portrait* capsule — the natural shape here, median
-   * aspect about 1.7:1 — a positive tilt leans both tops outward and brings the inner
+   * aspect about 2.2:1 — a positive tilt leans both tops outward and brings the inner
    * edges down, which is the angry direction. Flatten the capsule past square
    * with `esy` and the same rotation raises the inner ends instead: on a
    * *landscape* bar, **negative** tilt is the angry `\ /` and positive is the
@@ -296,12 +296,14 @@ export const heatTint = (pal: Palette, p: Pose) => tintWith(pal, p, HOT);
  * The static path: eye channels baked into geometry, body channels handed back
  * as one `transform` attribute for the caller to wrap.
  *
- * Baking is exact rather than approximate, because the CSS composes in the same
- * order the geometry does. `superellipse` scales by `rx`/`ry` and *then* rotates,
+ * Baking lands the eye where the CSS does, because the CSS composes in the same
+ * order the geometry does. `pill` scales by `rx`/`ry` and *then* rotates,
  * and `.mo-eye` applies the pose scale innermost (in `@keyframes mo-blink`) and
  * the tilt outside it (in `mo-wrap`'s `rotate`). The offsets commute with both,
  * since the rotation and scale are about each eye's own center —
  * `transform-box: fill-box` on the animated side, the eye's own `cx`/`cy` here.
+ * Only the ends differ: a baked pill has round ones in any pose, where the CSS
+ * squashes the ones it has. `pill`'s `scale` draws ends that come out round after that.
  *
  * The body half of that attribute used to be a three-transform chain derived
  * from the CSS — a scale about (50, 50), an offset, and a lean — and needed a
@@ -372,7 +374,7 @@ export function bakePose<L extends Posable>(
  *
  * The numbers below come off measurement rather than taste alone. Across 4000
  * seeds the slit eyes of that pass had an aspect of 2.03 / 2.55 / 3.12 (p10 /
- * median / p90, `ry:rx`). The ovals since have a base ratio of 1.55–1.85, still
+ * median / p90, `ry:rx`). The pills since have a base ratio of 2.05–2.3, still
  * portrait, so a landscape bar still needs `esx/esy` well above 2. Containment
  * was never the binding guard (worst corner reach is ~0.95 of the 1.12 the test
  * allows); fusion is, and a widened pair buys its
@@ -486,7 +488,7 @@ export const mad: Expression = {
  * pose can imitate.
  *
  * Signs, since §2.2 is the trap that ate a whole tuning pass: the capsule's
- * natural aspect is about 1.7:1 portrait, so a pose that leaves `esy` near or above 1
+ * natural aspect is about 2.2:1 portrait, so a pose that leaves `esy` near or above 1
  * is still portrait and reads the *opposite* way from a pose that flattens it
  * past square. On a portrait capsule positive `tilt` is the angry direction; on
  * a landscape bar it is the worried one. `surprised` and `scared` are portrait
@@ -634,8 +636,9 @@ export const smug: Expression = {
  * One eye narrowed, the other open — the second differential-first pose, and the
  * quieter one.
  *
- * Where `wink` closes an eye outright, this squashes one to about a third of the
- * other and leaves both clearly eyes. The mismatch is the message: two eyes at
+ * Where `wink` closes an eye outright, this draws one at about half the size of the
+ * other and leaves both clearly eyes. It shrinks in width too: a pill only squashed
+ * in height comes out square. The mismatch is the message: two eyes at
  * different heights on the same face is a thing no symmetric pose can say, and
  * it is what "unsure" looks like without a mouth to twist.
  *
@@ -650,8 +653,8 @@ export const unsure: Expression = {
     tilt: 4,
     edy: -0.2,
     edx: 0.3,
-    esx2: 0.24,
-    esy2: -0.44,
+    esx2: -0.2,
+    esy2: -0.4,
     tilt2: -18,
     edy2: 0,
     lock: 1,
