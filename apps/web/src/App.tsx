@@ -45,6 +45,7 @@ import { chatOf, emptyThread, isHomeRoom, roomOf, rowsOf, threadOf } from './sta
 import { desktopBrowser, openWebsiteInBrowser, selectSiteTab } from './desktopBrowser'
 import { linkTargets, openLinkIn, routeWebsiteLink, type LinkRoute } from './websiteLinkRoute'
 import { useAuth } from './useAuth'
+import { useWindowShown } from './windowShown'
 import { useBrowserPlace, useFloatingBrowser } from './useBrowserPlace'
 import { useOutboundDraftActions } from './useOutboundDraftActions'
 import { heldProjectDraftId, useChatDialogs } from './useChatDialogs'
@@ -678,6 +679,8 @@ function Workspace({
   // A project room's panes change width at once (full screen, its Session detail), so the
   // top bar's groups above them snap too instead of easing after them.
   const roomBar = stage.roomUp || splitActions.overviewShown
+  // Reported again when the window shows: what finished in these panes while it was hidden is read then.
+  const windowShown = useWindowShown()
   useEffect(() => {
     const browserColumn = browserViewedId === null ? [] : [browserViewedId]
     // The project sidebar in full screen covers its thread, so the thread's news still reaches
@@ -686,7 +689,7 @@ function Workspace({
       : coveredThreadId !== null ? [...occupiedChatIds].filter((id) => id !== coveredThreadId)
       : focusMode ? (focusedId === null ? [] : [focusedId]) : [...occupiedChatIds]
     setViewedChats([...occupiedChatIds, ...browserColumn, ...openSubagentChatIds], [...stageShown, ...browserColumn])
-  }, [setViewedChats, occupiedChatIds, openSubagentChatIds, browserViewedId, stageUp, focusMode, focusedId, coveredThreadId])
+  }, [setViewedChats, occupiedChatIds, openSubagentChatIds, browserViewedId, stageUp, focusMode, focusedId, coveredThreadId, windowShown])
 
   /**
    * The designs of each chat on the stage that can hold them. Asked again when the connection

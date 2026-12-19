@@ -3507,6 +3507,11 @@ export const HouseSettingsSchema = z.object({
     hidden: z.array(SimulatorUdidSchema).max(1000),
     runtime: z.string().max(40),
   }).nullable().default(null),
+  /**
+   * The status surface in the notch of the Mac's display. Off by default: it stays on
+   * screen above other apps, and until it is on no helper process runs.
+   */
+  notchStatus: z.boolean().default(false),
   /** The colour theme while the light mode shows, and while the dark mode shows. */
   lightTheme: ColorThemeSchema.default('manor'),
   darkTheme: ColorThemeSchema.default('manor'),
@@ -7049,6 +7054,47 @@ export interface DesktopNotifyBridge {
   onActivate(listener: (chatId: string) => void): () => void
 }
 
+/** A group on the notch status surface, strongest first: the user's move, running, finished unread. */
+export type NotchGroupId = 'needs' | 'working' | 'done'
+
+/** One chat on the surface. A click opens `chatId`. */
+export interface NotchRow {
+  chatId: string
+  title: string
+  /** The project or the agents the chat belongs to; empty when the title already says it. */
+  detail: string
+}
+
+export interface NotchGroup {
+  id: NotchGroupId
+  label: string
+  rows: NotchRow[]
+}
+
+/** What the notch status surface shows. The renderer derives it and the host only draws it. */
+export interface NotchStatus {
+  /** The count beside the mark at rest; null when nothing is active and only the notch remains. */
+  rest: { kind: NotchGroupId; count: number } | null
+  /** The groups of the open list, without the empty ones, holding `NOTCH_ROW_LIMIT` rows between them. */
+  groups: NotchGroup[]
+  /** How many active chats the list leaves out. */
+  more: number
+}
+
+/** The open list never grows past this many rows; the rest is one quiet count. */
+export const NOTCH_ROW_LIMIT = 4
+
+/**
+ * The desktop host's bridge to the notch status surface. A click on a row arrives as
+ * `DesktopNotifyBridge.onActivate`, the same door a clicked notice uses.
+ */
+export interface DesktopNotchBridge {
+  /** Whether this shell carries the surface: a Mac whose build includes the helper. */
+  available(): Promise<boolean>
+  /** The status to draw. Null takes the surface and its helper process away at once. */
+  set(status: NotchStatus | null): Promise<void>
+}
+
 /**
  * Whether the user is using the Mac, as the host sees it through the system idle clock and
  * the lock and suspend events. The renderer relays each value to the server socket.
@@ -7156,6 +7202,8 @@ export interface DesktopHostBridge {
   /** The key of the Manor server on this Mac, so its own desktop shell needs no sign-in; null when there is none. */
   localAccess?: () => Promise<string | null>
   notify?: DesktopNotifyBridge
+  /** The status surface in the notch; absent on shells from before it existed. */
+  notch?: DesktopNotchBridge
   presence?: DesktopPresenceBridge
   /** `process.platform` of the shell. */
   platform?: string

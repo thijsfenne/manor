@@ -54,6 +54,7 @@
     "./provider-switches": "./src/providerSwitches.ts",
     "./date-dividers": "./src/dateDividers.ts",
     "./notices": "./src/notices.ts",
+    "./notch-status": "./src/notchStatus.ts",
     "./thread-disk-cache": "./src/threadDiskCache.ts",
     "./thread-opener": "./src/threadOpener.ts"
   },

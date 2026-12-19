@@ -419,6 +419,13 @@ test('settings saved before keep awake existed read it as off, and only a known 
   assert.equal(HouseSettingsSchema.safeParse({ ...saved, keepAwake: 'sometimes' }).success, false)
 })
 
+test('settings saved before the notch status surface existed read it as off', async () => {
+  const { HouseSettingsSchema } = await import('./index.js')
+  const saved = { autoSettleDays: 2, archiveRetentionDays: 10, attachmentRetentionDays: 7, backupRetentionDays: 14, disabledModels: [] }
+  assert.equal(HouseSettingsSchema.parse(saved).notchStatus, false)
+  assert.equal(HouseSettingsSchema.parse({ ...saved, notchStatus: true }).notchStatus, true)
+})
+
 test('a new conversation whose default model is off starts on a model that is on', async () => {
   const { MODELS, NEW_SINGLE_CHAT_DEFAULT, runtimeOn, workSingleDefault } = await import('./index.js')
   assert.equal(runtimeOn(NEW_SINGLE_CHAT_DEFAULT, []), NEW_SINGLE_CHAT_DEFAULT)

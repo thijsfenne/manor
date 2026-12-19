@@ -51,14 +51,16 @@ import {
   createChatMessage,
   type NewChatTarget,
 } from '@manor/client-runtime/commands'
-import { desktopBrowser, desktopComputer, desktopNotify, desktopPresence, reuseBrowserTab, type BrowserActivity } from './desktopBrowser'
+import { desktopBrowser, desktopComputer, desktopNotch, desktopNotify, desktopPresence, reuseBrowserTab, type BrowserActivity } from './desktopBrowser'
 import { BrowserCursorLifecycle } from './browserCursorLifecycle'
 import { canvasPictureAnswer } from './canvas/framePicture'
 import { doneCount, eventNotices, noticeRoute, unsentPings, type AppNotice } from '@manor/client-runtime/notices'
 import { noticeStore, toast } from './notices'
 import { createThreadOpener, type ThreadOpener } from '@manor/client-runtime/thread-opener'
 import { openThreadDiskCache } from './threadDiskCache'
-import { animationFrames, createFrameQueue, type FrameQueue } from '@manor/client-runtime/frame-queue'
+import { useWindowShown } from './windowShown'
+import { animationFrames, createFrameQueue, framesWithDeadline, type FrameQueue } from '@manor/client-runtime/frame-queue'
+import { notchStatus } from '@manor/client-runtime/notch-status'
 import type { RequestPrediction } from './useContextSuggestion'
 import type { RequestEvents, RequestResponse } from './useRequest'
 import {
@@ -78,12 +80,14 @@ import {
   forgetVaultNoteEdit,
   forgetVaultImageSave,
   closeVaultNote,
+  createListedState,
   createWorkspaceStore,
   emptyWorkspace,
   forgetDirs,
   reduce,
   selectChat,
   setViewedChats as applyViewedChats,
+  setWindowShown as applyWindowShown,
   settleChatOverride,
   sendingUserMessage,
   sessionLiveOf,
@@ -610,6 +614,8 @@ export interface Manor {
 export { createChatMessage } from '@manor/client-runtime/commands'
 
 /** The request prefix that marks a create as a Browser session, which must not take the stage. */
+/** How long a hidden window may hold a message back while the notch status shows its state. */
+const NOTCH_FRAME_DEADLINE_MS = 1_000
 /** The host beats every 15s; a value older than two beats is no longer evidence. */
 const PRESENCE_REPLAY_MS = 30_000
 const BROWSER_SESSION_REQUEST = 'browser-session-'
@@ -667,6 +673,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const ackToasts = useRef(new Map<string, string>())
   // Requests asked from a card that has gone since, so a refusal has nowhere to stand but a toast.
   const refusalToasts = useRef(new Set<string>())
+  /** Whether the notch status is on, for the frame queue, which is built before the settings arrive. */
+  const notchOnRef = useRef(false)
   if (framesRef.current === null) {
     framesRef.current = createFrameQueue<ServerMessage>(
       (batch) => {
@@ -685,7 +693,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
           return state
         })
       },
-      animationFrames,
+      // With the notch status on, a hidden window still has to hear what starts and what waits.
+      framesWithDeadline(animationFrames, NOTCH_FRAME_DEADLINE_MS, () => notchOnRef.current),
       // The end of a run cannot wait for a frame that is not coming. Every other
       // message here is a repaint, and a repaint nobody can see is worth batching;
       // this one is the notification's trigger, and the whole point of the
@@ -809,6 +818,34 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       console.warn('manor: the desktop host refused the dock count', count, error)
     })
   }, [workspace])
+
+  // A hidden or minimized window shows no chat, so what finishes meanwhile is unread.
+  const windowShown = useWindowShown()
+  useEffect(() => {
+    setWorkspace((current) => applyWindowShown(current, windowShown))
+  }, [windowShown, setWorkspace])
+
+  /**
+   * The status in the Mac's notch, pushed only when it moves and only while its switch is
+   * on. Derived here because this window alone knows what is unread; the host draws what
+   * it is handed. Null turns it off, which is also what ends the helper process. Settings
+   * that have not arrived say nothing about the switch, so nothing is sent until they do.
+   */
+  const notchSent = useRef<string | null>(null)
+  const notchState = useMemo(createListedState, [])(workspace)
+  useEffect(() => {
+    const notch = desktopNotch()
+    if (notch === undefined || notchState.houseSettings === null) return
+    const on = notchState.houseSettings.notchStatus
+    notchOnRef.current = on
+    const status = on ? notchStatus(notchState) : null
+    const next = JSON.stringify(status)
+    if (next === notchSent.current) return
+    notchSent.current = next
+    void notch.set(status).catch((error: unknown) => {
+      console.warn('manor: the desktop host refused the notch status', error)
+    })
+  }, [notchState])
 
   /**
    * The Mac's presence, relayed so the server can hold phone pushes while the user is at

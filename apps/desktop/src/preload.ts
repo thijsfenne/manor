@@ -10,6 +10,7 @@ import type {
   DesktopDoneNotice,
   DesktopFilesBridge,
   DesktopHostBridge,
+  DesktopNotchBridge,
   DesktopNotifyBridge,
   DesktopPermissionsBridge,
   DesktopPresenceBridge,
@@ -23,7 +24,7 @@ import type {
  * `exposeInMainWorld` runs, `window.manorDesktop` is simply absent, and Manor
  * concludes there is no desktop host and hides the browser entirely. Type imports
  * are erased and therefore fine; a runtime one is not. `browserChannels.ts`,
- * `notifyChannels.ts`, `folderDialog.ts`, `localAccess.ts`, `systemPermissions.ts` and `dictationChannels.ts` hold the same strings for the main process, and
+ * `notifyChannels.ts`, `notchSurface.ts`, `folderDialog.ts`, `localAccess.ts`, `systemPermissions.ts` and `dictationChannels.ts` hold the same strings for the main process, and
  * `smoke:preload` fails if they disagree.
  */
 const BROWSER_STATE_CHANNEL = 'manor:browser:state'
@@ -31,6 +32,8 @@ const BROWSER_PREVIEW_CHANNEL = 'manor:browser:preview'
 const BROWSER_SHORTCUT_CHANNEL = 'manor:browser:shortcut'
 const HOUSE_KEY_CHANNEL = 'manor:house-key'
 const NOTIFY_ACTIVATE_CHANNEL = 'manor:notify:activate'
+const NOTCH_AVAILABLE_CHANNEL = 'manor:notch:available'
+const NOTCH_SET_CHANNEL = 'manor:notch:set'
 const PRESENCE_CHANNEL = 'manor:presence'
 const ZOOM_CHANNEL = 'manor:zoom'
 const FULLSCREEN_CHANNEL = 'manor:fullscreen'
@@ -148,6 +151,11 @@ const notify: DesktopNotifyBridge = {
   },
 }
 
+const notch: DesktopNotchBridge = {
+  available: () => ipcRenderer.invoke(NOTCH_AVAILABLE_CHANNEL),
+  set: (status) => ipcRenderer.invoke(NOTCH_SET_CHANNEL, status),
+}
+
 const presence: DesktopPresenceBridge = {
   onChange: (listener) => {
     const handler = (_event: IpcRendererEvent, active: boolean) => listener(active)
@@ -228,6 +236,7 @@ const onWindowShown = (listener: (shown: boolean) => void) => {
 const host: DesktopHostBridge = {
   browser,
   notify,
+  notch,
   presence,
   computer,
   permissions,

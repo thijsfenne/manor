@@ -11,6 +11,7 @@ import { formInputClass } from '../ui/FormField'
 import { RequestNotice } from '../ui/RequestNotice'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout'
 import { FontGroup } from './FontSettings'
+import { NotchGroup } from './NotchSettings'
 import { PowerGroup } from './PowerSettings'
 import { ModePicker, ThemeGrid } from './ThemePicker'
 
@@ -41,6 +42,7 @@ export function GeneralPage({ profile, notice, requestEvents, onSaveProfile, onD
     <SettingsPage title="General">
       <ProfileGroup profile={profile} requestEvents={requestEvents} onSave={onSaveProfile} onProblem={setProblem} onDismissNotice={onDismissNotice} />
       <PowerGroup settings={settings} info={info} onSaveSettings={onSaveSettings} onRequestInfo={onRequestInfo} />
+      <NotchGroup settings={settings} onSaveSettings={onSaveSettings} />
       <PageNotice notice={notice} problem={problem} onDismiss={onDismissNotice} />
     </SettingsPage>
   )

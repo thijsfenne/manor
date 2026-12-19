@@ -66,7 +66,7 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
   {
     label: 'Personal',
     sections: [
-      { id: 'general', label: 'General', icon: Settings02Icon, keywords: ['photo', 'name', 'profile', 'keep awake', 'sleep', 'power'] },
+      { id: 'general', label: 'General', icon: Settings02Icon, keywords: ['photo', 'name', 'profile', 'keep awake', 'sleep', 'power', 'notch', 'status'] },
       { id: 'appearance', label: 'Appearance', icon: PaintBoardIcon, keywords: ['theme', 'dark', 'light', 'system', 'font', 'code font', 'typeface'] },
       { id: 'keybindings', label: 'Keybindings', icon: KeyboardIcon, keywords: ['shortcuts', 'keys', 'workspace'] },
       { id: 'voice', label: 'Voice', icon: Mic01Icon, keywords: ['dictation', 'microphone', 'speech', 'transcribe', 'whisper', 'parakeet', 'language'] },

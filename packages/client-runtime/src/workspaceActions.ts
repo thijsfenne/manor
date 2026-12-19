@@ -301,13 +301,22 @@ export function leaveChat(state: WorkspaceState, chatId: string): WorkspaceState
 }
 
 /**
+ * Whether the window shows at all. While it is hidden or minimized no chat counts as on
+ * screen; the app reports its panes again when it shows, which is what marks them read.
+ */
+export function setWindowShown(state: WorkspaceState, shown: boolean): WorkspaceState {
+  return state.windowShown === shown ? state : { ...state, windowShown: shown }
+}
+
+/**
  * Threads currently on screen. Unread goes out for each of them, without a second
  * server-side open: a split's other pane is being read even while focus stays put.
  */
 export function setViewedChats(state: WorkspaceState, chatIds: readonly string[]): WorkspaceState {
   const viewedChatIds = new Set(chatIds)
   let activity = state.activity
-  for (const chatId of viewedChatIds) {
+  // A hidden window shows nothing, so its panes are read once it shows again.
+  for (const chatId of state.windowShown ? viewedChatIds : []) {
     const current = activity[chatId]
     if (current === undefined || !current.unread) continue
     activity = withActivity(activity, chatId, { ...current, unread: false })

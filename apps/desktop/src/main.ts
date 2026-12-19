@@ -36,7 +36,8 @@ import { DictationModelStore } from './dictationModels'
 import { DictationService } from './dictationService'
 import { BrowserProfileSnapshot, IMPORT_BROWSER_IDS, type PreparedBrowserProfile } from './browserProfileSnapshot'
 import { registerComputerStopIpc } from './computerStop'
-import { registerNotifyIpc } from './notify'
+import { NotchSurface, notchHelperPath, registerNotchIpc } from './notchSurface'
+import { raiseChat, registerNotifyIpc } from './notify'
 import { createPresenceMonitor, PRESENCE_CHANNEL } from './presence'
 import { registerFileIpc } from './deliveredFiles'
 import { registerFolderDialogIpc } from './folderDialog'
@@ -79,6 +80,7 @@ let closeTabClaimed = false
 let zoomKeysClaimed = false
 /** The release build's own Cua daemon, running only beside the bundled server. */
 let embeddedDriver: EmbeddedDriver | null = null
+let notch: NotchSurface | null = null
 const BROWSER_PROFILE_UNAVAILABLE = 'MANOR_BROWSER_PROFILE_UNAVAILABLE'
 
 // Memory tuning before Chromium initializes its GPU and V8 pools:
@@ -144,6 +146,12 @@ app.whenReady().then(async () => {
   installAppMenu()
   registerBrowserIpc()
   registerNotifyIpc(() => mainWindow)
+  notch = new NotchSurface(
+    notchHelperPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
+    (chatId) => raiseChat(mainWindow, chatId),
+  )
+  registerNotchIpc(() => mainWindow, notch)
+  app.on('will-quit', () => notch?.set(null))
   // The renderer relays this to the server so a phone push can stay quiet while the
   // Mac is in use. A reloaded renderer asks for the current value instead of waiting a beat.
   const presence = createPresenceMonitor({
@@ -175,8 +183,10 @@ app.whenReady().then(async () => {
   app.on('will-quit', () => browserAdblock?.stop())
   await createWindow()
 
-  app.on('activate', () => {
+  app.on('activate', (_event, hasVisibleWindows) => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow()
+    // A window the notch kept alive behind its close button comes back on a Dock click.
+    else if (!hasVisibleWindows && mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.show()
   })
 })
 
@@ -350,15 +360,27 @@ async function createWindow(): Promise<void> {
   windowShown = bindWindowShown(window, (shown) => {
     if (!window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(WINDOW_SHOWN_CHANNEL, shown)
   })
-  window.webContents.on('render-process-gone', () => { void browserManager?.stopPreview() })
+  window.webContents.on('render-process-gone', () => {
+    void browserManager?.stopPreview()
+    // The page that derived the notch status is gone, and a stale count is worse than none.
+    notch?.set(null)
+  })
   window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
     if (!mainFrame || inPlace) return
     // A reloaded page never lets go of its claim; without this the app could no longer be zoomed.
     zoomKeysClaimed = false
     void browserManager?.stopPreview()
+    notch?.set(null)
   })
   window.once('ready-to-show', () => window.show())
-  window.on('close', () => {
+  window.on('close', (event) => {
+    // The notch status comes from this window's page, which also holds what is unread.
+    // While the switch is on, closing the window hides it, so the notch keeps its feed.
+    if (!quitting && notch?.active === true) {
+      event.preventDefault()
+      hideKeepingPage(window)
+      return
+    }
     const manager = browserManager
     browserManager = null
     browserProfileStarted = false
@@ -366,6 +388,7 @@ async function createWindow(): Promise<void> {
     void browserSession?.cookies.flushStore().catch(() => undefined)
   })
   window.on('closed', () => {
+    notch?.set(null)
     mainWindow = null
     windowShown = null
     browserChromeFocused = false
@@ -374,6 +397,16 @@ async function createWindow(): Promise<void> {
   })
 
   await loadRenderer(window, rendererUrl)
+}
+
+/** Hides a window without leaving its full screen Space behind as a black screen. */
+function hideKeepingPage(window: BrowserWindow): void {
+  if (!window.isFullScreen()) {
+    window.hide()
+    return
+  }
+  window.once('leave-full-screen', () => window.hide())
+  window.setFullScreen(false)
 }
 
 /**

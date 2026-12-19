@@ -12,6 +12,8 @@ data/
 apps/desktop/release/
 # The patched Cua driver that release-mac.sh stages for the app bundle.
 apps/desktop/.computer-driver/
+# The notch status helper that build-notch-helper.sh compiles from native/notch.
+apps/desktop/.notch-helper/
 .env
 *.local
 .DS_Store

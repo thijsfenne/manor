@@ -1,5 +1,5 @@
 import { browserSite } from './turnLabels'
-import type { BrowserTabState, DesktopBrowserBridge, DesktopComputerBridge, DesktopDictationBridge, DesktopFilesBridge, DesktopHostBridge, DesktopNotifyBridge, DesktopPermissionsBridge, DesktopPresenceBridge } from '@manor/contracts'
+import type { BrowserTabState, DesktopBrowserBridge, DesktopComputerBridge, DesktopDictationBridge, DesktopFilesBridge, DesktopHostBridge, DesktopNotchBridge, DesktopNotifyBridge, DesktopPermissionsBridge, DesktopPresenceBridge } from '@manor/contracts'
 
 declare global {
   interface Window {
@@ -31,6 +31,11 @@ export function desktopBrowser(): DesktopBrowserBridge | undefined {
  */
 export function desktopNotify(): DesktopNotifyBridge | undefined {
   return typeof window === 'undefined' ? undefined : window.manorDesktop?.notify
+}
+
+/** The status surface in the Mac's notch, or nothing in a browser tab or an older shell. */
+export function desktopNotch(): DesktopNotchBridge | undefined {
+  return typeof window === 'undefined' ? undefined : window.manorDesktop?.notch
 }
 
 /**

@@ -390,6 +390,11 @@ export interface WorkspaceState {
    */
   viewedChatIds: ReadonlySet<string>
   /**
+   * False while the window is hidden or minimized. Nothing is on screen then, so a turn
+   * that finishes in the open chat is unread like any other. Local only.
+   */
+  windowShown: boolean
+  /**
    * Threads held in memory and allowed to fill earlier history without being marked read
    * (for example a parent chat underneath a pushed subagent screen on the phone).
    */
@@ -718,6 +723,7 @@ export const emptyWorkspace: WorkspaceState = {
   pendingChatId: null,
   selectionCleared: false,
   viewedChatIds: new Set(),
+  windowShown: true,
   retainedChatIds: new Set(),
   sideChats: {},
   sideRuntimes: {},
@@ -890,9 +896,12 @@ const withTurn = (turns: string[], turnId: string) =>
 
 const withoutTurn = (turns: string[], turnId: string) => turns.filter((id) => id !== turnId)
 
-/** Whether a chat is on screen: the open one, or a split pane beside it. */
-export function chatIsViewed(state: Pick<WorkspaceState, 'openChatId' | 'viewedChatIds'>, chatId: string): boolean {
-  return state.openChatId === chatId || state.viewedChatIds.has(chatId)
+/** Whether a chat is on screen: the open one, or a split pane beside it, in a window that shows. */
+export function chatIsViewed(
+  state: Pick<WorkspaceState, 'openChatId' | 'viewedChatIds'> & Partial<Pick<WorkspaceState, 'windowShown'>>,
+  chatId: string,
+): boolean {
+  return state.windowShown !== false && (state.openChatId === chatId || state.viewedChatIds.has(chatId))
 }
 
 /**
@@ -1295,7 +1304,7 @@ export function reduce(
       const awaitingInput = active === undefined ? [] : unansweredAsks(events, active.turnId)
       const answeredInput = answeredAsks(events)
       const activity =
-        openChatId === msg.chatId || state.viewedChatIds.has(msg.chatId)
+        chatIsViewed({ ...state, openChatId }, msg.chatId)
           ? withActivity(state.activity, msg.chatId, {
               unread: false,
               runningTurns: running,

@@ -8,6 +8,7 @@ import {
 } from './dictationChannels'
 import { CHOOSE_FOLDER_CHANNEL } from './folderDialog'
 import { LOCAL_ACCESS_CHANNEL } from './localAccess'
+import { NOTCH_AVAILABLE_CHANNEL, NOTCH_SET_CHANNEL } from './notchSurface'
 import { NOTIFY_ACTIVATE_CHANNEL } from './notifyChannels'
 import { PRESENCE_CHANNEL } from './presence'
 import { PERMISSIONS_OPEN_CHANNEL, PERMISSIONS_STATUS_CHANNEL } from './systemPermissions'
@@ -114,6 +115,14 @@ app.whenReady().then(async () => {
     ipcMain.handle(LOCAL_ACCESS_CHANNEL, () => 'smoke-key')
     if (await window.webContents.executeJavaScript('globalThis.manorDesktop?.localAccess?.()') !== 'smoke-key') {
       throw new Error('Local access channel mismatch.')
+    }
+    ipcMain.handle(NOTCH_AVAILABLE_CHANNEL, () => 'smoke-notch')
+    if (await window.webContents.executeJavaScript('globalThis.manorDesktop?.notch?.available()') !== 'smoke-notch') {
+      throw new Error('Notch available channel mismatch.')
+    }
+    ipcMain.handle(NOTCH_SET_CHANNEL, (_event, status: unknown) => `set ${String(status)}`)
+    if (await window.webContents.executeJavaScript('globalThis.manorDesktop?.notch?.set(null)') !== 'set null') {
+      throw new Error('Notch set channel mismatch.')
     }
     ipcMain.handle(PERMISSIONS_STATUS_CHANNEL, () => 'smoke-status')
     if (await window.webContents.executeJavaScript('globalThis.manorDesktop?.permissions?.status()') !== 'smoke-status') {

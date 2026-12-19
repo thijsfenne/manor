@@ -19,7 +19,7 @@ export function registerNotifyIpc(owner: () => BrowserWindow | null): void {
     if (window.isFocused()) return
     if (!Notification.isSupported()) return
     const banner = new Notification({ title, body, groupId: chatId })
-    banner.on('click', () => raise(owner(), chatId))
+    banner.on('click', () => raiseChat(owner(), chatId))
     banner.show()
   })
 
@@ -33,18 +33,20 @@ export function registerNotifyIpc(owner: () => BrowserWindow | null): void {
 }
 
 /**
- * A clicked notice has to land on the chat it was about, so this both raises the
- * window and tells the renderer where to go. `app.focus` is not redundant next to
+ * A clicked notice, or a clicked row in the notch, has to land on the chat it was about,
+ * so this both raises the window and tells the renderer where to go. `app.focus` is not redundant next to
  * `window.focus` on macOS: a window focused from a background app comes forward
  * without the app itself doing so, which is a click that half works.
  */
-function raise(window: BrowserWindow | null, chatId: string): void {
+export function raiseChat(window: BrowserWindow | null, chatId: string): void {
   if (window === null || window.isDestroyed()) return
+  // The chat first: a hidden window that shows marks what is on screen read, and that
+  // should be the chat asked for, not the one left open.
+  window.webContents.send(NOTIFY_ACTIVATE_CHANNEL, chatId)
   if (window.isMinimized()) window.restore()
   window.show()
   if (process.platform === 'darwin') app.focus({ steal: true })
   window.focus()
-  window.webContents.send(NOTIFY_ACTIVATE_CHANNEL, chatId)
 }
 
 function ownedWindow(event: IpcMainInvokeEvent, owner: () => BrowserWindow | null): BrowserWindow {

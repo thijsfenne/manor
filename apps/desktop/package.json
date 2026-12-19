@@ -7,7 +7,8 @@
   "author": "Thijs Fenne",
   "main": "dist/main.js",
   "scripts": {
-    "build": "node ../web/scripts/browser-cursor-appearance.mjs && tsc -p tsconfig.json && node dist/runtimeImportsSmoke.js",
+    "build": "bash scripts/build-notch-helper.sh && node ../web/scripts/browser-cursor-appearance.mjs && tsc -p tsconfig.json && node dist/runtimeImportsSmoke.js",
+    "build:notch": "bash scripts/build-notch-helper.sh",
     "bundle:app": "pnpm --filter @manor/web build && node ../server/scripts/build-bundle.mjs",
     "package:mac": "pnpm bundle:app && pnpm build && electron-builder --mac dir && pnpm sign:mac",
     "sign:mac": "codesign --force --deep --sign - release/mac-arm64/Manor.app && codesign --verify --strict release/mac-arm64/Manor.app && codesign -dv release/mac-arm64/Manor.app 2>&1 | grep -q 'Identifier=com.thijsfenne.manor'",
@@ -67,6 +68,13 @@
       {
         "from": ".computer-driver",
         "to": "cua-driver"
+      },
+      {
+        "from": ".notch-helper",
+        "to": "notch",
+        "filter": [
+          "manor-notch"
+        ]
       }
     ],
     "mac": {

@@ -3,7 +3,8 @@
 # Run from the repo root via `pnpm desktop:release`. It never touches /Applications.
 # It needs Rust (https://rustup.rs): the patched Cua driver is built and embedded in
 # Resources/cua-driver, signed with the app, so Accessibility and Screen Recording are
-# granted to Manor itself.
+# granted to Manor itself. The notch status helper is compiled from native/notch with the
+# Swift compiler of Xcode and embedded in Resources/notch, signed with the app as well.
 #
 #   MANOR_SIGN_IDENTITY   a "Developer ID Application" identity in your keychain: its SHA-1
 #                         hash, or its name without that prefix (`security find-identity -v -p codesigning`)
@@ -31,6 +32,7 @@ profile="${MANOR_NOTARY_PROFILE:-}"
 
 driver_stage=".computer-driver"
 driver="$app/Contents/Resources/cua-driver/cua-driver"
+notch="$app/Contents/Resources/notch/manor-notch"
 
 say() { printf '[release] %s\n' "$*"; }
 
@@ -47,6 +49,20 @@ check_team() {
   fi
 }
 
+# A build without the helper would ship a switch that is never shown, and a helper signed
+# apart from the app would fail notarization, so both fail here.
+check_notch() {
+  [ -x "$notch" ] || { say "the notch helper is missing from $app"; exit 1; }
+  codesign --verify --strict "$notch"
+  local team notch_team
+  team="$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  notch_team="$(codesign -dv "$notch" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  if [ "$team" != "$notch_team" ]; then
+    say "the notch helper is signed for team '$notch_team', the app for team '$team'"
+    exit 1
+  fi
+}
+
 # electron-builder copies the staged driver from here (extraResources). Removed again on
 # exit, so a later `pnpm desktop:package` does not pick up a stale copy.
 rm -rf "$driver_stage"
@@ -57,6 +73,7 @@ if [ -n "$app_only" ] && ! PATH="$HOME/.cargo/bin:$PATH" command -v rustup >/dev
 else
   bash ../server/scripts/build-computer-driver.sh --embed "$driver_stage"
 fi
+bash scripts/build-notch-helper.sh --require
 pnpm bundle:app
 pnpm build
 
@@ -65,10 +82,12 @@ if [ -n "$app_only" ]; then
     # The same Developer ID on every install keeps the Accessibility and Screen Recording grants.
     pnpm exec electron-builder --mac dir --arm64 --publish never -c.mac.identity="$identity" -c.mac.notarize=false
     if [ -x "$driver" ]; then check_team; else codesign --verify --deep --strict "$app"; fi
+    check_notch
     say "built $app (Developer ID signed, not notarized)"
   else
     pnpm exec electron-builder --mac dir --arm64 --publish never
     pnpm sign:mac
+    check_notch
     say "built $app (ad hoc: macOS asks for its permissions again after every install)"
   fi
   exit 0
@@ -85,6 +104,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
   pnpm exec electron-builder --mac dir --arm64 --publish never
   pnpm sign:mac
   [ -x "$driver" ] || { say "the embedded driver is missing from $app"; exit 1; }
+  check_notch
   pnpm exec electron-builder --mac dmg --arm64 --prepackaged "$app" --publish never
   say "built $dmg (ad hoc)"
   exit 0
@@ -103,6 +123,7 @@ xcrun notarytool submit "$dmg" --keychain-profile "$profile" --wait
 xcrun stapler staple "$dmg"
 
 check_team
+check_notch
 xcrun stapler validate "$app"
 xcrun stapler validate "$dmg"
 spctl --assess --type execute "$app"

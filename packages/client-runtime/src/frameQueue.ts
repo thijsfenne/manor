@@ -54,3 +54,37 @@ export const animationFrames: FrameScheduler = {
   request: (run) => requestAnimationFrame(run),
   cancel: (handle) => cancelAnimationFrame(handle),
 }
+
+/**
+ * Animation frames with a timer behind them while `wanted` says so. A hidden window gets
+ * no frames, so its queue holds everything until the next urgent message. That is right
+ * for a repaint nobody sees, and wrong for a status drawn outside the window: the notch
+ * shows what runs while the window is hidden, so with it on a batch waits `ms` at most.
+ */
+export function framesWithDeadline(frames: FrameScheduler, ms: number, wanted: () => boolean): FrameScheduler {
+  const timers = new Map<number, ReturnType<typeof setTimeout>>()
+  const settle = (handle: number) => {
+    clearTimeout(timers.get(handle))
+    timers.delete(handle)
+  }
+  return {
+    request: (run) => {
+      const handle = frames.request(() => {
+        settle(handle)
+        run()
+      })
+      if (wanted()) {
+        timers.set(handle, setTimeout(() => {
+          timers.delete(handle)
+          frames.cancel(handle)
+          run()
+        }, ms))
+      }
+      return handle
+    },
+    cancel: (handle) => {
+      settle(handle)
+      frames.cancel(handle)
+    },
+  }
+}

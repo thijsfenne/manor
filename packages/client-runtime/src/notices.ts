@@ -421,12 +421,23 @@ export function noticeRoute(notice: Pick<AppNotice, 'chatId' | 'banner'>, view: 
  */
 export function doneCount(state: WorkspaceShape): number {
   const live = sessionLiveOf(state)
-  return state.chats.filter((chat) => {
-    // A run is not an inbox row, so it must not move the dock either.
-    if (chat.kind === 'run' || sitsSettled(state, chat, live)) return false
-    const activity = activityOf(state, chat.id)
-    return activity.unread && activity.runningTurns.length === 0
-  }).length
+  return state.chats.filter((chat) => standsDone(state, chat, live)).length
+}
+
+/**
+ * Whether one chat stands at Done: an answer landed while it was not on screen, nothing
+ * runs in it, and the user has not settled it. The dock count and the notch status
+ * surface both ask this, so neither can count a chat the other leaves out.
+ */
+export function standsDone(
+  state: Pick<WorkspaceShape, 'projects' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>,
+  chat: Chat,
+  live = sessionLiveOf(state),
+): boolean {
+  // A run is not an inbox row, so it must not move the dock either. Nor is an archived chat.
+  if (chat.kind === 'run' || chat.archivedAt !== null || sitsSettled(state, chat, live)) return false
+  const activity = activityOf(state, chat.id)
+  return activity.unread && activity.runningTurns.length === 0
 }
 
 /**
@@ -530,13 +541,20 @@ export function actionNotice(kind: 'success' | 'error', title: string, body = ''
 
 const clip = (text: string) => (text.length > BODY_LIMIT ? `${text.slice(0, BODY_LIMIT - 1)}…` : text)
 
-function noticeText(state: WorkspaceShape, chat: Chat): { title: string; body: string } {
-  const nameOf = (id: string | undefined) =>
-    id === undefined ? undefined : state.agents.find((agent) => agent.id === id)?.name
+const agentName = (state: Pick<WorkspaceShape, 'agents'>, id: string | undefined) =>
+  id === undefined ? undefined : state.agents.find((agent) => agent.id === id)?.name
+
+/** What a chat is called wherever Manor names it outside its own row: a notice, a banner, the notch. */
+export function noticeTitle(state: Pick<WorkspaceShape, 'agents'>, chat: Chat): string {
   // A dm wears the persona's current name for the same reason its row does: the
   // title frozen in when the chat was made would keep a rename in the banner forever.
-  const title = plainPreview((chat.kind === 'dm' ? nameOf(chat.memberIds[0]) : undefined)
+  return plainPreview((chat.kind === 'dm' ? agentName(state, chat.memberIds[0]) : undefined)
     ?? (chat.kind === 'project' && chat.title === 'New chat' ? 'New Session' : chat.title))
+}
+
+function noticeText(state: WorkspaceShape, chat: Chat): { title: string; body: string } {
+  const nameOf = (id: string | undefined) => agentName(state, id)
+  const title = noticeTitle(state, chat)
   const said = chat.lastMessagePreview?.trim() ?? ''
   if (said === '') return { title, body: 'Finished.' }
   // Naming the speaker earns its space only where the title does not already say it.

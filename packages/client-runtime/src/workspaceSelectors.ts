@@ -178,7 +178,7 @@ export function subagentGroups(state: WorkspaceShape): Record<string, SubagentGr
  * two chats working at once would trade places for the whole run. It takes its real
  * place once the run ends, which is one move on a real event instead of a shuffle.
  */
-const orderAt = (state: Pick<WorkspaceShape, 'activity'>, chat: Chat): number => {
+export const orderAt = (state: Pick<WorkspaceShape, 'activity'>, chat: Chat): number => {
   const activity = activityOf(state, chat.id)
   return activity.runningTurns.length > 0 && activity.runStartedAt !== null
     ? activity.runStartedAt
@@ -493,7 +493,7 @@ const handoffIndexes = new WeakMap<readonly WorkHandoff[], HandoffIndex>()
  * ask once per chat, and a scan of every handoff for each of ~1,000 chats is what made
  * a chat switch or a directory broadcast recompute for tens of milliseconds.
  */
-function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs'>): HandoffIndex {
+export function handoffIndex(state: Pick<WorkspaceShape, 'projects' | 'workHandoffs'>): HandoffIndex {
   const cached = handoffIndexes.get(state.workHandoffs)
   if (cached?.projects === state.projects) return cached
   const threadOfProject = new Map(state.projects.flatMap((project) => project.threadChatId === undefined ? [] : [[project.id, project.threadChatId] as const]))

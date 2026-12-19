@@ -1,7 +1,7 @@
 import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project, type ProjectFileWrite, type Routine, type ServerMessage, type WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { createNoticeStore, DONE_FLOOR_MS, doneCount, eventNotices, noticeRoute, pushNotice, unsentPings, type AppNotice, type DonePing } from './notices'
-import { clearRunningTurns, emptyThread, emptyWorkspace, inbox, reduce, setViewedChats, type WorkspaceState } from './state'
+import { clearRunningTurns, emptyThread, emptyWorkspace, inbox, reduce, setViewedChats, setWindowShown, type WorkspaceState } from './state'
 
 const agent = (id: string, name: string): AgentConfig =>
   ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
@@ -376,6 +376,18 @@ describe('the dock count', () => {
     )
     const { state } = play(start, [turn('t1', 'running'), turn('t1', 'done')], AFTER_FLOOR)
     expect(doneCount(state)).toBe(0)
+  })
+
+  it('counts the open chat as Done when its turn ends in a hidden window, until the window shows it again', () => {
+    const hidden = setWindowShown(
+      setViewedChats(workspace([chat({ id: 'chat_1', title: 'One' })], { openChatId: 'chat_1' }), ['chat_1']),
+      false,
+    )
+    const { state } = play(hidden, [turn('t1', 'running'), turn('t1', 'done')], AFTER_FLOOR)
+    expect(doneCount(state)).toBe(1)
+    // The panes reported while it is still hidden read nothing.
+    expect(doneCount(setViewedChats(state, ['chat_1']))).toBe(1)
+    expect(doneCount(setViewedChats(setWindowShown(state, true), ['chat_1']))).toBe(0)
   })
 })
 
