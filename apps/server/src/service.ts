@@ -18,6 +18,7 @@ import {
   UserProfileSchema,
   SINGLE_CHAT_VOICE,
   subagentChoices,
+  subagentConcurrentCap,
   type SubagentPolicy,
   type SystemInfo,
   type UserProfile,
@@ -935,9 +936,10 @@ export class ManorService {
   /** What one persona may delegate to right now, as the tool schema states it. `lead` is the provider its turn runs on. */
   subagentCatalog(agentId: string, lead: DriverName): SubagentToolCatalog {
     const policy = this.subagentPolicy
+    const cap = subagentConcurrentCap(policy)
     return {
       models: subagentChoices(policy, agentId, this.settings.disabledModels).map(({ driver, model, label, efforts }) => ({ model, label, provider: driver, efforts })),
-      maxConcurrent: policy.maxConcurrent,
+      ...(cap === undefined ? {} : { maxConcurrent: cap }),
       lead,
     }
   }
@@ -1232,7 +1234,11 @@ export class ManorService {
         reply({ type: 'subagent_policy', policy: this.subagentPolicy, ...(requestId === undefined ? {} : { requestId }) })
         return
       case 'save_subagent_policy': {
-        const checked = SubagentPolicySchema.safeParse({ ...message.policy, reviewers: message.policy.reviewers ?? this.subagentPolicy.reviewers })
+        const checked = SubagentPolicySchema.safeParse({
+          ...message.policy,
+          reviewers: message.policy.reviewers ?? this.subagentPolicy.reviewers,
+          noConcurrentLimit: message.policy.noConcurrentLimit ?? this.subagentPolicy.noConcurrentLimit,
+        })
         if (!checked.success) {
           const issue = checked.error.issues[0]
           reply({ type: 'notice', kind: 'error', text: issue?.message ?? 'invalid subagent settings' })

@@ -150,6 +150,13 @@ describe('the built-in Manor interaction MCP attachment', () => {
         + 'Models and efforts for work: claude-sonnet-5-5 (Sonnet 5.5, claude: high). '
         + 'Only for a code review (review true) or advice (advice true): gpt-6.1-sol (GPT-6.1 Sol, codex: low, high).',
       )
+      expect(delegateTool.description).toContain('At most 3 run at once in this chat.')
+      // Settings with no limit leaves the number out of the catalog, and the lead reads that in words.
+      const { maxConcurrent: _, ...uncapped } = catalog
+      const open = await connect(interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'c', { subagents: uncapped }))({ id: 1, method: 'tools/list' })
+      const openDelegate = (open as { result: { tools: { name: string; description: string }[] } }).result.tools.find((tool) => tool.name === 'delegate_task')!
+      expect(openDelegate.description).toContain('There is no limit on how many run at once in this chat.')
+      expect(openDelegate.description).not.toMatch(/At most|undefined|null/)
       expect(delegateTool.description).not.toContain('role')
       expect(delegateTool.inputSchema.properties).not.toHaveProperty('role')
       expect(subagentModelsLine({ ...catalog, lead: 'grok' })).toContain('Settings allow no model of your provider now, so do that work yourself. Only for a code review')

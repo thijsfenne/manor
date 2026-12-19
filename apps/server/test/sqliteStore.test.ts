@@ -13,7 +13,7 @@ import { guestMessage } from '../src/deviceScope.js'
 import { claimDatabaseOwner, SqliteRecords, SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { sage, recording, scratchFor, until } from './helpers.js'
 import { Orchestrator } from '../src/orchestrator.js'
-import { DEFAULT_HOUSE_SETTINGS, GoalReportSchema, type ThreadEvent, type TurnInput } from '@manor/contracts'
+import { DEFAULT_HOUSE_SETTINGS, DEFAULT_SUBAGENT_POLICY, GoalReportSchema, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
 import { completionNotice } from '../src/pushNotifications.js'
 import { WorkModule } from '../src/workModule.js'
@@ -140,6 +140,30 @@ describe('house settings record', () => {
     const reopened = createSqliteStore({ filename })
     opened.push(reopened)
     expect(await reopened.getHouseSettings()).toEqual({ ...DEFAULT_HOUSE_SETTINGS, ...dictation })
+  })
+})
+
+describe('subagent policy record', () => {
+  it('keeps No limit across a restart, and reads a number saved before it as the limit', async () => {
+    const { store, filename } = fixture()
+    expect(await store.getSubagentPolicy()).toEqual(DEFAULT_SUBAGENT_POLICY)
+    expect(DEFAULT_SUBAGENT_POLICY).toMatchObject({ maxConcurrent: 3, noConcurrentLimit: false })
+    // A record from before No limit existed has no field for it.
+    const { noConcurrentLimit: _, ...before } = { ...DEFAULT_SUBAGENT_POLICY, maxConcurrent: 5 }
+    new SqliteRecords(store.db, 'subagentPolicy').set('current', before)
+    const old = await store.getSubagentPolicy()
+    expect(old).toEqual({ ...DEFAULT_SUBAGENT_POLICY, maxConcurrent: 5 })
+    // Settings compares a policy with the default as text, so the fields keep the default's order.
+    expect(Object.keys(old)).toEqual(Object.keys(DEFAULT_SUBAGENT_POLICY))
+
+    const unlimited = { ...old, noConcurrentLimit: true }
+    await store.saveSubagentPolicy(unlimited)
+    store.close()
+    const reopened = createSqliteStore({ filename })
+    opened.push(reopened)
+    expect(await reopened.getSubagentPolicy()).toEqual(unlimited)
+    // Stored as its own explicit value, beside a number that stays in the range older clients accept.
+    expect(new SqliteRecords(reopened.db, 'subagentPolicy').get('current')).toMatchObject({ maxConcurrent: 5, noConcurrentLimit: true })
   })
 })
 

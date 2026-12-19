@@ -20,6 +20,9 @@ import { useOffModels } from '../../useOffModels'
 
 const policyKey = (policy: SubagentPolicy) => JSON.stringify(policy)
 
+/** The menu's value for no cap; the numbers are their own digits. */
+const NO_LIMIT = 'none'
+
 // The review order has its own group and its own restore.
 const atDefaults = (policy: SubagentPolicy) =>
   policyKey({ ...policy, personas: {}, reviewers: DEFAULT_SUBAGENT_POLICY.reviewers }) === policyKey(DEFAULT_SUBAGENT_POLICY)
@@ -165,12 +168,15 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
           )}
         </div>
         <SettingsRow label="Maximum concurrent subagents" description="Per chat, counting every subagent still running.">
-          <div className="w-[88px]">
+          <div className="w-[116px]">
             <Select
               label="Maximum concurrent subagents"
-              value={String(draft.maxConcurrent)}
-              options={Array.from({ length: SUBAGENT_MAX_CONCURRENT_LIMIT }, (_, index) => ({ value: String(index + 1), label: String(index + 1) }))}
-              onChange={(value) => apply({ maxConcurrent: Number(value) })}
+              value={draft.noConcurrentLimit ? NO_LIMIT : String(draft.maxConcurrent)}
+              options={[
+                ...Array.from({ length: SUBAGENT_MAX_CONCURRENT_LIMIT }, (_, index) => ({ value: String(index + 1), label: String(index + 1) })),
+                { value: NO_LIMIT, label: 'No limit' },
+              ]}
+              onChange={(value) => apply(value === NO_LIMIT ? { noConcurrentLimit: true } : { maxConcurrent: Number(value), noConcurrentLimit: false })}
             />
           </div>
         </SettingsRow>

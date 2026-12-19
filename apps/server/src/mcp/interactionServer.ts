@@ -225,7 +225,8 @@ const relayTool = (mode: 'async' | 'sync' | 'handoff') => ({
 /** The models this turn may delegate to, as the attachment wrote them into argv. */
 export interface SubagentToolCatalog {
   models: { model: string; label: string; provider: string; efforts: string[] }[]
-  maxConcurrent: number
+  /** Absent when Settings sets no limit. */
+  maxConcurrent?: number
   /** The provider this turn runs on: its models do work, the others only review or advise. */
   lead: string
 }
@@ -249,7 +250,7 @@ const subagentTools = (catalog: SubagentToolCatalog) => {
   return [
     {
       name: 'delegate_task',
-      description: `Start a subagent on another model for one self-contained task. It gets only the task, not your conversation or tools beyond your file access, so write the task as a complete brief. By default this waits for the result; set wait false to start several and collect each with task_result. A wait that returns waitTimedOut means the child is still running: call task_result to keep waiting. A child keeps running after your turn ends until it finishes or is cancelled. At most ${catalog.maxConcurrent} run at once in this chat. ${subagentModelsLine(catalog)} The user sees each child under this chat with its model, effort and status.`,
+      description: `Start a subagent on another model for one self-contained task. It gets only the task, not your conversation or tools beyond your file access, so write the task as a complete brief. By default this waits for the result; set wait false to start several and collect each with task_result. A wait that returns waitTimedOut means the child is still running: call task_result to keep waiting. A child keeps running after your turn ends until it finishes or is cancelled. ${catalog.maxConcurrent === undefined ? 'There is no limit on how many run at once in this chat.' : `At most ${catalog.maxConcurrent} run at once in this chat.`} ${subagentModelsLine(catalog)} The user sees each child under this chat with its model, effort and status.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -780,7 +781,7 @@ function subagentCatalog(argv: readonly string[]): SubagentToolCatalog | undefin
   const at = argv.indexOf('--subagent-catalog')
   if (at === -1) return undefined
   const parsed: unknown = JSON.parse(argv[at + 1] ?? 'null')
-  if (!isRecord(parsed) || !Array.isArray(parsed.models) || typeof parsed.maxConcurrent !== 'number') {
+  if (!isRecord(parsed) || !Array.isArray(parsed.models) || (parsed.maxConcurrent !== undefined && typeof parsed.maxConcurrent !== 'number')) {
     throw new Error('Invalid subagent catalog.')
   }
   return parsed as unknown as SubagentToolCatalog

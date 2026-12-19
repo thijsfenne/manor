@@ -532,8 +532,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     getSubagentPolicy() {
       const stored = subagentPolicy.get('current')
-      // A record saved before the reviewers existed reads the default reviewers.
-      return stored === undefined ? DEFAULT_SUBAGENT_POLICY : { ...stored, reviewers: normalizeReviewers(stored.reviewers) }
+      // A record saved before the reviewers existed reads the default reviewers, and one
+      // saved before No limit keeps its number as the limit.
+      return stored === undefined ? DEFAULT_SUBAGENT_POLICY
+        : { ...stored, reviewers: normalizeReviewers(stored.reviewers), noConcurrentLimit: stored.noConcurrentLimit === true }
     },
     saveSubagentPolicy(policy) {
       subagentPolicy.set('current', policy)

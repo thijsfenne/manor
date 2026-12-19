@@ -3220,7 +3220,7 @@ export const threadStartedHandoff = (
 // Subagents
 // ---------------------------------------------------------------------------
 
-/** Concurrent children one parent chat may have running at once, upper bound for the setting. */
+/** The largest number the setting offers for children one parent chat may run at once. */
 export const SUBAGENT_MAX_CONCURRENT_LIMIT = 8
 /** A child is depth 1; with delegation allowed it may start depth 2 children, never deeper. */
 export const SUBAGENT_MAX_DEPTH = 2
@@ -3313,6 +3313,12 @@ export const SubagentPolicySchema = z.object({
   /** The reviewers in the order a lead tries them, each at its own effort. */
   reviewers: z.array(ReviewerSchema).min(1, 'Keep at least one reviewer.').max(SUBAGENT_MAX_REVIEWERS)
     .refine((reviewers) => new Set(reviewers.map((reviewer) => reviewer.model)).size === reviewers.length, 'Each reviewer model appears once.'),
+  /**
+   * True lifts the cap on children running at once; `maxConcurrent` keeps the last number
+   * picked. Its own field and not a value of `maxConcurrent`, because a client built
+   * before it refuses any other value there and drops the whole frame.
+   */
+  noConcurrentLimit: z.boolean().default(false),
 }).superRefine((policy, context) => {
   const unrun = policy.reviewers.find((reviewer) => !runsReview(reviewer.model, reviewer.effort))
   if (unrun !== undefined) {
@@ -3327,6 +3333,10 @@ export const SubagentPolicySchema = z.object({
 })
 export type SubagentPolicy = z.infer<typeof SubagentPolicySchema>
 
+/** How many children one chat may run at once, or undefined when Settings sets no limit. */
+export const subagentConcurrentCap = (policy: SubagentPolicy): number | undefined =>
+  policy.noConcurrentLimit ? undefined : policy.maxConcurrent
+
 /** What a save carries on the wire: loose, so a bad policy gets its reason back instead of a dropped frame. */
 export const SubagentPolicyDraftSchema = z.object({
   models: z.array(z.string()),
@@ -3336,6 +3346,8 @@ export const SubagentPolicyDraftSchema = z.object({
   personas: z.record(z.string(), z.object({ models: z.array(z.string()).optional(), efforts: z.array(z.string()).optional() })),
   /** Absent from a client that predates the setting; the server then keeps the saved reviewers. */
   reviewers: z.array(z.object({ model: z.string(), effort: z.string() })).optional(),
+  /** Absent from a client that predates the setting; the server then keeps the saved choice. */
+  noConcurrentLimit: z.boolean().optional(),
 })
 
 /** Every catalog model, the levels most work needs, three at a time, no grandchildren. */
@@ -3346,6 +3358,7 @@ export const DEFAULT_SUBAGENT_POLICY: SubagentPolicy = {
   allowNested: false,
   personas: {},
   reviewers: DEFAULT_REVIEWERS,
+  noConcurrentLimit: false,
 }
 
 /**

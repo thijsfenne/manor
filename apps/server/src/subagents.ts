@@ -8,6 +8,7 @@ import {
   isAttendedOnly,
   modelLabel,
   subagentChoices,
+  subagentConcurrentCap,
   type AgentConfig,
   type AttachedMcpServer,
   type Chat,
@@ -215,8 +216,9 @@ export class Subagents {
     if (purpose === 'review' && isAttendedOnly(choice.driver)) throw new SubagentRefusal(`${request.model} does not review. Pick another provider for the review.`)
     const rootChatId = nestedIn?.rootChatId ?? context.chatId
     const running = this.runningIn(rootChatId) + (this.reserved.get(rootChatId) ?? 0)
-    if (running >= policy.maxConcurrent) {
-      throw new SubagentRefusal(`${running} subagents are already running in this chat and the limit is ${policy.maxConcurrent}. Collect or cancel one with task_result or task_cancel first.`)
+    const cap = subagentConcurrentCap(policy)
+    if (cap !== undefined && running >= cap) {
+      throw new SubagentRefusal(`${running} subagents are already running in this chat and the limit is ${cap}. Collect or cancel one with task_result or task_cancel first.`)
     }
     this.reserved.set(rootChatId, (this.reserved.get(rootChatId) ?? 0) + 1)
     let live: Live
@@ -265,7 +267,7 @@ export class Subagents {
       models: subagentChoices(policy, personaId, this.options.offModels?.() ?? []).map(({ driver, model, label, efforts }) => ({
         model, label, provider: driver, efforts, use: subagentUse(driver, lead),
       })),
-      maxConcurrent: policy.maxConcurrent,
+      maxConcurrent: subagentConcurrentCap(policy) ?? 'no limit',
       runningInThisChat: this.runningIn(rootChatId),
       mayDelegate: depth === 1 || (policy.allowNested && depth <= SUBAGENT_MAX_DEPTH),
       tasks: children.map((chat) => ({

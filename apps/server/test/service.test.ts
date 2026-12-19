@@ -4,6 +4,7 @@ import path from 'node:path'
 import {
   ARCHIVE_RETENTION_MS,
   DEFAULT_HOUSE_SETTINGS,
+  DEFAULT_SUBAGENT_POLICY,
   ClientMessageSchema,
   routineDmTarget,
   ServerMessageSchema,
@@ -691,6 +692,40 @@ describe('ManorService', () => {
     expect(broadcast.at(-1)).toEqual({ type: 'house_settings', settings: { ...DEFAULT_HOUSE_SETTINGS, archiveRetentionDays: 3, autoSettleDays: null } })
     expect(manor.currentSettings().autoSettleDays).toBeNull()
     expect(await manor.purgeExpiredArchivedChats(archivedAt + threeDays)).toContain(chat.id)
+  })
+
+  it('saves No limit as its own value beside a number, and keeps it for a client that does not send it', async () => {
+    const store = createMemoryStore({ agents: roster })
+    const { manor, broadcast, replies, reply } = service(store)
+    await manor.recoverSubagents()
+    expect(manor.subagentCatalog('sage', 'claude')).toMatchObject({ maxConcurrent: 3 })
+
+    const save = { type: 'save_subagent_policy', policy: { ...DEFAULT_SUBAGENT_POLICY, noConcurrentLimit: true } }
+    expect(ClientMessageSchema.safeParse(save).success).toBe(true)
+    await manor.handle({ type: 'save_subagent_policy', policy: save.policy }, reply)
+    const frame = broadcast.at(-1)
+    expect(frame).toEqual({ type: 'subagent_policy', policy: { ...DEFAULT_SUBAGENT_POLICY, noConcurrentLimit: true } })
+    // A client built before No limit checks the number as a whole number from 1 to 8 and
+    // drops a frame that fails, so the number stays one it accepts.
+    expect(frame).toMatchObject({ policy: { maxConcurrent: 3 } })
+    expect(ServerMessageSchema.safeParse(frame).success).toBe(true)
+    expect(await store.getSubagentPolicy()).toMatchObject({ maxConcurrent: 3, noConcurrentLimit: true })
+    expect(manor.subagentCatalog('sage', 'claude')).not.toHaveProperty('maxConcurrent')
+
+    // A window opened before the setting existed saves without the field; No limit stays.
+    const { noConcurrentLimit: _, ...older } = { ...DEFAULT_SUBAGENT_POLICY, allowNested: true }
+    await manor.handle({ type: 'save_subagent_policy', policy: older }, reply)
+    expect(await store.getSubagentPolicy()).toMatchObject({ allowNested: true, noConcurrentLimit: true })
+    // A frame from a server that predates the setting reads as a set number.
+    const { noConcurrentLimit: __, ...olderPolicy } = DEFAULT_SUBAGENT_POLICY
+    expect(ServerMessageSchema.parse({ type: 'subagent_policy', policy: olderPolicy })).toMatchObject({ policy: { noConcurrentLimit: false } })
+
+    // A number picked again is the limit, and nothing but 1 to 8 passes as one.
+    await manor.handle({ type: 'save_subagent_policy', policy: { ...DEFAULT_SUBAGENT_POLICY, maxConcurrent: 8, noConcurrentLimit: false } }, reply)
+    expect(manor.subagentCatalog('sage', 'claude')).toMatchObject({ maxConcurrent: 8 })
+    await manor.handle({ type: 'save_subagent_policy', policy: { ...DEFAULT_SUBAGENT_POLICY, maxConcurrent: 9 } }, reply)
+    expect(replies.at(-1)).toMatchObject({ type: 'notice', kind: 'error' })
+    expect(await store.getSubagentPolicy()).toMatchObject({ maxConcurrent: 8, noConcurrentLimit: false })
   })
 
   it('routes an ask-user answer to the blocked turn and refuses a stale card', async () => {

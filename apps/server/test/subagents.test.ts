@@ -25,6 +25,7 @@ const policy: SubagentPolicy = {
   personas: { sage: { models: ['claude-sonnet-5-5'], efforts: ['low'] } },
   // Not the default, so a nested child is seen to read the saved order.
   reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'gpt-6.2-sol', effort: 'high' }, { model: 'claude-opus-5-5', effort: 'high' }],
+  noConcurrentLimit: false,
 }
 
 describe('the subagent policy check', () => {
@@ -178,6 +179,33 @@ describe('a delegated child', () => {
     expect(subagents.runningRootChatIds()).toEqual([parentChat.id])
     driver.answer(1, 'Done.')
     await vi.waitFor(() => expect(subagents.runningRootChatIds()).toEqual([]))
+  })
+
+  it('refuses a child past the set number and tells the lead that number', async () => {
+    const { driver, subagents, context } = await setup({ policy: { ...policy, maxConcurrent: 2 } })
+    const brief = { task: 'Work.', model: 'gpt-6.1-sol', effort: 'low', wait: false } as const
+    const first = await subagents.delegate(context, brief)
+    await subagents.delegate(context, brief)
+    await expect(subagents.delegate(context, brief)).rejects.toThrow('2 subagents are already running in this chat and the limit is 2.')
+    expect(driver.turns).toHaveLength(2)
+    expect(await subagents.capabilities(context)).toMatchObject({ maxConcurrent: 2, runningInThisChat: 2 })
+    // A slot comes back when a child ends.
+    await subagents.cancel(context, first.taskId)
+    await expect(subagents.delegate(context, brief)).resolves.toMatchObject({ status: 'running' })
+  })
+
+  it('refuses no child for the number running once Settings sets no limit, and says so', async () => {
+    // The number stays saved under No limit and must not act as a cap.
+    const { driver, subagents, context, parentChat } = await setup({ policy: { ...policy, maxConcurrent: 2, noConcurrentLimit: true } })
+    const brief = { task: 'Work.', model: 'gpt-6.1-sol', effort: 'low', wait: false } as const
+    const started = await Promise.all(Array.from({ length: 12 }, () => subagents.delegate(context, brief)))
+    expect(started.every((report) => report.status === 'running')).toBe(true)
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(12))
+    expect(subagents.runningRootChatIds()).toEqual(Array.from({ length: 12 }, () => parentChat.id))
+    expect(await subagents.capabilities(context)).toMatchObject({ maxConcurrent: 'no limit', runningInThisChat: 12 })
+    // The other guards stand: a model outside the allowed list is still refused.
+    await expect(subagents.delegate(context, { ...brief, model: 'claude-opus-5-5' })).rejects.toThrow('not allowed for subagents in Settings')
+    subagents.stopAll('The test is over.')
   })
 
   it('reports a wait that ran out as still running', async () => {
