@@ -11,16 +11,16 @@
     "model": "claude-opus-5-5",
     "effort": "high"
   },
-  "bug-fix-performance": {
-    "description": "Diagnose or fix a software defect, investigate performance, improve tooling or iterate against a concrete technical check. Use hardest only for unusually difficult problems with many interacting constraints.",
+  "bug-fix-review": {
+    "description": "Diagnose or fix a software defect, review code changes, improve tooling or iterate against a concrete technical check. Excludes work whose main goal is speed, memory or battery use. Use hardest only for unusually difficult problems with many interacting constraints.",
     "driver": "codex",
-    "model": "gpt-6.2-sol",
+    "model": "gpt-6.1-sol",
     "effort": "high"
   },
   "exploration": {
     "description": "Explore a codebase, trace how something works or gather evidence about why it behaves that way. The deliverable is findings for later synthesis, not a bug fix or a polished explanation.",
     "driver": "claude",
-    "model": "claude-opus-5-5",
+    "model": "claude-sonnet-5-5",
     "effort": "high"
   },
   "judgment-prose": {
@@ -31,6 +31,12 @@
   },
   "hardest": {
     "description": "Only complex coding tasks or thinking through a problem with a large scope, such as difficult architecture, a complex implementation or debugging across interacting systems, or designing a substantial product or programme. The assignment must explicitly require that complexity or breadth. Ordinary advice, prose, research, brief observations, mini examples, test replies and naming one risk do not qualify. An agent's specialty alone never qualifies.",
+    "driver": "claude",
+    "model": "claude-fable-5-2",
+    "effort": "high"
+  },
+  "performance": {
+    "description": "Measure or improve speed, startup time, memory, CPU, battery use or rendering smoothness. The goal is a better number, proven by a before and after measurement. A defect that is not about performance belongs to bug-fix-review.",
     "driver": "claude",
     "model": "claude-fable-5-2",
     "effort": "high"
