@@ -16,6 +16,7 @@ import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useReducedMotion 
 import { CodeView } from '@/components/CodeView'
 import { ScrimFlatList, ScrimScrollView } from '@/components/EdgeScrim'
 import { Markdown, type MarkdownLinks } from '@/components/Markdown'
+import { NoteText } from '@/components/NoteText'
 import { Text } from '@/components/Text'
 import { withVaultPictures, type VaultPictures } from '@/lib/noteImages'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
@@ -214,15 +215,17 @@ function Preview({
   if (result.status === 'unavailable') return <Empty text={result.message} />
   if (result.content === '') return <Empty text="This file is empty." />
   if (/\.(md|markdown)$/i.test(path)) {
+    const { notes } = links
+    const reading = {
+      agents,
+      sources: false,
+      text: pictures === undefined ? result.content : withVaultPictures(result.content, path, pictures),
+      vaultImages: pictures !== undefined,
+    }
     return (
       <ScrimScrollView contentContainerStyle={styles.doc}>
-        <Markdown
-          agents={agents}
-          links={links}
-          sources={false}
-          text={pictures === undefined ? result.content : withVaultPictures(result.content, path, pictures)}
-          vaultImages={pictures !== undefined}
-        />
+        {/* A project's files are not notes: their frontmatter and brackets stay as written. */}
+        {notes === undefined ? <Markdown {...reading} links={links} /> : <NoteText {...reading} links={{ ...links, notes }} path={path} />}
       </ScrimScrollView>
     )
   }

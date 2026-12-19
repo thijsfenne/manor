@@ -1,16 +1,19 @@
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, Download04Icon, SquareArrowUpRightIcon } from '@hugeicons/core-free-icons'
 import { describeBytes } from '@manor/client-runtime/attachments'
 import { dmFileReadsAs, dmFileTypeLabel } from '@manor/client-runtime/dm-files'
+import { readNote } from '@manor/client-runtime/vault-notes'
 import type { DmFile } from '@manor/contracts'
 import { motion, useReducedMotion } from 'motion/react'
-import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type TouchEvent } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type TouchEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { openDmFileInApp, opensInApp, saveDmFile } from '../../dmFileActions'
 import { desktopFiles } from '../../desktopBrowser'
 import { EASE_OUT, INSTANT } from '../../motion'
+import { remarkWikilinks } from '../../vaultNotes'
 import { useStageTheme, wrappedPage } from '../DeliveredFiles'
 import { FileMark } from '../fileMark'
 import { Icon } from '../Icon'
+import { NoteChips } from '../knowledge/NoteChips'
 import { Markdown } from '../Markdown'
 import { FileThumb } from './FileThumb'
 import { ViewerImage } from './ViewerImage'
@@ -260,7 +263,7 @@ function FileBody({ file, onDownload, onOpenInApp, onPageKey }: { file: DmFile; 
     )
   }
   const readsAs = dmFileReadsAs(file)
-  if (readsAs !== null) return <TextBody src={src} readsAs={readsAs} onFail={setFailed} />
+  if (readsAs !== null) return <TextBody src={src} name={file.name} readsAs={readsAs} onFail={setFailed} />
   return <FileCard file={file} onDownload={onDownload} onOpenInApp={onOpenInApp} />
 }
 
@@ -285,7 +288,7 @@ function Loading() {
 }
 
 /** A markdown or plain text file read into a page-like column that scrolls on the stage. */
-function TextBody({ src, readsAs, onFail }: { src: string; readsAs: 'markdown' | 'text'; onFail: OnFail }) {
+function TextBody({ src, name, readsAs, onFail }: { src: string; name: string; readsAs: 'markdown' | 'text'; onFail: OnFail }) {
   const [text, setText] = useState<string | null>(null)
   useEffect(() => {
     const controller = new AbortController()
@@ -312,13 +315,26 @@ function TextBody({ src, readsAs, onFail }: { src: string; readsAs: 'markdown' |
     <div className="absolute inset-0 overflow-y-auto overscroll-contain px-16 py-4">
       <div className="mx-auto max-w-[780px] rounded-xl bg-raised px-8 py-7 text-text">
         {readsAs === 'markdown' ? (
-          <div className="text-[15px] leading-relaxed">
-            <Markdown text={text} variant="document" sources={false} />
-          </div>
+          <NoteText name={name} text={text} />
         ) : (
           <pre className="m-0 font-mono text-[13px] leading-relaxed break-words whitespace-pre-wrap">{text}</pre>
         )}
       </div>
+    </div>
+  )
+}
+
+/** No vault index here, so a `[[wikilink]]` reads as its label rather than as a link to nowhere. */
+const NOTE_PLUGINS = [remarkWikilinks()]
+
+/** A markdown file as a note reads: its own title, its frontmatter as chips, then the prose. */
+export function NoteText({ name, text }: { name: string; text: string }) {
+  const { heading, chips, body } = useMemo(() => readNote(name, text), [name, text])
+  return (
+    <div className="text-[15px] leading-relaxed">
+      {heading === null ? null : <Markdown text={`# ${heading}`} variant="document" plugins={NOTE_PLUGINS} sources={false} />}
+      {chips.length === 0 ? null : <div className="mt-2 mb-4"><NoteChips chips={chips} /></div>}
+      <Markdown text={body} variant="document" plugins={NOTE_PLUGINS} sources={false} />
     </div>
   )
 }

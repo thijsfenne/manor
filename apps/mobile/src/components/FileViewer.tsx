@@ -12,23 +12,24 @@ import { deliveredPageUrl, deliveredPageWidth, PAGE_LINK_GAP_MS } from '@manor/c
 import { dmFileReadsAs, dmFileTypeLabel } from '@manor/client-runtime/dm-files'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
-import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ActivityIndicator, FlatList, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type StyleProp, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated'
 
 import { EdgeScrim, SCRIM_REACH } from '@/components/EdgeScrim'
 import { GlassIconButton } from '@/components/GlassIconButton'
-import { GlassPressable } from '@/components/GlassPressable'
-import { Markdown } from '@/components/Markdown'
+import { GlassPressable, MELT_MS } from '@/components/GlassPressable'
+import { NoteText, UNRESOLVED_NOTES } from '@/components/NoteText'
 import { PageWebView } from '@/components/PageWebView'
 import { Text } from '@/components/Text'
 import { ViewerModal } from '@/components/ViewerModal'
-import { usePageZoom, ZoomableImage } from '@/components/ZoomableImage'
+import { TAP_MS, TAP_SLOP, usePageZoom, ZoomableImage } from '@/components/ZoomableImage'
 import { useGlassSettle } from '@/components/useGlassSettle'
 import { serverMediaUri } from '@/lib/connection'
 import { FILE_GONE, fileFailure, saveToShareSheet } from '@/lib/fileSave'
 import { colors, fonts, radius, spacing, squircle, useScheme } from '@/theme'
+import { useScreenReader } from '@/lib/useScreenReader'
 import { useKeepPage } from '@/lib/viewerOrientation'
 
 const GLYPHS = { image: Image01Icon, video: Video01Icon, pdf: Pdf01Icon, file: File01Icon } as const
@@ -48,15 +49,20 @@ const browserUri = (file: DmFile, uri: string) =>
 
 const THUMB = 52
 const STRIP_GAP = spacing.sm
+/** The caption and strip above their own bottom margin, with room for the fade over them. */
+const FOOTER_REACH = 130
+
+/** As low as the strip can sit: just over the home indicator, which takes less than its inset. */
+const footerBottom = (inset: number) => Math.max(inset - spacing.md, spacing.sm)
 
 /**
  * Full-screen viewer for a DM's files. Swiping pages through `files` (the library's
  * current filter, or one message's pictures); the strip at the bottom jumps to one. Pictures
  * show in place, markdown and text are read into the page, a delivered HTML page is drawn
- * live, anything else is a card with Open and Download. The empty band under the strip is
- * kept free for a message box. Pictures and pages pinch to zoom, and the viewer turns with
- * the phone while open. `viewports` names the mockups among the pages by file id, which a
- * `DmFile` does not carry.
+ * live, anything else is a card with Open and Download. Pictures and pages pinch to zoom,
+ * and the viewer turns with the phone while open. A tap on a picture or a text hides
+ * everything drawn over it, and the next brings it back. `viewports` names the mockups
+ * among the pages by file id, which a `DmFile` does not carry.
  */
 export function FileViewer(props: {
   files: readonly DmFile[]
@@ -85,11 +91,29 @@ function FilePager({ files, initialId, agents, viewports, onClose }: {
   const [current, setCurrent] = useState(start)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // Kept while paging, so a hidden strip stays hidden on the next picture or text.
+  const [hidden, setHidden] = useState(false)
+  // Files that show a card or an error in place of their content, which keep the controls.
+  const [unread, setUnread] = useState<ReadonlySet<string>>(new Set())
+  const [footerHeight, setFooterHeight] = useState(0)
+  const screenReader = useScreenReader()
   const pager = useRef<FlatList<DmFile>>(null)
   const strip = useRef<FlatList<DmFile>>(null)
   const file = files[current]
   const { locked: zoomed, report: reportZoom } = usePageZoom(file?.id ?? '', width)
   useKeepPage(pager, width, current)
+  const shown = !hidden || screenReader || file === undefined || !tapsToHide(file) || unread.has(file.id)
+  const fade = useAnimatedStyle(() => ({ opacity: withTiming(shown ? 1 : 0, { duration: MELT_MS }) }))
+  const toggle = useCallback(() => setHidden((now) => !now), [])
+  const reportUnread = useCallback((id: string, failed: boolean) => {
+    setUnread((now) => {
+      if (now.has(id) === failed) return now
+      const next = new Set(now)
+      if (failed) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
 
   const goTo = (index: number, animated: boolean) => {
     setCurrent(index)
@@ -113,6 +137,7 @@ function FilePager({ files, initialId, agents, viewports, onClose }: {
       await saveDmFile(file)
     } catch (failure: unknown) {
       setError(fileFailure(failure))
+      setHidden(false)
     }
     setSaving(false)
   }
@@ -130,30 +155,39 @@ function FilePager({ files, initialId, agents, viewports, onClose }: {
         pagingEnabled
         ref={pager}
         renderItem={({ item, index }) => (
-          <Page active={index === current} agents={agents} file={item} height={height} onZoomedChange={reportZoom} viewport={viewports?.[item.id]} width={width} />
+          <Page active={index === current} agents={agents} file={item} height={height} onTap={toggle} onUnread={reportUnread} onZoomedChange={reportZoom} viewport={viewports?.[item.id]} width={width} />
         )}
         scrollEnabled={!zoomed}
         showsHorizontalScrollIndicator={false}
         style={styles.pager}
         windowSize={3}
       />
-      {/* A text file scrolls under the header, so it fades there as every page does. */}
-      <EdgeScrim edge="top" height={Math.max(insets.top, spacing.lg) + 44 + SCRIM_REACH} />
-      <View pointerEvents="box-none" style={[styles.header, { left: spacing.lg + insets.left, right: spacing.lg + insets.right, paddingTop: Math.max(insets.top, spacing.lg) }]}>
+      {/* A text file scrolls under the header and the strip; every control on them carries its
+          own surface, so the fade behind stays open and the words on them stay readable. */}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, fade]}>
+        <EdgeScrim edge="top" height={Math.max(insets.top, spacing.lg) + 44 + SCRIM_REACH} />
+        <EdgeScrim edge="bottom" height={footerHeight + SCRIM_REACH} />
+      </Animated.View>
+      <View {...chromeProps(shown)} style={[styles.header, { left: spacing.lg + insets.left, right: spacing.lg + insets.right, paddingTop: Math.max(insets.top, spacing.lg) }]}>
         {/* Room for one more round button, which belongs here once it exists. */}
         <View style={styles.headerSide} />
-        <View style={styles.titlePill}>
+        <Animated.View style={[styles.titlePill, fade]}>
           <Text numberOfLines={1} style={styles.titleText}>{file?.name ?? ''}</Text>
-        </View>
+        </Animated.View>
+        {/* Outside the fade: glass under an opacity renders flat, so these melt instead. */}
         <View style={[styles.headerSide, styles.headerRight]}>
           {file?.src === undefined ? null : (
-            <GlassIconButton accessibilityLabel="Download" accessibilityState={{ busy: saving }} icon={Download04Icon} onPress={() => void download()} />
+            <GlassIconButton accessibilityLabel="Download" accessibilityState={{ busy: saving }} icon={Download04Icon} melted={!shown} onPress={() => void download()} />
           )}
-          <GlassIconButton accessibilityLabel="Close" icon={Cancel01Icon} onPress={onClose} />
+          <GlassIconButton accessibilityLabel="Close" icon={Cancel01Icon} melted={!shown} onPress={onClose} />
         </View>
       </View>
-      <View pointerEvents="box-none" style={[styles.footer, { left: insets.left, right: insets.right, paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
-        {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      <Animated.View
+        {...chromeProps(shown)}
+        onLayout={(event: LayoutChangeEvent) => setFooterHeight(event.nativeEvent.layout.height)}
+        style={[styles.footer, { left: insets.left, right: insets.right, paddingBottom: footerBottom(insets.bottom) }, fade]}
+      >
+        {error === null ? null : <View style={styles.caption}><Text accessibilityRole="alert" style={styles.error}>{error}</Text></View>}
         {file === undefined ? null : (
           <View style={styles.caption}>
             <Text numberOfLines={1} style={styles.captionName}>{file.name}</Text>
@@ -172,12 +206,24 @@ function FilePager({ files, initialId, agents, viewports, onClose }: {
           showsHorizontalScrollIndicator={false}
           style={styles.strip}
         />
-        {/* Reserved for a message box; nothing draws here yet. */}
-        <View style={styles.reserved} />
-      </View>
+      </Animated.View>
     </View>
   )
 }
+
+/**
+ * Whether a tap on this file may hide the controls. Not a delivered page, which uses every
+ * touch itself, so nothing here could tell a tap meant for it from one meant for the viewer;
+ * and not a card, whose buttons are all it shows.
+ */
+const tapsToHide = (file: DmFile) => file.src !== undefined && (file.kind === 'image' || dmFileReadsAs(file) !== null)
+
+/** Hidden controls take no touches and are not read out; a screen reader keeps them shown. */
+const chromeProps = (shown: boolean) => ({
+  accessibilityElementsHidden: !shown,
+  importantForAccessibility: shown ? 'auto' : 'no-hide-descendants',
+  pointerEvents: shown ? 'box-none' : 'none',
+} as const)
 
 function StripThumb({ file, selected, onPress }: { file: DmFile; selected: boolean; onPress: () => void }) {
   const uri = file.kind === 'image' && file.src !== undefined ? serverMediaUri(file.src) : undefined
@@ -198,30 +244,34 @@ function StripThumb({ file, selected, onPress }: { file: DmFile; selected: boole
   )
 }
 
-function Page({ file, active, width, height, agents, viewport, onZoomedChange }: {
+function Page({ file, active, width, height, agents, viewport, onTap, onUnread, onZoomedChange }: {
   file: DmFile
   active: boolean
   width: number
   height: number
   agents: readonly AgentConfig[]
   viewport: DeliveredViewport | undefined
+  onTap: () => void
+  onUnread: (id: string, failed: boolean) => void
   onZoomedChange: (page: string, zoomed: boolean) => void
 }) {
   const uri = file.src === undefined ? undefined : serverMediaUri(file.src)
   const reads = dmFileReadsAs(file)
   let body = <FileCard file={file} uri={uri} {...(uri === undefined ? { note: FILE_GONE } : {})} />
-  if (uri !== undefined && file.kind === 'image') body = <PictureBody active={active} file={file} height={height} onZoomedChange={onZoomedChange} uri={uri} width={width} />
+  if (uri !== undefined && file.kind === 'image') body = <PictureBody active={active} file={file} height={height} onTap={onTap} onUnread={onUnread} onZoomedChange={onZoomedChange} uri={uri} width={width} />
   else if (uri !== undefined && file.page === true) body = <PageBody file={file} onZoomedChange={onZoomedChange} uri={uri} viewport={viewport} />
-  else if (uri !== undefined && reads !== null) body = <TextBody agents={agents} file={file} reads={reads} uri={uri} />
+  else if (uri !== undefined && reads !== null) body = <TextBody agents={agents} file={file} onTap={onTap} onUnread={onUnread} reads={reads} uri={uri} />
   return <View style={[styles.page, { width }]}>{body}</View>
 }
 
-function PictureBody({ file, uri, active, width, height, onZoomedChange }: {
+function PictureBody({ file, uri, active, width, height, onTap, onUnread, onZoomedChange }: {
   file: DmFile
   uri: string
   active: boolean
   width: number
   height: number
+  onTap: () => void
+  onUnread: (id: string, failed: boolean) => void
   onZoomedChange: (page: string, zoomed: boolean) => void
 }) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
@@ -231,8 +281,9 @@ function PictureBody({ file, uri, active, width, height, onZoomedChange }: {
       active={active}
       height={height}
       name={file.name}
-      onError={() => setState('failed')}
-      onLoad={() => setState('loaded')}
+      onError={() => { setState('failed'); onUnread(file.id, true) }}
+      onLoad={() => { setState('loaded'); onUnread(file.id, false) }}
+      onTap={onTap}
       onZoomedChange={onZoomedChange}
       page={file.id}
       uri={uri}
@@ -243,8 +294,18 @@ function PictureBody({ file, uri, active, width, height, onZoomedChange }: {
   )
 }
 
-/** A text file read whole into the page: markdown rendered, anything else in monospace. */
-function TextBody({ file, uri, reads, agents }: { file: DmFile; uri: string; reads: 'markdown' | 'text'; agents: readonly AgentConfig[] }) {
+/** The viewer has no vault index, so a note's `[[wikilinks]]` read as their labels. */
+const NOTE_LINKS = { notes: UNRESOLVED_NOTES }
+
+/** A text file read whole into the page: markdown as a note reads, anything else in monospace. */
+function TextBody({ file, uri, reads, agents, onTap, onUnread }: {
+  file: DmFile
+  uri: string
+  reads: 'markdown' | 'text'
+  agents: readonly AgentConfig[]
+  onTap: () => void
+  onUnread: (id: string, failed: boolean) => void
+}) {
   const still = useReducedMotion()
   const [text, setText] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -254,24 +315,60 @@ function TextBody({ file, uri, reads, agents }: { file: DmFile; uri: string; rea
     const abort = new AbortController()
     fetch(uri, { signal: abort.signal })
       .then((response) => (response.ok ? response.text() : Promise.reject(new Error(`HTTP ${response.status}`))))
-      .then(setText)
-      .catch(() => { if (!abort.signal.aborted) setFailed(true) })
+      .then((read) => { setText(read); onUnread(file.id, false) })
+      .catch(() => {
+        if (abort.signal.aborted) return
+        setFailed(true)
+        onUnread(file.id, true)
+      })
     return () => abort.abort()
-  }, [uri])
+  }, [file.id, onUnread, uri])
 
   if (failed) return <FileCard file={file} uri={uri} note="The file could not be read here." />
   if (text === null) return <ActivityIndicator color={colors.muted} />
   return (
     <Animated.View entering={still ? undefined : FadeIn.duration(120)} style={styles.textFrame}>
-      {/* Clear of the floating header above and the caption, strip and message room below. */}
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 76, paddingBottom: insets.bottom + 200, paddingLeft: spacing.lg + insets.left, paddingRight: spacing.lg + insets.right }}>
-        {reads === 'markdown' ? (
-          <Markdown agents={agents} text={text} />
-        ) : (
-          <Text selectable style={styles.mono}>{text}</Text>
-        )}
+      <ScrollView contentContainerStyle={styles.textContent}>
+        <TapArea
+          onTap={onTap}
+          // Clear of the floating header above and the caption and strip below,
+          // also while those are hidden, so the text never moves when they come and go.
+          style={[styles.textContent, { paddingTop: insets.top + 76, paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: spacing.lg + insets.left, paddingRight: spacing.lg + insets.right }]}
+        >
+          {reads === 'markdown' ? (
+            <NoteText agents={agents} links={NOTE_LINKS} path={file.name} text={text} />
+          ) : (
+            <Text selectable style={styles.mono}>{text}</Text>
+          )}
+        </TapArea>
       </ScrollView>
     </Animated.View>
+  )
+}
+
+/**
+ * Text that answers a plain tap. A link or a button in it takes its own touch, and a scroll
+ * or a page swipe takes the touch away, so neither gets here; a hold (which selects), a drag
+ * and a second finger are told apart below.
+ */
+function TapArea({ onTap, style, children }: { onTap: () => void; style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const start = useRef({ x: 0, y: 0, single: true })
+  return (
+    <Pressable
+      accessible={false}
+      delayLongPress={TAP_MS}
+      onLongPress={() => undefined}
+      onPress={({ nativeEvent: { pageX, pageY } }) => {
+        const { x, y, single } = start.current
+        if (single && Math.hypot(pageX - x, pageY - y) <= TAP_SLOP) onTap()
+      }}
+      onTouchStart={({ nativeEvent: { pageX, pageY, touches } }) => {
+        start.current = touches.length > 1 ? { ...start.current, single: false } : { x: pageX, y: pageY, single: true }
+      }}
+      style={style}
+    >
+      {children}
+    </Pressable>
   )
 }
 
@@ -324,7 +421,7 @@ function PageBody({ file, uri, viewport, onZoomedChange }: {
   return (
     <Animated.View
       entering={still ? undefined : FadeIn.duration(120)}
-      style={[styles.textFrame, { paddingTop: insets.top + 76, paddingBottom: insets.bottom + 200, paddingLeft: insets.left + gutter, paddingRight: insets.right + gutter }]}
+      style={[styles.textFrame, { paddingTop: insets.top + 76, paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: insets.left + gutter, paddingRight: insets.right + gutter }]}
     >
       <View onLayout={measure} onTouchEnd={touched} onTouchStart={touched} style={styles.pageArea}>
         {area === null || area.width === 0 || area.height === 0 ? null : (
@@ -415,17 +512,17 @@ const styles = StyleSheet.create({
   headerRight: { justifyContent: 'flex-end', gap: spacing.sm },
   titlePill: { maxWidth: '50%', backgroundColor: colors.raised, borderColor: colors.line, borderRadius: radius.round, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   titleText: { color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500' },
-  footer: { bottom: 0, gap: spacing.sm, left: 0, position: 'absolute', right: 0 },
-  caption: { flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', paddingHorizontal: spacing.lg },
+  footer: { bottom: 0, gap: spacing.sm, paddingTop: spacing.sm, left: 0, position: 'absolute', right: 0 },
+  caption: { alignSelf: 'center', flexDirection: 'row', gap: spacing.sm, maxWidth: '90%', backgroundColor: colors.raised, borderColor: colors.line, borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
   captionName: { color: colors.muted, flexShrink: 1, fontFamily: fonts.sans, fontSize: 13 },
   captionPlace: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, fontVariant: ['tabular-nums'] },
-  error: { color: colors.warning, fontFamily: fonts.sans, fontSize: 12, paddingHorizontal: spacing.lg, textAlign: 'center' },
+  error: { color: colors.warning, fontFamily: fonts.sans, fontSize: 12, textAlign: 'center' },
   strip: { flexGrow: 0 },
   stripContent: { gap: STRIP_GAP, paddingHorizontal: spacing.lg },
   thumb: { alignItems: 'center', backgroundColor: colors.surface2, borderColor: 'transparent', borderRadius: radius.sm, ...squircle, borderWidth: 2, height: THUMB, justifyContent: 'center', overflow: 'hidden', width: THUMB },
   thumbSelected: { borderColor: colors.text },
-  reserved: { height: 56 },
   status: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, paddingHorizontal: spacing.xl, textAlign: 'center' },
+  textContent: { flexGrow: 1 },
   textFrame: { alignSelf: 'stretch', flex: 1 },
   pageArea: { alignItems: 'center', flex: 1 },
   pageLoading: { ...StyleSheet.absoluteFill },

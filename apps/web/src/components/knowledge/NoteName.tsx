@@ -1,6 +1,6 @@
 import { Cancel01Icon, Tick02Icon } from '@hugeicons/core-free-icons'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { fileTitle } from '../../vaultNotes'
+import { fileTitle } from '@manor/client-runtime/vault-notes'
 import { IconButton } from '../ui/IconButton'
 
 interface NoteNameProps {

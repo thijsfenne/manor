@@ -7,6 +7,12 @@ import Animated, { runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, 
 import { rubberBand } from '@/lib/rubberBand'
 import { clamp, clampPan, DOUBLE_TAP_ZOOM, fittedSize, MAX_ZOOM, MIN_PINCH, panLimit, zoomAround } from '@/lib/zoom'
 
+/** A touch held longer or moved further than this is a hold or a drag, not a tap. */
+export const TAP_MS = 250
+export const TAP_SLOP = 10
+/** How long a first tap waits for a second. */
+const DOUBLE_TAP_GAP_MS = 200
+
 const SPRING = { damping: 28, stiffness: 300, mass: 0.8 }
 
 /**
@@ -33,9 +39,11 @@ export function usePageZoom(page: string, width: number) {
  * edges it gives a little under the fingers. Letting go at or under fit springs back to
  * fit, past 5x back to 5x. `onZoomedChange` reports when the picture leaves fit and when it is back,
  * for `usePageZoom`. A new frame size, such as a rotation, or the page leaving view
- * starts the picture over at fit. `children` draws over it, such as a loading spinner.
+ * starts the picture over at fit. `onTap` is a single tap: it waits out the double tap, and
+ * a drag, a hold or a second finger is not one. `children` draws over the picture, such as a
+ * loading spinner.
  */
-export function ZoomableImage({ uri, name, page, active, width, height, onZoomedChange, onLoad, onError, children }: {
+export function ZoomableImage({ uri, name, page, active, width, height, onZoomedChange, onTap, onLoad, onError, children }: {
   uri: string
   name: string
   page: string
@@ -43,6 +51,7 @@ export function ZoomableImage({ uri, name, page, active, width, height, onZoomed
   width: number
   height: number
   onZoomedChange: (page: string, zoomed: boolean) => void
+  onTap?: () => void
   onLoad: () => void
   onError: () => void
   children?: ReactNode
@@ -142,6 +151,7 @@ export function ZoomableImage({ uri, name, page, active, width, height, onZoomed
 
   const doubleTap = Gesture.Tap()
     .numberOfTaps(2)
+    .maxDelay(DOUBLE_TAP_GAP_MS)
     .onEnd((event, success) => {
       if (!success) return
       if (scale.get() > 1) {
@@ -155,12 +165,24 @@ export function ZoomableImage({ uri, name, page, active, width, height, onZoomed
       runOnJS(onZoomedChange)(page, true)
     })
 
+  const tap = Gesture.Tap()
+    .enabled(onTap !== undefined)
+    // On iOS this clock runs on after the finger lifts, until the double tap has failed.
+    .maxDuration(TAP_MS + DOUBLE_TAP_GAP_MS)
+    .maxDistance(TAP_SLOP)
+    .onTouchesDown((event, manager) => {
+      if (event.numberOfTouches > 1) manager.fail()
+    })
+    .onEnd((_event, success) => {
+      if (success && onTap !== undefined) runOnJS(onTap)()
+    })
+
   const zoomed = useAnimatedStyle(() => ({
     transform: [{ translateX: x.get() }, { translateY: y.get() }, { scale: scale.get() }],
   }))
 
   return (
-    <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
+    <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, Gesture.Exclusive(doubleTap, tap))}>
       <View collapsable={false} style={[styles.frame, { width, height }]}>
         <Animated.View style={[styles.content, zoomed]}>
           <Image

@@ -9,6 +9,7 @@ A DM's header has a Library button, and its agent overview a Library row. Both o
 - `files-unavailable` is the dimmed row `contract.pdf`, which reads `Unavailable`.
 - `files-menu` is the long-press sheet with `Open`, `Download` and `Show in chat`.
 - `files-viewer` shows the file, its name with `<n> / <total>`, a strip of the filter's files, `Download` and `Close`.
+- `files-chrome` is the header, caption and strip. A tap on a picture or on text hides them and the next tap brings them back; they stay hidden while paging. Cards and delivered pages always keep them.
 - `files-empty` reads `No files yet` in a DM without files.
 
 ## How to get to it (user POV)
@@ -17,11 +18,13 @@ A DM's header has a Library button, and its agent overview a Library row. Both o
 
 ## Driving it with control-manor-mobile
 
-Preconditions: `doctor` is green. The fixture answers `get_dm_files` with eleven files for Marlow's DM and none for any other DM. The newest is the delivered page `week-overview.html` (kind `file`, `page: true`, see `delivered-pages.md`). The commands below leave out `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs`.
+Preconditions: `doctor` is green. The fixture answers `get_dm_files` with twelve files for Marlow's DM and none for any other DM. The newest is the delivered page `week-overview.html` (kind `file`, `page: true`, see `delivered-pages.md`). The commands below leave out `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs`.
 
-- **Open.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`, `tap --name "Library"`. Expect `This week` with five rows of eight and `Show more`, and `Older` with three.
+- **Open.** `tap --name "Open menu"`, `tap --name "Agents"`, `tap --name "Marlow, Chief of staff.*"`, `tap --name "Library"`. Expect `This week` with five rows of nine and `Show more`, and `Older` with three.
 - **Filter.** `tap --name "Media"` leaves the five pictures.
-- **Viewer.** `tap --name "splash-icon.png"` shows the picture and `4 / 11`. A strip thumbnail steps: `tap --name "release-note.md"` shows the rendered markdown, `tap --name "planning.pdf"` the card with `Open` and `Download`. `tap --name "Close"` goes back.
+- **Viewer.** `tap --name "splash-icon.png"` shows the picture and `4 / 12`. A strip thumbnail steps: `tap --name "release-note.md"` shows the rendered markdown, `tap --name "planning.pdf"` the card with `Open` and `Download`. `tap --name "Close"` goes back.
+- **Note.** `tap --name "Files"`, `tap --name "Show more"`, `tap --name "garden-plan.md"`. Expect the title, five chips, no YAML, and wikilinks as plain labels; only code keeps its brackets.
+- **Tap to hide.** From a Maestro flow, `tapOn: {point: "200,400", retryTapIfNoChange: false}` on a picture or a note, then `assertNotVisible: "Close"`; the same tap again shows it. A picture waits out the double tap first, and without `retryTapIfNoChange: false` Maestro may tap twice.
 - **Unavailable.** `tap --name "contract.pdf"` opens the card with `This file is no longer available in Manor.`, both actions disabled and no `Download` in the header.
 - **Menu.** `long-press --name "icon.png"`, then `tap --name "Show in chat"` returns to the DM at that message.
 - **Empty.** Back to Agents, `tap --name "Sage.*"`, then the same door.

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { StyleSheet, TouchableWithoutFeedback, View, type AccessibilityRole, type AccessibilityState, type ColorValue, type StyleProp, type ViewStyle } from 'react-native'
+import { useReducedMotion } from 'react-native-reanimated'
 
 import { GlassSurface, LIQUID_GLASS_AVAILABLE } from '@/components/GlassSurface'
 
@@ -19,12 +20,20 @@ interface GlassPressableProps {
   fill?: boolean
   fallbackColor?: ColorValue
   fallbackStyle?: StyleProp<ViewStyle>
+  /**
+   * For a control that comes and goes in place: the material melts away and back, since an
+   * opacity would turn it flat for good. The caller fades what it says and stops its touches.
+   */
+  melted?: boolean
   hitSlop?: number
   onPress: () => void
   radius?: number
   style?: StyleProp<ViewStyle>
   tintColor?: string
 }
+
+/** How long a control takes to melt away or come back, for what fades along with it. */
+export const MELT_MS = 180
 
 /** A native interactive glass surface with one shared touch and fallback treatment. */
 export function GlassPressable({
@@ -37,6 +46,7 @@ export function GlassPressable({
   fill = false,
   fallbackColor,
   fallbackStyle,
+  melted,
   hitSlop,
   onPress,
   radius = 999,
@@ -44,6 +54,7 @@ export function GlassPressable({
   tintColor,
 }: GlassPressableProps) {
   const [pressed, setPressed] = useState(false)
+  const still = useReducedMotion()
 
   return (
     // TouchableWithoutFeedback adds Pressability to its one child without adding
@@ -65,9 +76,10 @@ export function GlassPressable({
       <GlassSurface
         {...(fallbackColor === undefined ? {} : { fallbackColor })}
         {...(fallbackStyle === undefined ? {} : { fallbackStyle })}
+        {...(melted === undefined ? {} : { glassStyle: { style: melted ? 'none' : 'regular', animate: !still, animationDuration: MELT_MS / 1000 } })}
         interactive={!disabled}
         radius={radius}
-        style={[style, !LIQUID_GLASS_AVAILABLE && pressed && styles.pressed]}
+        style={[style, !LIQUID_GLASS_AVAILABLE && pressed && styles.pressed, !LIQUID_GLASS_AVAILABLE && melted === true && styles.gone]}
         {...(tintColor === undefined ? {} : { tintColor })}
       >
         {/*
@@ -84,5 +96,6 @@ export function GlassPressable({
 const styles = StyleSheet.create({
   fill: { width: '100%', height: '100%' },
   pressed: { opacity: 0.64 },
+  gone: { opacity: 0 },
   disabled: { opacity: 0.4 },
 })

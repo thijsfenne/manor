@@ -1,158 +1,13 @@
 /**
- * What a vault note is, on top of what markdown already is: YAML frontmatter at the
- * head, `[[wikilinks]]` in the prose, and a filename that is usually the only title.
- * Pure functions, so the whole vocabulary can be exercised without a DOM. Which note
- * a link points at is shared with the phone, in `@manor/client-runtime/vault-notes`.
+ * How the Mac draws what a vault note adds to markdown: callouts, and `[[wikilinks]]` as
+ * links. Pure functions over the parsed tree, so they can be exercised without a DOM. The
+ * frontmatter split and what a wikilink says are shared with the phone, in
+ * `@manor/client-runtime/vault-notes`.
  */
 import { readWikilink } from '@manor/client-runtime/vault-notes'
 
-/** The four frontmatter fields worth showing. Everything else stays out of the render. */
-export interface NoteFrontmatter {
-  tags: string[]
-  type: string | null
-  status: string | null
-  date: string | null
-}
-
-export interface ParsedNote {
-  /** Absent when the note has no frontmatter block; 7 of the user's 370 are like that. */
-  frontmatter: NoteFrontmatter | null
-  /**
-   * What the header calls this note. The body's own opening H1 when it has one,
-   * because `# Jane Example` beats `jane`; the filename otherwise. Either way
-   * the breadcrumb above it still names the real file, so the two never disagree
-   * about which note is open.
-   */
-  title: string
-  /**
-   * What the renderer sees: no frontmatter, and no opening H1 when that H1 became
-   * the title. Two titles stacked is the defect this avoids.
-   */
-  body: string
-}
-
-const FRONTMATTER_OPEN = /^---[ \t]*\r?\n/
-const FRONTMATTER_CLOSE = /^(?:---|\.\.\.)[ \t]*$/
-const FIELD = /^([A-Za-z_][\w-]*):[ \t]*(.*)$/
-const LIST_ITEM = /^[ \t]*-[ \t]+(.*)$/
-const HEADING_1 = /^#[ \t]+(.+?)[ \t]*$/
-
-/** Everything a note view needs, in one pass over the file the server handed back. */
-export function parseNote(path: string, text: string): ParsedNote {
-  const { fields, body } = splitFrontmatter(text)
-  const opening = takeOpeningHeading(body)
-  return {
-    frontmatter: fields === null ? null : readFields(fields),
-    title: opening?.title ?? fileTitle(path),
-    body: opening?.rest ?? body,
-  }
-}
-
-/** The note's name with its extension off, which is also what the tree shows. */
-export const fileTitle = (path: string): string => (path.split('/').at(-1) ?? path).replace(/\.md$/i, '')
-
 /** The folders above a note, for the breadcrumb. Empty at the vault root. */
 export const noteFolder = (path: string): string => path.split('/').slice(0, -1).join('/')
-
-/**
- * Splits the leading `---` block off, without a YAML parser. Four scalar fields and
- * a tag list is the whole surface here, and a real parser would be a dependency
- * whose extra 95% is never read.
- */
-function splitFrontmatter(text: string): { fields: string[] | null; body: string } {
-  if (!FRONTMATTER_OPEN.test(text)) return { fields: null, body: text }
-  const lines = text.split(/\r?\n/)
-  const end = lines.findIndex((line, index) => index > 0 && FRONTMATTER_CLOSE.test(line))
-  // An unterminated block is not frontmatter, it is a note that opens with a rule.
-  if (end === -1) return { fields: null, body: text }
-  return { fields: lines.slice(1, end), body: lines.slice(end + 1).join('\n').replace(/^\r?\n/, '') }
-}
-
-/** One frontmatter key with everything under it, however it was written. */
-export interface NoteProperty {
-  key: string
-  /** Index of the key within the frontmatter lines, excluding the opening fence. */
-  line: number
-  values: string[]
-}
-
-/**
- * Every frontmatter key, in the order the file wrote them. This is what a properties
- * panel shows; `readFields` is the same data narrowed to the four the chips use.
- */
-export function readProperties(lines: string[]): NoteProperty[] {
-  const properties: NoteProperty[] = []
-  for (const [index, line] of lines.entries()) {
-    const field = FIELD.exec(line)
-    if (field === null) continue
-    const value = scalar(field[2] ?? '')
-    // Three shapes are all in this vault: a bare scalar, `[a, b]` on one line, and a
-    // block list on the lines below.
-    const values =
-      value === '' ? blockList(lines, index) : value.startsWith('[') ? inlineList(value) : [value]
-    properties.push({ key: field[1] as string, line: index, values })
-  }
-  return properties
-}
-
-/**
- * Where the prose starts, as a character offset. The editor opens its caret here
- * rather than at zero: a note is opened to write in, and landing inside the
- * frontmatter would greet every ⌘E with raw YAML instead of the properties panel.
- */
-export function bodyOffset(text: string): number {
-  if (!FRONTMATTER_OPEN.test(text)) return 0
-  const lines = text.split(/\r?\n/)
-  let offset = 0
-  for (const [index, line] of lines.entries()) {
-    offset += line.length + 1
-    if (index > 0 && FRONTMATTER_CLOSE.test(line)) return Math.min(offset, text.length)
-  }
-  return 0
-}
-
-function readFields(lines: string[]): NoteFrontmatter {
-  const front: NoteFrontmatter = { tags: [], type: null, status: null, date: null }
-  const only = (values: string[]) => values[0] ?? null
-  for (const property of readProperties(lines)) {
-    if (property.key === 'tags') front.tags = property.values
-    else if (property.key === 'type') front.type = only(property.values)
-    else if (property.key === 'status') front.status = only(property.values)
-    else if (property.key === 'date') front.date = only(property.values)
-  }
-  return front
-}
-
-/** The `- item` lines directly under a key, stopping at the next key. */
-function blockList(lines: string[], from: number): string[] {
-  const items: string[] = []
-  for (const line of lines.slice(from + 1)) {
-    const item = LIST_ITEM.exec(line)
-    if (item === null) break
-    const value = scalar(item[1] ?? '')
-    if (value !== '') items.push(value)
-  }
-  return items
-}
-
-const inlineList = (value: string): string[] =>
-  value
-    .replace(/^\[|\]$/g, '')
-    .split(',')
-    .map(scalar)
-    .filter((entry) => entry !== '')
-
-const scalar = (value: string): string => value.trim().replace(/^['"]|['"]$/g, '').trim()
-
-/** The opening `# Title`, and what is left once it has been lifted out. */
-function takeOpeningHeading(body: string): { title: string; rest: string } | null {
-  const lines = body.split(/\r?\n/)
-  const first = lines.findIndex((line) => line.trim() !== '')
-  if (first === -1) return null
-  const heading = HEADING_1.exec(lines[first] ?? '')
-  if (heading === null) return null
-  return { title: heading[1] as string, rest: lines.slice(first + 1).join('\n').replace(/^\r?\n/, '') }
-}
 
 // ---------------------------------------------------------------------------
 // Callouts
@@ -303,15 +158,18 @@ const WIKILINK = /\[\[([^[\]\n]+?)\]\]/g
 
 /**
  * Turns `[[note]]` and `[[note|label]]` into links, resolved against the vault's own
- * path list. Written here rather than pulled in because the whole job is one regex
+ * path list. Without `resolve`, for a note read outside its vault, each is its label as
+ * plain text. Written here rather than pulled in because the whole job is one regex
  * over text nodes: the plugins on offer bring a syntax extension and a config
  * surface for a syntax that has exactly one form.
  */
-export function remarkWikilinks(resolve: (target: string) => string | null) {
+type Resolve = (target: string) => string | null
+
+export function remarkWikilinks(resolve?: Resolve) {
   return () => (tree: MdNode) => walk(tree, resolve)
 }
 
-function walk(node: MdNode, resolve: (target: string) => string | null) {
+function walk(node: MdNode, resolve: Resolve | undefined) {
   const children = node.children
   if (children === undefined) return
   const next: MdNode[] = []
@@ -332,21 +190,22 @@ function walk(node: MdNode, resolve: (target: string) => string | null) {
   if (changed) node.children = next
 }
 
-function expand(value: string, resolve: (target: string) => string | null): MdNode[] | null {
+function expand(value: string, resolve: Resolve | undefined): MdNode[] | null {
   const nodes: MdNode[] = []
   let cursor = 0
   WIKILINK.lastIndex = 0
   for (let match = WIKILINK.exec(value); match !== null; match = WIKILINK.exec(value)) {
-    const link = readWikilink(match[1] as string)
+    // `![[x]]` embeds a note; nothing is transcluded here, so it reads as a link to it.
+    const embed = value[match.index - 1] === '!'
+    const link = readWikilink(match[1] as string, embed)
     if (link === null) continue
-    const { target, label } = link
-    if (match.index > cursor) nodes.push({ type: 'text', value: value.slice(cursor, match.index) })
-    const path = resolve(target)
-    nodes.push({
-      type: 'link',
-      url: path === null ? MISSING_HREF : NOTE_HREF + encodeURIComponent(path),
-      children: [{ type: 'text', value: label }],
-    })
+    const from = embed ? match.index - 1 : match.index
+    if (from > cursor) nodes.push({ type: 'text', value: value.slice(cursor, from) })
+    const label: MdNode = { type: 'text', value: link.label }
+    const path = resolve?.(link.target) ?? null
+    nodes.push(resolve === undefined
+      ? label
+      : { type: 'link', url: path === null ? MISSING_HREF : NOTE_HREF + encodeURIComponent(path), children: [label] })
     cursor = match.index + match[0].length
   }
   if (nodes.length === 0) return null

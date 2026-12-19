@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Markdown notes now read cleanly on the phone, in Knowledge and in a direct message's Library. The block of fields at the top shows as small labels for type, status, date and tags, and a link to another note shows its name instead of brackets and a path, in tables too. The Library viewer on the Mac and the web shows notes the same way. In the phone's viewer, text fades out behind the caption and the thumbnails, which now sit at the bottom of the screen and leave more room for the file, and one tap on a picture or a text hides all controls until you tap again. A delivered web page keeps its controls, because it uses taps itself. The phone needs a new build of the app.
+
 - On the Mac and the web, Settings → Memory & knowledge shows each folder's path in a field of its own, with the home folder as ~ and a long path shortened in the middle. A button copies the full path, and Choose… and Show in Finder are always there. A folder you choose in Settings now wins over `MANOR_MEMORY_DIR` or `MANOR_VAULT_DIR` from the next start; until you choose one, the variable still decides, and nothing moves by itself after the update.
 
 - On the Mac and the web, Settings → Subagents → Maximum concurrent subagents now has No limit after 8. With it, an agent may run any number of subagents at once in a chat, and it is told so. The allowed models, the effort levels and the switch for subagents that delegate still apply. A new install still starts at 3.

@@ -291,8 +291,24 @@ const evidence = EVIDENCE_NAMES.slice(0, evidenceCount).map((name, index) => {
   return { id: `evidence-${index + 1}`, name: `${name}.png`, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), src: `/media/evidence/${index + 1}/fixture`, bytes }
 })
 
+// A made-up vault note with everything a reader should never see raw: frontmatter, and links
+// that are labelled, unlabelled, missing, embedded and escaped inside a table. Knowledge lists
+// it and Marlow's Library holds a copy, so both show the same text.
+const GARDEN_NOTE = [
+  '---', 'type: note', 'status: active', 'tags:', '  - home/garden', '  - topic/plants', 'date: 2026-11-14', 'source: "[[people/robin-example|Robin]]"', '---', '',
+  '# Garden plan for spring', '',
+  'Robin asked for a plan: [[people/robin-example|Robin]] digs, and [[people/robin-example]] also buys the seeds. The old list is in [[Archive/seed-list-2019|the old seed list]], and [[Archive/compost]] never got written.', '',
+  'The [tool shop](https://example.com/tools) is open on Saturday. In code the brackets stay: `[[people/robin-example|Robin]]`.', '',
+  '| Bed | Who |', '| --- | --- |', '| Beans | [[people/robin-example\\|Robin]] |', '| Herbs | [[Archive/compost\\|nobody yet]] |', '| Roses | [[people/robin-example]] |', '',
+  '![[Archive/compost]]', '',
+  '```', '[[people/robin-example|Robin]] stays as written in a block', '```', '',
+  '## Week by week', '',
+  ...Array.from({ length: 24 }, (_, index) => `- **Week ${index + 1}.** Turn the soil in bed ${(index % 4) + 1}, water it twice and write down what came up, so next year starts with a better list.`), '',
+  '## Last line', '', 'This is the last line of the garden plan.', '',
+].join('\n')
+
 // What `get_dm_files` answers for Marlow's DM, newest first: the picture and the note his
-// transcript holds, then files only the library lists. Seven fall in this week, so Show
+// transcript holds, then files only the library lists. Nine fall in this week, so Show
 // more appears, and the oldest has lost its bytes. Every other DM answers with no files.
 const dmFileBytes = new Map()
 function dmFile(index, { name, mime, daysAgo, body, agentId, messageId }) {
@@ -316,6 +332,7 @@ const dmFiles = [
   { name: 'planning.pdf', mime: 'application/pdf', daysAgo: 3, body: '%PDF-1.4\n%%EOF\n', agentId: 'agent-marlow' },
   { name: 'icon-dark.png', mime: 'image/png', daysAgo: 4, body: appImage('icon-dark'), agentId: 'agent-marlow' },
   { name: 'budget.csv', mime: 'text/csv', daysAgo: 5, body: 'post,amount\nfronts,2400\nworktop,1150\n' },
+  { name: 'garden-plan.md', mime: 'text/markdown', daysAgo: 6, body: GARDEN_NOTE, agentId: 'agent-marlow' },
   { name: 'favicon.png', mime: 'image/png', daysAgo: 10, body: appImage('favicon') },
   { name: 'icon-tinted.png', mime: 'image/png', daysAgo: 12, body: appImage('icon-tinted'), agentId: 'agent-marlow' },
   { name: 'contract.pdf', mime: 'application/pdf', daysAgo: 20 },
@@ -2389,6 +2406,8 @@ const http = createServer((request, response) => {
 /** The fixture vault: what Knowledge lists and what a note search finds. */
 const VAULT_NOTES = {
   'Projects/Manor.md': '# Manor\n\nThe phone gets a native tab bar: Agents, Sessions, Knowledge and Search.\n\n![[icon.png|240]]\n\nOpen question: does the inbox need its own tab?',
+  'Projects/garden-plan.md': GARDEN_NOTE,
+  'people/robin-example.md': '---\ntype: person\n---\n\n# Robin Example\n\nLikes beans. Works on the [[garden-plan|garden plan]].',
   'Daily/2026-11-16.md': '# 2026-11-16\n\n- Tab bar spike on the simulator\n- Inbox cleanup after lunch',
 }
 /** Pictures in the fixture vault, by vault path, as the Mac lists them with a signed link. */

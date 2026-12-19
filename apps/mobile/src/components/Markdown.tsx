@@ -10,7 +10,6 @@ import SquareIcon from '@hugeicons/core-free-icons/SquareIcon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import { faviconSource, imageRefSpans, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { personaOf } from '@manor/client-runtime/state'
-import { readWikilink } from '@manor/client-runtime/vault-notes'
 import MaskedView from '@react-native-masked-view/masked-view'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
@@ -22,6 +21,7 @@ import { ImageViewer } from '@/components/Attachments'
 import { Blobatar } from '@/components/Blobatar'
 import { useBubbleTint } from '@/components/bubbleTint'
 import { imageParts } from '@/components/markdownImageParts'
+import { INLINE, noteLinkAt, splitRow } from '@/components/markdownSyntax'
 import { sourceItemHref } from '@/components/sourceLinks'
 import { Text } from '@/components/Text'
 import { PagerSwipe } from '@/components/ThreadPager'
@@ -29,7 +29,7 @@ import { serverMediaUri } from '@/lib/connection'
 import { noteImageWidth } from '@/lib/noteImages'
 import { bubbleText, colors, fonts, radius, scrims, spacing, squircle } from '@/theme'
 
-/** A vault's `[[wikilinks]]`: which note a name means, and how to open the one it found. */
+/** A note's `[[wikilinks]]`: which note a name means, or null to show its label alone, and how to open the one it found. */
 export interface NoteLinks {
   resolve: (target: string) => string | null
   open: (path: string) => void
@@ -103,7 +103,7 @@ export const Markdown = memo(function Markdown({
   selectable?: boolean
 }) {
   const citeSources = sources ?? sent === undefined
-  const blocks = parseBlocks(text)
+  const blocks = parseBlocks(text, links?.notes !== undefined)
   return (
     <InBubble.Provider value={size === 'bubble'}>
     <SentContext.Provider value={sent}>
@@ -227,7 +227,7 @@ function tableStartsAt(lines: string[], index: number): boolean {
   const header = lines[index] ?? ''
   const divider = lines[index + 1] ?? ''
   if (!header.includes('|') || !divider.includes('|')) return false
-  const cells = splitRow(divider)
+  const cells = splitRow(divider, false)
   return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell))
 }
 
@@ -238,16 +238,6 @@ function alignOf(cell: string): MdAlign {
   if (cell.startsWith(':') && cell.endsWith(':')) return 'center'
   if (cell.endsWith(':')) return 'right'
   return 'left'
-}
-
-/** The cells of one row, without the optional outer pipes. */
-function splitRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim())
 }
 
 /**
@@ -261,7 +251,8 @@ export function scrollsSideways(text: string): boolean {
   return parseBlocks(text).some((block) => block.kind === 'table' || block.kind === 'code')
 }
 
-function parseBlocks(source: string): MdBlock[] {
+/** `notes` is on where `[[wikilinks]]` are read, so a table keeps one whole in its cell. */
+function parseBlocks(source: string, notes = false): MdBlock[] {
   const lines = source.replace(/\r\n?/g, '\n').split('\n')
   const blocks: MdBlock[] = []
   let index = 0
@@ -305,13 +296,13 @@ function parseBlocks(source: string): MdBlock[] {
       continue
     }
     if (tableStartsAt(lines, index)) {
-      const header = splitRow(line)
-      const divider = splitRow(lines[index + 1] ?? '')
+      const header = splitRow(line, notes)
+      const divider = splitRow(lines[index + 1] ?? '', false)
       const align = header.map((_, column) => alignOf(divider[column] ?? ''))
       index += 2
       const rows: string[][] = []
       while (index < lines.length && (lines[index] ?? '').includes('|')) {
-        const cells = splitRow(lines[index] ?? '')
+        const cells = splitRow(lines[index] ?? '', notes)
         // Squared off against the header: a short row gets empty cells, a long one is
         // cut, so every column has exactly as many cells as there are rows.
         rows.push(Array.from({ length: header.length }, (_, column) => cells[column] ?? ''))
@@ -637,14 +628,6 @@ function headingRank(level: number, reading: ReadingSize | undefined): TextStyle
   return styles.h5
 }
 
-/**
- * The last two alternatives are a picture inside a link and a picture. A plain link may
- * not start with `![`, or it would claim a linked picture's inner brackets as its label.
- * Where a paragraph shows its pictures as blocks (`imageParts`), these only meet a picture
- * in a list, quote or table, and draw it as a link with its alt text, never a bare `!`.
- */
-const INLINE =
-  /(\*\*(.+?)\*\*|__(.+?)__|`([^`\n]+)`|\[(?!!\[)([^\]\n]+)\]\(([^)\s]+)\)|~~(.+?)~~|(?<![\p{L}\p{N}*])\*(?!\s)(.+?)(?<!\s)\*(?![\p{L}\p{N}])|(?<![\p{L}\p{N}_])_(?!\s)(.+?)(?<!\s)_(?![\p{L}\p{N}])|(https?:\/\/[^\s<>)]+)|\[\[([^[\]\n]+?)\]\]|\[!\[([^\]\n]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\)\]\(((?:[^\s()]|\([^\s()]*\))+)\)|!\[([^\]\n]*)\]\(((?:[^\s()]|\([^\s()]*\))+)\))/gu
 /** The schemes a tap may hand to the system; anything else stays inert text. */
 const EXTERNAL_LINK = /^(https?:\/\/|mailto:|tel:|sms:)/i
 /** The tallest a picture in a message may stand, and the room it holds while it loads. */
@@ -838,7 +821,9 @@ function Inline({
   let last = 0
   for (const match of text.matchAll(INLINE)) {
     const at = match.index ?? 0
-    if (at > last) out.push(<Mentions agents={agents} key={`t${last}`} text={text.slice(last, at)} />)
+    const noteLink = match[11] === undefined || links?.notes === undefined ? null : noteLinkAt(text, at, match[11])
+    const from = noteLink?.from ?? at
+    if (from > last) out.push(<Mentions agents={agents} key={`t${last}`} text={text.slice(last, from)} />)
     const key = `m${at}`
     // His picture reference right before `(detail)` is still the reference, not a link
     // label; what follows it is read again as ordinary inline text.
@@ -904,23 +889,15 @@ function Inline({
         ? <Fragment key={key}>{label}</Fragment>
         : <Text accessibilityRole="link" key={key} onPress={() => void Linking.openURL(target)} style={linkStyle}>{label}</Text>)
     } else if (match[11] !== undefined) {
-      // A vault note's own link syntax. Outside a vault nothing can resolve it, so the
-      // brackets stay the characters they are rather than becoming a label to nowhere.
-      // `![[x]]` is Obsidian's embed, not a link, and the phone transcludes nothing.
-      const notes = text[at - 1] === '!' ? undefined : links?.notes
-      const link = readWikilink(match[11])
-      const path = notes === undefined || link === null ? null : notes.resolve(link.target)
-      out.push(
-        notes === undefined || link === null ? (
-          <Fragment key={key}>{match[0]}</Fragment>
-        ) : path === null ? (
-          // Obsidian's own answer to a link that points at nothing: the label, dimmed
-          // and dead, so a rename reads as a broken link instead of as plain prose.
-          <Text key={key} style={styles.deadLink}>{link.label}</Text>
-        ) : (
-          <Text accessibilityRole="link" key={key} onPress={() => notes.open(path)} style={linkStyle}>{link.label}</Text>
-        ),
-      )
+      // A note's own link syntax. Outside a note the brackets stay the characters they are;
+      // in one, a link that points at nothing reads as its label.
+      const notes = links?.notes
+      const path = notes === undefined || noteLink === null ? null : notes.resolve(noteLink.target)
+      out.push(notes === undefined || noteLink === null
+        ? <Fragment key={key}>{match[0]}</Fragment>
+        : path === null
+          ? <Fragment key={key}>{noteLink.label}</Fragment>
+          : <Text accessibilityRole="link" key={key} onPress={() => notes.open(path)} style={linkStyle}>{noteLink.label}</Text>)
     }
     last = at + match[0].length
   }
@@ -1155,7 +1132,6 @@ const styles = StyleSheet.create({
   inlineCode: { fontFamily: fonts.mono, fontSize: 14, color: colors.text, backgroundColor: colors.chip, borderRadius: 4, ...squircle },
   inlineCodeBlue: { color: colors.busy, backgroundColor: colors.busyWash },
   link: { color: colors.busy, textDecorationLine: 'underline' },
-  deadLink: { color: colors.dim, textDecorationLine: 'underline' },
   mention: { fontWeight: '500' },
   // Sized like `sourcePill`, so it sits on the type without pushing lines apart.
   pill: { flexDirection: 'row', alignItems: 'center', height: 19, maxWidth: 220, transform: [{ translateY: 2 }] },

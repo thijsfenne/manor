@@ -7,8 +7,10 @@ import {
   RefreshIcon,
   Tick02Icon,
 } from '@hugeicons/core-free-icons'
+import { fileTitle, noteChips, parseNote } from '@manor/client-runtime/vault-notes'
 import type { RepoFileResult } from '@manor/contracts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { NoteChips } from './NoteChips'
 import { NoteTitle, type NoteName, type NoteTitleProps } from './NoteName'
 import { NoteAiComposer } from './NoteAiUi'
 import { NoteEditor, type NotePictures } from './NoteEditor'
@@ -17,7 +19,7 @@ import type { QuoteAction } from './NoteFormatting'
 import type { NoteAi } from './useNoteAi'
 import type { Components } from 'react-markdown'
 import { copyText } from '../../clipboard'
-import { fileTitle, noteFolder, parseNote, type NoteFrontmatter } from '../../vaultNotes'
+import { noteFolder } from '../../vaultNotes'
 import { Icon } from '../Icon'
 import { Markdown } from '../Markdown'
 import { Button } from '../ui/Button'
@@ -302,7 +304,7 @@ export function NoteDocument({
                 {fileTitle(path)}
               </h1>
             )}
-            {parsed.frontmatter === null || editing ? null : <div className="mt-3"><Chips front={parsed.frontmatter} /></div>}
+            {parsed.frontmatter === null || editing ? null : <div className="mt-3"><NoteChips chips={noteChips(parsed.frontmatter)} /></div>}
           </div>
         ) : null}
         {linkError === null ? null : <p role="alert" className={`mx-auto mb-4 w-full ${COLUMN} text-[13px] text-danger`}>{linkError}</p>}
@@ -388,29 +390,6 @@ function NoteReader({
     case 'unavailable':
       return <DocumentMessage>{result.message}</DocumentMessage>
   }
-}
-
-function Chips({ front }: { front: NoteFrontmatter }) {
-  const chips = [
-    ...(front.type === null ? [] : [{ key: `type:${front.type}`, label: front.type }]),
-    ...(front.status === null ? [] : [{ key: `status:${front.status}`, label: front.status }]),
-    ...(front.date === null ? [] : [{ key: `date:${front.date}`, label: front.date }]),
-    ...front.tags.map((tag) => ({ key: `tag:${tag}`, label: tag })),
-  ]
-  if (chips.length === 0) return null
-
-  return (
-    <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-      {chips.map((chip) => (
-        <li
-          key={chip.key}
-          className="rounded-md bg-surface-2 px-1.5 py-0.5 text-meta leading-[1.5] text-muted"
-        >
-          {chip.label}
-        </li>
-      ))}
-    </ul>
-  )
 }
 
 function DocumentMessage({ children }: { children: React.ReactNode }) {

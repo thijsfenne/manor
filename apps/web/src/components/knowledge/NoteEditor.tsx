@@ -1,5 +1,5 @@
 import { AddSquareIcon, Image01Icon, TableIcon, TextIcon } from '@hugeicons/core-free-icons'
-import { bodyOffset } from '../../vaultNotes'
+import { bodyOffset } from '@manor/client-runtime/vault-notes'
 import { useLinkMenu, useOpenWebsite } from '../ExternalLink'
 import { IconButton } from '../ui/IconButton'
 import { Menu, MenuItem, useMenu } from '../ui/Menu'
