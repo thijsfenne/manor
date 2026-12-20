@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- On the phone, an agent's bubble with a table in a direct message now ends after its last line. Before, its background ran on below the text and behind the messages after it, with large gaps around them. The phone needs a new build of the app.
+
 - On the Mac and the web, a wide table in an agent's message now fades out into the bubble at its sides, in every colour theme. Before, the fade showed as a band in another colour. Tab rows and note tables fade the same way.
 
 - You can ask an agent, in its chat, to have another agent say something in that agent's own chat. Name the other agent in your message. It writes the message itself, as itself, and may decline; the agent you asked then tells you whether it was posted, declined or failed. Above the message, the other chat shows whom it came through, and the thread between the two agents holds the request. Only your own message can start this: a scheduled run, a mail or page an agent reads, another agent, or a second person in a shared chat cannot.

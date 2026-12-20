@@ -482,7 +482,7 @@ function CodeBlock({ text }: { text: string }) {
         onContentSizeChange={(width) => { widths.current.content = width; measure() }}
         onLayout={(event: LayoutChangeEvent) => { widths.current.view = event.nativeEvent.layout.width; measure() }}
         showsHorizontalScrollIndicator={false}
-        style={[styles.codeBlock, wash]}
+        style={[styles.sidewaysScroll, styles.codeBlock, wash]}
       >
         <Text {...press} style={[styles.code, ink]}>{text}</Text>
       </ScrollView>
@@ -579,7 +579,7 @@ function Table({
             />
           </View>
         }
-        style={[styles.tableScroll, { marginLeft: -inset.left, marginRight: -inset.right }]}
+        style={{ marginLeft: -inset.left, marginRight: -inset.right }}
       >
         <GestureDetector gesture={scroll}>
         <ScrollView
@@ -591,6 +591,7 @@ function Table({
           onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { metrics.current.offset = event.nativeEvent.contentOffset.x; settle() }}
           scrollEventThrottle={16}
           showsHorizontalScrollIndicator={false}
+          style={styles.sidewaysScroll}
         >
           {block.header.map((title, column) => {
             const side = { textAlign: block.align[column] ?? 'left' } as const
@@ -1175,7 +1176,11 @@ const styles = StyleSheet.create({
   },
   sourcePillPressed: { opacity: 0.6 },
   sourcePillText: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 14, lineHeight: 17 },
-  tableScroll: { flexGrow: 0 },
+  // A scroll view grows by default. Inside a box that sizes to its content (a DM bubble),
+  // Yoga then counts free space it never hands out into that box's height, so the bubble's
+  // fill runs on below its last line and under the rows after it. The style belongs on the
+  // scroll view itself. On a wrapper around it, it does nothing.
+  sidewaysScroll: { flexGrow: 0 },
   tableMask: { flex: 1, flexDirection: 'row' },
   tableMaskBody: { flex: 1, backgroundColor: scrims.dark.mask },
   tableFade: { width: TABLE_FADE },

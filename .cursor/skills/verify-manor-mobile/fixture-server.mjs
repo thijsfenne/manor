@@ -1362,6 +1362,42 @@ const REPLY_TEXT = [
   'Wat ik heb gecontroleerd:\n\n- De labels in het transcript\n- De leeftijden in de zijbalk\n- De rijen in het Session-overzicht',
   'De changelog mist nog één regel over de tijdzones. Die zet ik erbij zodra je akkoord geeft, dan is de release note compleet.',
 ].join('\n\n')
+/**
+ * What a message that says `mock table` gets instead: a table wider than a DM bubble between
+ * a sentence and a list, as a week plan reads. `mock table small` gives one that fits, `mock
+ * table last` one with nothing after it, `mock code` a fenced line wider than the bubble and
+ * `mock short` a single line.
+ */
+const TABLE_ROWS = [
+  ['Nachtelijke build', '02:00', '01:30', 'Mag uitlopen'],
+  ['Rapport', '06:15', '06:00', ''],
+  ['Standup', '09:05-09:20', '09:00-09:15', 'Kort is goed'],
+  ['Review', '10:15', '10:30', ''],
+  ['Exportknop testen', '11:30-13:00', '11:45-13:15', 'Het langste blok'],
+  ['Lunch', '13:15', '13:30', ''],
+  ['Datumlabels nalopen', '14:15-15:45', '14:30-16:00', 'Een half uur is al genoeg'],
+  ['Changelog', '15:45', '16:00', ''],
+  ['Tweede review', '16:00-17:15', '16:30-17:15', ''],
+  ['Release note', '17:30', '17:30', ''],
+  ['Avondbuild', '20:30, alle tests', '20:45, alle tests', 'Daarna overleggen'],
+  ['Controle', '22:15', '22:15', ''],
+  ['Runner in slaapstand', '23:00', '23:00', ''],
+  ['Herstart', '03:00', '03:30', 'Alleen als de build faalt'],
+]
+const tableOf = (header, rows) => [header, header.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n')
+const WIDE_TABLE = tableOf(['Stap', 'Deze week', 'Volgende week', 'Opmerking'], TABLE_ROWS)
+function mockReplyText(text) {
+  if (/\bmock code\b/i.test(text)) return 'Draai dit:\n\n```\npnpm --filter @manor/mobile test -- --reporter verbose --run src/components/markdownSyntax.test.ts\n```\n\n- Daarna de typecheck.\n- En dan pas de build, want die duurt het langst van de drie stappen.'
+  if (/\bmock short\b/i.test(text)) return 'Graag gedaan, tot morgen.'
+  if (/\bmock table small\b/i.test(text)) return `Kort overzicht:\n\n${tableOf(['Wat', 'Tijd'], TABLE_ROWS.slice(0, 3).map((row) => row.slice(0, 2)))}\n\nMeer is het niet.`
+  if (/\bmock table last\b/i.test(text)) return `De planning van deze week:\n\n${WIDE_TABLE}`
+  if (/\bmock table\b/i.test(text)) return [
+    'De planning, deze week en volgende week:',
+    WIDE_TABLE,
+    '- Het langste blok is het testen van de exportknop, en volgende week schuift het een kwartier op.\n- Voor de datumlabels is een half uur al genoeg; de changelog mag daarna eerder.\n- Faalt de build twee of drie nachten achter elkaar, dan gaan we terug naar het oude tijdstip.',
+  ].join('\n\n')
+  return undefined
+}
 let replies = 0
 
 /** A composer command leaves a line, never a bubble. The server's real paths are proved on the desktop spike. */
@@ -1459,7 +1495,7 @@ function reply(chatId, agentId, text, images = [], quotes = [], sessions = []) {
   const named = chatId.startsWith('chat-thread-') ? sessions[0] : undefined
   const sessionTool = named === undefined ? undefined : /\bmock read\b/i.test(text) ? 'read' : /\bmock send to\b/i.test(text) ? 'send' : undefined
   const replyText = sessionTool === 'read' ? `Session "${named.title}" is settled and its result is confirmed. No open questions.`
-    : sessionTool === 'send' ? `Sent to “${named.title}”.` : REPLY_TEXT
+    : sessionTool === 'send' ? `Sent to “${named.title}”.` : mockReplyText(text) ?? REPLY_TEXT
   if (sessionTool === undefined) {
     at(400, () => record({ id: `${id}-tool`, ts: Date.now(), type: 'tool_use', turnId, agentId, toolCallId: `${id}-read`, tool: 'Read', subject: 'CHANGELOG.md', detail: 'CHANGELOG.md' }))
     at(900, () => record({ id: `${id}-tool-r`, ts: Date.now(), type: 'tool_result', turnId, agentId, toolCallId: `${id}-read`, outcome: 'success' }))
