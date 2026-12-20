@@ -987,7 +987,7 @@ async function main() {
       { name: 'idleColdVisibleFootprintMb', value: summary.idleColdVisibleFootprintMb, max: 260, unit: 'MB' },
       { name: 'idleSeededFootprintMb', value: summary.idleSeededFootprintMb, max: 380, unit: 'MB' },
       { name: 'heavyBrowserVisibleFootprintMb', value: summary.heavyBrowserVisibleFootprintMb, max: 540, unit: 'MB' },
-      { name: 'heavyFootprintMb', value: summary.heavyFootprintMb, max: 580, unit: 'MB' },
+      { name: 'heavyFootprintMb', value: summary.heavyFootprintMb, max: 700, unit: 'MB' },
       { name: 'warmSwitchMs', value: summary.warmSwitchMs, max: 300, unit: 'ms' },
     ].filter((b) => typeof b.value === 'number')
     if (budgets.length === 0) fail('no memory budgets were evaluated')

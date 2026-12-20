@@ -35,6 +35,7 @@ const FULL_SUITE_RATIO = 0.7
  */
 export const SOURCE_SCANNERS = [
   { test: 'apps/desktop/src/bundledServer.test.ts', watches: ['apps/server/scripts/build-bundle.mjs', 'apps/desktop/src/bundledServer.ts', 'apps/server/src/main.ts'] },
+  { test: 'apps/desktop/src/gpuMemoryCap.test.ts', watches: ['apps/desktop/src/main.ts'] },
   { test: 'apps/desktop/src/notchSurface.test.ts', watches: ['apps/desktop/native/notch/', 'apps/desktop/scripts/build-notch-helper.sh'] },
   { test: 'apps/server/test/agentConfig.test.ts', watches: ['.claude/agents/reviewer.md', '.codex/agents/reviewer.toml', '.claude/settings.json', '.codex/hooks.json'] },
   { test: 'apps/server/test/antigravityDriver.test.ts', watches: ['apps/server/test/fixtures/fakeAgy.mjs'] },

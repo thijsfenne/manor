@@ -86,11 +86,12 @@ const BROWSER_PROFILE_UNAVAILABLE = 'MANOR_BROWSER_PROFILE_UNAVAILABLE'
 // Memory tuning before Chromium initializes its GPU and V8 pools:
 // - SkiaGraphite (Dawn/Metal) holds ~90 MB of unmapped graphics buffers on macOS;
 //   Ganesh Metal renders identically at a fraction of the footprint.
-// - Capping the GPU cache pool to 32 MB prevents Chromium from hoarding hundreds of
-//   megabytes of stale IOSurface tiles across chats and parked tabs.
+// - Do not cap GPU memory (`force-gpu-mem-available-mb`). It is the budget for the tiles
+//   on screen, not only for stale ones: one full screen Retina layer takes about 24 MB,
+//   and a layer that does not fit stays blank. 32 MB left parts of every screen undrawn
+//   and 256 MB still did on a 6K display. Chromium's own budget follows the display.
 // - `--optimize-for-size` keeps V8 heap slack tight across main and renderers.
 app.commandLine.appendSwitch('disable-features', 'SkiaGraphite')
-app.commandLine.appendSwitch('force-gpu-mem-available-mb', '32')
 app.commandLine.appendSwitch('js-flags', '--optimize-for-size')
 
 // `electron .` otherwise inherits the runtime's generic identity in the macOS menu
