@@ -2484,7 +2484,8 @@ async function handleAgentRelayRequest(
 
   try {
     const body = await readJsonBody(request)
-    if (!isNonArrayRecord(body) || typeof body.to !== 'string' || typeof body.text !== 'string') {
+    if (!isNonArrayRecord(body) || typeof body.to !== 'string' || typeof body.text !== 'string' ||
+      (body.post !== undefined && typeof body.post !== 'boolean')) {
       throw new Error('Invalid agent message.')
     }
     const provided = Array.isArray(request.headers['x-manor-user-input-capability'])
@@ -2500,7 +2501,7 @@ async function handleAgentRelayRequest(
       tool: 'message_agent',
       effect: 'agent_message',
     })
-    const reply = await service.messageAgent(context, body.to, body.text)
+    const reply = await service.messageAgent(context, body.to, body.text, body.post === true)
     if (!response.destroyed) json(response, 200, { reply })
   } catch (error: unknown) {
     if (response.destroyed) return

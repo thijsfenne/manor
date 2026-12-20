@@ -98,7 +98,7 @@ import { readDocuments } from './documentExtract.js'
 import { parseSkillInvocations } from './skills/invocation.js'
 import type { WorkOrigin } from './workModule.js'
 import { threadSessions, type GuardedTurn, type ProjectThreadOrigin, type ThreadWakeMessage } from './projectThreads.js'
-import { AgentRelay, type RelayTurnContext } from './agentRelay.js'
+import { AgentRelay, agentsNamedIn, type RelayTurnContext } from './agentRelay.js'
 import { Subagents, type EndedChild } from './subagents.js'
 import type { UserInputContext } from './interactionCapability.js'
 import type { OpenQuestions } from './interactionBroker.js'
@@ -543,6 +543,7 @@ export class Orchestrator {
         takeUp: (input) => {
           void this.takeUpHandoff(input).catch((error: unknown) => console.error('[manor] a handed-off message was not taken up', error))
         },
+        post: (input) => this.runRequestedPost(input),
         stopTurn: (turnId) => this.stop(turnId),
         broadcastDirectory: () => options.broadcastDirectory?.() ?? Promise.resolve(),
       },
@@ -574,8 +575,8 @@ export class Orchestrator {
   }
 
   /** Entry point for the turn-scoped message_agent MCP capability. */
-  messageAgent(context: UserInputContext, to: string, text: string): Promise<string> {
-    return this.agentRelay.request(context, to, text)
+  messageAgent(context: UserInputContext, to: string, text: string, post = false): Promise<string> {
+    return this.agentRelay.request(context, to, text, post)
   }
 
   /** Terminal turns stop any relay they still own; origin turns also release their ledger. */
@@ -1404,6 +1405,7 @@ export class Orchestrator {
     target: AgentConfig
     question: string
     answer: string
+    post?: 'posted' | 'declined' | 'failed'
   }): Promise<void> {
     const chat = this.runtimeFor(input.originChatId)
     return this.enqueue(chat, async () => {
@@ -1411,26 +1413,36 @@ export class Orchestrator {
       const room = await this.options.store.getChat(input.originChatId)
       if (room?.kind !== 'dm' || !room.memberIds.includes(input.asker.id)) return
       const now = Date.now()
+      const { name } = input.target
+      // What the other agent wrote is its content; Manor's own failure line is not.
+      const fromTarget: ThreadEvent[] = input.post === 'failed' ? [] : [{
+        id: `relay_return_${input.relayId}`,
+        ts: now,
+        type: 'user_message',
+        text: input.answer,
+        mentions: [],
+        source: 'agent_relay',
+        authorAgentId: input.target.id,
+        originChatId: input.originChatId,
+        originTurnId: input.originTurnId,
+        relayId: input.relayId,
+        relayDepth: 1,
+      }]
+      const ending = 'Do not contact another agent or discuss this return instruction.'
       const catchUp: ThreadEvent[] = [
-        {
-          id: `relay_return_${input.relayId}`,
-          ts: now,
-          type: 'user_message',
-          text: input.answer,
-          mentions: [],
-          source: 'agent_relay',
-          authorAgentId: input.target.id,
-          originChatId: input.originChatId,
-          originTurnId: input.originTurnId,
-          relayId: input.relayId,
-          relayDepth: 1,
-        },
+        ...fromTarget,
         {
           id: `relay_return_instruction_${input.relayId}`,
           ts: now + 1,
           type: 'system_note',
           kind: 'info',
-          text: `The reply to your earlier message_agent consultation is now ready. Your question to ${input.target.name} was ${JSON.stringify(input.question)}. Weigh the reply and continue the user's request in your own words. Use your normal tools when the reply changes what should happen next, but do not quote it verbatim in your answer, contact another agent, or discuss this return instruction. ${RELAY_RETURN_DRAFT_RULE}`,
+          text: input.post === 'posted'
+            ? `Your earlier message_agent request has ended: ${name} posted the message above in their own chat with the user, as themselves. Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user in a sentence or two that it is posted there. ${ending}`
+            : input.post === 'declined'
+            ? `Your earlier message_agent request has ended: ${name} declined to post in their own chat, for the reason above, and nothing was posted there. Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user that it was not posted and why, in your own words. ${ending}`
+            : input.post === 'failed'
+            ? `Your earlier message_agent request for a post in ${name}'s own chat failed: ${input.answer} Your brief to ${name} was ${JSON.stringify(input.question)}. Tell the user that it did not work and why, in your own words. ${ending}`
+            : `The reply to your earlier message_agent consultation is now ready. Your question to ${name} was ${JSON.stringify(input.question)}. Weigh the reply and continue the user's request in your own words. Use your normal tools when the reply changes what should happen next, but do not quote it verbatim in your answer, contact another agent, or discuss this return instruction. ${RELAY_RETURN_DRAFT_RULE}`,
         },
       ]
       await this.turnRunner.run({
@@ -1473,6 +1485,55 @@ export class Orchestrator {
         allowWorkHandoff: false,
         requireWorkHandoff: false,
         relayHandoff: true,
+      })
+    })
+  }
+
+  /**
+   * The receiver's own DM turn for a post the user asked for through a colleague. Like a
+   * handoff take-up it runs unattended and cannot message anyone, so it starts no chain;
+   * its words are held until it ends, so a decline leaves the chat untouched.
+   */
+  private runRequestedPost(input: {
+    targetDm: import('@manor/contracts').Chat
+    pairChat: import('@manor/contracts').Chat
+    asker: AgentConfig
+    target: AgentConfig
+    text: string
+    relayId: string
+    askerTurnId: string
+    isCancelled: () => boolean
+    onTurnStarted: (turnId: string) => void
+  }): Promise<import('./turnRunner.js').TurnResult> {
+    const chat = this.runtimeFor(input.targetDm.id)
+    return this.enqueue(chat, async () => {
+      if (chat.discarded) return { kind: 'discarded' }
+      const room = await this.options.store.getChat(input.targetDm.id)
+      if (room?.kind !== 'dm' || !room.memberIds.includes(input.target.id)) return { kind: 'discarded' }
+      if (input.isCancelled()) return { kind: 'stopped' }
+      // Written beside the turn it starts, so the marker stands right above the message.
+      await this.append(chat, room.id, {
+        type: 'agent_relay',
+        agentId: input.target.id,
+        peerAgentId: input.asker.id,
+        pairChatId: input.pairChat.id,
+        turnId: input.askerTurnId,
+        relayId: input.relayId,
+        phase: 'received',
+        post: true,
+      })
+      return this.turnRunner.run({
+        chat,
+        chatId: room.id,
+        agent: input.target,
+        skillIds: [],
+        room,
+        allowRoutineManagement: false,
+        quietRoutine: false,
+        allowWorkHandoff: false,
+        requireWorkHandoff: false,
+        relayPost: { asker: input.asker.name, brief: input.text },
+        onStarted: input.onTurnStarted,
       })
     })
   }
@@ -2593,6 +2654,9 @@ export class Orchestrator {
         ...(room?.kind !== 'dm' || origin !== undefined || next.stallNudge === true ? {}
           : message.reactionTo !== undefined ? { reactionPrompt: true as const }
             : userEventId === undefined ? {} : { reactTarget: userEventId }),
+        // Only the user's own typed message lets an agent ask a colleague to post in its own chat, and only one it names.
+        ...(room?.kind === 'dm' && origin === undefined && next.stallNudge !== true && message.reactionTo === undefined &&
+          message.sender?.guest !== true ? { userNamed: agentsNamedIn(text, this.options.agents()) } : {}),
       })
       if (outcome.kind === 'discarded') break
       // A child that ended during the turn and was never read wakes its persona now.

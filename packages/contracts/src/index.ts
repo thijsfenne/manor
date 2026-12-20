@@ -2948,6 +2948,8 @@ export const AgentRelayEventSchema = z.object({
   preview: z.string().max(240).optional(),
   // A routine's one-way handoff: no reply comes back, so nothing waits on it.
   handoff: z.literal(true).optional(),
+  // The user asked the sender to have the receiver say something in its own chat.
+  post: z.literal(true).optional(),
 })
 
 const ThreadEventWireSchema = z.discriminatedUnion('type', [

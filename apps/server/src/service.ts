@@ -797,8 +797,8 @@ export class ManorService {
   }
 
   /** Turn-scoped interaction tool entry; identity and origin come from its capability. */
-  messageAgent(context: UserInputContext, to: string, text: string): Promise<string> {
-    return this.orchestrator.messageAgent(context, to, text)
+  messageAgent(context: UserInputContext, to: string, text: string, post = false): Promise<string> {
+    return this.orchestrator.messageAgent(context, to, text, post)
   }
 
   recordConnectRequest(...args: Parameters<Orchestrator['recordConnectRequest']>): Promise<boolean> {

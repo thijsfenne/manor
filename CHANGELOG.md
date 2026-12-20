@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- You can ask an agent, in its chat, to have another agent say something in that agent's own chat. Name the other agent in your message. It writes the message itself, as itself, and may decline; the agent you asked then tells you whether it was posted, declined or failed. Above the message, the other chat shows whom it came through, and the thread between the two agents holds the request. Only your own message can start this: a scheduled run, a mail or page an agent reads, another agent, or a second person in a shared chat cannot.
+
 - Every agent's eyes are now upright capsules with straight sides and round ends, a little further apart, in all shapes and finishes. They stay round when a face is done, sad or waiting. Two agents with the same shape now have the same eyes at the same height, whatever their names, and a triangle's eyes sit a little lower. This changes the faces on the Mac, the web and the phone; the phone needs a new build of the app.
 
 - On the phone, an agent's face in a direct message now stands in front of the name under it, just over its edge, whatever the shape. The fade behind the header is shorter, so more of the conversation stays clear, and the name or status stays readable over a bright bubble.
