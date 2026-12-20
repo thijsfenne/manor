@@ -640,7 +640,7 @@ export function BrowserPanel({
               {/* Pins stay left while ordinary tabs scroll. If pins themselves fill
                   the strip, their own group can scroll without moving the other tabs.
                   Neither shows a bar: the edge fade says there is more. */}
-              <div className="flex min-w-0 flex-1 items-center gap-1 [--fade-to:var(--color-surface)]">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
                 {pinnedTabs.length === 0 ? null : (
                   <ScrollFade label="Pinned tabs" className="max-w-[50%] min-w-0 flex-none"
                     scrollerClassName={TAB_ROW}>

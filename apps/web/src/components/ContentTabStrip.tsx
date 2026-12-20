@@ -112,7 +112,7 @@ export function ContentTabStrip({
   }
 
   return (
-    <div ref={strip} data-content-tabs="" className="relative flex min-w-0 flex-1 items-center gap-1 [--fade-to:var(--color-surface)]"
+    <div ref={strip} data-content-tabs="" className="relative flex min-w-0 flex-1 items-center gap-1"
       onDragOver={onDragOver}
       // Chromium often leaves `relatedTarget` empty on dragleave, so the pointer decides.
       onDragLeave={(event) => {
