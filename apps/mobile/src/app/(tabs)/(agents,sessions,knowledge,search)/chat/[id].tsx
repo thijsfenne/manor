@@ -37,9 +37,9 @@ import { olderHistoryKey, pageStart } from '@manor/client-runtime/history-window
 import { plainDraftText } from '@manor/client-runtime/plain-preview'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
-import { useKeyboardState } from 'react-native-keyboard-controller'
-import Animated, { useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated'
+import { Platform, Pressable, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native'
+import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
+import Animated, { useAnimatedReaction, useAnimatedStyle, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ARRIVAL_SPENT_MS, ArrivalRow, FIELD_FLIGHT_MS, SendFlightField, armArrival, claimFlight, disarmArrival, requestFlight, useArrivalMotion, useSlideStyle, type ArrivalMotion, type FieldFlight } from '@/components/ArrivalMotion'
@@ -48,7 +48,7 @@ import { SecretCard } from '@/components/SecretCard'
 import { DM_DOTS_ROOM, DmTypingDots, ThreadWorkingLabel, dmWorkingAsk } from '@/components/DmWorkingIndicator'
 import { useFaceState } from '@/lib/useFaceState'
 import { carryPendingKeys } from '@/lib/listKeys'
-import { NO_ARRIVALS, tailArrivals } from '@/lib/arrival'
+import { DOTS_RETURN_MS, nextDots, NO_ARRIVALS, replyArrivals, tailArrivals } from '@/lib/arrival'
 import type { TextInput } from '@/components/TextInput'
 import { cardsShownInThread, workCardOut } from '@/lib/workDock'
 import { Attachments, ImageViewer } from '@/components/Attachments'
@@ -80,7 +80,7 @@ import { LANDING_WASH_MS, LandedMessageContext, LandingWash, type LandedMessage 
 import { QuoteRefSheet } from '@/components/QuoteRefSheet'
 import { QuoteSelectionSheet, type QuoteSelectionSource } from '@/components/QuoteSelectionSheet'
 import type { DraftActions } from '@/components/OutboundDraftBubble'
-import { ConsultedAgents, dmTurnDrawsNothing, TranscriptCovered, Turn } from '@/components/Turn'
+import { ConsultedAgents, dmTurnDrawsNothing, ReplyArrivals, TranscriptCovered, Turn } from '@/components/Turn'
 import { TaskCard } from '@/components/TaskCard'
 import { SubagentsSheet } from '@/components/SubagentsSheet'
 import { RelayedAgentMessage } from '@/components/RelayedAgentMessage'
@@ -172,6 +172,7 @@ type SessionLive = ReturnType<typeof sessionLiveOf>
 /** What a DM's transcript tells its header about her work: whether the face works, what it shows, and her status in words. */
 interface DmWork {
   on: boolean
+  dots: boolean
   asked: FaceState | undefined
   status: DmStatus | undefined
 }
@@ -817,7 +818,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     if (field === undefined || footer === undefined || screen === undefined) return undefined
     // The typing dots stand under the sent row, so it rests above their room. A turn
     // that holds for his answer shows none, and a message sent into it brings none.
-    const dotsRoom = activeTurn === null || dmWork.on ? DM_DOTS_ROOM : 0
+    const dotsRoom = activeTurn === null || dmWork.dots ? DM_DOTS_ROOM : 0
     const slotBottom = footer.y - FEED_END_GAP - dotsRoom
     return {
       dx: field.x + field.width - (screen.x + screen.width - spacing.lg),
@@ -933,9 +934,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
 
   // Her face in the header works while her turn does and shows what it is doing, and her
   // status takes her name's place there. The transcript knows, from the live thread.
-  const [dmWork, setDmWork] = useState<DmWork>({ on: false, asked: undefined, status: undefined })
+  const [dmWork, setDmWork] = useState<DmWork>({ on: false, dots: false, asked: undefined, status: undefined })
   const onDmWork = useCallback((next: DmWork) => setDmWork((current) => (
-    current.on === next.on && current.asked === next.asked && sameDmStatus(current.status, next.status) ? current : next
+    current.on === next.on && current.dots === next.dots && current.asked === next.asked && sameDmStatus(current.status, next.status) ? current : next
   )), [])
   const dmFace = useFaceState(dmWork.asked, undefined, dmWork.on)
   if (chatId === undefined) return null
@@ -1629,34 +1630,67 @@ function LiveTranscript({
   const dmWorkStatus = useMemo(() => (chatKind === 'dm' ? dmHeaderStatus(rows, working, nameOf) : undefined), [chatKind, nameOf, rows, working])
   const dmWorkOn = working !== undefined && !projectThread
   const dmWorkAsk = working === undefined || projectThread ? undefined : dmWorkingAsk(working)
-  useEffect(() => onDmWork({ on: dmWorkOn, asked: dmWorkAsk, status: dmWorkStatus }), [dmWorkOn, dmWorkAsk, dmWorkStatus, onDmWork])
-  // The foot of a DM holds only the typing dots, from the send until her reply is whole:
-  // a reply is on its way, and the header says what she does for it.
-  const footed = working !== undefined
-  // What came in at the end since the last pass, worked out while rendering like the list
-  // keys above, so a new row mounts knowing how it arrives. A message, a reply's first
-  // words and the typing dots each arm the slide once; a reply growing as it streams does not.
-  const [arrivals, setArrivals] = useState(() => ({ rows: pageRows, keys: NO_ARRIVALS, flightId: arrival?.flightId ?? 0, footed, armed: 0 }))
-  if (arrival !== undefined && listKeys.rows === pageRows && (arrivals.rows !== pageRows || arrivals.footed !== footed)) {
-    const moving = arrival.followEnd && !covered
-    const flying = moving && !arrival.still && arrival.flightId > arrivals.flightId
-    const keys = !moving || arrivals.rows === pageRows ? NO_ARRIVALS : tailArrivals(arrivals.rows, pageRows, listKeyOf, flying)
-    const flew = [...keys.values()].includes('send')
-    const dotsCame = footed && !arrivals.footed
-    setArrivals({
-      rows: pageRows,
-      keys,
-      flightId: flew ? arrival.flightId : arrivals.flightId,
-      footed,
-      armed: arrivals.armed + (moving && !arrival.still && (keys.size > 0 || dotsCame) ? 1 : 0),
-    })
+  // Decide before the list mounts a new row. The face follows the work throughout,
+  // but a bubble takes the footer's place until a full beat passes without another.
+  const [arrivals, setArrivals] = useState(() => ({
+    rows: pageRows, keys: NO_ARRIVALS, flightId: arrival?.flightId ?? 0, armed: 0,
+    dots: nextDots('off', dmWorkOn), replies: [] as string[],
+  }))
+  const [elapsed, setElapsed] = useState<string>()
+  const dots = arrivals.dots
+  useEffect(() => {
+    if (typeof dots !== 'object') return
+    const timer = setTimeout(() => setElapsed(dots.after), DOTS_RETURN_MS)
+    return () => clearTimeout(timer)
+  }, [dots])
+  const showingDots = dots === 'shown'
+  useEffect(() => onDmWork({ on: dmWorkOn, dots: showingDots, asked: dmWorkAsk, status: dmWorkStatus }), [dmWorkOn, showingDots, dmWorkAsk, dmWorkStatus, onDmWork])
+  if (arrival !== undefined && listKeys.rows === pageRows) {
+    const replies = replyArrivals(arrivals.rows, pageRows, listKeyOf)
+    const next = nextDots(dots, dmWorkOn, replies.at(-1), elapsed)
+    if (arrivals.rows !== pageRows || dots !== next) {
+      const moving = arrival.followEnd && !covered
+      const flying = moving && !arrival.still && arrival.flightId > arrivals.flightId
+      const keys = !moving || arrivals.rows === pageRows ? NO_ARRIVALS : tailArrivals(arrivals.rows, pageRows, listKeyOf, flying)
+      const dotsCame = next === 'shown' && !showingDots
+      setArrivals({
+        rows: pageRows,
+        keys,
+        replies: moving && replies.length > 0 ? [...arrivals.replies, ...replies] : arrivals.replies,
+        flightId: [...keys.values()].includes('send') ? arrival.flightId : arrivals.flightId,
+        dots: next,
+        armed: arrivals.armed + (moving && !arrival.still && (keys.size > 0 || replies.length > 0 || dotsCame) ? 1 : 0),
+      })
+    }
   }
+  useEffect(() => {
+    const spent = arrivals.replies
+    if (spent.length === 0) return
+    const timer = setTimeout(() => setArrivals((current) => current.replies === spent ? { ...current, replies: [] } : current), ARRIVAL_SPENT_MS)
+    return () => clearTimeout(timer)
+  }, [arrivals.replies])
+  const last = pageRows.at(-1)
+  const continuing = last?.kind === 'turn' && last.tail.at(-1)?.kind === 'reply'
   const arrivalMotion = arrival?.motion
   const slideStyle = useSlideStyle(arrivalMotion)
+  // A short DM moves by the space above it instead of a scroll. Keep that
+  // space on the same UI frame as the slide that absorbs its change.
+  const viewport = useSharedValue(0)
+  const content = useSharedValue(0)
+  const keyboard = useReanimatedKeyboardAnimation()
+  const topSpace = arrivalMotion?.topSpace
+  useAnimatedReaction(() => {
+    if (!topSpace || !content.get()) return 0
+    const lift = Math.max(0, -keyboard.height.get() - keyboard.progress.get() * keyboardSink)
+    return Math.max(0, viewport.get() - content.get() - contentInsetEndAdjustment.get() - lift)
+  }, (space) => topSpace?.set(space))
+  const alignment = useAnimatedStyle(() => ({ transform: [{ translateY: topSpace?.get() ?? 0 }] }))
   useLayoutEffect(() => {
     if (arrivalMotion === undefined || arrivals.armed === 0) return
     armArrival(arrivalMotion)
   }, [arrivalMotion, arrivals.armed])
+  // The replies that were arriving when he dragged, which the list then stops following to its end.
+  const draggedReplies = useRef<readonly string[] | undefined>(undefined)
   useLayoutEffect(() => {
     if (arrivalMotion === undefined) return
     for (const [key, kind] of arrivals.keys) if (kind === 'send') claimFlight(arrivalMotion, key)
@@ -1768,13 +1802,15 @@ function LiveTranscript({
 
   return (
     <TimeRevealArea enabled={chatKind === 'dm'}>
+    <ReplyArrivals.Provider value={arrivals.replies}>
+    <Animated.View style={[{ flex: 1 }, arrivalMotion && alignment]}>
     <KeyboardAwareLegendList
       // Short chats sit at the bottom, except a Session, which reads from its brief down
       // and starts under the header. Long ones open at the end, and the end stays pinned
       // while a reply streams or a message lands, as long as the user is near it: a short
       // Session counts as at its end, so it starts following the moment it overflows.
       // Rows keep their own fold state, so they are not recycled.
-      alignItemsAtEnd={chatKind !== 'project' || projectThread}
+      alignItemsAtEnd={chatKind !== 'dm' && (chatKind !== 'project' || projectThread)}
       contentContainerStyle={[styles.feed, { paddingTop: topInset }]}
       contentInsetEndAdjustment={contentInsetEndAdjustment}
       data={pageRows}
@@ -1807,7 +1843,11 @@ function LiveTranscript({
       ) : null}
       ListFooterComponent={working === undefined ? null : projectThread
         ? <ThreadWorkingLabel status={dmStatus(working, nameOf)} />
-        : <DmTypingDots name={nameOf(working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : chat?.memberIds[0] ?? 'unknown')} />}
+        : !showingDots ? null : (
+          <Animated.View style={continuing ? slideStyle : undefined}>
+            <DmTypingDots continuing={continuing} name={nameOf(working.kind === 'turn' ? working.turn.agentId : working.kind === 'consult' ? working.agentId : chat?.memberIds[0] ?? 'unknown')} />
+          </Animated.View>
+        )}
       recycleItems={false}
       viewabilityConfig={ROW_VIEWABILITY}
       ListEmptyComponent={
@@ -1816,10 +1856,28 @@ function LiveTranscript({
           : <View style={styles.empty}><Text style={styles.emptyCopy}>Loading conversation…</Text></View>
       }
       onScroll={onScroll}
-      onContentSizeChange={onContentSizeChange}
+      onLayout={(event) => viewport.set(event.nativeEvent.layout.height)}
+      onContentSizeChange={(width, height) => {
+        onContentSizeChange(width, height)
+        if (!arrivalMotion) return
+        content.set(height)
+        // A bubble that takes the dots' place removes the footer and measures the reply in
+        // two passes, and the list's own scroll to the end can come after the slide's window.
+        // Arm here and follow the measured end now, so the slide absorbs every pass.
+        const replies = arrivals.replies
+        if (replies.length > 0 && !showingDots && draggedReplies.current !== replies) {
+          if (arrival?.still !== true) armArrival(arrivalMotion)
+          const scrollView = listRef.current?.getNativeScrollRef() as ScrollView | undefined
+          scrollView?.scrollToEnd({ animated: false })
+          requestAnimationFrame(() => {
+            if (draggedReplies.current !== replies) scrollView?.scrollToEnd({ animated: false })
+          })
+        }
+      }}
       {...(sharedValues === undefined ? {} : { sharedValues })}
       onScrollBeginDrag={() => {
         onScrollBeginDrag?.()
+        draggedReplies.current = arrivals.replies
         if (arrivalMotion !== undefined) disarmArrival(arrivalMotion)
       }}
       ref={listRef}
@@ -1835,6 +1893,8 @@ function LiveTranscript({
       scrollEventThrottle={80}
       scrollIndicatorInsets={{ top: topInset - spacing.lg }}
     />
+    </Animated.View>
+    </ReplyArrivals.Provider>
     </TimeRevealArea>
   )
 }

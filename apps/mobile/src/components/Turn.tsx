@@ -54,7 +54,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { BlurView } from 'expo-blur'
 import { Modal, Pressable, StyleSheet, View, useWindowDimensions, type AccessibilityState, type ColorValue } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Animated, { Extrapolation, FadeIn, interpolate, ReduceMotion, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated'
+import Animated, { Extrapolation, FadeIn, interpolate, ReduceMotion, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSpring, withTiming, type EntryAnimationsValues } from 'react-native-reanimated'
 
 import { Attachments, ImageViewer } from '@/components/Attachments'
 import { ARRIVAL_SPRING } from '@/lib/arrival'
@@ -82,7 +82,8 @@ import { DeliveredFiles } from '@/components/DeliveredFiles'
 import { ConnectCards } from '@/components/ConnectCards'
 import { Text } from '@/components/Text'
 import type { QuoteSelectionSource } from '@/components/QuoteSelectionSheet'
-import { bubbleCorner, SENT_BUBBLE_PAD, useBubbleCorner } from '@/components/bubbleShape'
+import { DOTS_WIDTH } from '@/components/DmWorkingIndicator'
+import { bubbleCorner, ONE_LINE, SENT_BUBBLE_PAD, useBubbleCorner } from '@/components/bubbleShape'
 import { colors, fonts, radius, spacing, squircle, transcriptMark, useScheme } from '@/theme'
 import { useWindowInsets } from '@/lib/windowInsets'
 import { serverMediaUri } from '@/lib/connection'
@@ -316,6 +317,7 @@ export function Turn({
           <Reply
             agents={agents}
             bubble={bubbleReplies}
+            replyKey={segment.key}
             images={segment.images}
             {...(bubbleReplies && segment.reaction !== undefined ? { reaction: segment.reaction, lastInTurn: index === standing.length - 1 && !trailing } : {})}
             {...(reactable && reactionTargetOf(segment) !== undefined ? { onRemoveReaction: () => onReact?.(reactionTargetOf(segment)!, null) } : {})}
@@ -1255,7 +1257,32 @@ function DeliveredBlock({ files, agents, bubble, links }: { files: readonly Deli
   )
 }
 
+export const ReplyArrivals = createContext<readonly string[]>([])
+
+// Only the absolute fill changes size. The list and Markdown see the final box once.
+function growReply({ targetWidth, targetHeight }: EntryAnimationsValues) {
+  'worklet'
+  return {
+    initialValues: { width: DOTS_WIDTH, height: ONE_LINE, borderRadius: radius.composer },
+    animations: {
+      width: withSpring(targetWidth, ARRIVAL_SPRING),
+      height: withSpring(targetHeight, ARRIVAL_SPRING),
+      borderRadius: withSpring(targetHeight > ONE_LINE + 2 ? radius.lg : radius.composer, ARRIVAL_SPRING),
+    },
+  }
+}
+
+// On a tall message the last line travels past the composer as the fill opens.
+function replyWords({ targetHeight }: EntryAnimationsValues) {
+  'worklet'
+  return {
+    initialValues: { opacity: 0 },
+    animations: { opacity: withDelay(targetHeight > ONE_LINE ? 240 : 120, withTiming(1, { duration: 150 })) },
+  }
+}
+
 function Reply({
+  replyKey,
   text,
   images = [],
   agents,
@@ -1269,6 +1296,7 @@ function Reply({
   lastInTurn = false,
   onRemoveReaction,
 }: {
+  replyKey?: string
   text: string
   images?: readonly EventImage[]
   agents: AgentConfig[]
@@ -1286,6 +1314,17 @@ function Reply({
   onRemoveReaction?: () => void
 }) {
   const still = useReducedMotion()
+  const arrivals = useContext(ReplyArrivals)
+  const [arriving] = useState(() => bubble && replyKey !== undefined && arrivals.includes(replyKey))
+  const grow = arriving && !still && text !== ''
+  const growing = grow && replyKey !== undefined && arrivals.includes(replyKey)
+  // The swipe view already owns an animated style. Keep opacity there too so
+  // a gesture update cannot expose a fade-only reply before the dots leave.
+  const [fade] = useState(arriving && !grow)
+  const opacity = useSharedValue(fade ? 0 : 1)
+  useEffect(() => {
+    if (fade) opacity.set(withDelay(120, withTiming(1, { duration: 150, reduceMotion: ReduceMotion.Never }), ReduceMotion.Never))
+  }, [fade, opacity])
   const drag = useSharedValue(0)
   const bubbleRef = useRef<View>(null)
   const [corner, measureCorner] = useBubbleCorner()
@@ -1312,7 +1351,7 @@ function Reply({
       }
       drag.set(still ? 0 : withSpring(0, { ...SWIPE_HOME, velocity: event.velocityX }))
     })
-  const swipeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: drag.get() }] }))
+  const swipeStyle = useAnimatedStyle(() => ({ opacity: opacity.get(), transform: [{ translateX: drag.get() }] }))
   const cueStyle = useAnimatedStyle(() => ({
     opacity: interpolate(drag.get(), [16, SWIPE_REPLY_AT], [0, 1], Extrapolation.CLAMP),
     transform: [{ scale: interpolate(drag.get(), [16, SWIPE_REPLY_AT], [0.6, 1], Extrapolation.CLAMP) }],
@@ -1321,6 +1360,19 @@ function Reply({
   const [viewing, setViewing] = useState<number | null>(null)
   const pictures = viewing === null ? [] : eventImageFiles(images)
   const said = quoteSources !== undefined && quoteSources.length > 0 ? quoteSources.some((source) => source.text.length > 0) : text !== ''
+
+  const words = quoteSources !== undefined && quoteSources.length > 0 ? quoteSources.map((source) => (
+    <Pressable
+      accessibilityHint={onLongPressSource === undefined ? undefined : 'Press and hold for actions'}
+      delayLongPress={360}
+      disabled={onLongPressSource === undefined}
+      key={source.eventId}
+      onLongPress={onLongPressSource === undefined ? undefined : () => hold(source)}
+    >
+      <LandingWash eventId={source.eventId} style={styles.replyWash} />
+      <Markdown agents={agents} bleed={!bubble} links={links} selectable={onLongPressSource === undefined} {...(bubble ? { size: 'bubble' as const } : {})} text={source.text} />
+    </Pressable>
+  )) : text === '' ? null : <Markdown agents={agents} bleed={!bubble} links={links} {...(bubble ? { size: 'bubble' as const } : {})} text={text} />
 
   return (
     <View style={[styles.replySwipe, bubble && styles.replySwipeBubble]}>
@@ -1334,23 +1386,15 @@ function Reply({
           <Animated.View style={[swipeStyle, styles.reply]}>
             {/* In a DM only the words sit in the bubble; the pictures stand on the chat itself. */}
             {said ? (
-              <View onLayout={bubble ? measureCorner : undefined} ref={bubbleRef} style={[styles.reply, bubble && [styles.replyBubble, { borderRadius: corner }], reaction !== undefined && (!lastInTurn || images.length > 0) && styles.replyReacted]}>
-                {quoteSources !== undefined && quoteSources.length > 0 ? quoteSources.map((source) => (
-                  <Pressable
-                    accessibilityHint={onLongPressSource === undefined ? undefined : 'Press and hold for actions'}
-                    delayLongPress={360}
-                    disabled={onLongPressSource === undefined}
-                    key={source.eventId}
-                    onLongPress={onLongPressSource === undefined ? undefined : () => hold(source)}
-                  >
-                    <LandingWash eventId={source.eventId} style={styles.replyWash} />
-                    <Markdown agents={agents} bleed={!bubble} links={links} selectable={onLongPressSource === undefined} {...(bubble ? { size: 'bubble' as const } : {})} text={source.text} />
-                  </Pressable>
-                )) : text === '' ? null : <Markdown agents={agents} bleed={!bubble} links={links} {...(bubble ? { size: 'bubble' as const } : {})} text={text} />}
+              <View onLayout={bubble ? measureCorner : undefined} ref={bubbleRef} style={[styles.reply, bubble && [styles.replyBubble, { borderRadius: corner }], growing && { backgroundColor: 'transparent' }, reaction !== undefined && (!lastInTurn || images.length > 0) && styles.replyReacted]}>
+                {growing ? <Animated.View entering={growReply} pointerEvents="none" style={styles.growingReply} /> : null}
+                {grow ? <Animated.View entering={replyWords} style={styles.reply}>{words}</Animated.View> : words}
                 {reaction === undefined ? null : <ReactionBadge reaction={reaction} {...(onRemoveReaction === undefined ? {} : { onRemove: onRemoveReaction })} />}
               </View>
             ) : null}
-            <Attachments images={images} onOpenImage={setViewing} />
+            {grow && images.length > 0 ? (
+              <Animated.View entering={replyWords}><Attachments images={images} onOpenImage={setViewing} /></Animated.View>
+            ) : <Attachments images={images} onOpenImage={setViewing} />}
           </Animated.View>
         </GestureDetector>
       </ReplySwipe.Provider>
@@ -1500,6 +1544,7 @@ const styles = StyleSheet.create({
   replyWash: { top: -spacing.xs, right: -spacing.sm, bottom: -spacing.xs, left: -spacing.sm, borderRadius: radius.md, ...squircle },
   // Room for the badge over the turn's own gap; the gap between turns already holds it.
   replyReacted: { marginBottom: spacing.sm },
+  growingReply: { ...StyleSheet.absoluteFill, ...squircle, backgroundColor: colors.bubble, borderRadius: radius.lg },
   replyBubble: { alignSelf: 'flex-start', borderRadius: radius.composer, ...squircle, backgroundColor: colors.bubble, paddingHorizontal: SENT_BUBBLE_PAD.x, paddingVertical: SENT_BUBBLE_PAD.y },
   messageFooter: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: 2 },
   footerButton: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },

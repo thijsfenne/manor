@@ -63,6 +63,9 @@ export function ThreadWorkingLabel({ status }: { status: DmStatus }) {
 }
 
 const DOT = 7
+const DOT_GAP = 5
+const DOT_PADDING = SENT_BUBBLE_PAD.x + 2
+export const DOTS_WIDTH = 3 * DOT + 2 * DOT_GAP + 2 * DOT_PADDING
 /** The feed's own gap, which the dots keep from the bubble above them. */
 const DOTS_GAP = spacing.xl
 /** The room the typing dots take at the foot of a DM, with the gap above them: a sent row rests above it. */
@@ -91,12 +94,12 @@ const fadeOut = FadeOut.duration(120).reduceMotion(ReduceMotion.Never)
 
 /**
  * The one thing at the foot of a DM while she works: three dots in a reply's own bubble,
- * from the send until her reply is whole. They say a reply is coming; what she does for
+ * until the next message arrives. They say a reply is coming; what she does for
  * it stands in the header.
  */
-export function DmTypingDots({ name }: { name: string }) {
+export function DmTypingDots({ name, continuing }: { name: string; continuing: boolean }) {
   return (
-    <Animated.View accessibilityLabel={`${name} is replying`} accessible entering={growIn} exiting={fadeOut} style={styles.typing}>
+    <Animated.View accessibilityLabel={`${name} is replying`} accessible entering={growIn} exiting={fadeOut} style={[styles.typing, continuing && { marginTop: spacing.sm }]}>
       <TypingDot index={0} />
       <TypingDot index={1} />
       <TypingDot index={2} />
@@ -136,11 +139,11 @@ const styles = StyleSheet.create({
     height: ONE_LINE,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: DOT_GAP,
     borderRadius: radius.composer,
     ...squircle,
     backgroundColor: colors.bubble,
-    paddingHorizontal: SENT_BUBBLE_PAD.x + 2,
+    paddingHorizontal: DOT_PADDING,
     transformOrigin: 'left bottom',
   },
   dot: { width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.muted },

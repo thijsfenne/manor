@@ -54,11 +54,11 @@ const FLIGHT_FLYING = 2
  * scroll offset is added to `slide`, a translation every row carries, and `slide` springs
  * back to zero, so the chat rises instead of jumping. The scroll and the counter-shift
  * meet in the same frame, because both run on the UI thread off the scroll event.
- * The typing dots sit in the list's footer and are not shifted: they fade where they
- * stand as her reply takes their place, and appear at their own place while the rows make room.
+ * Returning dots share the slide so they stay below the reply that made room for them.
  */
 export interface ArrivalMotion {
   scrollOffset: SharedValue<number>
+  topSpace: SharedValue<number>
   slide: SharedValue<number>
   armedUntil: SharedValue<number>
   flight: {
@@ -104,6 +104,7 @@ function startFlight(motion: ArrivalMotion, rowKey?: string) {
 
 export function useArrivalMotion() {
   const scrollOffset = useSharedValue(0)
+  const topSpace = useSharedValue(0)
   const slide = useSharedValue(0)
   const armedUntil = useSharedValue(0)
   const key = useSharedValue('')
@@ -117,11 +118,11 @@ export function useArrivalMotion() {
   const shrink = useSharedValue(1)
   const grow = useSharedValue(1)
   const motion = useMemo<ArrivalMotion>(
-    () => ({ scrollOffset, slide, armedUntil, flight: { key, state, serial, narrowed, progress, dx, dy, startDy, shrink, grow } }),
-    [scrollOffset, slide, armedUntil, key, state, serial, narrowed, progress, dx, dy, startDy, shrink, grow],
+    () => ({ scrollOffset, topSpace, slide, armedUntil, flight: { key, state, serial, narrowed, progress, dx, dy, startDy, shrink, grow } }),
+    [scrollOffset, topSpace, slide, armedUntil, key, state, serial, narrowed, progress, dx, dy, startDy, shrink, grow],
   )
 
-  useAnimatedReaction(() => scrollOffset.get(), (offset, previous) => {
+  useAnimatedReaction(() => scrollOffset.get() - topSpace.get(), (offset, previous) => {
     if (previous === null || offset === previous || Date.now() > armedUntil.get()) return
     slide.set(slide.get() + offset - previous)
     slide.set(withSpring(0, ARRIVAL_SPRING))
