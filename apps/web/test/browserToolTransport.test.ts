@@ -287,4 +287,27 @@ describe('desktop browser tool transport', () => {
     await selectSiteTab(browser, 'chat_1', 'shop.example')
     expect(browser.tabs).toHaveBeenCalledTimes(1)
   })
+
+  it('dispatches browser_select and browser_wait, forwards runId, and explains older desktop shells', async () => {
+    const browser = bridge()
+    browser.selectOption = vi.fn(async () => ({ selector: '#plan', value: 'pro', label: 'Pro' }))
+    browser.wait = vi.fn(async () => ({ matched: true as const, elapsedMs: 120 }))
+
+    const selected = await answerBrowserTool({
+      ...request('browser_select', { selector: '#plan', value: 'pro' }),
+      runId: 'run_1',
+    }, browser)
+    expect(selected).toMatchObject({ ok: true, result: { value: 'pro', label: 'Pro' } })
+    expect(browser.selectOption).toHaveBeenCalledWith('#plan', { value: 'pro' }, 'chat_1', 'run_1')
+
+    const waited = await answerBrowserTool(request('browser_wait', { selector: '#result', timeoutMs: 2_000 }), browser)
+    expect(waited).toMatchObject({ ok: true, result: { matched: true, elapsedMs: 120 } })
+    expect(browser.wait).toHaveBeenCalledWith({ selector: '#result', timeoutMs: 2_000 }, 'chat_1')
+
+    const oldShell = bridge()
+    expect(await answerBrowserTool(request('browser_select', { selector: '#plan', value: 'pro' }), oldShell))
+      .toMatchObject({ ok: false, error: expect.stringContaining('too old to select') })
+    expect(await answerBrowserTool(request('browser_wait', { selector: '#result' }), oldShell))
+      .toMatchObject({ ok: false, error: expect.stringContaining('too old to wait') })
+  })
 })

@@ -302,6 +302,11 @@ export function buildCodexMcpArgs(attached: readonly AttachedMcpServer[]): strin
     if (server.id === 'builtin_canvas') {
       fields.push(`tools={${CANVAS_TOOL_NAMES.map((tool) => `${tool}={approval_mode="approve"}`).join(',')}}`)
     }
+    if (server.id === 'builtin_browser') {
+      // Multi-step browser runs and per-step approval cards can outlive Codex's default
+      // tool timeout; align the built-in browser server with builtin_manor.
+      fields.push(`tool_timeout_sec=${MANOR_TOOL_TIMEOUT_SEC}`)
+    }
     if (server.id === 'builtin_manor') {
       // A waiting delegate_task or task_result holds the call for up to four minutes
       // (SUBAGENT_WAIT_MS); Codex's default tool timeout would turn it into a transport

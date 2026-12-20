@@ -13,6 +13,12 @@ const Page = z.object({
     label: z.string().optional(),
     text: z.string().optional(),
     type: z.string().optional(),
+    value: z.string().optional(),
+    options: z.array(z.object({
+      value: z.string(),
+      label: z.string(),
+      selected: z.boolean().optional(),
+    })).optional(),
   })),
 })
 
@@ -28,7 +34,7 @@ export function browserReviewArguments(tool: BrowserToolName, action: Record<str
   const page = parsed.data
   const selector = tool === 'browser_press' ? page.focusedSelector : action.selector
   const targets = page.interactiveElements.filter((element) => element.selector === selector)
-  if ((tool === 'browser_click' || tool === 'browser_type' || tool === 'browser_press') && targets.length !== 1) return undefined
+  if ((tool === 'browser_click' || tool === 'browser_type' || tool === 'browser_select' || tool === 'browser_press') && targets.length !== 1) return undefined
   const target = targets.length === 1 ? targets[0] : undefined
   // Never send typed credentials to the independent review job.
   if (tool === 'browser_type' && target?.type?.toLowerCase() === 'password') return undefined

@@ -20,6 +20,7 @@ describe('the built-in browser MCP attachment', () => {
     expect(buildMcpArgs([attachment])).toContain('--mcp-config')
     expect(buildMcpArgs([attachment]).join(' ')).not.toContain('turn-capability')
     expect(buildCodexMcpArgs([attachment]).join(' ')).toContain('mcp_servers={browser=')
+    expect(buildCodexMcpArgs([attachment]).join(' ')).toContain('tool_timeout_sec=300')
     expect(buildCodexMcpArgs([attachment]).join(' ')).not.toContain('turn-capability')
   })
 

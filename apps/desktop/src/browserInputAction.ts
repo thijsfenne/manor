@@ -2,13 +2,121 @@ import type { WebContents } from 'electron'
 import { BrowserCursor } from './browserCursor'
 import type { BrowserCursorFrame } from './browserCursorRenderer'
 import { withBrowserPainting } from './browserPainting'
+import { BROWSER_AGENT_STOPPED_MESSAGE, BROWSER_HUMAN_INTERRUPTED_MESSAGE } from './browserValues'
 
 const NATIVE_INPUT_GRACE_MS = 1_000
+
+interface ExpectedMouseEvent {
+  type: 'mouseDown' | 'mouseUp'
+  button: 'left'
+  x: number
+  y: number
+  expiresAt: number
+}
+
+interface ExpectedKeyEvent {
+  type: string
+  key: string
+  expiresAt: number
+}
+
+/** Native events may arrive after the CDP acknowledgement and the next dispatch, so they queue. */
+interface HumanInputWatcher {
+  expectedMouse: ExpectedMouseEvent[]
+  expectedKey: ExpectedKeyEvent[]
+  dispose(): void
+}
+
 const sessions = new WeakMap<WebContents, BrowserInputAction>()
+const watchers = new WeakMap<WebContents, HumanInputWatcher>()
 const viewportScales = new WeakMap<WebContents, number>()
 const stopGenerations = new WeakMap<WebContents, number>()
+const humanInterrupts = new WeakMap<WebContents, number>()
 const layouts = new WeakMap<WebContents, Promise<void>>()
 const activeInputs = new WeakMap<WebContents, Set<Promise<void>>>()
+
+const bump = (counts: WeakMap<WebContents, number>, contents: WebContents): void => {
+  counts.set(contents, (counts.get(contents) ?? 0) + 1)
+}
+
+/** Takes the event the agent itself dispatched off the queue; false means a person made it. */
+function takeExpected<T extends { expiresAt: number }>(queue: T[], matches: (expected: T) => boolean): boolean {
+  const now = Date.now()
+  while (queue.length > 0 && queue[0]!.expiresAt <= now) queue.shift()
+  const index = queue.findIndex((expected) => expected.expiresAt > now && matches(expected))
+  if (index === -1) return false
+  queue.splice(index, 1)
+  return true
+}
+
+function forget<T>(queue: T[], expected: T | undefined): void {
+  const index = expected === undefined ? -1 : queue.indexOf(expected)
+  if (index !== -1) queue.splice(index, 1)
+}
+
+/**
+ * Watches human mouse, wheel and keyboard events for the lifetime of a WebContents,
+ * independent of individual BrowserInputAction lifetimes (which retire on navigation).
+ * That ensures human input between steps of a multi-step run always advances the counter.
+ */
+function ensureHumanInputWatcher(contents: WebContents): HumanInputWatcher {
+  const existing = watchers.get(contents)
+  if (existing !== undefined) return existing
+  const expectedMouse: ExpectedMouseEvent[] = []
+  const expectedKey: ExpectedKeyEvent[] = []
+
+  const recordHumanInput = () => {
+    bump(stopGenerations, contents)
+    if (!contents.isDestroyed()) bump(humanInterrupts, contents)
+    watcher.dispose()
+    sessions.get(contents)?.interrupt()
+  }
+
+  const mouse = (_event: Electron.Event, event: Electron.MouseInputEvent) => {
+    if (!['mouseDown', 'mouseUp', 'mouseWheel'].includes(event.type)) return
+    const own = takeExpected(expectedMouse, (expected) =>
+      event.type === expected.type && event.button === expected.button &&
+      Math.abs(event.x - expected.x) <= 1 && Math.abs(event.y - expected.y) <= 1)
+    if (!own) recordHumanInput()
+  }
+
+  const key = (_event: Electron.Event, input: Electron.Input) => {
+    const own = takeExpected(expectedKey, (expected) =>
+      input.type === expected.type && input.key === expected.key &&
+      !input.shift && !input.control && !input.alt && !input.meta && !input.isAutoRepeat)
+    if (!own) recordHumanInput()
+  }
+
+  const destroyed = () => {
+    watcher.dispose()
+    const session = sessions.get(contents)
+    if (session === undefined) return
+    bump(stopGenerations, contents)
+    session.interrupt()
+  }
+
+  const watcher: HumanInputWatcher = {
+    expectedMouse,
+    expectedKey,
+    dispose() {
+      if (watchers.get(contents) === watcher) watchers.delete(contents)
+      contents.off('before-mouse-event', mouse)
+      contents.off('before-input-event', key)
+      contents.off('destroyed', destroyed)
+    },
+  }
+  watchers.set(contents, watcher)
+  contents.on('before-mouse-event', mouse)
+  contents.on('before-input-event', key)
+  contents.on('destroyed', destroyed)
+  return watcher
+}
+
+/** Monotonic count of human input interruptions on this page, for multi-step run guards. */
+export function humanInterruptGeneration(contents: WebContents): number {
+  if (!contents.isDestroyed()) ensureHumanInputWatcher(contents)
+  return humanInterrupts.get(contents) ?? 0
+}
 
 /** CDP mouse coordinates address Electron's scaled surface; DOM targets remain in CSS pixels. */
 export function setBrowserInputScale(contents: WebContents, scale: number): void {
@@ -37,7 +145,8 @@ export async function withBrowserLayout(contents: WebContents, work: () => void 
 
 /** Ends cursor ownership and interrupts any input still in flight. */
 export async function stopBrowserInput(contents: WebContents): Promise<void> {
-  stopGenerations.set(contents, (stopGenerations.get(contents) ?? 0) + 1)
+  bump(stopGenerations, contents)
+  watchers.get(contents)?.dispose()
   await sessions.get(contents)?.stop()
 }
 
@@ -45,10 +154,11 @@ export async function stopBrowserInput(contents: WebContents): Promise<void> {
 export async function withBrowserInput<T>(contents: WebContents, work: (input: BrowserInputAction) => Promise<T>): Promise<T> {
   const generation = stopGenerations.get(contents) ?? 0
   while (layouts.has(contents)) await layouts.get(contents)
-  if (generation !== (stopGenerations.get(contents) ?? 0)) throw new Error('Browser agent use stopped.')
+  if (generation !== (stopGenerations.get(contents) ?? 0)) throw new Error(BROWSER_AGENT_STOPPED_MESSAGE)
+  const watcher = ensureHumanInputWatcher(contents)
   const previous = sessions.get(contents)
   if (previous?.retired) void previous.dispose()
-  const input = sessions.get(contents) ?? new BrowserInputAction(contents)
+  const input = sessions.get(contents) ?? new BrowserInputAction(contents, watcher)
   sessions.set(contents, input)
   const pending = activeInputs.get(contents) ?? new Set<Promise<void>>()
   activeInputs.set(contents, pending)
@@ -70,21 +180,18 @@ class BrowserInputAction {
   private readonly controller = new AbortController()
   retired = false
   private readonly cursor: BrowserCursor
-  // Native events may arrive after the CDP acknowledgement and the next dispatch.
-  private expectedMouse: Array<Pick<Electron.MouseInputEvent, 'type' | 'button' | 'x' | 'y'> & { expiresAt: number }> = []
-  private expectedKey: Array<{ type: string; key: string; expiresAt: number }> = []
 
-  constructor(private readonly contents: WebContents) {
+  constructor(
+    private readonly contents: WebContents,
+    private readonly watcher: HumanInputWatcher,
+  ) {
     this.cursor = new BrowserCursor(contents)
     contents.on('did-start-navigation', this.navigation)
-    contents.on('before-mouse-event', this.mouse)
-    contents.on('before-input-event', this.key)
-    contents.on('destroyed', this.interrupt)
   }
 
-  private readonly interrupt = () => {
-    stopGenerations.set(this.contents, (stopGenerations.get(this.contents) ?? 0) + 1)
-    this.controller.abort(new Error('Browser action interrupted by human input. Take a fresh browser_snapshot before continuing.'))
+  /** A person used the page, or the page went away: abort what is in flight and drop the cursor. */
+  interrupt(): void {
+    this.controller.abort(new Error(BROWSER_HUMAN_INTERRUPTED_MESSAGE))
     void this.dispose()
   }
 
@@ -99,31 +206,6 @@ class BrowserInputAction {
     this.check()
     await this.cursor.show(phase, point)
     this.check()
-  }
-
-  private readonly mouse = (_event: Electron.Event, mouse: Electron.MouseInputEvent) => {
-    if (!['mouseDown', 'mouseUp', 'mouseWheel'].includes(mouse.type)) return
-    this.expectedMouse = this.expectedMouse.filter((expected) => expected.expiresAt > Date.now())
-    const index = this.expectedMouse.findIndex((expected) =>
-      mouse.type === expected.type && mouse.button === expected.button &&
-      Math.abs(mouse.x - expected.x) <= 1 && Math.abs(mouse.y - expected.y) <= 1)
-    if (index !== -1) {
-      this.expectedMouse.splice(index, 1)
-      return
-    }
-    this.interrupt()
-  }
-
-  private readonly key = (_event: Electron.Event, key: Electron.Input) => {
-    this.expectedKey = this.expectedKey.filter((expected) => expected.expiresAt > Date.now())
-    const index = this.expectedKey.findIndex((expected) =>
-      key.type === expected.type && key.key === expected.key &&
-      !key.shift && !key.control && !key.alt && !key.meta && !key.isAutoRepeat)
-    if (index !== -1) {
-      this.expectedKey.splice(index, 1)
-      return
-    }
-    this.interrupt()
   }
 
   check(): void { this.controller.signal.throwIfAborted() }
@@ -146,20 +228,20 @@ class BrowserInputAction {
       }
     }
     const zoom = this.contents.getZoomFactor()
-    const mouse = method === 'Input.dispatchMouseEvent' && params ? {
-      type: params.type === 'mousePressed' ? 'mouseDown' as const : 'mouseUp' as const,
-      button: 'left' as const, x: Number(params.x) * zoom, y: Number(params.y) * zoom, expiresAt,
+    const mouse: ExpectedMouseEvent | undefined = method === 'Input.dispatchMouseEvent' && params ? {
+      type: params.type === 'mousePressed' ? 'mouseDown' : 'mouseUp',
+      button: 'left', x: Number(params.x) * zoom, y: Number(params.y) * zoom, expiresAt,
     } : undefined
-    const key = method === 'Input.dispatchKeyEvent' && params
+    const key: ExpectedKeyEvent | undefined = method === 'Input.dispatchKeyEvent' && params
       ? { type: params.type === 'rawKeyDown' ? 'keyDown' : String(params.type), key: String(params.key), expiresAt }
       : undefined
-    if (mouse) this.expectedMouse.push(mouse)
-    if (key) this.expectedKey.push(key)
+    if (mouse) this.watcher.expectedMouse.push(mouse)
+    if (key) this.watcher.expectedKey.push(key)
     try {
       return await this.contents.debugger.sendCommand(method, params)
     } catch (error) {
-      this.expectedMouse = this.expectedMouse.filter((expected) => expected !== mouse)
-      this.expectedKey = this.expectedKey.filter((expected) => expected !== key)
+      forget(this.watcher.expectedMouse, mouse)
+      forget(this.watcher.expectedKey, key)
       throw error
     }
   }
@@ -188,7 +270,7 @@ class BrowserInputAction {
   get interrupted(): boolean { return this.controller.signal.aborted }
 
   async stop(): Promise<void> {
-    this.controller.abort(new Error('Browser agent use stopped.'))
+    this.controller.abort(new Error(BROWSER_AGENT_STOPPED_MESSAGE))
     await this.dispose()
   }
 
@@ -196,9 +278,6 @@ class BrowserInputAction {
     this.retired = true
     if (sessions.get(this.contents) === this) sessions.delete(this.contents)
     this.contents.off('did-start-navigation', this.navigation)
-    this.contents.off('before-mouse-event', this.mouse)
-    this.contents.off('before-input-event', this.key)
-    this.contents.off('destroyed', this.interrupt)
     await this.cursor.clear()
   }
 }

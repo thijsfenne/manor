@@ -37,7 +37,7 @@ export interface McpToolServer {
   instructions?: string
   failureMessage: string
   /** The capability rides with each call, because a live provider process may hold a rekeyed token. */
-  callTool: (name: unknown, arguments_: JsonRecord, capability: string) => Promise<JsonRecord[]>
+  callTool: (name: unknown, arguments_: JsonRecord, capability: string, closed?: AbortSignal) => Promise<JsonRecord[]>
   /**
    * Calls answered out of order. Providers may emit several consultation or subagent
    * calls together; each must reach Manor before the first one's wait blocks the rest.
@@ -73,7 +73,7 @@ export function toolServerRpc(server: McpToolServer): (request: JsonRecord, capa
     try {
       // A call still queued when its turn ended must not run under a rekeyed capability.
       if (closed?.aborted === true) throw new Error(TURN_ENDED)
-      const content = await server.callTool(params.name, arguments_, capability)
+      const content = await server.callTool(params.name, arguments_, capability, closed)
       return { jsonrpc: '2.0', id, result: { content } }
     } catch (error: unknown) {
       return { jsonrpc: '2.0', id, result: {

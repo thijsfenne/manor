@@ -7,6 +7,7 @@ import {
   type ComposioAlias,
   type AutoRulesDraft,
   type BrowserSessionState,
+  type BrowserWaitCondition,
   type SlackRichText,
   type ChatOverride,
   type CheckoutRequest,
@@ -2137,32 +2138,68 @@ export async function answerBrowserTool(
   }
   try {
     const result = await (async () => {
+      // A step of a multi-step run names its run, so the desktop can end the run on human input.
+      const run: [runId?: string] = request.runId === undefined ? [] : [request.runId]
+      const optionalString = (value: unknown): string | undefined => typeof value === 'string' ? value : undefined
       switch (request.tool) {
         case 'browser_navigate': {
           const url = String(request.arguments.url ?? '')
-          const reused = await reuseBrowserTab(browser, request.chatId, url, proceed)
-          if (reused !== undefined) return { url: reused.tab.url, title: reused.tab.title }
+          // A run stays on the tab it started on, so it never moves to another fitting tab.
+          if (request.runId === undefined) {
+            const reused = await reuseBrowserTab(browser, request.chatId, url, proceed)
+            if (reused !== undefined) return { url: reused.tab.url, title: reused.tab.title }
+          }
           proceed()
-          return browser.navigate(url, request.chatId)
+          return browser.navigate(url, request.chatId, ...run)
         }
         case 'browser_snapshot':
           return browser.snapshot(request.chatId)
         case 'browser_click':
-          return browser.click(String(request.arguments.selector ?? ''), request.chatId)
+          return browser.click(String(request.arguments.selector ?? ''), request.chatId, ...run)
         case 'browser_type':
           return browser.type(
             String(request.arguments.selector ?? ''),
             String(request.arguments.text ?? ''),
             request.chatId,
+            ...run,
           )
+        case 'browser_select': {
+          if (browser.selectOption === undefined) {
+            throw new Error('This Manor desktop app is too old to select dropdown options.')
+          }
+          const value = optionalString(request.arguments.value)
+          const label = optionalString(request.arguments.label)
+          const choice = { ...(value === undefined ? {} : { value }), ...(label === undefined ? {} : { label }) }
+          return browser.selectOption(String(request.arguments.selector ?? ''), choice, request.chatId, ...run)
+        }
         case 'browser_press':
-          return browser.press(String(request.arguments.key ?? ''), request.chatId)
+          return browser.press(String(request.arguments.key ?? ''), request.chatId, ...run)
         case 'browser_scroll':
           return browser.scroll(
             Number(request.arguments.deltaX),
             Number(request.arguments.deltaY),
             request.chatId,
+            ...run,
           )
+        case 'browser_wait': {
+          if (browser.wait === undefined) {
+            throw new Error('This Manor desktop app is too old to wait for page conditions.')
+          }
+          const selector = optionalString(request.arguments.selector)
+          const text = optionalString(request.arguments.text)
+          const state: BrowserWaitCondition['state'] = request.arguments.state === 'visible' || request.arguments.state === 'hidden'
+            ? request.arguments.state : undefined
+          const timeoutMs = typeof request.arguments.timeoutMs === 'number' ? request.arguments.timeoutMs : undefined
+          const condition = {
+            ...(selector === undefined ? {} : { selector }),
+            ...(text === undefined ? {} : { text }),
+            ...(state === undefined ? {} : { state }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          }
+          return browser.wait(condition, request.chatId, ...run)
+        }
+        case 'browser_run':
+          throw new Error('browser_run is orchestrated by the server, not dispatched directly.')
         case 'browser_screenshot':
           return browser.screenshot(request.chatId)
         case 'browser_tabs': {

@@ -1,4 +1,18 @@
-import type { BrowserFindResult, BrowserLoginFillTarget, BrowserSecretFillTarget, BrowserLoginLookup, BrowserPasswordOfferChoice, BrowserPreviewUpdate, BrowserScreenshot, BrowserSessionState, BrowserSnapshot, PageContextAttachment, BrowserPreviewImage } from '@manor/contracts'
+import type {
+  BrowserFindResult,
+  BrowserLoginFillTarget,
+  BrowserLoginLookup,
+  BrowserPasswordOfferChoice,
+  BrowserPreviewImage,
+  BrowserPreviewUpdate,
+  BrowserScreenshot,
+  BrowserSecretFillTarget,
+  BrowserSelectChoice,
+  BrowserSessionState,
+  BrowserSnapshot,
+  BrowserWaitCondition,
+  PageContextAttachment,
+} from '@manor/contracts'
 import type { BrowserWindow, Session } from 'electron'
 import { BrowserHost } from './browserHost'
 import { withBrowserPainting } from './browserPainting'
@@ -7,7 +21,14 @@ import { BrowserWebviews } from './browserWebviews'
 import { noPagePasswords, type PagePasswords } from './browserPasswordAutofill'
 import { noPageAdblock, type PageAdblock } from './browserAdblock'
 import type { DmTabMemory, DmTabSnapshot } from './dmTabMemory'
-import { BrowserActionTimeoutError, persistableUrl, withTimeout } from './browserValues'
+import {
+  BROWSER_AGENT_STOPPED_MESSAGE,
+  BROWSER_HUMAN_INTERRUPTED_MESSAGE,
+  BROWSER_TAB_CHANGED_MESSAGE,
+  BrowserActionTimeoutError,
+  persistableUrl,
+  withTimeout,
+} from './browserValues'
 import { pickDiscard, readMemoryPressure, type LiveTab, type MemoryPressure } from './browserTabBudget'
 
 /**
@@ -47,13 +68,40 @@ export const BROWSER_PROFILE_PARTITION = 'persist:manor-browser'
 const ACTION_TIMEOUT_MS = 25_000
 const SEALED_PREVIEW = 'A page that received a secret has no preview.'
 
+/** Where a multi-step run stands: the tab it works on and how often a person had used that tab. */
+interface RunPin {
+  id: string
+  tabId: string | null
+  interruptGeneration: number
+}
+
+const pinRun = (id: string, host: BrowserHost): RunPin =>
+  ({ id, tabId: host.activeTabId(), interruptGeneration: host.humanInterruptGeneration() })
+
 interface SessionEntry {
   host: BrowserHost
   inputGeneration: number
+  /** The latest multi-step run, pinned by its first step and checked by each later one. */
+  activeRun?: RunPin
   touchedAt: number
   /** Armed only for a settled Session: closes its browser once it sat the settled time unused, else rearms. */
   timer?: ReturnType<typeof setTimeout>
   restoring?: Promise<void>
+}
+
+/**
+ * Keeps a multi-step run on the tab it started on, and ends it once a person used that
+ * tab between two of its steps. The first step of a run pins both.
+ */
+function continueRun(entry: SessionEntry, runId: string): void {
+  const current = pinRun(runId, entry.host)
+  const pinned = entry.activeRun
+  if (pinned?.id !== runId) {
+    entry.activeRun = current
+    return
+  }
+  if (pinned.tabId !== null && current.tabId !== pinned.tabId) throw new Error(BROWSER_TAB_CHANGED_MESSAGE)
+  if (current.interruptGeneration !== pinned.interruptGeneration) throw new Error(BROWSER_HUMAN_INTERRUPTED_MESSAGE)
 }
 
 const emptyTabMemory: DmTabMemory = { load: () => new Map(), save: () => {} }
@@ -192,8 +240,8 @@ export class BrowserManager {
     this.queueBudget()
   }
 
-  async navigate(raw: string, chatId: string): Promise<{ url: string; title: string }> {
-    return this.act(chatId, async (host) => this.passwords.redact(await host.navigate(raw)))
+  async navigate(raw: string, chatId: string, runId?: string): Promise<{ url: string; title: string }> {
+    return this.act(chatId, async (host) => this.passwords.redact(await host.navigate(raw)), { runId })
   }
 
   /**
@@ -306,20 +354,28 @@ export class BrowserManager {
     return this.act(chatId, async (host) => this.passwords.redact(await host.snapshot()))
   }
 
-  async click(selector: string, chatId: string): Promise<{ url: string; title: string; selector: string }> {
-    return this.act(chatId, async (host) => this.passwords.redact(await host.click(selector)))
+  async click(selector: string, chatId: string, runId?: string): Promise<{ url: string; title: string; selector: string }> {
+    return this.act(chatId, async (host) => this.passwords.redact(await host.click(selector)), { runId })
   }
 
-  async type(selector: string, text: string, chatId: string): Promise<{ selector: string }> {
-    return this.act(chatId, (host) => host.type(selector, text))
+  async type(selector: string, text: string, chatId: string, runId?: string): Promise<{ selector: string }> {
+    return this.act(chatId, (host) => host.type(selector, text), { runId })
   }
 
-  async press(key: string, chatId: string): Promise<{ key: string }> {
-    return this.act(chatId, (host) => host.press(key))
+  async selectOption(selector: string, choice: BrowserSelectChoice, chatId: string, runId?: string): Promise<{ selector: string; value: string; label: string }> {
+    return this.act(chatId, async (host) => this.passwords.redact(await host.selectOption(selector, choice)), { runId })
   }
 
-  async scroll(deltaX: number, deltaY: number, chatId: string): Promise<{ deltaX: number; deltaY: number }> {
-    return this.act(chatId, (host) => host.scroll(deltaX, deltaY))
+  async press(key: string, chatId: string, runId?: string): Promise<{ key: string }> {
+    return this.act(chatId, (host) => host.press(key), { runId })
+  }
+
+  async scroll(deltaX: number, deltaY: number, chatId: string, runId?: string): Promise<{ deltaX: number; deltaY: number }> {
+    return this.act(chatId, (host) => host.scroll(deltaX, deltaY), { runId })
+  }
+
+  async wait(condition: BrowserWaitCondition, chatId: string, runId?: string): Promise<{ matched: true; elapsedMs: number }> {
+    return this.act(chatId, (host) => host.wait(condition), { runId })
   }
 
   async screenshot(chatId: string): Promise<BrowserScreenshot> {
@@ -564,7 +620,7 @@ export class BrowserManager {
           void this.act(chatId, async (host) => {
             if (host !== entry.host) return
             await host.openInBackground(url)
-          }, entry.host).catch((error: unknown) => {
+          }, { expectedHost: entry.host }).catch((error: unknown) => {
             if (this.sessions.get(chatId)?.host !== entry.host) return
             console.warn('[manor] browser popup navigation failed', error instanceof Error ? error.message : String(error))
           })
@@ -590,7 +646,11 @@ export class BrowserManager {
   }
 
   /** One broker-serialized action, with a deadline that also covers restoring its host. */
-  private async act<T>(chatId: string, action: (host: BrowserHost) => Promise<T>, expectedHost?: BrowserHost): Promise<T> {
+  private async act<T>(
+    chatId: string,
+    action: (host: BrowserHost) => Promise<T>,
+    { expectedHost, runId }: { expectedHost?: BrowserHost; runId?: string | undefined } = {},
+  ): Promise<T> {
     const previous = this.actionTails.get(chatId)
     const execute = () => {
       if (expectedHost !== undefined && this.sessions.get(chatId)?.host !== expectedHost) {
@@ -602,13 +662,19 @@ export class BrowserManager {
         const getting = this.get(chatId)
         const generation = this.sessions.get(chatId)?.inputGeneration
         const entry = await getting
-        if (entry.inputGeneration !== generation) throw new Error('Browser agent use stopped.')
+        if (entry.inputGeneration !== generation) throw new Error(BROWSER_AGENT_STOPPED_MESSAGE)
         if (expired || this.sessions.get(chatId) !== entry) throw new BrowserActionTimeoutError()
+        if (runId !== undefined) continueRun(entry, runId)
         // Restoration and selection cleanup share the action's deadline.
         await entry.host.cancelPageContextSelection()
-        if (entry.inputGeneration !== generation) throw new Error('Browser agent use stopped.')
+        if (entry.inputGeneration !== generation) throw new Error(BROWSER_AGENT_STOPPED_MESSAGE)
         if (expired || this.sessions.get(chatId) !== entry) throw new BrowserActionTimeoutError()
-        return action(entry.host)
+        const result = await action(entry.host)
+        // A run that began without a tab pins the one its first step opened.
+        if (runId !== undefined && entry.activeRun?.id === runId && entry.activeRun.tabId === null) {
+          entry.activeRun = pinRun(runId, entry.host)
+        }
+        return result
       }
       try {
         return await withTimeout(run(), this.actionTimeoutMs)

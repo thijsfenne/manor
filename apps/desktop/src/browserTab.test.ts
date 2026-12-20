@@ -1207,3 +1207,175 @@ describe('BrowserTab on a page sealed by a secret card', () => {
     tab.close()
   })
 })
+
+describe('BrowserTab password refusal, selectOption and wait', () => {
+  class DomEl {
+    tagName = 'DIV'
+    type = 'text'
+    value = ''
+    disabled = false
+    inert = false
+    multiple = false
+    isContentEditable = false
+    options: Array<{ value: string; textContent: string; disabled?: boolean; selected?: boolean; closest: () => null }> = []
+    events: string[] = []
+    rect = { left: 10, right: 110, top: 20, bottom: 50, width: 100, height: 30 }
+    attrs = new Map<string, string>()
+    getAttribute(name: string) { return this.attrs.get(name) ?? null }
+    matches(sel: string) {
+      if (sel.includes(':disabled') && this.disabled) return true
+      if (sel.includes('[readonly]') && this.attrs.has('readonly')) return true
+      return false
+    }
+    closest() { return this.inert ? this : null }
+    scrollIntoView() {}
+    focus() {}
+    select() {}
+    getBoundingClientRect() { return this.rect }
+    dispatchEvent(event: { type: string }) { this.events.push(event.type) }
+  }
+  class InputEl extends DomEl { tagName = 'INPUT' }
+  class TextAreaEl extends DomEl { tagName = 'TEXTAREA' }
+  class SelectEl extends DomEl { tagName = 'SELECT' }
+
+  const makeTab = async (options: { sealed?: boolean; redact?: (value: unknown) => unknown } = {}) => {
+    const view = new WebContentsView() as unknown as BrowserPageView
+    const passwords = {
+      ...noPagePasswords,
+      sealed: () => options.sealed === true,
+      redact: <T,>(value: T): T => (options.redact ? options.redact(value) : value) as T,
+    }
+    const tab = new BrowserTab('one', {} as never, () => {}, () => {}, async () => view, undefined, undefined, undefined, passwords)
+    const contents = (await tab.ensureView()).webContents
+    const send = vi.mocked(contents.debugger.sendCommand)
+    send.mockClear()
+    return { tab, contents, send }
+  }
+
+  it('refuses typing into a password input, a native select list, or an ambiguous selector', async () => {
+    const { tab, send } = await makeTab()
+    const pw = new InputEl()
+    pw.type = 'password'
+    pw.attrs.set('type', 'password')
+    const sel = new SelectEl()
+    const dupA = new InputEl()
+    const dupB = new InputEl()
+    const map: Record<string, DomEl[]> = { '#pw': [pw], '#plan': [sel], '.field': [dupA, dupB] }
+    send.mockImplementation(async (method, params) => {
+      if (method !== 'Runtime.evaluate') return {}
+      const value: unknown = runInNewContext(String(params?.expression), {
+        document: { querySelectorAll: (s: string) => map[s] ?? [], activeElement: null, execCommand: () => true },
+        HTMLElement: DomEl, HTMLInputElement: InputEl, HTMLTextAreaElement: TextAreaEl, HTMLSelectElement: SelectEl,
+        getComputedStyle: () => ({ visibility: 'visible', display: 'block' }),
+        Event: class { constructor(public type: string) {} },
+      })
+      return { result: { value } }
+    })
+
+    await expect(tab.type('#pw', 'hunter2')).rejects.toThrow('Password fields cannot be typed into')
+    await expect(tab.type('#plan', 'pro')).rejects.toThrow('Use browser_select instead of browser_type')
+    await expect(tab.type('.field', 'hello')).rejects.toThrow('matched 2 elements')
+    tab.close()
+  })
+
+  it('selects a unique enabled option by value or label and rejects missing or ambiguous matches', async () => {
+    vi.useFakeTimers()
+    try {
+      const { tab, send } = await makeTab()
+      const sel = new SelectEl()
+      sel.options = [
+        { value: 'starter', textContent: 'Starter', selected: true, closest: () => null },
+        { value: 'pro', textContent: 'Pro Plan', selected: false, closest: () => null },
+        { value: 'dup1', textContent: 'Same', selected: false, closest: () => null },
+        { value: 'dup2', textContent: 'Same', selected: false, closest: () => null },
+      ]
+      send.mockImplementation(async (method, params) => {
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f1' } } }
+        if (method === 'Page.createIsolatedWorld') return { executionContextId: 17 }
+        if (method === 'Runtime.evaluate' && params?.contextId === 17) return {}
+        if (method !== 'Runtime.evaluate') return {}
+        const value: unknown = runInNewContext(String(params?.expression), {
+          document: { querySelectorAll: (s: string) => (s === '#plan' ? [sel] : []) },
+          HTMLElement: DomEl, HTMLSelectElement: SelectEl,
+          getComputedStyle: () => ({ visibility: 'visible', display: 'block' }),
+          Event: class { constructor(public type: string) {} },
+        })
+        return { result: { value } }
+      })
+
+      const picking = tab.selectOption('#plan', { label: 'Pro Plan' })
+      await vi.runAllTimersAsync()
+      await expect(picking).resolves.toEqual({ selector: '#plan', value: 'pro', label: 'Pro Plan' })
+      expect(sel.value).toBe('pro')
+      expect(sel.events).toEqual(['input', 'change'])
+
+      await expect(tab.selectOption('#plan', { value: 'missing' })).rejects.toThrow('No enabled option')
+      await expect(tab.selectOption('#plan', { label: 'Same' })).rejects.toThrow('Multiple options matched')
+      const pickingExact = tab.selectOption('#plan', { value: 'dup2', label: 'Same' })
+      await vi.runAllTimersAsync()
+      await expect(pickingExact).resolves.toEqual({
+        selector: '#plan', value: 'dup2', label: 'Same',
+      })
+
+      // Multi-select lists are rejected explicitly instead of silently adding to existing selections.
+      sel.multiple = true
+      await expect(tab.selectOption('#plan', { value: 'pro' })).rejects.toThrow('multi-select')
+      tab.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('tracks human input arriving after navigation retired the previous action', async () => {
+    const { tab, contents } = await makeTab()
+    const before = tab.humanInterruptGeneration()
+    // Simulate a main-frame navigation during an action (which retires BrowserInputAction).
+    contents.emit('did-start-navigation', {}, 'https://example.com/next', false, true)
+    // Human clicks the page between navigate and the next step of a multi-step run.
+    contents.emit('before-mouse-event', {}, { type: 'mouseDown', button: 'left', x: 40, y: 40 })
+    expect(tab.humanInterruptGeneration()).toBe(before + 1)
+    tab.close()
+  })
+
+  it('waits until a condition matches, times out clearly, redacts secrets, refuses sealed pages and cancels on human input', async () => {
+    vi.useFakeTimers()
+    try {
+      const { tab, contents, send } = await makeTab({
+        redact: (value) => (typeof value === 'string' ? value.replaceAll('SecretPass123', '••••••••') : value),
+      })
+      let polls = 0
+      send.mockImplementation(async (method) => {
+        if (method !== 'Runtime.evaluate') return {}
+        polls += 1
+        return { result: { value: { found: polls >= 3, text: polls >= 3 ? 'Order confirmed SecretPass123' : 'Loading...' } } }
+      })
+
+      const waiting = tab.wait({ selector: '#result', text: 'Order confirmed', timeoutMs: 2_000 })
+      await vi.advanceTimersByTimeAsync(500)
+      await expect(waiting).resolves.toMatchObject({ matched: true })
+
+      // Redacted password cannot be detected via browser_wait text matching.
+      polls = 10
+      const secretWait = tab.wait({ text: 'SecretPass123', timeoutMs: 250 })
+      const secretAssertion = expect(secretWait).rejects.toThrow('Timed out after 250ms')
+      await vi.advanceTimersByTimeAsync(350)
+      await secretAssertion
+
+      // Human input cancels an in-flight wait immediately.
+      send.mockResolvedValue({ result: { value: { found: false, text: '' } } })
+      const interrupted = tab.wait({ selector: '#never', timeoutMs: 5_000 })
+      const interruptedAssertion = expect(interrupted).rejects.toThrow('interrupted by human input')
+      await vi.advanceTimersByTimeAsync(50)
+      contents.emit('before-input-event', {}, { type: 'keyDown', key: 'a' })
+      await interruptedAssertion
+      tab.close()
+
+      // Sealed pages refuse browser_wait immediately.
+      const sealedSetup = await makeTab({ sealed: true })
+      await expect(sealedSetup.tab.wait({ selector: '#ok' })).rejects.toThrow('received a secret')
+      sealedSetup.tab.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

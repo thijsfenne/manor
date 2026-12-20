@@ -249,3 +249,14 @@ export function chromeUserAgent(electronUserAgent: string): string {
     })
     .trim()
 }
+
+/**
+ * Mirrors the constants in `@manor/contracts` because desktop keeps contract imports
+ * type-only at runtime (`runtimeImportsSmoke`); `browserTab.test.ts` guards parity.
+ */
+export const BROWSER_HUMAN_INTERRUPTED_MESSAGE = 'Browser action interrupted by human input. Take a fresh browser_snapshot before continuing.'
+export const BROWSER_AGENT_STOPPED_MESSAGE = 'Browser agent use stopped.'
+export const BROWSER_TAB_CHANGED_MESSAGE = 'The active browser tab changed during the multi-step run. Take a fresh browser_snapshot before continuing.'
+export const BROWSER_WAIT_MIN_MS = 100
+export const BROWSER_WAIT_MAX_MS = 15_000
+export const BROWSER_WAIT_DEFAULT_MS = 5_000

@@ -36,9 +36,16 @@ interface Waiter {
   timer: ReturnType<typeof setTimeout>
 }
 
+export interface BrowserDispatchOptions {
+  /** A shorter deadline for this call; never longer than the broker's own. */
+  timeoutMs?: number
+  /** The multi-step run this call belongs to, so the host can stop the run on human input. */
+  runId?: string
+}
+
 /** One hold of a chat's browser, from `BrowserBroker.session`. */
 export interface HeldBrowser {
-  dispatch(tool: BrowserToolName, arguments_: Record<string, unknown>): Promise<unknown>
+  dispatch(tool: BrowserToolName, arguments_: Record<string, unknown>, options?: BrowserDispatchOptions): Promise<unknown>
   snapshot(): Promise<unknown>
   /**
    * Releases the browser while the user decides, then takes it back. `samePage` refuses
@@ -134,9 +141,9 @@ export class BrowserBroker {
           throw new Error('The browser session changed before the action was approved.')
         }
       }
-      const dispatch = (tool: BrowserToolName, arguments_: Record<string, unknown>) => {
+      const dispatch = (tool: BrowserToolName, arguments_: Record<string, unknown>, options?: BrowserDispatchOptions) => {
         assertSession()
-        return this.dispatch(chatId, tool, arguments_, actor)
+        return this.dispatch(chatId, tool, arguments_, actor, options)
       }
       const snapshot = () => dispatch('browser_snapshot', {})
       const waitForHuman = async <R>(wait: () => Promise<R>, { samePage }: { samePage: boolean }): Promise<R> => {
@@ -212,12 +219,13 @@ export class BrowserBroker {
     tool: BrowserToolName,
     arguments_: Record<string, unknown>,
     actor: BrowserActor,
+    { timeoutMs = this.timeoutMs, runId }: BrowserDispatchOptions = {},
   ): Promise<unknown> {
     const host = this.host
     if (host === null) throw new Error('No Manor desktop browser host is connected.')
     // Any intervening interaction invalidates an approval even if the DOM looks
     // unchanged (input values need not appear in the text snapshot).
-    if (tool !== 'browser_snapshot' && tool !== 'browser_screenshot') {
+    if (tool !== 'browser_snapshot' && tool !== 'browser_screenshot' && tool !== 'browser_wait') {
       const session = this.sessions.get(chatId)
       if (session !== undefined) session.revision += 1
     }
@@ -228,6 +236,7 @@ export class BrowserBroker {
       chatId,
       actor: { id: actor.id, name: actor.name },
       ...(actor.turnId === undefined ? {} : { turnId: actor.turnId }),
+      ...(runId === undefined ? {} : { runId }),
       tool,
       arguments: arguments_,
     }
@@ -236,7 +245,7 @@ export class BrowserBroker {
       const timer = setTimeout(() => {
         this.pending.delete(requestId)
         reject(new Error('The Manor desktop browser host did not answer in time.'))
-      }, this.timeoutMs)
+      }, Math.max(1, Math.min(this.timeoutMs, timeoutMs)))
       timer.unref?.()
       this.pending.set(requestId, { host, resolve, reject, timer })
       try {

@@ -4,20 +4,26 @@ import { attachContextMenu } from './browserContextMenu'
 import { noPagePasswords, type AgentLoginLookup, type PagePasswords, type SecretFill } from './browserPasswordAutofill'
 import { noPageAdblock, type PageAdblock } from './browserAdblock'
 import { randomUUID } from 'node:crypto'
-import { setBrowserInputScale, stopBrowserInput, withBrowserLayout, withBrowserInput } from './browserInputAction'
+import { humanInterruptGeneration, setBrowserInputScale, stopBrowserInput, withBrowserLayout, withBrowserInput } from './browserInputAction'
 import { withBrowserPainting } from './browserPainting'
 import type {
   BrowserFindResult,
   BrowserPageSettings,
   BrowserConsoleEntry,
   BrowserInteractiveElement,
+  BrowserSelectChoice,
+  BrowserSelectOption,
   BrowserSnapshot,
   BrowserScreenshot,
   BrowserTabState,
   BrowserViewportBounds,
+  BrowserWaitCondition,
   PageContextAttachment,
 } from '@manor/contracts'
 import {
+  BROWSER_WAIT_DEFAULT_MS,
+  BROWSER_WAIT_MAX_MS,
+  BROWSER_WAIT_MIN_MS,
   normalizeBrowserKey,
   normalizeWebsiteUrl,
   parseScrollDelta,
@@ -54,6 +60,7 @@ function scrollBackOnLoad(contents: WebContents, scroll: PageScroll): void {
 
 const MAX_CONSOLE_ITEMS = 30
 const NAVIGATION_TIMEOUT_MS = 20_000
+const WAIT_POLL_INTERVAL_MS = 100
 /** Chromium's user-activation lifespan: input this recent may still open a popup. */
 const POPUP_ACTIVATION_MS = 5_000
 const ACTIVATING_INPUT = new Set(['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'touchEnd'])
@@ -131,6 +138,18 @@ const SNAPSHOT_EXPRESSION = `(() => {
       const role = element.getAttribute('role') || undefined
       const label = element.getAttribute('aria-label') || element.getAttribute('alt') || undefined
       const type = element.getAttribute('type') || undefined
+      const isSelect = element instanceof HTMLSelectElement
+      const value = isSelect ? element.value.slice(0, 120) : undefined
+      const options = isSelect
+        ? Array.from(element.options)
+          .filter((opt) => !opt.disabled && !opt.closest('optgroup[disabled]'))
+          .slice(0, 50)
+          .map((opt) => ({
+            value: opt.value.slice(0, 120),
+            label: (opt.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 120),
+            ...(opt.selected ? { selected: true } : {}),
+          }))
+        : undefined
       return {
         selector: selectorFor(element),
         tag: element.tagName.toLowerCase(),
@@ -138,6 +157,8 @@ const SNAPSHOT_EXPRESSION = `(() => {
         ...(label ? { label } : {}),
         ...(text ? { text } : {}),
         ...(type ? { type } : {}),
+        ...(value !== undefined ? { value } : {}),
+        ...(options !== undefined ? { options } : {}),
         bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       }
     }),
@@ -495,6 +516,10 @@ export class BrowserTab {
     return this.view
   }
 
+  humanInterruptGeneration(): number {
+    return this.view === null ? 0 : humanInterruptGeneration(this.view.webContents)
+  }
+
   /** A restored tab keeps its URL without creating a page until it is selected. */
   restoreUrl(url: string): void {
     this.restoredUrl = url === '' ? 'about:blank' : url
@@ -676,14 +701,25 @@ export class BrowserTab {
     if (text.length > 20_000) throw new Error('Browser text is too long.')
     const contents = (await this.ensureView()).webContents
     return withBrowserInput(contents, async (input) => {
-      const focused = await input.evaluate(`(() => {
-        const element = document.querySelector(${JSON.stringify(selector)})
-        if (!(element instanceof HTMLElement)) return false
+      const outcome = asRecord(await input.evaluate(`(() => {
+        const matches = document.querySelectorAll(${JSON.stringify(selector)})
+        if (matches.length === 0) return { error: 'missing' }
+        if (matches.length > 1) return { error: 'ambiguous', count: matches.length }
+        const element = matches[0]
+        if (typeof HTMLSelectElement !== 'undefined' && element instanceof HTMLSelectElement) return { error: 'select' }
+        if (!(element instanceof HTMLElement)) return { error: 'uneditable' }
+        if ((element instanceof HTMLInputElement && element.type.toLowerCase() === 'password') ||
+          (element.getAttribute('type') || '').toLowerCase() === 'password') {
+          return { error: 'password' }
+        }
+        const style = getComputedStyle(element)
+        if (style.visibility !== 'visible' || style.display === 'none') return { error: 'uneditable' }
         element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
         const textControl = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
-        if ((!textControl && !element.isContentEditable) || element.matches(':disabled,[readonly]')) return false
+        if ((!textControl && !element.isContentEditable) || element.matches(':disabled,[readonly]') ||
+          element.closest('[inert],[aria-disabled="true"]')) return { error: 'uneditable' }
         element.focus()
-        if (document.activeElement !== element) return false
+        if (document.activeElement !== element) return { error: 'uneditable' }
         if (textControl) element.select()
         else {
           const range = document.createRange()
@@ -693,17 +729,176 @@ export class BrowserTab {
           selection?.addRange(range)
         }
         // Native insertText can silently drop input before a guest receives mouse focus.
-        if (!document.execCommand(${text.length ? "'insertText'" : "'delete'"}, false, ${JSON.stringify(text)})) return false
+        if (!document.execCommand(${text.length ? "'insertText'" : "'delete'"}, false, ${JSON.stringify(text)})) return { error: 'uneditable' }
         element.dispatchEvent(new Event('change', { bubbles: true }))
         const rect = element.getBoundingClientRect()
         return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-      })()`)
-      const point = asRecord(focused)
-      if (typeof point?.x !== 'number' || typeof point.y !== 'number') {
+      })()`))
+      switch (outcome?.error) {
+        case 'password':
+          throw new Error(`Password fields cannot be typed into (${selector}). Use browser_fill_login or request_secret instead.`)
+        case 'select':
+          throw new Error(`Element ${selector} is a native <select> list. Use browser_select instead of browser_type.`)
+        case 'ambiguous':
+          throw ambiguousSelectorError(selector, outcome?.count)
+      }
+      if (typeof outcome?.x !== 'number' || typeof outcome.y !== 'number') {
         throw new Error(`No editable browser element matches ${selector}.`)
       }
-      await input.showCursor('move', { x: point.x, y: point.y })
+      await input.showCursor('move', { x: outcome.x, y: outcome.y })
       return { selector }
+    })
+  }
+
+  async selectOption(
+    rawSelector: string,
+    choice: BrowserSelectChoice,
+  ): Promise<{ selector: string; value: string; label: string }> {
+    const selector = checkedSelector(rawSelector)
+    const { value, label } = choice
+    if (value === undefined && label === undefined) {
+      throw new Error('browser_select needs an option value or label.')
+    }
+    const invalid = (part: unknown): boolean => part !== undefined && (typeof part !== 'string' || part.length > 1_000)
+    if (invalid(value) || invalid(label)) {
+      throw new Error('browser_select option value and label must be short strings.')
+    }
+    const contents = (await this.ensureView()).webContents
+    return withBrowserInput(contents, async (input) => {
+      const navigation = watchPossibleNavigation(contents)
+      try {
+        const outcome = asRecord(await input.evaluate(`(() => {
+          const matches = document.querySelectorAll(${JSON.stringify(selector)})
+          if (matches.length === 0) return { error: 'missing' }
+          if (matches.length > 1) return { error: 'ambiguous', count: matches.length }
+          const element = matches[0]
+          if (!(element instanceof HTMLSelectElement)) return { error: 'not_select' }
+          if (element.multiple) return { error: 'multiple' }
+          if (element.matches(':disabled') || element.closest('[inert],[aria-disabled="true"]')) return { error: 'disabled' }
+          const style = getComputedStyle(element)
+          if (style.visibility !== 'visible' || style.display === 'none') return { error: 'hidden' }
+          element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+          const rect = element.getBoundingClientRect()
+          if (rect.width <= 0 || rect.height <= 0) return { error: 'hidden' }
+          const wantValue = ${value === undefined ? 'undefined' : JSON.stringify(value)}
+          const wantLabel = ${label === undefined ? 'undefined' : JSON.stringify(label.trim())}
+          const options = Array.from(element.options).filter((opt) => !opt.disabled && !opt.closest('optgroup[disabled]'))
+          const matched = options.filter((opt) => {
+            const optLabel = (opt.textContent || '').trim().replace(/\\s+/g, ' ')
+            if (wantValue !== undefined && wantLabel !== undefined) return opt.value === wantValue && optLabel === wantLabel
+            if (wantValue !== undefined) return opt.value === wantValue
+            return optLabel === wantLabel
+          })
+          if (matched.length === 0) return { error: 'no_option' }
+          if (matched.length > 1) return { error: 'ambiguous_option', count: matched.length }
+          const chosen = matched[0]
+          element.focus()
+          element.value = chosen.value
+          chosen.selected = true
+          element.dispatchEvent(new Event('input', { bubbles: true }))
+          element.dispatchEvent(new Event('change', { bubbles: true }))
+          return {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+            value: chosen.value,
+            label: (chosen.textContent || '').trim().replace(/\\s+/g, ' '),
+          }
+        })()`))
+        switch (outcome?.error) {
+          case 'ambiguous':
+            throw ambiguousSelectorError(selector, outcome?.count)
+          case 'not_select':
+            throw new Error(`Element ${selector} is not a native <select> list.`)
+          case 'multiple':
+            throw new Error(`Element ${selector} is a multi-select list, which browser_select does not support.`)
+          case 'disabled':
+          case 'hidden':
+          case 'missing':
+            throw new Error(`No visible, enabled <select> element matches ${selector}.`)
+          case 'no_option': {
+            const wanted = [
+              ...(value === undefined ? [] : [`value ${JSON.stringify(value)}`]),
+              ...(label === undefined ? [] : [`label ${JSON.stringify(label)}`]),
+            ].join(' and ')
+            throw new Error(`No enabled option with ${wanted} was found in ${selector}.`)
+          }
+          case 'ambiguous_option':
+            throw new Error(`Multiple options matched in ${selector}. Specify both value and label.`)
+        }
+        if (typeof outcome?.x !== 'number' || typeof outcome.y !== 'number' ||
+          typeof outcome.value !== 'string' || typeof outcome.label !== 'string') {
+          throw new Error(`Could not select an option in ${selector}.`)
+        }
+        await input.showCursor('move', { x: outcome.x, y: outcome.y })
+        await input.wait(navigation.done)
+        return { selector, value: outcome.value, label: outcome.label }
+      } finally {
+        navigation.cancel()
+      }
+    })
+  }
+
+  async wait(condition: BrowserWaitCondition): Promise<{ matched: true; elapsedMs: number }> {
+    const selector = condition.selector === undefined ? undefined : checkedSelector(condition.selector)
+    const text = condition.text
+    if (selector === undefined && (typeof text !== 'string' || text.trim() === '')) {
+      throw new Error('browser_wait needs a selector, text, or both.')
+    }
+    if (text !== undefined && (typeof text !== 'string' || text.trim() === '' || text.length > 500)) {
+      throw new Error('browser_wait text must be a non-empty string up to 500 characters.')
+    }
+    const state = condition.state ?? 'visible'
+    if (state !== 'visible' && state !== 'hidden') {
+      throw new Error('browser_wait state must be "visible" or "hidden".')
+    }
+    const timeoutMs = condition.timeoutMs ?? BROWSER_WAIT_DEFAULT_MS
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs < BROWSER_WAIT_MIN_MS || timeoutMs > BROWSER_WAIT_MAX_MS) {
+      throw new Error(`browser_wait timeoutMs must be between ${BROWSER_WAIT_MIN_MS} and ${BROWSER_WAIT_MAX_MS}.`)
+    }
+    const contents = (await this.ensureView()).webContents
+    if (this.passwords.sealed(contents)) throw new Error(SEALED_PAGE)
+    return withBrowserInput(contents, async (input) => {
+      const startedAt = Date.now()
+      const deadline = startedAt + timeoutMs
+      const checkExpression = selector !== undefined
+        ? `(() => {
+            const visible = (el) => {
+              const style = getComputedStyle(el)
+              const rect = el.getBoundingClientRect()
+              return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0
+            }
+            const nodes = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(visible)
+            return {
+              found: nodes.length > 0,
+              text: ${text === undefined ? '""' : 'nodes.map((n) => (n.innerText || n.textContent || "")).join("\\n").slice(0, 50000)'},
+            }
+          })()`
+        : `(() => ({ found: true, text: (document.body?.innerText ?? '').slice(0, 50000) }))()`
+      for (;;) {
+        input.check()
+        if (this.passwords.sealed(contents)) throw new Error(SEALED_PAGE)
+        let matched = false
+        try {
+          const probe = asRecord(await input.evaluate(checkExpression))
+          // Redact filled passwords in the main process before matching so wait cannot oracle a secret.
+          const present = probe?.found === true &&
+            (text === undefined || this.passwords.redact(typeof probe.text === 'string' ? probe.text : '').includes(text))
+          matched = present === (state === 'visible')
+        } catch (error: unknown) {
+          if (input.interrupted) throw error
+          // Transient evaluation failure during navigation keeps polling until the deadline.
+          if (error instanceof Error && error.message === SEALED_PAGE) throw error
+        }
+        if (matched) return { matched: true, elapsedMs: Date.now() - startedAt }
+        const remaining = deadline - Date.now()
+        if (remaining <= 0) {
+          throw new Error(`Timed out after ${timeoutMs}ms waiting for ${describeWaitCondition(selector, text, state)}.`)
+        }
+        await input.wait(new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(WAIT_POLL_INTERVAL_MS, remaining))
+          timer.unref?.()
+        }))
+      }
     })
   }
 
@@ -1457,6 +1652,16 @@ function readDocumentSnapshot(value: unknown): {
         typeof width !== 'number' ||
         typeof height !== 'number'
       ) return []
+      const rawOptions = Array.isArray(item.options) ? item.options : undefined
+      const options: BrowserSelectOption[] | undefined = rawOptions?.flatMap((opt) => {
+        const entry = asRecord(opt)
+        if (typeof entry?.value !== 'string' || typeof entry.label !== 'string') return []
+        return [{
+          value: entry.value,
+          label: entry.label,
+          ...(entry.selected === true ? { selected: true } : {}),
+        }]
+      })
       return [{
         selector: item.selector,
         tag: item.tag,
@@ -1464,6 +1669,8 @@ function readDocumentSnapshot(value: unknown): {
         ...(typeof item.label === 'string' ? { label: item.label } : {}),
         ...(typeof item.text === 'string' ? { text: item.text } : {}),
         ...(typeof item.type === 'string' ? { type: item.type } : {}),
+        ...(typeof item.value === 'string' ? { value: item.value } : {}),
+        ...(options !== undefined ? { options } : {}),
         bounds: { x, y, width, height },
       }]
     }),
@@ -1504,6 +1711,17 @@ function checkedSelector(raw: string): string {
   const selector = raw.trim()
   if (selector === '' || selector.length > 2_000) throw new Error('Browser selector is invalid.')
   return selector
+}
+
+function ambiguousSelectorError(selector: string, count: unknown): Error {
+  return new Error(`Selector ${selector} matched ${typeof count === 'number' ? count : 'multiple'} elements. Use a unique selector from browser_snapshot.`)
+}
+
+/** What a wait was waiting for, for its timeout error. A wait always has a selector, text, or both. */
+function describeWaitCondition(selector: string | undefined, text: string | undefined, state: 'visible' | 'hidden'): string {
+  if (text === undefined) return `selector ${JSON.stringify(selector)} to become ${state}`
+  const where = selector === undefined ? '' : ` in ${selector}`
+  return `text ${JSON.stringify(text)}${where} ${state === 'visible' ? 'to appear' : 'to disappear'}`
 }
 
 function watchPossibleNavigation(contents: WebContents): { done: Promise<void>; cancel(): void } {

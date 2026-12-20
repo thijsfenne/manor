@@ -144,11 +144,21 @@ export class McpHttpHost {
       return reply(response, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'One JSON-RPC message per request.' } })
     }
     const id = message.id
-    const answer = mount.endpoint(message, capability!, mount.closed.signal).catch((error: unknown): JsonRecord => ({
+    // Abort the call if either its turn closes or the HTTP client drops the request
+    // (for example on a provider tool timeout), so multi-step tools stop cleanly.
+    const requestClosed = new AbortController()
+    const abortRequest = () => {
+      if (!response.writableEnded) requestClosed.abort()
+    }
+    response.once('close', abortRequest)
+    const closed = AbortSignal.any([mount.closed.signal, requestClosed.signal])
+    const answer = mount.endpoint(message, capability!, closed).catch((error: unknown): JsonRecord => ({
       jsonrpc: '2.0', id: id ?? null, error: { code: -32603, message: error instanceof Error ? error.message : 'The Manor tool failed.' },
     }))
     if (id === undefined || id === null) {
       await answer
+      response.off('close', abortRequest)
+      if (response.destroyed) return
       response.writeHead(202)
       response.end()
       return
@@ -168,6 +178,7 @@ export class McpHttpHost {
     response.once('close', stopTimers)
     const result = await answer
     stopTimers()
+    response.off('close', abortRequest)
     if (response.destroyed) return
     if (response.headersSent) response.end(`event: message\ndata: ${JSON.stringify(result)}\n\n`)
     else reply(response, 200, result)

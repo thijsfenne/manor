@@ -17,8 +17,20 @@ describe('browser Auto context', () => {
     })
   })
 
-  it('requires a single matching target for click and type', () => {
+  it('requires a single matching target for click, type and select', () => {
     expect(browserReviewArguments('browser_click', { selector: '#missing' }, page)).toBeUndefined()
+    expect(browserReviewArguments('browser_select', { selector: '#missing', value: 'pro' }, page)).toBeUndefined()
+    expect(browserReviewArguments('browser_select', { selector: '#search', value: 'pro' }, {
+      ...page,
+      interactiveElements: [{
+        selector: '#search', tag: 'select', label: 'Plan', value: 'starter',
+        options: [{ value: 'starter', label: 'Starter', selected: true }, { value: 'pro', label: 'Pro' }],
+        bounds: { x: 1, y: 2, width: 100, height: 30 },
+      }],
+    })).toMatchObject({
+      action: { selector: '#search', value: 'pro' },
+      page: { target: { selector: '#search', tag: 'select', value: 'starter' } },
+    })
     expect(browserReviewArguments('browser_type', { selector: '#search', text: 'test' },
       { ...page, interactiveElements: [...page.interactiveElements, ...page.interactiveElements] })).toBeUndefined()
     expect(browserReviewArguments('browser_click', { selector: '#search' }, {})).toBeUndefined()

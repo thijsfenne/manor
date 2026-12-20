@@ -21,6 +21,17 @@ function pageUrl(value: unknown): string | undefined {
   }
 }
 
+/** Where a list of browser_run steps leaves the tab: its last navigate step with a real page URL. */
+function lastNavigatedUrl(steps: unknown): string | undefined {
+  if (!Array.isArray(steps)) return undefined
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = record(steps[index])
+    const url = step['action'] === 'navigate' ? pageUrl(step['url']) : undefined
+    if (url !== undefined) return url
+  }
+  return undefined
+}
+
 export function searchSubject(pattern: string, targets: readonly string[] = []): string {
   return `“${pattern}”${targets.length === 0 ? '' : ` in ${targets.join(', ')}`}`
 }
@@ -159,9 +170,12 @@ function describeToolInput(tool: string, input: unknown): ToolActivity {
     const subject = [name === undefined ? undefined : `“${name}”`, when?.replace('T', ' ')].filter(Boolean).join(', ')
     return { tool: 'mcp__routines__routine_save', ...(subject === '' ? {} : { subject: subject }) }
   }
-  if (/^browser\.browser_(navigate|snapshot|click|type|press|scroll|screenshot|tabs)$/.test(canonical)) {
-    // The page a call opens, which the turn's Browsing line names: a navigation, or a tab opened on a URL.
-    const url = canonical.endsWith('_navigate') ? pageUrl(args['url']) : canonical.endsWith('_tabs') ? pageUrl(args['open']) : undefined
+  if (/^browser\.browser_(navigate|snapshot|click|type|select|press|scroll|wait|run|screenshot|tabs)$/.test(canonical)) {
+    // The page a call opens, which the turn's Browsing line names: a navigation, a tab opened on a URL, or the last page a browser_run navigates to.
+    const url = canonical.endsWith('_navigate') ? pageUrl(args['url'])
+      : canonical.endsWith('_tabs') ? pageUrl(args['open'])
+        : canonical.endsWith('_run') ? lastNavigatedUrl(args['steps'])
+          : undefined
     return { tool: `mcp__${canonical.replace('.', '__')}`, ...(url === undefined ? {} : { detail: url }) }
   }
 

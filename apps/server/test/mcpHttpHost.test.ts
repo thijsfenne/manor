@@ -2,6 +2,8 @@ import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AttachedMcpServer, McpServerConfig } from '@manor/contracts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EffectCapabilities, InvalidEffectCapabilityError } from '../src/effectCapability.js'
+import { browserMcpAttachment } from '../src/mcp/browserAttachment.js'
+import { browserMcpServer } from '../src/mcp/browserServer.js'
 import { effectProxyUpstream } from '../src/mcp/effectProxyAttachment.js'
 import { HttpConnector } from '../src/mcp/httpConnector.js'
 import { MCP_CAPABILITY_HEADER, McpHttpHost, connectorEndpoint, toolEndpoint } from '../src/mcp/httpHost.js'
@@ -272,6 +274,54 @@ describe('McpHttpHost', () => {
   it('gives up on an upstream that never answers, so the next message is not held up', async () => {
     const connector = await connectorOnSilentUpstream(40)
     expect(await connector.handle(silentCall, 'silent')).toEqual([{ jsonrpc: '2.0', id: 11, error: { code: -32000, message: 'gmail timed out.' } }])
+  })
+
+  it('aborts an in-flight built-in browser broker call when the MCP HTTP client disconnects mid-request', async () => {
+    let brokerReached!: () => void
+    const reached = new Promise<void>((resolve) => { brokerReached = resolve })
+    let brokerClosed!: () => void
+    const closed = new Promise<void>((resolve) => { brokerClosed = resolve })
+    const broker = createServer((_request, response) => {
+      response.once('close', () => {
+        if (!response.writableEnded) brokerClosed()
+      })
+      brokerReached()
+    })
+    servers.push(broker)
+    const brokerUrl = `${await listen(broker)}/internal/browser-tool`
+
+    let host!: McpHttpHost
+    const mcpServer = createServer((request, response) => { void host.handle(request, response) })
+    servers.push(mcpServer)
+    const origin = await listen(mcpServer)
+    host = new McpHttpHost(origin)
+    const attached = host.serveBuiltIn(
+      browserMcpAttachment(brokerUrl, 'browser_cap'),
+      'MANOR_BROWSER_BROKER_CAPABILITY',
+      browserMcpServer,
+      'turn_disconnect',
+    )
+
+    const client = new AbortController()
+    const pending = fetch(attached.server.url!, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        [MCP_CAPABILITY_HEADER]: 'browser_cap',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'browser_run', arguments: { steps: [{ action: 'wait', selector: '#slow' }] } },
+      }),
+      signal: client.signal,
+    }).catch(() => undefined)
+
+    await reached
+    client.abort()
+    await closed
+    await pending
   })
 })
 

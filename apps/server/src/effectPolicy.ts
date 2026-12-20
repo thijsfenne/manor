@@ -259,11 +259,12 @@ const READ_ONLY_BROWSER_TOOLS = new Set<BrowserToolName>([
   'browser_navigate',
   'browser_snapshot',
   'browser_scroll',
+  'browser_wait',
   'browser_screenshot',
   'browser_tabs',
 ])
 
-/** Click, type and keypress can submit untrusted page content; unknown stays write. */
+/** Click, type, select and keypress can change page state; browser_run is never authorized as a whole (each step is authorized individually), and unknown stays write. */
 export function browserEffect(tool: BrowserToolName): ConnectorEffect {
   return READ_ONLY_BROWSER_TOOLS.has(tool) ? 'read' : 'confirm_write'
 }

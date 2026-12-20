@@ -57,7 +57,7 @@ import { ArtifactBroker, ARTIFACT_TOOL_NAMES, type ArtifactToolName } from './ar
 import { ArtifactCapabilities, InvalidArtifactCapabilityError } from './artifactCapability.js'
 import { BrowserBroker } from './browserBroker.js'
 import { browserTabsNote, browserTargetContext } from './browserTarget.js'
-import { browserReviewArguments } from './browserEffectReview.js'
+import { executeBrowserAction, executeBrowserRun } from './browserRun.js'
 import { BrowserCapabilities, InvalidBrowserCapabilityError } from './browserCapability.js'
 import { InteractionBroker, askedByModel, preferenceAnswerText } from './interactionBroker.js'
 import { OutboundDrafts } from './outboundDrafts.js'
@@ -80,7 +80,7 @@ import { liveComposioMarketplacePorts, liveComposioOutbound, mockComposio } from
 import { isComposioConnectUrl } from './mcp/connectLinks.js'
 import type { McpServerConfig } from '@manor/contracts'
 import { DesktopLease } from './desktopLease.js'
-import { BROWSER_FILL_LOGIN_TOOL, browserEffect } from './effectPolicy.js'
+import { BROWSER_FILL_LOGIN_TOOL } from './effectPolicy.js'
 import { fillSavedLogin, secretPasswordPage } from './browserLoginFill.js'
 import { SecretRequestInputSchema, SecretRequests } from './secretRequests.js'
 import { InvalidRoutineCapabilityError, RoutineCapabilities } from './routineCapability.js'
@@ -2129,6 +2129,11 @@ async function handleBrowserToolRequest(
     return
   }
 
+  let callerDisconnected = false
+  response.on('close', () => {
+    if (!response.writableEnded) callerDisconnected = true
+  })
+
   try {
     const body = await readJsonBody(request)
     if (typeof body !== 'object' || body === null) throw new Error('Invalid browser broker request.')
@@ -2153,25 +2158,26 @@ async function handleBrowserToolRequest(
       const result = await fillSavedLogin(
         { broker, effects }, { chatId, sessionId, actor, turnId, canApprove: canApprove && canFillLogin }, username,
       )
-      json(response, 200, { result })
+      if (!response.writableEnded) json(response, 200, { result })
       return
     }
-    const result = await broker.request(sessionId, tool, action, { ...actor, turnId }, async (snapshot, waitForHuman) => {
-      capabilities.assertActive(provided)
-      await effects.authorize({
-        chatId,
-        agentId: actor.id,
-        turnId,
-        canApprove,
-        connector: { id: 'builtin_browser', name: 'browser' },
-        tool,
-        effect: browserEffect(tool),
-        loadReviewArguments: async () => browserReviewArguments(tool, action, await snapshot()),
-      }, { waitForHuman })
-      capabilities.assertActive(provided)
-    })
-    json(response, 200, { result })
+    const executionContext = {
+      chatId,
+      sessionId,
+      actor,
+      turnId,
+      canApprove,
+      assertActive: () => {
+        if (callerDisconnected) throw new Error('The browser tool caller disconnected before the action finished.')
+        capabilities.assertActive(provided)
+      },
+    }
+    const result = tool === 'browser_run'
+      ? await executeBrowserRun({ broker, effects }, executionContext, action)
+      : await executeBrowserAction({ broker, effects }, executionContext, tool, action)
+    if (!response.writableEnded) json(response, 200, { result })
   } catch (error: unknown) {
+    if (response.writableEnded || callerDisconnected) return
     if (error instanceof InvalidBrowserCapabilityError) {
       json(response, 404, { error: 'Not found.' })
       return

@@ -5487,14 +5487,36 @@ export const BrowserToolNameSchema = z.enum([
   'browser_snapshot',
   'browser_click',
   'browser_type',
+  'browser_select',
   'browser_press',
   'browser_scroll',
+  'browser_wait',
+  'browser_run',
   'browser_screenshot',
   'browser_tabs',
   'browser_fill_login',
 ])
 export const BROWSER_TOOL_NAMES = BrowserToolNameSchema.options
 export type BrowserToolName = z.infer<typeof BrowserToolNameSchema>
+
+export const BROWSER_HUMAN_INTERRUPTED_MESSAGE = 'Browser action interrupted by human input. Take a fresh browser_snapshot before continuing.'
+export const BROWSER_AGENT_STOPPED_MESSAGE = 'Browser agent use stopped.'
+export const BROWSER_TAB_CHANGED_MESSAGE = 'The active browser tab changed during the multi-step run. Take a fresh browser_snapshot before continuing.'
+export const BROWSER_WAIT_MIN_MS = 100
+export const BROWSER_WAIT_MAX_MS = 15_000
+export const BROWSER_WAIT_DEFAULT_MS = 5_000
+
+export interface BrowserSelectChoice {
+  value?: string
+  label?: string
+}
+
+export interface BrowserWaitCondition {
+  selector?: string
+  text?: string
+  state?: 'visible' | 'hidden'
+  timeoutMs?: number
+}
 
 /**
  * One keyed list of a `directory_patch`: the items that differ from the listing the
@@ -5641,6 +5663,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     // The turn whose MCP call this is. Stopping that turn cancels the action even while
     // another turn keeps the same tabs busy. Absent on the server's own context reads.
     turnId: z.string().optional(),
+    // Identifies one multi-step browser_run so human input between steps cancels the rest of the run.
+    runId: z.string().optional(),
     tool: BrowserToolNameSchema,
     arguments: z.record(z.string(), z.unknown()),
   }),
@@ -6605,6 +6629,12 @@ export interface BrowserViewportBounds {
   height: number
 }
 
+export interface BrowserSelectOption {
+  value: string
+  label: string
+  selected?: boolean
+}
+
 export interface BrowserInteractiveElement {
   selector: string
   tag: string
@@ -6612,6 +6642,10 @@ export interface BrowserInteractiveElement {
   label?: string
   text?: string
   type?: string
+  /** Current value for non-secret controls such as a native select list. */
+  value?: string
+  /** Available options for a native select list, bounded by the host. */
+  options?: BrowserSelectOption[]
   bounds: BrowserViewportBounds
 }
 
@@ -6923,12 +6957,16 @@ export interface DesktopBrowserBridge {
   startPreview?(chatId: string, subscriptionId: string, mode?: 'agent' | 'manual'): Promise<void>
   stopPreview?(subscriptionId: string): Promise<void>
   onPreview?(listener: (update: BrowserPreviewUpdate) => void): () => void
-  navigate(url: string, chatId: string): Promise<{ url: string; title: string }>
+  navigate(url: string, chatId: string, runId?: string): Promise<{ url: string; title: string }>
   snapshot(chatId: string): Promise<BrowserSnapshot>
-  click(selector: string, chatId: string): Promise<{ url: string; title: string; selector: string }>
-  type(selector: string, text: string, chatId: string): Promise<{ selector: string }>
-  press(key: string, chatId: string): Promise<{ key: string }>
-  scroll(deltaX: number, deltaY: number, chatId: string): Promise<{ deltaX: number; deltaY: number }>
+  click(selector: string, chatId: string, runId?: string): Promise<{ url: string; title: string; selector: string }>
+  type(selector: string, text: string, chatId: string, runId?: string): Promise<{ selector: string }>
+  /** Chooses an option in a native select list. Absent in older shells. */
+  selectOption?(selector: string, choice: BrowserSelectChoice, chatId: string, runId?: string): Promise<{ selector: string; value: string; label: string }>
+  press(key: string, chatId: string, runId?: string): Promise<{ key: string }>
+  scroll(deltaX: number, deltaY: number, chatId: string, runId?: string): Promise<{ deltaX: number; deltaY: number }>
+  /** Waits for a selector or text condition on the active tab. Absent in older shells. */
+  wait?(condition: BrowserWaitCondition, chatId: string, runId?: string): Promise<{ matched: true; elapsedMs: number }>
   screenshot(chatId: string): Promise<BrowserScreenshot>
   /** The tab strip. `select` with no id lists; the agent reaches these too. */
   tabs(chatId: string, select?: string): Promise<BrowserSessionState>

@@ -12,9 +12,9 @@ const readTools = /^(read|view|open)/i
 const searchTools = /(search|grep|find)/i
 const editTools = /^(edit|write|patch|notebook)/i
 const shellTools = /(bash|shell|command|terminal)/i
-const browserTools = /(?:^|__)browser_(navigate|snapshot|click|type|press|scroll|screenshot|tabs)$/
+const browserTools = /(?:^|__)browser_(navigate|snapshot|click|type|select|press|scroll|wait|run|screenshot|tabs)$/
 
-type BrowserAction = 'navigate' | 'snapshot' | 'click' | 'type' | 'press' | 'scroll' | 'screenshot' | 'tabs'
+type BrowserAction = 'navigate' | 'snapshot' | 'click' | 'type' | 'select' | 'press' | 'scroll' | 'wait' | 'run' | 'screenshot' | 'tabs'
 
 export function isReadTool(tool: string) {
   return readTools.test(tool) || tool === 'mcp__skills__read_skill' || /^(WebFetch|web_fetch)$/i.test(tool)
@@ -314,8 +314,11 @@ function browserLabel(action: BrowserAction, activity: ToolStep, running: boolea
     case 'snapshot': return running ? 'Reading the page…' : 'Read the page'
     case 'click': return running ? 'Clicking on the page…' : 'Clicked on the page'
     case 'type': return running ? 'Entering text…' : 'Entered text'
+    case 'select': return running ? 'Selecting an option…' : 'Selected an option'
     case 'press': return running ? 'Using the keyboard…' : 'Used the keyboard'
     case 'scroll': return running ? 'Scrolling the page…' : 'Scrolled the page'
+    case 'wait': return running ? 'Waiting for the page…' : 'Waited for the page'
+    case 'run': return running ? 'Working on the page…' : 'Worked on the page'
     case 'screenshot': return running ? 'Taking a screenshot…' : 'Took a screenshot'
     case 'tabs': return running ? 'Checking browser tabs…' : 'Checked browser tabs'
   }

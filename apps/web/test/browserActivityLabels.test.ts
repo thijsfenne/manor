@@ -22,8 +22,11 @@ describe('browser activity labels', () => {
     ['browser_snapshot', 'Reading the page…', 'Read the page'],
     ['browser_click', 'Clicking on the page…', 'Clicked on the page'],
     ['browser_type', 'Entering text…', 'Entered text'],
+    ['browser_select', 'Selecting an option…', 'Selected an option'],
     ['browser_press', 'Using the keyboard…', 'Used the keyboard'],
     ['browser_scroll', 'Scrolling the page…', 'Scrolled the page'],
+    ['browser_wait', 'Waiting for the page…', 'Waited for the page'],
+    ['browser_run', 'Working on the page…', 'Worked on the page'],
     ['browser_screenshot', 'Taking a screenshot…', 'Took a screenshot'],
     ['browser_tabs', 'Checking browser tabs…', 'Checked browser tabs'],
   ])('uses plain language for %s', (tool, current, settled) => {

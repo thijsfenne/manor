@@ -73,7 +73,7 @@ export function browserMcpAttachment(
       writes: true,
       effectPolicy: 'confirm_writes',
       tools: [...BROWSER_TOOL_NAMES],
-      readOnlyTools: ['browser_navigate', 'browser_snapshot', 'browser_scroll', 'browser_screenshot', 'browser_tabs'],
+      readOnlyTools: ['browser_navigate', 'browser_snapshot', 'browser_scroll', 'browser_wait', 'browser_screenshot', 'browser_tabs'],
       schemaChars: 0,
     },
     disabledTools: [],

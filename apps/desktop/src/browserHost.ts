@@ -8,6 +8,8 @@ import type {
   BrowserSecretFillTarget,
   BrowserLoginLookup,
   BrowserPasswordOfferChoice,
+  BrowserSelectChoice,
+  BrowserWaitCondition,
   PageContextAttachment,
   BrowserSnapshot,
   BrowserScreenshot,
@@ -88,6 +90,8 @@ export class BrowserHost {
   }
 
   activeTabId(): string | null { return this.activeId }
+
+  humanInterruptGeneration(): number { return this.active()?.humanInterruptGeneration() ?? 0 }
 
   private onScreen(tab: BrowserTab): boolean {
     return tab.id === this.activeId && (this.visible || this.mirror !== null)
@@ -356,12 +360,20 @@ export class BrowserHost {
     return (await this.requireActive()).type(selector, text)
   }
 
+  async selectOption(selector: string, choice: BrowserSelectChoice): Promise<{ selector: string; value: string; label: string }> {
+    return (await this.requireActive()).selectOption(selector, choice)
+  }
+
   async press(key: string): Promise<{ key: string }> {
     return (await this.requireActive()).press(key)
   }
 
   async scroll(deltaX: unknown, deltaY: unknown): Promise<{ deltaX: number; deltaY: number }> {
     return (await this.requireActive()).scroll(deltaX, deltaY)
+  }
+
+  async wait(condition: BrowserWaitCondition): Promise<{ matched: true; elapsedMs: number }> {
+    return (await this.requireActive()).wait(condition)
   }
 
   /** Loading events can publish a surface before its debugger is attached. */

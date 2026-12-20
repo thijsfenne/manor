@@ -498,28 +498,62 @@ function registerBrowserIpc(): void {
     if (browserManager === null && !browserProfileStarted) return
     await (await readyManager(event)).stopPreview(checkedChatId(subscriptionId))
   })
-  ipcMain.handle('manor:browser:navigate', async (event, url: unknown, chatId: unknown) => {
+  ipcMain.handle('manor:browser:navigate', async (event, url: unknown, chatId: unknown, runId: unknown) => {
     const manager = await readyManager(event)
     if (typeof url !== 'string') throw new Error('Browser navigation needs a URL.')
-    return manager.navigate(url, checkedChatId(chatId))
+    return manager.navigate(url, checkedChatId(chatId), optionalRunId(runId))
   })
   ipcMain.handle('manor:browser:snapshot', async (event, chatId: unknown) =>
     (await readyManager(event)).snapshot(checkedChatId(chatId)))
-  ipcMain.handle('manor:browser:click', async (event, selector: unknown, chatId: unknown) => {
+  ipcMain.handle('manor:browser:click', async (event, selector: unknown, chatId: unknown, runId: unknown) => {
     if (typeof selector !== 'string') throw new Error('Browser click needs a selector.')
-    return (await readyManager(event)).click(selector, checkedChatId(chatId))
+    return (await readyManager(event)).click(selector, checkedChatId(chatId), optionalRunId(runId))
   })
-  ipcMain.handle('manor:browser:type', async (event, selector: unknown, text: unknown, chatId: unknown) => {
+  ipcMain.handle('manor:browser:type', async (event, selector: unknown, text: unknown, chatId: unknown, runId: unknown) => {
     if (typeof selector !== 'string' || typeof text !== 'string') throw new Error('Browser type needs a selector and text.')
-    return (await readyManager(event)).type(selector, text, checkedChatId(chatId))
+    return (await readyManager(event)).type(selector, text, checkedChatId(chatId), optionalRunId(runId))
   })
-  ipcMain.handle('manor:browser:press', async (event, key: unknown, chatId: unknown) => {
+  ipcMain.handle('manor:browser:select', async (event, selector: unknown, choice: unknown, chatId: unknown, runId: unknown) => {
+    if (typeof selector !== 'string' || typeof choice !== 'object' || choice === null || Array.isArray(choice)) {
+      throw new Error('Browser select needs a selector and an option value or label.')
+    }
+    const { value, label } = choice as Record<string, unknown>
+    if (value !== undefined && typeof value !== 'string') throw new Error('Browser select value must be a string.')
+    if (label !== undefined && typeof label !== 'string') throw new Error('Browser select label must be a string.')
+    return (await readyManager(event)).selectOption(
+      selector,
+      { ...(value === undefined ? {} : { value }), ...(label === undefined ? {} : { label }) },
+      checkedChatId(chatId),
+      optionalRunId(runId),
+    )
+  })
+  ipcMain.handle('manor:browser:press', async (event, key: unknown, chatId: unknown, runId: unknown) => {
     if (typeof key !== 'string') throw new Error('Browser press needs a key.')
-    return (await readyManager(event)).press(key, checkedChatId(chatId))
+    return (await readyManager(event)).press(key, checkedChatId(chatId), optionalRunId(runId))
   })
-  ipcMain.handle('manor:browser:scroll', async (event, deltaX: unknown, deltaY: unknown, chatId: unknown) => {
+  ipcMain.handle('manor:browser:scroll', async (event, deltaX: unknown, deltaY: unknown, chatId: unknown, runId: unknown) => {
     if (typeof deltaX !== 'number' || typeof deltaY !== 'number') throw new Error('Browser scroll needs numeric deltas.')
-    return (await readyManager(event)).scroll(deltaX, deltaY, checkedChatId(chatId))
+    return (await readyManager(event)).scroll(deltaX, deltaY, checkedChatId(chatId), optionalRunId(runId))
+  })
+  ipcMain.handle('manor:browser:wait', async (event, condition: unknown, chatId: unknown, runId: unknown) => {
+    if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) {
+      throw new Error('Browser wait needs a selector or text condition.')
+    }
+    const { selector, text, state, timeoutMs } = condition as Record<string, unknown>
+    if (selector !== undefined && typeof selector !== 'string') throw new Error('Browser wait selector must be a string.')
+    if (text !== undefined && typeof text !== 'string') throw new Error('Browser wait text must be a string.')
+    if (state !== undefined && state !== 'visible' && state !== 'hidden') throw new Error('Browser wait state must be "visible" or "hidden".')
+    if (timeoutMs !== undefined && typeof timeoutMs !== 'number') throw new Error('Browser wait timeoutMs must be a number.')
+    return (await readyManager(event)).wait(
+      {
+        ...(selector === undefined ? {} : { selector }),
+        ...(text === undefined ? {} : { text }),
+        ...(state === undefined ? {} : { state }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      },
+      checkedChatId(chatId),
+      optionalRunId(runId),
+    )
   })
   ipcMain.handle('manor:browser:screenshot', async (event, chatId: unknown) =>
     (await readyManager(event)).screenshot(checkedChatId(chatId)))
@@ -950,6 +984,13 @@ const browserKeys = browserKeyForwarding({
 
 function checkedChatId(value: unknown): string {
   if (typeof value !== 'string' || value === '') throw new Error('Browser IPC received an invalid chat id.')
+  return value
+}
+
+/** The multi-step run a browser action belongs to; absent for a single action. */
+function optionalRunId(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || value === '' || value.length > 120) throw new Error('Browser run id is invalid.')
   return value
 }
 

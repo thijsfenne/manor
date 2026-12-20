@@ -130,8 +130,11 @@ describe('connectorEffect', () => {
 describe('browserEffect', () => {
   it('guards page interaction and leaves observation alone', () => {
     expect(browserEffect('browser_snapshot')).toBe('read')
+    expect(browserEffect('browser_wait')).toBe('read')
     expect(browserEffect('browser_type')).toBe('confirm_write')
+    expect(browserEffect('browser_select')).toBe('confirm_write')
     expect(browserEffect('browser_click')).toBe('confirm_write')
+    expect(browserEffect('browser_run')).toBe('confirm_write')
   })
   it('lets iCloud calendar reads pass and keeps create_event guarded but not human-only, even on a trusted row', () => {
     const calendar = server({

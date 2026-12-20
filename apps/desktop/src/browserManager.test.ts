@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
     audibleNow: boolean
     discarded: string[]
     interrupted: number
+    humanGen: number
   }>,
   snapshot: () => Promise.resolve({
     url: '',
@@ -55,6 +56,9 @@ vi.mock('./browserHost', () => ({
     audibleNow = false
     discarded: string[] = []
     interrupted = 0
+    humanGen = 0
+    humanInterruptGeneration() { return this.humanGen }
+    click(selector: string) { return Promise.resolve({ url: '', title: '', selector }) }
     interruptInput() { this.interrupted += 1; return Promise.resolve() }
     audible() { return this.audibleNow }
     liveTabs(chatId: string) {
@@ -1096,6 +1100,27 @@ describe('BrowserManager preview ownership', () => {
     await manager.newTab('chat', 'https://example.com/')
     expect(harness.capturePage).not.toHaveBeenCalled()
     expect(updates).toHaveBeenLastCalledWith({ chatId: 'chat', subscriptionId: 'early', status: 'stopped' })
+    await manager.closeAll()
+  })
+
+  it('cancels the next step of a browser_run if human input happened between steps, while permitting a fresh standalone action', async () => {
+    const manager = new BrowserManager({} as never, profile() as never)
+    await expect(manager.click('#a', 'chat', 'run_1')).resolves.toMatchObject({ selector: '#a' })
+    harness.hosts[0]!.humanGen = 1
+    await expect(manager.click('#b', 'chat', 'run_1')).rejects.toThrow('interrupted by human input')
+    // A fresh standalone call or a new run after taking a snapshot is allowed.
+    await expect(manager.click('#b', 'chat')).resolves.toMatchObject({ selector: '#b' })
+    await expect(manager.click('#b', 'chat', 'run_2')).resolves.toMatchObject({ selector: '#b' })
+    await manager.closeAll()
+  })
+
+  it('stops a browser_run cleanly when the active tab changes mid-run', async () => {
+    const manager = new BrowserManager({} as never, profile() as never)
+    await manager.newTab('chat', 'https://one.example/')
+    await expect(manager.click('#a', 'chat', 'run_tabs')).resolves.toMatchObject({ selector: '#a' })
+    // Simulate a popup or tab switch mid-run.
+    harness.hosts[0]!.activeId = 'tab_2'
+    await expect(manager.click('#b', 'chat', 'run_tabs')).rejects.toThrow('active browser tab changed')
     await manager.closeAll()
   })
 })
