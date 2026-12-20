@@ -4,7 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
-- Every agent's eyes are now upright capsules with straight sides and round ends, a little further apart, in all shapes and finishes. They stay round when a face is done, sad or waiting. This changes the faces on the Mac, the web and the phone; the phone needs a new build of the app.
+- Every agent's eyes are now upright capsules with straight sides and round ends, a little further apart, in all shapes and finishes. They stay round when a face is done, sad or waiting. Two agents with the same shape now have the same eyes at the same height, whatever their names, and a triangle's eyes sit a little lower. This changes the faces on the Mac, the web and the phone; the phone needs a new build of the app.
 
 - On the phone, an agent's face in a direct message now stands in front of the name under it, just over its edge, whatever the shape. The fade behind the header is shorter, so more of the conversation stays clear, and the name or status stays readable over a bright bubble.
 

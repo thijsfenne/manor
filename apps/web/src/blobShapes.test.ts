@@ -28,6 +28,22 @@ describe('blobatar shapes', () => {
     }
   })
 
+  it('gives two faces of one silhouette the same eyes, whatever their names', () => {
+    const names = Array.from({ length: 40 }, (_, index) => `agent${index}`)
+    for (const shape of BLOB_SHAPES) {
+      for (const still of [{}, WORKING_GAZE]) {
+        const eyes = names.map((name) => {
+          const { body, eyes } = _layout(name, { traits: { ...BLOB_FACE_TRAITS, ...still }, shape: shape.id })
+          // The head may still stand a little to one side, and its eyes with it.
+          return eyes.map(({ cx, ...eye }) => ({ ...eye, along: Number((cx - body.cx).toFixed(6)) }))
+        })
+        for (const pair of eyes) expect(pair, shape.id).toEqual(eyes[0])
+      }
+    }
+    // The height itself, on the commonest head: a little above its middle.
+    expect(_layout('Smith', { traits: BLOB_FACE_TRAITS, shape: 'round' }).eyes[0]?.cy).toBeCloseTo(42.1, 1)
+  })
+
   it('draws every eye with straight sides and fully round ends', () => {
     for (const shape of BLOB_SHAPES) {
       const options = { traits: BLOB_FACE_TRAITS, shape: shape.id }
@@ -59,7 +75,7 @@ describe('blobatar shapes', () => {
     }
   })
 
-  it('seats the eyes of a triangle on its axis, four tenths down from the apex', () => {
+  it('seats the eyes of a triangle on its axis, a little above its middle', () => {
     for (const name of ['Jeeves', 'Smith', 'Wren']) {
       const { body, eyes: [left, right] } = _layout(name, { traits: BLOB_FACE_TRAITS, shape: 'triangle' })
       // Where the drawn outline starts and ends, measured off its path.
@@ -67,7 +83,7 @@ describe('blobatar shapes', () => {
       const [top, bottom] = [Math.min(...ys), Math.max(...ys)]
 
       expect(((left?.cx ?? 0) + (right?.cx ?? 0)) / 2).toBeCloseTo(body.cx)
-      expect(((left?.cy ?? 0) - top) / (bottom - top)).toBeCloseTo(0.4, 1)
+      expect(((left?.cy ?? 0) - top) / (bottom - top)).toBeCloseTo(0.44, 2)
 
       // Still and working, the pair glances aside from that seat without leaving its height.
       const glance = _layout(name, { traits: { ...BLOB_FACE_TRAITS, ...WORKING_GAZE }, shape: 'triangle' }).eyes

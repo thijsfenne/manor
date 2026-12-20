@@ -31,8 +31,8 @@ export interface Body {
 export interface Ellipse { cx: number; cy: number; rx: number; ry: number }
 /**
  * The region a silhouette gives its eyes. `seated` holds the pair at the height of its
- * centre, with no gaze up or down and no lift, for a silhouette with one right height
- * for them. They still glance sideways.
+ * centre, with no gaze up or down, for a silhouette with one right height for them.
+ * They still glance sideways.
  */
 export interface Face extends Ellipse { seated?: boolean }
 export interface Deco {
@@ -50,7 +50,8 @@ export interface Shape {
   /**
    * The region the eyes must fit inside. Omitted, it is the body itself —
    * which is what every silhouette that is convex around its own centre wants,
-   * and half the roster is.
+   * and half the roster is. It must not follow anything the name varies in the outline,
+   * or two heads of one silhouette get different eyes.
    */
   face?(b: Body): Face;
   decorate?(t: Traits, b: Body, out: Deco): void;
@@ -70,7 +71,6 @@ const spline = (b: Body) => blobPath(b.cx, b.cy, b.rx, b.ry, b.radii, b.rot);
 const shrunk = (k: number) => (b: Body): Ellipse => ({
   cx: b.cx, cy: b.cy, rx: b.rx * k, ry: b.ry * k,
 });
-const splineFace = (b: Body): Ellipse => shrunk(Math.min(...b.radii) * 0.95)(b);
 const polyFace = (b: Body): Ellipse => shrunk(0.84)(b);
 const pill = (b: Body) => stadium(b.cx, b.cy, b.rx, b.ry);
 
@@ -85,8 +85,9 @@ export const round: Shape = {
   body: (_t, b) => { b.ry = b.rx; b.n = 2; },
 };
 
+/** The face is sized for the deepest dent a name can put in the outline, 0.16 of it. */
 export const organic: Shape = {
-  name: "organic", core: 0.98, path: spline, face: splineFace,
+  name: "organic", core: 0.98, path: spline, face: shrunk(0.84 * 0.95),
 };
 
 /** The default path, squared off and tilted. */
@@ -98,10 +99,11 @@ export const boxy: Shape = {
   },
 };
 
+/** The face is sized for the flattest capsule a name can come out as. */
 export const capsule: Shape = {
   name: "capsule", core: 1.02,
   body: (t, b) => { b.ry *= t.num("capsule.squat", 0.55, 0.68); },
-  face: shrunk(0.94),
+  face: b => ({ cx: b.cx, cy: b.cy, rx: b.rx * 0.94, ry: b.rx * 0.55 }),
   path: pill,
 };
 
@@ -181,8 +183,8 @@ const DRAWN = 0.92 / BODY;
  * A triangle with two straight flanks and a flat base, its three corners eased in
  * early and then turned tightly, the way a squircle corner is, so the points stay
  * pointy without a hard edge. It reads as a triangle at a small size and stays
- * friendly. The eyes are seated four tenths of the way down from the apex, where it
- * is wide enough to hold them.
+ * friendly. The eyes are seated a little over four tenths of the way down from the
+ * apex, where it is wide enough to hold them.
  *
  * The eyes are sized from the body, so the body here is larger than the outline,
  * which is drawn at `DRAWN` of it: the eyes come out slightly smaller than the round
@@ -196,7 +198,7 @@ const DRAWN = 0.92 / BODY;
  */
 export const triangle: Shape = {
   name: "triangle", core: BODY,
-  face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.16, rx: b.rx * 0.9, ry: b.ry * 0.6, seated: true }),
+  face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.1, rx: b.rx * 0.9, ry: b.ry * 0.6, seated: true }),
   path: ({ cx, cy, rx: wide, ry: tall }) => {
     const [rx, ry] = [wide * DRAWN, tall * DRAWN];
     const [half, base] = [46.58, 32.82];

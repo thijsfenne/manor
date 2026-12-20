@@ -33,6 +33,7 @@ export const WORKING_GAZE = { 'gaze.x': 0.05, 'gaze.y': 0 } as const
  * The eyes are a matched pair of upright pills: the same size, level with each other
  * (`eye.dy`) and neither one leaning (`eye.lean`, `eye.lean2`). At rest they look
  * straight ahead (`gaze.x`), so the pair sits on the middle of every silhouette.
+ * Two faces of one silhouette have the same eyes, whatever their names.
  */
 export const BLOB_FACE_TRAITS = {
   'body.r': 0.999,

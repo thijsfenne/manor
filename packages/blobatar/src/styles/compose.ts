@@ -35,20 +35,13 @@ export const faceFit: Fit = (t, b, face) => {
   const tall = er0 * ratio * Math.max(1, scale * stretch);
   const gap0 = wide * 1.85;
 
-  // A seated pair keeps the height of its face's centre: no gaze up or down, and no lift below.
+  // A seated pair keeps the height of its face's centre: no gaze up or down.
   const free = face.seated ? 0 : 1;
   const gx = t.jitter("gaze.x", 0.09) * face.rx;
   const gaze = t.num("gaze.y", -0.2, 0.08) * face.ry * free;
   const dy = t.jitter("eye.dy", 0.04) * face.ry;
   const reach = Math.hypot(wide, tall);
   const across = (Math.abs(gx) + gap0 + reach) / face.rx;
-  // About half the seeds carry their eyes higher, by up to 0.18 of the face; the
-  // rest keep them where the gaze puts them. The lift spends only the headroom the
-  // face has left, so a lifted pair never shrinks to fit.
-  const lift = Math.max(0, t.num("eye.lift", -0.18, 0.18)) * face.ry * free;
-  const room = face.ry * Math.sqrt(Math.max(0, 0.81 - across * across)) - Math.abs(dy) - reach;
-  const gy = Math.min(gaze, Math.max(gaze - lift, -room));
-  // Fitted from the unlifted gaze, so the lift never changes the eyes' size either way.
   const need = Math.hypot(across, (Math.abs(gaze) + Math.abs(dy) + reach) / face.ry);
   const fit = need > 0.9 ? 0.9 / need : 1;
 
@@ -59,7 +52,7 @@ export const faceFit: Fit = (t, b, face) => {
   const lean2 = Math.max(-6, Math.min(6, lean + t.jitter("eye.lean2", 1.5)));
 
   const cx = face.cx + gx * fit;
-  const cy = face.cy + gy * fit;
+  const cy = face.cy + gaze * fit;
   return [
     { cx: cx - gap, cy, rx: er, ry: eyeRy, rot: lean },
     {
@@ -104,7 +97,8 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
     const r = t.num("body.r", 31, 38) * shape.core;
     const body: Body = {
       cx: 50 + t.jitter("body.x", 1.5),
-      cy: 50 + t.jitter("body.y", 1.5),
+      // Not the name's to move: it would set the eyes of one silhouette at different heights.
+      cy: 50,
       rx: r,
       ry: r * t.num("body.ratio", 0.92, 1.08),
       n: t.num("body.n", 1.9, 2.5),
