@@ -11,19 +11,17 @@ import {
   Delete02Icon,
   File01Icon,
   Files01Icon,
-  PencilEdit02Icon,
   UserGroupIcon,
 } from '@hugeicons/core-free-icons'
 import type { AgentConfig, AgentDraft, ChatOverride, McpServerConfig, Routine, SkillConfig, SubagentPolicy } from '@manor/contracts'
 import { attachedServers } from '../../mcp'
-import { cosOf, safeHex } from '../../persona'
+import { cosOf } from '../../persona'
 import { describeSchedule } from '../../routines'
 import { PROVIDERS, defaultModel } from '../../runtimes'
 import { CHAT_LIST_PIN_LIMIT } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import type { ConnectionStatus } from '../../useWorkspace'
 import { AgentMemoryView, type AgentMemoryTab, type AgentNotesLoad } from '../AgentMemory'
-import { Avatar } from '../Avatar'
 import { ConfirmModal } from '../Confirm'
 import { Icon } from '../Icon'
 import type { ChatRoutinesProps } from '../routines/ChatRoutines'
@@ -33,7 +31,7 @@ import { EmptyState } from '../ui/EmptyState'
 import { IconButton } from '../ui/IconButton'
 import { Pill } from '../ui/Pill'
 import { Switch } from '../ui/Switch'
-import { AgentFacePage } from './AgentFacePage'
+import { AgentFaceHead, AgentFacePage } from './AgentFacePage'
 import { AgentFiles, type AgentFilesProps } from './AgentFiles'
 import { McpSection } from './McpSection'
 import { ModelField } from './NewAgentFields'
@@ -405,18 +403,7 @@ function RootPage({ draft, agent, registry, notes, taskCount, hasFiles, pin, onP
 
   return (
     <>
-      <button
-        type="button"
-        className="relative cursor-pointer self-center rounded-full border-0 bg-transparent p-0 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        aria-label="Change face"
-        title="Change face"
-        onClick={() => open('face')}
-      >
-        <Avatar name={draft.name} color={safeHex(draft.color)} src={draft.avatar} shape={draft.avatarShape} tone={draft.avatarTone} finish={draft.avatarFinish} size={72} />
-        <span className="absolute right-[-2px] bottom-0.5 grid size-[22px] place-items-center rounded-full border border-line bg-surface-2 text-muted">
-          <Icon icon={PencilEdit02Icon} size={12} />
-        </span>
-      </button>
+      <AgentFaceHead draft={draft} onOpen={() => open('face')} />
 
       <label className="flex flex-col gap-1.5">
         <span className={formLabelClass}>Name</span>

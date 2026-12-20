@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Cancel01Icon, ColorPickerIcon, Upload01Icon } from '@hugeicons/core-free-icons'
+import { Cancel01Icon, ColorPickerIcon, PencilEdit02Icon, Upload01Icon } from '@hugeicons/core-free-icons'
 import { palette } from '@manor/blobatar'
 import { AVATAR_FINISHES, type AgentDraft, type AvatarFinish } from '@manor/contracts'
 import { accentHue } from '../../accent'
@@ -27,6 +27,33 @@ function FaceSection({ label, groupLabel, gap = 'gap-1', children }: { label: st
       <div className={`flex flex-wrap justify-center ${gap} rounded-lg border border-line bg-surface-2 p-3`} role="group" aria-label={groupLabel}>
         {children}
       </div>
+    </div>
+  )
+}
+
+/**
+ * The face on top of Agent settings and of its Face page. Its size and the space around
+ * it live only here, so both pages draw it alike. With `onOpen` it is
+ * the button to the Face page, its pencil shown on hover and keyboard focus.
+ */
+export function AgentFaceHead({ draft, onOpen, children }: { draft: AgentDraft; onOpen?: () => void; children?: ReactNode }) {
+  const face = <Avatar name={draft.name} color={safeHex(draft.color)} src={draft.avatar} shape={draft.avatarShape} tone={draft.avatarTone} finish={draft.avatarFinish} size={96} />
+  return (
+    <div className="flex justify-center py-2.5">
+      {onOpen === undefined ? <div className="relative">{face}{children}</div> : (
+        <button
+          type="button"
+          className="group/face relative cursor-pointer rounded-full border-0 bg-transparent p-0 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary"
+          aria-label="Change face"
+          title="Change face"
+          onClick={onOpen}
+        >
+          {face}
+          <span className="absolute right-0 bottom-0.5 grid size-[26px] place-items-center rounded-full border border-line bg-surface-2 text-muted opacity-0 duration-150 ease-fade group-hover/face:opacity-100 group-focus-visible/face:opacity-100 [@media(hover:none)]:opacity-100 motion-safe:transition-opacity">
+            <Icon icon={PencilEdit02Icon} size={14} />
+          </span>
+        </button>
+      )}
     </div>
   )
 }
@@ -64,13 +91,12 @@ export function AgentFacePage({ draft, onChange }: {
   }
 
   return (
-    <div className="flex flex-col items-center gap-5">
-      <div className="relative">
-        <Avatar name={draft.name} color={accent} src={draft.avatar} shape={draft.avatarShape} tone={draft.avatarTone} finish={draft.avatarFinish} size={88} />
+    <>
+      <AgentFaceHead draft={draft}>
         {picture ? (
           <button
             type="button"
-            className="absolute -top-0.5 -right-0.5 grid size-[20px] cursor-pointer place-items-center rounded-full border border-line bg-surface-2 text-muted outline-none hover:border-dim hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="absolute top-0 right-0 grid size-[20px] cursor-pointer place-items-center rounded-full border border-line bg-surface-2 text-muted outline-none hover:border-dim hover:text-text focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-primary"
             aria-label="Remove picture"
             title="Remove picture"
             onClick={() => onChange({ avatar: undefined })}
@@ -78,105 +104,107 @@ export function AgentFacePage({ draft, onChange }: {
             <Icon icon={Cancel01Icon} size={11} />
           </button>
         ) : null}
-      </div>
+      </AgentFaceHead>
 
-      <FaceSection label="Colour" groupLabel="Agent colour" gap="gap-1.5">
-        {/* Eight tiles a row, so the swatches and the picker split into two even rows. */}
-        <div className="flex max-w-[16.75rem] flex-wrap justify-center gap-1.5">
-          {personaColorChoices(draft.color).map((option) => {
-            const selected = option.value.toLowerCase() === accent.toLowerCase()
+      <div className="flex flex-col items-center gap-5">
+        <FaceSection label="Colour" groupLabel="Agent colour" gap="gap-1.5">
+          {/* Eight tiles a row, so the swatches and the picker split into two even rows. */}
+          <div className="flex max-w-[16.75rem] flex-wrap justify-center gap-1.5">
+            {personaColorChoices(draft.color).map((option) => {
+              const selected = option.value.toLowerCase() === accent.toLowerCase()
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`${tileClass} size-7 ${selected ? 'border-[var(--color-text)]' : unpickedClass}`}
+                  aria-label={option.label}
+                  aria-pressed={selected}
+                  title={option.label}
+                  onClick={() => onChange({ color: option.value })}
+                >
+                  <span className="size-[22px] rounded-full" style={{ backgroundColor: option.value }} />
+                </button>
+              )
+            })}
+            <span
+              className={`${tileClass} relative size-7 border-dashed border-dim text-muted hover:border-[var(--color-text)] hover:text-text focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary`}
+              title="Custom colour"
+            >
+              <Icon icon={ColorPickerIcon} size={14} />
+              <input className="absolute inset-0 cursor-pointer opacity-0" type="color" value={accent} aria-label="Custom colour" onChange={(event) => onChange({ color: event.target.value })} />
+            </span>
+          </div>
+        </FaceSection>
+
+        <FaceSection label="Shape" groupLabel="Shape">
+          {BLOB_SHAPES.map((option) => {
+            const selected = worn === option.id
+            return (
+              <button
+                key={option.id}
+                type="button"
+                className={`${tileClass} size-11 ${selected ? pickedClass : unpickedClass}`}
+                aria-label={`Shape: ${option.label}`}
+                aria-pressed={selected}
+                title={option.label}
+                disabled={picture}
+                onClick={() => onChange({ avatarShape: option.id })}
+              >
+                <Avatar name={draft.name} color={accent} shape={option.id} tone={draft.avatarTone} finish={draft.avatarFinish} size={30} center />
+              </button>
+            )
+          })}
+        </FaceSection>
+
+        <FaceSection label="Finish" groupLabel="Finish">
+          {AVATAR_FINISHES.map((finish) => {
+            const selected = (draft.avatarFinish ?? 'clay') === finish
+            return (
+              <button
+                key={finish}
+                type="button"
+                className={`${tileClass} size-11 ${selected ? pickedClass : unpickedClass}`}
+                aria-label={`Finish: ${FINISH_LABELS[finish]}`}
+                aria-pressed={selected}
+                title={FINISH_LABELS[finish]}
+                disabled={picture}
+                onClick={() => onChange({ avatarFinish: finish })}
+              >
+                <Avatar name={draft.name} color={accent} shape={draft.avatarShape} tone={draft.avatarTone} finish={finish} size={30} center />
+              </button>
+            )
+          })}
+        </FaceSection>
+
+        <FaceSection label="Tone" groupLabel="Avatar tone">
+          {BLOB_TONES.map((option) => {
+            const selected = (draft.avatarTone ?? DEFAULT_BLOB_TONE) === option.value
             return (
               <button
                 key={option.value}
                 type="button"
-                className={`${tileClass} size-7 ${selected ? 'border-[var(--color-text)]' : unpickedClass}`}
-                aria-label={option.label}
+                className={`${tileClass} size-11 ${selected ? pickedClass : unpickedClass}`}
+                aria-label={`Tone: ${option.label}`}
                 aria-pressed={selected}
                 title={option.label}
-                onClick={() => onChange({ color: option.value })}
+                disabled={picture}
+                onClick={() => onChange({ avatarTone: option.value })}
               >
-                <span className="size-[22px] rounded-full" style={{ backgroundColor: option.value }} />
+                <span className="size-[30px] rounded-full" style={{ backgroundColor: palette(accentHue(accent) ?? 0, true, option.value).head }} />
               </button>
             )
           })}
-          <span
-            className={`${tileClass} relative size-7 border-dashed border-dim text-muted hover:border-[var(--color-text)] hover:text-text focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary`}
-            title="Custom colour"
-          >
-            <Icon icon={ColorPickerIcon} size={14} />
-            <input className="absolute inset-0 cursor-pointer opacity-0" type="color" value={accent} aria-label="Custom colour" onChange={(event) => onChange({ color: event.target.value })} />
+        </FaceSection>
+
+        <Button size="compact" variant="ghost" disabled={shrinking} onClick={() => fileRef.current?.click()}>
+          <span className="flex items-center gap-1.5">
+            <Icon icon={Upload01Icon} size={13} />
+            {shrinking ? 'Resizing…' : picture ? 'Upload another' : 'Upload a picture'}
           </span>
-        </div>
-      </FaceSection>
-
-      <FaceSection label="Shape" groupLabel="Shape">
-        {BLOB_SHAPES.map((option) => {
-          const selected = worn === option.id
-          return (
-            <button
-              key={option.id}
-              type="button"
-              className={`${tileClass} size-11 ${selected ? pickedClass : unpickedClass}`}
-              aria-label={`Shape: ${option.label}`}
-              aria-pressed={selected}
-              title={option.label}
-              disabled={picture}
-              onClick={() => onChange({ avatarShape: option.id })}
-            >
-              <Avatar name={draft.name} color={accent} shape={option.id} tone={draft.avatarTone} finish={draft.avatarFinish} size={30} center />
-            </button>
-          )
-        })}
-      </FaceSection>
-
-      <FaceSection label="Finish" groupLabel="Finish">
-        {AVATAR_FINISHES.map((finish) => {
-          const selected = (draft.avatarFinish ?? 'clay') === finish
-          return (
-            <button
-              key={finish}
-              type="button"
-              className={`${tileClass} size-11 ${selected ? pickedClass : unpickedClass}`}
-              aria-label={`Finish: ${FINISH_LABELS[finish]}`}
-              aria-pressed={selected}
-              title={FINISH_LABELS[finish]}
-              disabled={picture}
-              onClick={() => onChange({ avatarFinish: finish })}
-            >
-              <Avatar name={draft.name} color={accent} shape={draft.avatarShape} tone={draft.avatarTone} finish={finish} size={30} center />
-            </button>
-          )
-        })}
-      </FaceSection>
-
-      <FaceSection label="Tone" groupLabel="Avatar tone">
-        {BLOB_TONES.map((option) => {
-          const selected = (draft.avatarTone ?? DEFAULT_BLOB_TONE) === option.value
-          return (
-            <button
-              key={option.value}
-              type="button"
-              className={`${tileClass} size-11 ${selected ? pickedClass : unpickedClass}`}
-              aria-label={`Tone: ${option.label}`}
-              aria-pressed={selected}
-              title={option.label}
-              disabled={picture}
-              onClick={() => onChange({ avatarTone: option.value })}
-            >
-              <span className="size-[30px] rounded-full" style={{ backgroundColor: palette(accentHue(accent) ?? 0, true, option.value).head }} />
-            </button>
-          )
-        })}
-      </FaceSection>
-
-      <Button size="compact" variant="ghost" disabled={shrinking} onClick={() => fileRef.current?.click()}>
-        <span className="flex items-center gap-1.5">
-          <Icon icon={Upload01Icon} size={13} />
-          {shrinking ? 'Resizing…' : picture ? 'Upload another' : 'Upload a picture'}
-        </span>
-      </Button>
-      <input ref={fileRef} className="hidden" type="file" aria-label="Choose a picture" accept={AVATAR_ACCEPT} tabIndex={-1} onChange={(event) => void pickFile(event)} />
-      {problem === null ? null : <p className="m-0 text-label text-danger" role="alert">{problem}</p>}
-    </div>
+        </Button>
+        <input ref={fileRef} className="hidden" type="file" aria-label="Choose a picture" accept={AVATAR_ACCEPT} tabIndex={-1} onChange={(event) => void pickFile(event)} />
+        {problem === null ? null : <p className="m-0 text-label text-danger" role="alert">{problem}</p>}
+      </div>
+    </>
   )
 }
