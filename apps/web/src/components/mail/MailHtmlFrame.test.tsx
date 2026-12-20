@@ -7,11 +7,6 @@ import { ExternalLinkProvider } from '../ExternalLink'
 import { MailHtmlFrame } from './MailHtmlFrame'
 import { MailReader } from './MailReader'
 
-/**
- * jsdom never loads a srcdoc, so the tests that reach inside the frame fire its load
- * themselves and write into the blank document it holds. Height, picture failures and
- * the real sandbox are left to a browser.
- */
 let host: HTMLDivElement
 let root: Root
 let open: ReturnType<typeof vi.fn>
@@ -24,12 +19,20 @@ const frame = () => {
   return element
 }
 
-const loaded = (body: string) => {
-  const element = frame()
-  const doc = element.contentDocument
-  if (doc === null) throw new Error('jsdom gave the frame no document')
+/** jsdom leaves srcdoc on about:blank. Model a parsed document without firing load. */
+const parsed = (body: string) => {
+  const doc = frame().contentDocument!
+  Object.defineProperty(doc, 'URL', { value: 'about:srcdoc' })
+  Object.defineProperty(doc, 'readyState', { value: 'interactive' })
   doc.body.innerHTML = body
-  act(() => { element.dispatchEvent(new Event('load')) })
+  return doc
+}
+
+const nextFrame = () => act(() => vi.advanceTimersToNextFrame())
+
+const showMail = (body: string) => {
+  const doc = parsed(body)
+  nextFrame()
   return doc
 }
 
@@ -39,6 +42,7 @@ const keyDown = (target: Element, init: KeyboardEventInit) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }))
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   document.documentElement.dataset.theme = 'dark'
   open = vi.fn()
@@ -51,10 +55,46 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('MailHtmlFrame', () => {
+  it('fits the parsed mail and handles links while an image is still pending', () => {
+    const onFail = vi.fn()
+    const html = '<a href="https://example.com/order">Order</a><img src="https://example.com/logo.png">'
+    render(<MailHtmlFrame html={html} later={false} paper={false} onFail={onFail} />)
+    // The initial about:blank document must never trigger the plain text fallback.
+    nextFrame()
+    expect(onFail).not.toHaveBeenCalled()
+    const doc = parsed(html)
+    const box = vi.spyOn(doc.documentElement, 'getBoundingClientRect')
+    box.mockReturnValue(new DOMRect(0, 0, 500, 360.8))
+    nextFrame()
+    expect(doc.images[0]?.complete).toBe(false)
+    expect(frame().style.height).toBe('361px')
+    expect(click(doc.links[0]!)).toBe(false)
+    expect(open).toHaveBeenCalledTimes(1)
+
+    box.mockReturnValue(new DOMRect(0, 0, 500, 120))
+    act(() => { doc.images[0]!.dispatchEvent(new Event('error')) })
+    expect(frame().style.height).toBe('120px')
+    expect(onFail).not.toHaveBeenCalled()
+  })
+
+  it('keeps an image-only mail until the last pending picture fails', () => {
+    const onFail = vi.fn()
+    const html = '<img src="https://example.com/a"><img src="https://example.com/b">'
+    render(<MailHtmlFrame html={html} later={false} paper={false} onFail={onFail} />)
+    const doc = parsed(html)
+    Object.defineProperty(doc.images[0]!, 'complete', { value: true })
+    nextFrame()
+    expect(doc.images).toHaveLength(1)
+    expect(onFail).not.toHaveBeenCalled()
+    act(() => { doc.images[0]!.dispatchEvent(new Event('error')) })
+    expect(onFail).toHaveBeenCalledTimes(1)
+  })
+
   it('draws the prepared mail in a frame sandboxed without scripts', () => {
     const onFail = vi.fn()
     render(<MailHtmlFrame html="<p onclick='x()'>Hello there</p><script>alert(1)</script>" later={false} paper={false} onFail={onFail} />)
@@ -83,27 +123,33 @@ describe('MailHtmlFrame', () => {
     expect(onFail).toHaveBeenCalledTimes(1)
   })
 
-  it('asks for the plain text when the loaded frame shows nothing', () => {
+  it('asks for the plain text when the parsed frame shows nothing', () => {
     const onFail = vi.fn()
     render(<MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={onFail} />)
-    loaded('<style>p{margin:0}</style>')
+    showMail('<style>p{margin:0}</style>')
     expect(onFail).toHaveBeenCalledTimes(1)
   })
 
   it('redraws a themed mail when the app theme switches', async () => {
     render(<MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />)
     expect(frame().getAttribute('srcdoc')).toContain('color-scheme:dark')
+    const old = showMail('<a href="https://example.com/">Hi</a>').links[0]!
     // The frame hears of the switch through an observer, which reports a moment later.
     await act(async () => {
       document.documentElement.dataset.theme = 'light'
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
     expect(frame().getAttribute('srcdoc')).toContain('color-scheme:light')
+    click(old)
+    expect(open).not.toHaveBeenCalled()
+    const current = showMail('<a href="https://example.com/">Hi</a>')
+    click(current.links[0]!)
+    expect(open).toHaveBeenCalledTimes(1)
   })
 
   it('opens web and mail links from the page and swallows every other click', () => {
     render(<MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />)
-    const doc = loaded('<a id="web" href="https://example.com/a"><b>web</b></a><a id="dead">dead</a><a id="script" href="javascript:void 0">s</a>')
+    const doc = showMail('<a id="web" href="https://example.com/a"><b>web</b></a><a id="dead">dead</a><a id="script" href="javascript:void 0">s</a>')
 
     const inner = doc.querySelector('b')
     if (inner === null) throw new Error('missing link text')
@@ -120,7 +166,7 @@ describe('MailHtmlFrame', () => {
   it('sends a website to the app link policy on the desktop and mailto still to the Mac', () => {
     const openWebsite = vi.fn(() => true)
     render(<ExternalLinkProvider open={openWebsite}><MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} /></ExternalLinkProvider>)
-    const doc = loaded('<a id="web" href="https://example.com/a">web</a><a id="mail" href="mailto:a@example.com">mail</a>')
+    const doc = showMail('<a id="web" href="https://example.com/a">web</a><a id="mail" href="mailto:a@example.com">mail</a>')
 
     click(doc.getElementById('web')!)
     expect(openWebsite).toHaveBeenCalledWith('https://example.com/a', undefined)
@@ -138,7 +184,7 @@ describe('MailHtmlFrame', () => {
         <MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />
       </ExternalLinkProvider>,
     )
-    const doc = loaded('<a id="web" href="https://example.com/a">web</a><a id="mail" href="mailto:a@example.com">mail</a>')
+    const doc = showMail('<a id="web" href="https://example.com/a">web</a><a id="mail" href="mailto:a@example.com">mail</a>')
     const rightClick = (target: Element) => {
       let claimed = false
       act(() => { claimed = !target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 4, clientY: 6 })) })
@@ -158,7 +204,7 @@ describe('MailHtmlFrame', () => {
 
   it('forwards keys typed in the frame to the page window', () => {
     render(<MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />)
-    const doc = loaded('<p>Hi</p>')
+    const doc = showMail('<p>Hi</p>')
     const seen: KeyboardEvent[] = []
     const onKey = (event: KeyboardEvent) => {
       seen.push(event)
@@ -176,7 +222,7 @@ describe('MailHtmlFrame', () => {
 
   it('lets go of the frame document on unmount', () => {
     render(<MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />)
-    const doc = loaded('<a href="https://example.com/a">web</a>')
+    const doc = showMail('<a href="https://example.com/a">web</a>')
     const link = doc.querySelector('a')
     if (link === null) throw new Error('missing link')
     render(<div />)

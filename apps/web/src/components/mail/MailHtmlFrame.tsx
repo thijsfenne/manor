@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { isWebsiteUrl, useLinkMenu, useOpenWebsite } from '../ExternalLink'
 import { mailBodyBlank, readMailHtml, safeMailHref, type MailHtmlOptions } from './mailHtml'
 
@@ -38,33 +38,39 @@ export function MailHtmlFrame({ html, later, paper, onFail }: { html: string; la
     if (unusable) fail()
   }, [unusable, fail])
 
-  // The listeners hang on the frame document, which a new mail or a theme switch replaces.
-  const detach = useRef<() => void>(undefined)
+  // A fresh frame starts on about:blank. Wait only for its srcdoc to be parsed,
+  // since the frame's load event also waits for every remote picture.
   const srcDoc = unusable ? undefined : prepared.srcDoc
-  useEffect(() => () => {
-    detach.current?.()
-    detach.current = undefined
-  }, [srcDoc])
+  useLayoutEffect(() => {
+    const element = frame.current
+    if (element === null) return
+    let detach: (() => void) | undefined
+    const connect = () => {
+      const doc = element.contentDocument
+      if (doc === null) return fail()
+      if (doc.URL === 'about:blank' || doc.readyState === 'loading') {
+        pending = requestAnimationFrame(connect)
+        return
+      }
+      detach = attach(doc, setHeight, fail, links)
+    }
+    let pending = requestAnimationFrame(connect)
+    return () => {
+      cancelAnimationFrame(pending)
+      detach?.()
+    }
+  }, [srcDoc, fail])
 
   if (unusable) return null
-
-  // React's own load listener, so a frame that loads before the effects run is not missed.
-  const onLoad = () => {
-    detach.current?.()
-    detach.current = undefined
-    const doc = frame.current?.contentDocument
-    if (doc === null || doc === undefined) fail()
-    else detach.current = attach(doc, setHeight, fail, links)
-  }
 
   return (
     <>
       <iframe
+        key={srcDoc}
         ref={frame}
         title="Mail content"
         sandbox="allow-same-origin"
-        srcDoc={prepared.srcDoc}
-        onLoad={onLoad}
+        srcDoc={srcDoc}
         style={{ height }}
         className="block w-full border-0"
       />
@@ -88,9 +94,9 @@ function prepare(html: string, later: boolean, paper: boolean, theme: MailHtmlOp
 }
 
 /**
- * Wires a loaded frame document to the page: height, failed pictures, links and keys.
+ * Wires a parsed frame document to the page: height, failed pictures, links and keys.
  * `onBlank` fires when the failed pictures were all the mail had to show. Returns the
- * cleanup, run on the next load, on a new mail and on unmount.
+ * cleanup for when the frame is replaced or unmounted.
  */
 function attach(doc: Document, setHeight: (height: number) => void, onBlank: () => void, links: { current: FrameLinks }) {
   // The root's own box, not its scroll height: that one never reports less than the frame, so a mail could not shrink back.
@@ -143,7 +149,7 @@ function attach(doc: Document, setHeight: (height: number) => void, onBlank: () 
   doc.addEventListener('keydown', onKey)
   const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
   resize?.observe(doc.body)
-  // A picture that failed before this load never reaches the listener above.
+  // A picture that failed before attachment never reaches the listener above.
   for (const picture of [...doc.images]) if (picture.complete && picture.naturalWidth === 0) picture.remove()
   if (mailBodyBlank(doc.body)) onBlank()
   measure()
