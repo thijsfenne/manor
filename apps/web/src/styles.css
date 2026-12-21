@@ -1489,6 +1489,8 @@ input:focus-visible + .checkbox-box {
    itself, because `--accent-fg` is redeclared on every element and would not inherit. */
 .bubble-ink a {
   color: var(--bubble-ink);
+  /* Without the blue, the weight is what tells a link from the words around it. */
+  font-weight: 500;
 }
 
 /*

@@ -49,7 +49,7 @@ export function LinkChip({ url }: { url: string }) {
   return (
     <span title={url} data-inline-chip data-link-chip className="mx-[1px] whitespace-normal text-[var(--color-busy)]">
       {/* Asked again once the title is in: that ask is what lets the Mac fetch a draft's icon. */}
-      <Favicon key={title === undefined ? 'asking' : 'asked'} href={url} className="mr-[3px] inline-block h-[0.875em] w-[0.875em] align-[-0.07em]" />
+      <Favicon key={title === undefined ? 'asking' : 'asked'} href={url} className="mr-[3px] inline-block h-[0.875em] w-[0.875em] align-[-0.14em]" />
       {title ?? shortUrl(url)}
     </span>
   )

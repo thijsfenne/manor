@@ -781,7 +781,7 @@ function ExternalLink({ href, label }: { href: string; label: string }) {
       accessibilityRole="link"
       onLongPress={() => showLinkActions(href)}
       onPress={() => void Linking.openURL(href)}
-      style={web ? [styles.webLink, tint && { color: tint.ink }] : linkStyle}
+      style={web ? [styles.webLink, tint && styles.inkLink, tint && { color: tint.ink }] : linkStyle}
     >
       {web && !sourceItem ? (
         <>
@@ -1113,18 +1113,16 @@ function AgentPill({ agent }: { agent: AgentConfig }) {
 }
 
 /**
- * How far above an inline view's resting bottom the middle of the capitals sits, in body and
- * bubble text alike (both on a 25 point line), measured on the Simulator. iOS rests the view
- * on the line's foot, below the baseline, so a fixed lift put small glyphs too high.
+ * How far above an inline view's resting bottom a glyph's middle sits, in body and bubble
+ * text alike (both on a 25 point line), measured on the Simulator: between the middle of the
+ * capitals and of the small letters, so it reads centred beside a word of either. iOS rests
+ * the view on the line's foot, below the baseline, so a fixed lift put small glyphs too high.
  */
-const CAPS_MIDDLE = 9.3
+const GLYPH_MIDDLE = 8.4
 
-/**
- * The glyph or face in front of a chip's words, its middle on the middle of the capitals,
- * with a narrow gap before the words.
- */
+/** The glyph or face in front of a chip's words, centred on the words, with a narrow gap before them. */
 function ChipGlyph({ size, children }: { size: number; children: ReactNode }) {
-  return <View style={[styles.chipGlyph, { transform: [{ translateY: size / 2 - CAPS_MIDDLE }] }]}>{children}</View>
+  return <View style={[styles.chipGlyph, { transform: [{ translateY: size / 2 - GLYPH_MIDDLE }] }]}>{children}</View>
 }
 
 type ReadingSize = 'small' | 'bubble'
@@ -1169,6 +1167,8 @@ const styles = StyleSheet.create({
   link: { color: colors.busy, textDecorationLine: 'underline' },
   // No underline, size or weight of its own: it reads as words of the sentence it sits in.
   webLink: { color: colors.busy },
+  // Without the blue, the weight is what tells a link from the words around it.
+  inkLink: { fontWeight: '500' },
   mention: { fontWeight: '500' },
   // Shorter than the paragraph's fixed line height, so a pill never pushes lines apart.
   pill: { flexDirection: 'row', alignItems: 'center', height: 19, maxWidth: 220, transform: [{ translateY: 2 }] },

@@ -171,8 +171,11 @@ const LINK = 'text-[var(--accent-fg)] underline underline-offset-2 hover:no-unde
  * it, so a long one never drops to a line of its own. A tinted bubble paints it in its ink.
  */
 const WEB_LINK = 'text-busy decoration-1 underline-offset-2 hover:underline'
-/** A size under the text's, its middle on the middle of the capitals. */
-const LINK_ICON = 'mr-[0.25em] inline-block h-[0.875em] w-[0.875em] align-[-0.07em]'
+/**
+ * A size under the text's, its middle between the middle of the capitals and of the small
+ * letters: on the capitals alone it sat high beside a word that starts small.
+ */
+const LINK_ICON = 'mr-[0.25em] inline-block h-[0.875em] w-[0.875em] align-[-0.14em]'
 
 /**
  * Where a written link goes. A path a linked folder holds opens in the files panel,
@@ -266,7 +269,7 @@ function ListItem({ className, node, children }: { className: string | undefined
   }
   return (
     <li className="relative list-none [&>p]:my-0">
-      <Favicon key={source} href={source} className="absolute top-[0.36em] -left-5 h-[0.875em] w-[0.875em] text-dim" />
+      <Favicon key={source} href={source} className="absolute top-[0.43em] -left-5 h-[0.875em] w-[0.875em] text-dim" />
       <InSourceItem.Provider value={true}>{children}</InSourceItem.Provider>
     </li>
   )
