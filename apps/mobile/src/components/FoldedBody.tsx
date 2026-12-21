@@ -26,11 +26,12 @@ export function FoldedBody({ lines, lineHeight, children }: { lines: number; lin
   const clipped = height > fold.height + 1
   const folded = clipped && !open
   // A still ScrollView reports its content's full height even while the viewport is
-  // cut, which a View inside a maxHeight parent does not.
+  // cut, which a View inside a maxHeight parent does not. It grows by default, so open,
+  // without the cap, it would stretch the bubble past its last line.
   const body = (
     <ScrollView
       scrollEnabled={false}
-      style={open ? undefined : { maxHeight: fold.height }}
+      style={[styles.body, !open && { maxHeight: fold.height }]}
       onContentSizeChange={(_, contentHeight) => setHeight(contentHeight)}
     >
       {children}
@@ -62,6 +63,7 @@ export function FoldedBody({ lines, lineHeight, children }: { lines: number; lin
 }
 
 const styles = StyleSheet.create({
+  body: { flexGrow: 0 },
   toggle: { alignSelf: 'flex-end', marginTop: spacing.sm },
   toggleOver: { position: 'absolute', right: 0, bottom: 0, justifyContent: 'flex-end' },
   toggleLabel: { color: colors.text, fontFamily: fonts.sans, fontSize: 14, fontWeight: '500' },

@@ -66,7 +66,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/web/test/inboxMotion.test.ts', watches: ['apps/web/src/styles.css'] },
   { test: 'apps/web/test/phoneCompiledComponents.test.ts', watches: ['apps/mobile/src/'] },
   { test: 'apps/web/test/phoneIconImports.test.ts', watches: ['apps/mobile/src/', 'packages/client-runtime/src/'] },
-  { test: 'apps/web/test/phoneSidewaysScroll.test.ts', watches: ['apps/mobile/src/components/Markdown.tsx'] },
+  { test: 'apps/web/test/phoneSidewaysScroll.test.ts', watches: ['apps/mobile/src/components/Markdown.tsx', 'apps/mobile/src/components/FoldedBody.tsx'] },
   { test: 'apps/web/test/reactCompiledFiles.test.ts', watches: ['apps/web/src/', 'apps/web/reactCompiler.ts'] },
   { test: 'apps/web/test/repoRules.test.ts', watches: ['apps/web/src/', '.claude/hooks/check-colors.sh', 'apps/*/package.json', 'packages/*/package.json'] },
   { test: 'apps/web/test/typography.test.ts', watches: ['apps/web/src/'] },
