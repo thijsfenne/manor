@@ -8,6 +8,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 - Opus 5.6 and Sonnet 5.6 are in the Claude model list. Existing chats and defaults keep the model they had; subagents of a Claude lead now use the newest Sonnet and Opus you allow in Settings.
 
+- A Session's result card now names what failed, was assumed or was not tested as its limitation, still in one line.
+
 ## 0.5.0, 2026-12-21
 
 - Mail works again in the downloaded app. In 0.4.0 every mailbox check of the built app failed with "d is not a constructor", so Mail and the mail tools stayed empty.
