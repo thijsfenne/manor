@@ -814,6 +814,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         ...(draft.proposedRuntime === undefined ? {} : { proposedRuntime: draft.proposedRuntime }),
         ...(draft.attachments === undefined || draft.attachments.length === 0 ? {} : { attachments: [...draft.attachments] }),
         ...(draft.followUp === undefined ? {} : { followUp: { ...draft.followUp } }),
+        ...(draft.fromSession === undefined ? {} : { fromSession: { ...draft.fromSession } }),
         state: 'active',
         result: null,
         resultAt: null,

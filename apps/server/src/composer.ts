@@ -927,6 +927,17 @@ export const SESSION_PLAN_RULE =
  * A Single Session opened without a goal still shows its plan as a tasks card, so it
  * gets the same plan rule; the project thread and DMs never do.
  */
+/**
+ * What a running Session's lead reads beside start_work (2026-12-21): separate work it found
+ * goes to its project's thread as a card the user accepts, never into its own goal.
+ */
+export const SESSION_PROPOSAL_RULE =
+  'When you find work outside this Session\'s goal that should run as its own Session, such as when the user picks a new task for it, propose it with start_work instead of giving the user a brief to paste. The card appears in this project\'s thread, marked as coming from this Session, and nothing runs before the user accepts it: never wait for it, carry on with your own goal. Set project to this project and write the task as a self-contained brief (outcome, done, constraints, stop points); propose a runtime from the runtimes context like any card. Reuse the assignmentKey to revise a card that still waits. At most 3 per turn. A change or fix to your own work is not a proposal: do it here, and leave session out.'
+
+export function withSessionProposalRule(agent: AgentConfig): AgentConfig {
+  return { ...agent, character: `${agent.character}\n\n[Manor] Separate work you find:\n${SESSION_PROPOSAL_RULE}` }
+}
+
 export function withSessionPlanRule(agent: AgentConfig): AgentConfig {
   return { ...agent, character: `${agent.character}\n\n[Manor] Plan in this Session:\n${SESSION_PLAN_RULE}` }
 }

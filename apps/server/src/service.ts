@@ -205,7 +205,7 @@ export interface ManorServiceOptions {
   /** Draws a frame in an open web window for `view_frame`; without it the tool says no window is open. */
   canvasPicture?: CanvasPictureOf
   /** Server-owned Chat → Work handoff, scoped to one directly addressed turn. */
-  workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean) => AttachedMcpServer
+  workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
   /** Server-owned read-only mymind tools, scoped to the active turn. */
   artifactMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
   /** See `OrchestratorOptions.openQuestions`. */

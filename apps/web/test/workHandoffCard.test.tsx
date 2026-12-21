@@ -695,3 +695,32 @@ describe('a DM follow-up for a running Session', () => {
     expect(opened).toEqual(['session'])
   })
 })
+
+describe('a card a running Session proposed', () => {
+  const proposed: WorkHandoffRow = { ...card('Working'), task: 'Patch node-gyp for tar 8.', fromSession: { chatId: 'session_release', title: 'Release 0.5.0' } }
+  const transcript = (row: WorkHandoffRow, onOpenAgentRelay?: (chatId: string) => void) => (
+    <Transcript rows={[row]} agents={[]} identityAgents={[sage]} skills={[]} hasSnapshot showSpeakers={false}
+      onAcceptWork={() => undefined} onRejectWork={() => undefined} {...(onOpenAgentRelay === undefined ? {} : { onOpenAgentRelay })} />
+  )
+
+  it('names the Session above the card as From and its chip, which opens it; the card itself stays as it was', () => {
+    const opened: string[] = []
+    let tree!: ReactTestRenderer
+    act(() => { tree = create(transcript(proposed, (chatId) => opened.push(chatId))) })
+    const chip = tree.root.find((node) => node.type === 'button' && node.props['aria-label'] === 'Open Session Release 0.5.0')
+    act(() => { chip.props.onClick() })
+    expect(opened).toEqual(['session_release'])
+    const markup = renderToStaticMarkup(transcript(proposed))
+    expect(markup.indexOf('>From<')).toBeGreaterThan(-1)
+    expect(markup.indexOf('>From<')).toBeLessThan(markup.indexOf('data-work-card'))
+    expect(renderToStaticMarkup(<WorkHandoffCard row={proposed} agents={[]} identityAgents={[sage]} onReveal={() => undefined}
+      onAccept={() => undefined} onReject={() => undefined} inThread />)).not.toContain('Release 0.5.0')
+  })
+
+  it('drops the line once the card is decided', () => {
+    for (const row of [
+      { ...proposed, workChatId: 'work_1', acceptedAt: 2, session: 'working' as const },
+      { ...proposed, status: 'Settled' as const },
+    ]) expect(renderToStaticMarkup(transcript(row))).not.toContain('>From<')
+  })
+})

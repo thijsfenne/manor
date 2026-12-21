@@ -4211,6 +4211,9 @@ export const WorkHandoffSchema = z.object({
   // the thread, and creates no Session; `sentAt` stamps that delivery. When the Session
   // has ended by then, Accept drops this field and the card stands as a new-Session proposal.
   followUp: z.object({ sessionChatId: z.string(), title: z.string().max(200), sentAt: z.number().optional() }).optional(),
+  // A running Session proposed this card for separate work it found (2026-12-21). The card
+  // lives in its project's thread like the thread's own; this names the Session it came from.
+  fromSession: z.object({ chatId: z.string(), title: z.string().max(200) }).optional(),
 })
 export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
 

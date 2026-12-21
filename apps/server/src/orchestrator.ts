@@ -248,9 +248,10 @@ export interface OrchestratorOptions {
   canvasMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
   /**
    * Start one linked Work thread, offered to one directly addressed Chat persona and on
-   * every project thread turn. A thread wake holds it with `mayPropose` false.
+   * every project thread turn. A thread wake holds it with `mayPropose` false. A Session's
+   * lead holds it with `fromSession`, for cards in its project's thread.
    */
-  workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean) => AttachedMcpServer
+  workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
   /** Read-only mymind search and visual inspection, present only on configured hosts. */
   artifactMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
   /** Imported skills as they stand now. Attachment and invocation are resolved per turn. */

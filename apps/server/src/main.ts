@@ -1164,9 +1164,9 @@ async function main(): Promise<void> {
       canvasCapabilities.issue({ chatId, agentId: agent.id, turnId }),
     ), CANVAS_BROKER_CAPABILITY_ENV, canvasMcpServer, turnId),
     canvasPicture: (frame) => canvasPictures.picture(frame),
-    workMcp: (chatId, agent, turnId, mayPropose = true) => serveBuiltIn(workMcpAttachment(
+    workMcp: (chatId, agent, turnId, mayPropose = true, fromSession = false) => serveBuiltIn(workMcpAttachment(
       workBrokerUrl,
-      workCapabilities.issue({ chatId, agentId: agent.id, turnId, ...(mayPropose ? {} : { noProposal: true as const }) }),
+      workCapabilities.issue({ chatId, agentId: agent.id, turnId, ...(mayPropose ? {} : { noProposal: true as const }), ...(fromSession ? { fromSession: true as const } : {}) }),
     ), WORK_BROKER_CAPABILITY_ENV, workMcpServer, turnId),
     generateWorkOutcome,
     ...(writeCommitMessage === undefined ? {} : { writeCommitMessage }),
@@ -3008,7 +3008,7 @@ async function handleWorkToolRequest(
     const provided = Array.isArray(request.headers['x-manor-work-capability'])
       ? request.headers['x-manor-work-capability'][0]
       : request.headers['x-manor-work-capability']
-    const result = await service.useWorkTool(capabilities.take(provided), parsed.data)
+    const result = await service.useWorkTool(capabilities.take(provided, parsed.data.assignmentKey), parsed.data)
     json(response, 200, { result })
   } catch (error: unknown) {
     if (error instanceof InvalidWorkCapabilityError) {

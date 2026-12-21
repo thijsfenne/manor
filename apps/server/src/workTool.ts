@@ -33,7 +33,15 @@ export interface WorkToolContext {
    * on every turn, but only the user's message or a handed-over brief may propose work.
    */
   noProposal?: true
+  /**
+   * A running Session's lead: its card goes to the project's thread for separate work it
+   * found, at most `MAX_SESSION_PROPOSALS` assignments per turn (2026-12-21).
+   */
+  fromSession?: true
 }
+
+/** Distinct assignments one Session turn may propose; a revision of one of them is free. */
+export const MAX_SESSION_PROPOSALS = 3
 
 /**
  * The runtime a `start_work` call proposes, or undefined when it names none. All four

@@ -70,6 +70,7 @@ import {
   withWorkRoutingRule,
   withSingleGoalRule,
   withSessionPlanRule,
+  withSessionProposalRule,
   withProjectThreadRule,
   parseDmRoutineOutcome,
   GOAL_REACHED_TOOL,
@@ -1483,6 +1484,8 @@ export class TurnRunner {
     // memory selector's literal-mention rule (a project room may pull in another
     // project's index only when the question names that project outright).
     const projects = await projectsPromise
+    // A Session's lead proposes separate work it found as a card in its project's thread (2026-12-21).
+    const sessionProposes = allowGoal && threadPaths !== undefined && !threadTurn && room?.kind === 'project'
     // A thread wake keeps start_work and its rule in view and may not use them.
     const offersWork = allowWorkHandoff || threadTurn
     // Work may also go to no project at all, which is the home room.
@@ -1490,7 +1493,7 @@ export class TurnRunner {
     const workProjects = offersWork ? [...projects, ...(home === undefined ? [] : [home])] : []
     const workMcp = offersWork
       ? this.options.workMcp?.(chatId, acting, turnId, allowWorkHandoff)
-      : undefined
+      : sessionProposes ? this.options.workMcp?.(chatId, acting, turnId, true, true) : undefined
     // Built-ins are not persona registry choices. Both drivers receive the same
     // resolved attachment and render it through their existing per-turn MCP config.
     const builtInServers = [builtInMcp, interactionMcp, artifactMcp, routineMcp, canvasMcp, workMcp]
@@ -1556,7 +1559,7 @@ export class TurnRunner {
     const delegates = allowSubagents && interactionMcp !== undefined &&
       (!single || interactionMcp.server.tools.includes('delegate_task'))
     // Read each turn, so an edited rule reaches the next card without a restart.
-    const modelRules = offersWork ? await this.options.modelRules?.().catch(() => undefined) : undefined
+    const modelRules = offersWork || sessionProposes ? await this.options.modelRules?.().catch(() => undefined) : undefined
     // What changes between turns travels in the turn's message rather than the prompt,
     // each block only when it changed for that provider session (`resumedContext`), so
     // the prompt prefix and the provider's cache survive a notes write or a wake.
@@ -1571,7 +1574,7 @@ export class TurnRunner {
           ]
         : []),
       // Whoever may propose a card picks its model: a thread on every turn, so a wake does not withdraw it.
-      ...(!offersWork
+      ...(!offersWork && !sessionProposes
         ? []
         : [{ key: 'runtimes' as const, text: workRuntimesBlock({ rules: modelRules, off: this.options.offModels?.() ?? [], unavailable: this.options.unavailableProviders?.() ?? [] }) }]),
     ]
@@ -1810,6 +1813,7 @@ export class TurnRunner {
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
       injectedMemoryReads, structuredMemory, agentNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, offersWork, threadTurn,
+      sessionProposes: sessionProposes && workMcp !== undefined,
       proposesWork: threadTurn && allowWorkHandoff && workMcp !== undefined,
       // A Session's own lead: a Single chat in a project that is not the project's thread.
       sessionLead: single && room?.kind === 'project' && project?.threadChatId !== chatId,
@@ -1883,7 +1887,7 @@ export class TurnRunner {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
-      noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, sessionLead, proofRouteOffer,
+      noteSkillsUsed, noteSelectedSkillsUsed, files, proposesWork, offersWork, threadTurn, sessionLead, sessionProposes, proofRouteOffer,
     } = setup
     let { sessionId, seededThroughEventId, parentSeededThroughEventId } = setup.session
     let retriedFresh = false
@@ -2050,7 +2054,7 @@ export class TurnRunner {
           ? withWorkHandoffRule(routed, workProjects, room?.projectId, this.roster().filter((candidate) => candidate.placement === 'session'), threadTurn)
           : room !== undefined && room.kind !== 'project' && room.kind !== 'run' && room.kind !== 'side'
             ? withChatCodeChangeRule(routed)
-            : routed
+            : sessionProposes ? withSessionProposalRule(routed) : routed
       const acting = single ? instructed : withHouseStyle(
         room?.kind === 'run'
           ? withRoutineOutcome(instructed)

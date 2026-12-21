@@ -937,6 +937,7 @@ export interface WorkHandoffDraft {
   proposedRuntime?: WorkHandoff['proposedRuntime']
   attachments?: WorkHandoff['attachments']
   followUp?: WorkHandoff['followUp']
+  fromSession?: WorkHandoff['fromSession']
 }
 
 export interface WorkHandoffTransition {

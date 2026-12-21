@@ -1349,8 +1349,9 @@ const confirmed = (id, title, minutesAgo, result) => stilteSession(id, title, mi
 const stilteSessions = [
   confirmed('stilte-export', 'Exportknop toevoegen', 30, 'De exportknop werkt.'),
   confirmed('stilte-colour', 'Kleurkiezer bouwen', 25, 'De kleurkiezer werkt.'),
-  // One pasted picture goes along, which the card counts on its runtime line.
-  stilteSession('stilte-tidy', 'Instellingen opruimen', 8, { workChatId: null, acceptedAt: null, attachments: [{ name: 'pasted-image.jpg', kind: 'image', chatId: 'chat-thread-stilte', eventId: 'sx-u1', index: 0 }] }),
+  // One pasted picture goes along, which the card counts on its runtime line. The export
+  // Session proposed it (2026-12-21), so the card carries its `From Session` line.
+  stilteSession('stilte-tidy', 'Instellingen opruimen', 8, { workChatId: null, acceptedAt: null, attachments: [{ name: 'pasted-image.jpg', kind: 'image', chatId: 'chat-thread-stilte', eventId: 'sx-u1', index: 0 }], fromSession: { chatId: 'chat-stilte-export', title: 'Exportknop toevoegen' } }),
 ]
 directory.workHandoffs.push(...stilteSessions)
 for (const session of stilteSessions.slice(0, 2)) {

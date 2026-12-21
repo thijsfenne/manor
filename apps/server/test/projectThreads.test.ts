@@ -13,7 +13,7 @@ import { autoBranchName } from '../src/worktree.js'
 
 const visibleNotes = (content: string) => content.split('\n').map(noteText).join('\n')
 import { shellWriteDestinations } from '../src/drivers/shellWrites.js'
-import { PROJECT_THREAD_RUNTIME_RULE, SESSION_PLAN_RULE, WORK_HANDOFF_RUNTIME_RULE } from '../src/composer.js'
+import { PROJECT_THREAD_RUNTIME_RULE, SESSION_PLAN_RULE, SESSION_PROPOSAL_RULE, WORK_HANDOFF_RUNTIME_RULE } from '../src/composer.js'
 import { ProjectThreads, quotesPreference, SELF_ANSWER_STREAK_MAX, type ForwardedMessage, type ProjectThreadOrigin, type ThreadWakeMessage } from '../src/projectThreads.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { WorkModule, type WorkOrigin } from '../src/workModule.js'
@@ -1514,6 +1514,69 @@ describe('sending a follow-up on to a Session', () => {
   })
 })
 
+describe('a running Session proposing separate work', () => {
+  /** The Session's own start_work call, as its lead's turn makes it. */
+  const fromSession = (h: Awaited<ReturnType<typeof harness>>, session: string, input: Partial<Parameters<WorkModule['useTool']>[1]> = {}, turnId = 'session_turn') =>
+    h.work.useTool({ chatId: session, agentId: '__single__', turnId, fromSession: true }, {
+      assignmentKey: 'node-gyp', project: h.projectId, title: 'Fix node-gyp for tar 8', task: 'Patch node-gyp so header downloads work with tar 8.', ...input,
+    }) as Promise<{ workHandoffId: string; next?: string }>
+
+  it('puts the card in its project thread, marked with the Session, and starts nothing before Accept', async () => {
+    const h = await harness()
+    const session = await threadSession(h, 'single', 'Release 0.5.0')
+    const started = h.started.length
+    const result = await fromSession(h, session)
+    const card = (await h.store.listWorkHandoffs()).find((row) => row.id === result.workHandoffId)!
+    expect(card).toMatchObject({
+      sourceChatId: h.threadChatId, projectId: h.projectId, authorAgentId: '__single__',
+      fromSession: { chatId: session, title: 'Release 0.5.0' }, workChatId: null, acceptedAt: null, state: 'active',
+    })
+    expect(h.started).toHaveLength(started)
+    expect(result.next).toContain('Do not wait for it')
+    // The receipt is the thread's, never a line in the Session that proposed it.
+    expect((await notes(h, h.threadChatId)).some((note) => note.workHandoffId === card.id)).toBe(true)
+    expect((await notes(h, session)).some((note) => note.workHandoffId === card.id)).toBe(false)
+    // Accept starts it as a Session of the thread; Reject settles another one.
+    const accepted = await h.work.accept(card.id, { mode: 'single' })
+    expect(h.started.at(-1)?.chatId).toBe(accepted)
+    const other = await fromSession(h, session, { assignmentKey: 'docs', title: 'Document the patch' }, 'session_turn_2')
+    await h.work.reject(other.workHandoffId)
+    expect((await h.store.getWorkHandoff(other.workHandoffId))).toMatchObject({ state: 'settled', workChatId: null })
+  })
+
+  it('stays in its own project and refuses another one, a follow-up and a reserved key', async () => {
+    const h = await harness()
+    const session = await threadSession(h, 'single', 'Release 0.5.0')
+    const other = await h.store.createProject('Website')
+    await expect(fromSession(h, session, { project: other.id })).rejects.toThrow('in its own project only, Manor')
+    await expect(fromSession(h, session, { session: 'Release 0.5.0' })).rejects.toThrow('A change to its own work stays in this Session')
+    await expect(fromSession(h, session, { assignmentKey: 'brief-x' })).rejects.toThrow('reserved')
+    // An unknown project name still lands in the Session's own project.
+    const result = await fromSession(h, session, { project: 'Somewhere' })
+    expect((await h.store.getWorkHandoff(result.workHandoffId))?.projectId).toBe(h.projectId)
+  })
+
+  it('refuses from a chat that is not a running Session, and in a project without a thread', async () => {
+    const h = await harness()
+    await expect(fromSession(h, h.looseChatId)).rejects.toThrow('Only a running project Session can propose a Session.')
+    const session = await threadSession(h, 'single', 'Release 0.5.0')
+    await h.store.setProjectThread(h.projectId, null)
+    await expect(fromSession(h, session)).rejects.toThrow('has no project thread')
+  })
+
+  it('revises its own pending card under the same key, never the thread\'s card with that key', async () => {
+    const h = await harness()
+    const session = await threadSession(h, 'single', 'Release 0.5.0')
+    const threadCard = await h.propose('node-gyp')
+    const first = await fromSession(h, session)
+    const second = await fromSession(h, session, { task: 'Patch node-gyp 12.4.0 for tar 8.' }, 'session_turn_2')
+    expect(await h.store.getWorkHandoff(first.workHandoffId)).toMatchObject({ state: 'settled', supersededById: second.workHandoffId })
+    expect(await h.store.getWorkHandoff(second.workHandoffId)).toMatchObject({ revision: 2, fromSession: { chatId: session } })
+    expect(await h.store.getWorkHandoff(threadCard.id)).toMatchObject({ state: 'active', acceptedAt: null })
+    expect((await h.store.getWorkHandoff(threadCard.id))?.supersededById).toBeUndefined()
+  })
+})
+
 describe('DM follow-ups for a running Session', () => {
   /** Sage's follow-up for the thread's Session, proposed from a DM with a screenshot the user sent there. */
   async function proposeFollowUp(h: Awaited<ReturnType<typeof harness>>, session = 'Export button') {
@@ -2045,7 +2108,7 @@ describe('project thread turns', () => {
     await store.setProjectThread(projectId, thread.id)
     const seen: import('@manor/contracts').TurnInput[] = []
     // What each turn's capability lets through, in turn order, next to what it sees.
-    const grants: { mayAnswer: boolean; mayForward: boolean; mayPropose: boolean | undefined }[] = []
+    const grants: { mayAnswer: boolean; mayForward: boolean; mayPropose: boolean | undefined; fromSession?: boolean }[] = []
     const work = { server: { id: 'builtin_work', name: 'work', command: '/node', args: workArgs, envKeys: [], description: '', writes: true, effectPolicy: 'trusted' as const, tools: ['start_work'], readOnlyTools: [], schemaChars: 0 }, disabledTools: [] }
     const orchestrator = new Orchestrator({
       agents: () => agents,
@@ -2053,9 +2116,9 @@ describe('project thread turns', () => {
       mcpServers: () => [],
       skills: () => [],
       structuredMemoryRoot: root,
-      workMcp: (_chatId, _agent, _turnId, mayPropose = true) => {
+      workMcp: (_chatId, _agent, _turnId, mayPropose = true, fromSession = false) => {
         const grant = grants.at(-1)
-        if (grant !== undefined) grant.mayPropose = mayPropose
+        if (grant !== undefined) { grant.mayPropose = mayPropose; if (fromSession) grant.fromSession = true }
         return work
       },
       ...(providerUsage === undefined ? {} : { providerUsage }),
@@ -2287,6 +2350,31 @@ describe('project thread turns', () => {
     expect(t.tools(1)).not.toContain('update_project_file')
     expect(t.tools(1)).not.toContain('answer_session_question')
     expect(t.tools(1)).not.toContain('send_to_session')
+  })
+
+  it('gives a running Session\'s lead start_work for its thread, with its rule and the runtimes, and a loose chat none', async () => {
+    const t = await turns()
+    const { handoff } = await t.store.reserveWorkHandoff({
+      sourceChatId: t.thread.id, sourceTurnId: 'proposal', projectId: t.thread.projectId!, projectName: 'Manor',
+      title: 'Release 0.5.0', task: 'Release it.', authorAgentId: '__single__', leadAgentId: '', leadAgentName: '',
+      supportingAgentIds: [], supportingAgentNames: [],
+    })
+    const session = (await t.store.materializeWorkHandoff(handoff.id, { driver: 'claude', model: 'claude-opus-5-5', effort: 'high' })).workChatId!
+    await t.store.acceptWorkHandoff(session)
+    await t.orchestrator.submitUserMessage(session, 'Fix it in a new task.')
+    expect(t.tools(0)).toContain('start_work')
+    expect(t.grants[0]).toMatchObject({ mayPropose: true, fromSession: true })
+    expect(t.seen[0]?.agent.character).toContain(SESSION_PROPOSAL_RULE)
+    expect(t.seen[0]?.volatileBlocks?.some((block) => block.key === 'runtimes')).toBe(true)
+    // The thread's own turn holds it as the thread, never as a Session.
+    await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
+    expect(t.grants[1]).toEqual(expect.objectContaining({ mayPropose: true }))
+    expect(t.grants[1]?.fromSession).toBeUndefined()
+    expect(t.seen[1]?.agent.character).not.toContain(SESSION_PROPOSAL_RULE)
+    // A loose project chat is not a running Session: no tool, no rule.
+    await t.orchestrator.submitUserMessage(t.looseChatId, '@Smith look at the corners.')
+    expect(t.tools(2)).not.toContain('start_work')
+    expect(t.seen[2]?.agent.character).not.toContain(SESSION_PROPOSAL_RULE)
   })
 
   it('shows the thread the remaining limits when it may propose work, and nobody else', async () => {

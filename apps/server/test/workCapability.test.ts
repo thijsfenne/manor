@@ -23,6 +23,26 @@ describe('WorkCapabilities', () => {
     expect(() => capabilities.take(token)).toThrow('Session handoff retry budget exhausted.')
   })
 
+  it('caps a Session turn at three assignments, counted before the call, and lets each be revised', () => {
+    const capabilities = new WorkCapabilities()
+    const session = { chatId: 'session_1', agentId: '__single__', turnId: 'turn_s', fromSession: true as const }
+    const token = capabilities.issue(session, 'session-turn')
+    for (const key of ['a', 'b', 'c']) expect(capabilities.take(token, key)).toEqual(session)
+    // A revision or retry of a proposed assignment is free.
+    expect(capabilities.take(token, 'b')).toEqual(session)
+    expect(() => capabilities.take(token, 'd')).toThrow('A Session proposes at most 3 Sessions per turn.')
+    expect(capabilities.take(token, 'a')).toEqual(session)
+    // The next turn starts with its own three.
+    const next = capabilities.issue({ ...session, turnId: 'turn_s2' }, 'next-turn')
+    expect(capabilities.take(next, 'd')).toEqual({ ...session, turnId: 'turn_s2' })
+  })
+
+  it('never caps assignments outside a Session', () => {
+    const capabilities = new WorkCapabilities()
+    const token = capabilities.issue(context, 'dm-turn')
+    for (const key of ['a', 'b', 'c', 'd', 'e']) expect(capabilities.take(token, key)).toEqual(context)
+  })
+
   it('refuses empty and unknown capabilities', () => {
     const capabilities = new WorkCapabilities()
 

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { AgentConfig, CheckoutRequest, ClientMessage, ConfirmRequest, GoalCommit, ImageAttachment, Project, ServerMessage, ThreadEvent, WorkAttachment, WorkCompletion, WorkHandoff, WorkMerge } from '@manor/contracts'
+import type { AgentConfig, Chat, CheckoutRequest, ClientMessage, ConfirmRequest, GoalCommit, ImageAttachment, Project, ServerMessage, ThreadEvent, WorkAttachment, WorkCompletion, WorkHandoff, WorkMerge } from '@manor/contracts'
 import { HOME_PROJECT_ID, MERGE_REPAIRS_MAX, agentFitsChat, contextEvents, SESSION_DEFAULT_AGENT_ID, SINGLE_CHAT_VOICE, summaryInContext, workHandoffHasLead, workSingleDefault } from '@manor/contracts'
 import { MAX_CATCH_UP_CHARS, catchUpCut, renderCatchUpEvents } from './composer.js'
 import { SUPERSEDED_PROPOSAL, type ChatWorktree, type LandedAttempt, type Store } from './store.js'
@@ -306,22 +306,26 @@ export class WorkModule {
     if (context.noProposal === true) {
       throw new Error('This turn did not start from the user\'s message or a brief they handed over, so it cannot propose a Session. Say what you would propose; the user starts it.')
     }
-    const source = await store.getChat(context.chatId)
-    if (source === undefined || (source.kind !== 'dm' && source.kind !== 'group' && source.kind !== 'project' && source.kind !== 'browser')) {
+    const origin = await store.getChat(context.chatId)
+    if (origin === undefined || (origin.kind !== 'dm' && origin.kind !== 'group' && origin.kind !== 'project' && origin.kind !== 'browser')) {
       throw new Error('Sessions can only be handed off from Agents, Browser or a project session.')
     }
-    if ((source.kind === 'dm' || source.kind === 'group') && !source.memberIds.includes(context.agentId)) {
+    if ((origin.kind === 'dm' || origin.kind === 'group') && !origin.memberIds.includes(context.agentId)) {
       throw new Error('The acting persona is no longer in this Chat.')
     }
     // A project thread speaks as the Single voice; it authors like a chat persona and
     // may name any Session persona, the default one when it names nobody. It is not on the roster, so it
     // can never be resolved as a lead or a supporting member itself. A hidden project's
     // archived thread authors nothing, also from a turn still running when it was hidden.
-    const sourceProject = source.kind === 'project' && source.projectId !== null ? await store.getProject(source.projectId) : undefined
+    const sourceProject = origin.kind === 'project' && origin.projectId !== null ? await store.getProject(origin.projectId) : undefined
+    // A running Session proposes separate work it found as a card of its project's thread,
+    // authored like the thread's own and marked with the Session it came from (2026-12-21).
+    const fromSession = context.fromSession === true ? await this.sessionOrigin(origin, sourceProject, input) : undefined
+    const source = fromSession === undefined ? origin : fromSession.thread
     // A project thread only creates Sessions in its own project, whatever project the call names (2026-11-24).
     const threadProject = sourceProject !== undefined && await liveProjectThread(store, sourceProject) === source.id ? sourceProject : undefined
-    const threadAuthor = context.agentId === SINGLE_CHAT_VOICE.id && threadProject !== undefined
-    const author: HandoffAuthor | undefined = threadAuthor
+    const threadAuthor = context.agentId === SINGLE_CHAT_VOICE.id && threadProject !== undefined && fromSession === undefined
+    const author: HandoffAuthor | undefined = threadAuthor || fromSession !== undefined
       ? { id: SINGLE_CHAT_VOICE.id, name: PROJECT_THREAD_WRITER, placement: 'chat' }
       : this.options.agents().find((agent) => agent.id === context.agentId)
     if (author === undefined) throw new Error('The handoff author no longer exists.')
@@ -334,7 +338,7 @@ export class WorkModule {
     const named = [...new Set([...(input.supportingPersonas ?? []), ...(input.firstExecutor === undefined ? [] : [input.firstExecutor])])]
     // A thread that names nobody gets the default Session persona where this install has
     // one that works in Sessions. Without it the card has no lead and runs as Single only.
-    const defaultLead = named.length === 0 && threadAuthor
+    const defaultLead = named.length === 0 && (threadAuthor || fromSession !== undefined)
       ? this.options.agents().find((agent) => agent.id === SESSION_DEFAULT_AGENT_ID && agent.placement !== 'chat')
       : undefined
     const requested = (defaultLead === undefined ? named.map((reference) => this.resolveAgent(reference)) : [defaultLead])
@@ -356,7 +360,7 @@ export class WorkModule {
       if (leadIndex >= 0) {
         lead = requested[leadIndex]!
         supporting = requested.filter((_, index) => index !== leadIndex)
-      } else if ((threadAuthor || input.session !== undefined) && requested.length === 0) {
+      } else if ((threadAuthor || fromSession !== undefined || input.session !== undefined) && requested.length === 0) {
         // A follow-up runs in its Session, and one that fell back goes to the thread, which picks the lead.
         lead = undefined
       } else {
@@ -375,13 +379,15 @@ export class WorkModule {
     const task = input.task.trim()
     // A thread's card for a forwarded brief carries what the user saw on the brief's card.
     const inherited = threadAuthor ? await this.briefAttachments(input.assignmentKey, project.id) : []
-    const attachments = await resolveHandoffAttachments(store, source.id, input.attachments ?? [], inherited)
-    const replaces = await this.pendingRevisions(source.id, input.assignmentKey, context.turnId)
+    // A Session attaches what it holds itself.
+    const attachments = await resolveHandoffAttachments(store, origin.id, input.attachments ?? [], inherited)
+    const fromChatId = fromSession?.chatId
+    const replaces = await this.pendingRevisions(source.id, input.assignmentKey, context.turnId, fromChatId)
     // Holding each replaced proposal's lifecycle keeps a racing Accept or Reject on it
     // from starting the old version: whichever runs first, the other sees its outcome.
     let reservedId: string | undefined
     const created = await this.orderLifecycles(replaces.map((row) => row.id), async () => {
-      const pending = await this.pendingRevisions(source.id, input.assignmentKey, context.turnId)
+      const pending = await this.pendingRevisions(source.id, input.assignmentKey, context.turnId, fromChatId)
       const revision = Math.max(0, ...pending.map((row) => row.revision ?? 1)) + 1
       const reservation = await store.reserveWorkHandoff({
         sourceChatId: source.id,
@@ -404,6 +410,7 @@ export class WorkModule {
         ...(runtimeProposal === undefined || followUp !== undefined ? {} : { proposedRuntime: runtimeProposal }),
         ...(attachments.length === 0 ? {} : { attachments }),
         ...(followUp === undefined ? {} : { followUp }),
+        ...(fromSession === undefined ? {} : { fromSession: { chatId: fromSession.chatId, title: fromSession.title } }),
       })
       if (reservation.handoff.state === 'deleted') return { saved: reservation.handoff, reused: true, unpublished: false, replaced: false }
       let saved = reservation.handoff
@@ -428,7 +435,7 @@ export class WorkModule {
       // A retry finishes a replacement an earlier attempt left half done, never a closed one.
       const replacing = awaitingAccept(saved) ? pending : []
       for (const row of replacing) await this.supersede(row, saved)
-      if (unpublished && threadAuthor && this.options.projectThreads !== undefined) {
+      if (unpublished && (threadAuthor || fromSession !== undefined) && this.options.projectThreads !== undefined) {
         const published = saved
         // Before the call returns, so the thread sees its Session's row in the same turn.
         await this.options.projectThreads.noteProposal(published)
@@ -463,6 +470,9 @@ export class WorkModule {
     }
     const replaced = (await store.listWorkHandoffs()).filter((row) => row.supersededById === saved.id)
     const result = this.toolResult(saved, created.reused, replaced.at(-1)?.id)
+    if (fromSession !== undefined) {
+      return { ...result, next: `The card waits for the user in the ${project.name} thread; nothing runs before they accept it. Do not wait for it: carry on with your own goal, and mention the proposal in your report in one line.` }
+    }
     // Said to the author, so a follow-up that became a new Session is never a silent switch.
     return target !== undefined && 'fallback' in target
       ? { ...result, followUp: `Not a follow-up: ${target.fallback}, so this card proposes a new Session. Tell the user so in one sentence.` }
@@ -477,11 +487,46 @@ export class WorkModule {
     return brief?.forwardedAt !== undefined && brief.projectId === projectId ? brief.attachments ?? [] : []
   }
 
-  /** Earlier proposals of this assignment in this Chat that still wait for Accept; a new call replaces them. */
-  private async pendingRevisions(sourceChatId: string, assignmentKey: string, turnId: string): Promise<WorkHandoff[]> {
+  /**
+   * Earlier proposals of this assignment in this Chat that still wait for Accept; a new call
+   * replaces them. A Session's cards share its thread's Chat but only replace its own.
+   */
+  private async pendingRevisions(sourceChatId: string, assignmentKey: string, turnId: string, fromChatId?: string): Promise<WorkHandoff[]> {
     return (await this.options.store.listWorkHandoffs()).filter((row) =>
       row.sourceChatId === sourceChatId && (row.assignmentKey ?? 'default') === assignmentKey &&
-      row.sourceTurnId !== turnId && awaitingAccept(row))
+      row.fromSession?.chatId === fromChatId && row.sourceTurnId !== turnId && awaitingAccept(row))
+  }
+
+  /**
+   * The thread a running Session's card goes to, and the Session it names. Only an accepted
+   * Session of a project with a live thread proposes, only in that project, and only new
+   * work: a change to its own work stays in the Session.
+   */
+  private async sessionOrigin(session: Chat, project: Project | undefined, input: WorkToolInput): Promise<{ thread: Chat; chatId: string; title: string }> {
+    const { store } = this.options
+    const own = session.kind === 'project' ? await store.workHandoffForTarget(session.id) : undefined
+    if (project === undefined || own === undefined || own.acceptedAt === null) throw new Error('Only a running project Session can propose a Session.')
+    const threadChatId = await liveProjectThread(store, project)
+    const thread = threadChatId === undefined || threadChatId === session.id ? undefined : await store.getChat(threadChatId)
+    if (thread === undefined) throw new Error(`${project.name} has no project thread to show the card in. Name the separate work in your report; the user starts it.`)
+    if (input.session !== undefined) throw new Error('A Session proposes only new, separate work. A change to its own work stays in this Session; leave session out.')
+    if (input.assignmentKey.startsWith('brief-')) throw new Error('The brief- prefix is reserved for forwarded briefs; pick another assignmentKey.')
+    const named = await this.namedProject(input.project)
+    if (named !== undefined && named.id !== project.id) {
+      throw new Error(`A Session proposes Sessions in its own project only, ${project.name}. Name work for ${named.name} in your report instead.`)
+    }
+    return { thread, chatId: session.id, title: own.title }
+  }
+
+  /** The project a call names, or undefined when no project matches it. */
+  private async namedProject(reference: string): Promise<Project | undefined> {
+    const { store } = this.options
+    const home = await store.getProject(HOME_PROJECT_ID)
+    try {
+      return this.resolveProject(reference, [...await store.listProjects(), ...(home === undefined ? [] : [home])])
+    } catch {
+      return undefined
+    }
   }
 
   private async supersede(row: WorkHandoff, by: WorkHandoff): Promise<void> {

@@ -965,6 +965,8 @@ export interface WorkHandoffRow {
    * into that Session and starts none. Once sent, the card is one line that opens it.
    */
   followUp?: { sessionChatId: string; title: string; sent: boolean }
+  /** The running Session that proposed this card (2026-12-21); its line opens that Session. */
+  fromSession?: { chatId: string; title: string }
 }
 
 const threadFeedCache = new WeakMap<readonly Row[], Row[]>()
@@ -1543,6 +1545,15 @@ export function threadSpacing(row: Row, previous: Row | undefined): 'group' | 'b
   return previous.kind === 'turn' && row.kind !== 'turn' ? 'beat' : undefined
 }
 
+/**
+ * The Session a waiting card came from. It stands above the card as "From" and the Session's
+ * chip, the way a forwarded message reads "Sent to" (2026-12-21); a decided card drops it.
+ */
+export function proposedFromSession(row: WorkHandoffRow): SessionLink | undefined {
+  if (row.fromSession === undefined || row.acceptedAt !== null || row.status !== 'Working' || row.replacedBy !== undefined) return undefined
+  return { sessionChatId: row.fromSession.chatId, title: row.fromSession.title }
+}
+
 /** What a follow-up card says about its Session, before and after it went there. */
 export function followUpLine(followUp: NonNullable<WorkHandoffRow['followUp']>): string {
   return followUp.sent ? `Sent to Session “${followUp.title}”` : `Follow-up for Session “${followUp.title}”`
@@ -1862,6 +1873,10 @@ function workHandoffRow(
       sessionChatId: handoff.followUp.sessionChatId,
       title: chatById.get(handoff.followUp.sessionChatId)?.title ?? handoff.followUp.title,
       sent: handoff.followUp.sentAt !== undefined,
+    } }),
+    ...(handoff.fromSession === undefined ? {} : { fromSession: {
+      chatId: handoff.fromSession.chatId,
+      title: chatById.get(handoff.fromSession.chatId)?.title ?? handoff.fromSession.title,
     } }),
   }
 }

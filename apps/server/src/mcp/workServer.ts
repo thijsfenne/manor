@@ -12,7 +12,8 @@ const tool = {
     'Supporting personas are a starting team, not automatic participants. ' +
     'When screenshots or a mockup from this conversation carry the design, attach them with attachments; the Session sees only the task and what you attach. ' +
     'To revise a proposal, call again with the same assignmentKey: while the earlier one still awaits Accept, the new call replaces it as the next version (v2, v3) and the user sees only the newest card, so never ask them to reject the old one. After they accepted or rejected it, the same key starts a new proposal. ' +
-    'A change to work a Session of that project is already doing, such as a correction or an addition to its result, is a follow-up: set session to that Session\'s title and write task as the message it gets. Accept then sends it into that Session with its attachments, through the project thread, and starts no new Session. New or unrelated work leaves session out.',
+    'A change to work a Session of that project is already doing, such as a correction or an addition to its result, is a follow-up: set session to that Session\'s title and write task as the message it gets. Accept then sends it into that Session with its attachments, through the project thread, and starts no new Session. New or unrelated work leaves session out. ' +
+    'From a running Session, propose only separate work outside its own goal: the card goes to that project\'s thread, marked as coming from the Session, and the Session carries on without waiting for Accept. At most 3 per Session turn.',
   inputSchema: {
     type: 'object',
     properties: {

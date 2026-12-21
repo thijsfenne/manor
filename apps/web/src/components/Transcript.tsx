@@ -34,9 +34,11 @@ import {
   relayMarkerAction,
   dmMemoryMarks,
   workCardInView,
+  proposedFromSession,
   type RelayExchange,
   type Row,
   type SessionLink,
+  type WorkHandoffRow,
   type ThreadState,
   type TurnRow as TurnRowState,
   type TurnConsultation,
@@ -1039,6 +1041,7 @@ export function Transcript({
       />
     ) : row.kind === 'work_handoff' ? (
       <div className={bubbleReplies ? 'min-w-0 max-w-bubble' : 'contents'}>
+      <FromSessionLine row={row} {...(onOpenAgentRelay === undefined ? {} : { onOpen: onOpenAgentRelay })} />
       <WorkHandoffCard
         row={row}
         agents={agents}
@@ -1443,6 +1446,18 @@ const EventRow = memo(function EventRow({
 })
 
 /** A Session by its title, opening it on press: under a forwarded message and under the reply that sent it. */
+/** Above a card a running Session proposed: the Session it came from, like a forward's "Sent to". */
+function FromSessionLine({ row, onOpen }: { row: WorkHandoffRow; onOpen?: (chatId: string) => void }) {
+  const from = proposedFromSession(row)
+  if (from === undefined) return null
+  return (
+    <span className="mx-auto mb-1 flex w-full max-w-[620px] min-w-0 items-center gap-1.5 text-[12px] text-dim">
+      <span className="shrink-0">From</span>
+      <SessionChip link={from} {...(onOpen === undefined ? {} : { onOpen })} />
+    </span>
+  )
+}
+
 function SessionChip({ link, onOpen }: { link: SessionLink; onOpen?: (chatId: string) => void }) {
   return (
     <button
