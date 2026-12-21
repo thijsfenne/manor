@@ -174,7 +174,7 @@ describe('the sessions overview rows', () => {
 
     const resting = html({ waiting: [], working: [], settled: [{ ...row({ id: 'done' }), status: 'confirmed', running: false }], ...noWaitOrArchive })
     expect(order(resting)).toEqual(['Needs you', 'Working', 'Settled'])
-    expect(resting).toContain('All settled')
+    expect(resting).toContain('No active sessions')
     expect(resting).not.toContain('No Sessions yet')
   })
 

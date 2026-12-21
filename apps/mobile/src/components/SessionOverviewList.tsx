@@ -133,7 +133,7 @@ export function SessionOverviewList({ threadId, overview, agents, inset, onOpen,
       {[
         ...live.map(section),
         <View key="room" style={styles.room}>
-          {live.length > 0 ? null : <EmptyState icon={started ? CircleCheckIcon : CellsIcon} title={none.title} body={none.description} />}
+          {live.length > 0 ? null : <EmptyState icon={CellsIcon} title={none.title} body={none.description} />}
         </View>,
         ...GROUPS.filter((group) => !live.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || overview[group.id].length > 0)).map(section),
       ]}

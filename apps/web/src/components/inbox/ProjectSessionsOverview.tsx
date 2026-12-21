@@ -178,7 +178,7 @@ function Overview({ threadId, overview, agents, onOpen, onRevealProposal, openLa
         {top.length > 0 ? top.map((group) => section(group, false)) : searching ? (
           <EmptyState icon={SearchRemoveIcon} title="No Sessions match" />
         ) : (
-          <EmptyState icon={started ? CircleCheckIcon : CellsIcon} {...projectSessionsEmpty(started)} />
+          <EmptyState icon={CellsIcon} {...projectSessionsEmpty(started)} />
         )}
       </motion.div>
       {foot.map((group) => section(group, true))}

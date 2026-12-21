@@ -17,7 +17,7 @@ export const SESSION_OVERVIEW_EMPTY: Partial<Record<SessionOverviewSection, stri
 
 /** What fills a project's Sessions while nothing is live: it never started one, or all of them are put down. */
 export const projectSessionsEmpty = (started: boolean): { title: string; description?: string } =>
-  started ? { title: 'All settled' } : { title: 'No Sessions yet', description: 'A proposal you accept in the thread starts one.' }
+  started ? { title: 'No active sessions' } : { title: 'No Sessions yet', description: 'A proposal you accept in the thread starts one.' }
 
 /** What the Sessions list says with nothing open: never started, work only in project threads, or all put down. */
 export const sessionsListEmpty = (settledCount: number, projectWorkOpen: boolean): string =>
