@@ -90,9 +90,15 @@ function initialHistoryStart(rows: readonly SizedRow[]): number {
   return start
 }
 
-/** Where the page starts: at `firstKey` once it has one, on the short first frame before. */
+/**
+ * Where the page starts: at `firstKey` once it has one, on the short first frame before.
+ * Never later than the first frame would start: a thread that opened on a short newest
+ * stretch pins `firstKey` to its first row, and the older rows that fill in behind it
+ * would otherwise leave that short page standing.
+ */
 export function pageStart(rows: readonly SizedRow[], firstKey: string | undefined): number {
-  return firstKey === undefined ? initialHistoryStart(rows) : historyStart(rows, firstKey)
+  const first = initialHistoryStart(rows)
+  return firstKey === undefined ? first : Math.min(historyStart(rows, firstKey), first)
 }
 
 export function olderHistoryKey(rows: readonly { key: string }[], start: number): string | undefined {

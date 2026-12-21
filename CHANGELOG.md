@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- On the Mac and the web, a chat no longer opens on only its newest exchange with a Load earlier messages button above it. A long chat whose newest messages are short now opens with enough history to fill the window, and scrolling up loads older messages by itself before you reach the top. The button is gone. The phone keeps more history on screen in the same case; it needs a new build of the app.
+
 - On the phone, a long message you open with Show more now ends after its last line, with Show less at the bottom of the bubble. Before, its background could run on behind the replies below it, down to the composer. The phone needs a new build of the app.
 
 - Agent faces of different shapes now look equally big. A round head used to look larger than a triangle or a cloud at the same size, and its eyes looked larger too. Round, square and hexagon heads are a little smaller now, and triangle, cloud, sun, capsule and flower heads a little larger, with their eyes. The droplet stays a little smaller, because its point needs room to move. This is on the Mac, the web and the phone; the phone needs a new build of the app.

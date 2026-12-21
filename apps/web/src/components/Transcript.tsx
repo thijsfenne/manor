@@ -113,13 +113,17 @@ const FILL_PAGE_DELAY_MS = 60
 /** How far above the scroller's top the first row must start for the rows drawn to count as covering the screen. */
 const COVER_SPARE_PX = 40
 
-/** Whether the rows drawn reach past the top of the scroller, so rows that go in above them stay out of view. */
-function coversScreen(scroller: HTMLElement): boolean {
+/** A transcript row that draws something; an empty one is `empty:hidden` and has no box to measure. */
+const DRAWN_ROW = '[data-transcript-row]:not(:empty)'
+/** How far the first row drawn starts above the scroller's top: the history there is to scroll up into. */
+function historyAbovePx(scroller: HTMLElement): number {
   // Not by `scrollHeight` alone: the column stretches, so it can exceed the scroller with few rows in it.
-  if (scroller.scrollHeight <= scroller.clientHeight) return false
-  const first = scroller.querySelector('[data-transcript-row]')
-  return first !== null && first.getBoundingClientRect().top <= scroller.getBoundingClientRect().top - COVER_SPARE_PX
+  if (scroller.scrollHeight <= scroller.clientHeight) return 0
+  const first = scroller.querySelector(DRAWN_ROW)
+  return first === null ? 0 : scroller.getBoundingClientRect().top - first.getBoundingClientRect().top
 }
+/** Whether the rows drawn reach past the top of the scroller, so rows that go in above them stay out of view. */
+const coversScreen = (scroller: HTMLElement) => historyAbovePx(scroller) >= COVER_SPARE_PX
 /** How long a message found from the palette stays marked; matches `search-hit` in styles.css. */
 const SEARCH_HIT_MS = 1500
 /** The CSS highlight find in thread marks its words with; styled as `::highlight(thread-find)` in styles.css. */
@@ -464,11 +468,17 @@ export function Transcript({
   const holdFirstRow = () => {
     // The content itself: a newly preceding user bubble can change its compact margin,
     // and the first date separator may disappear after the rows above arrive.
-    const element = scrollerRef.current?.querySelector('[data-transcript-row]')?.firstElementChild
+    const element = scrollerRef.current?.querySelector(DRAWN_ROW)?.firstElementChild
     if (element) prependAnchor.current = { element, top: element.getBoundingClientRect().top }
   }
   /** Ends the short first frame with the whole newest page. A page the reader moved meanwhile stays. */
   const fillPage = () => setFirstKey((current) => current ?? visibleRows[newestPageStart]?.key)
+  /** Puts the page before this one in above it; the rows on screen stay where they are. */
+  const addOlderPage = () => {
+    if (start === 0 || prependAnchor.current) return
+    holdFirstRow()
+    setFirstKey(olderHistoryKey(visibleRows, start))
+  }
 
   useLayoutEffect(() => {
     // Keep the oldest rendered key stable when new replies arrive at the end.
@@ -484,13 +494,16 @@ export function Transcript({
     // A first frame that came out short of the screen takes the whole page before it is
     // drawn, so the rest never arrives in view.
     if (firstFrame && hasSnapshot && !detached && start > newestPageStart && scroller.clientHeight > 0 && !coversScreen(scroller)) fillPage()
+    // A reader at the newest rows always has a screen of history above to scroll up into,
+    // also when the thread opened on a short stretch and its page is only a few rows.
+    // Scrolling up from there loads the rest (`handleScroll`).
+    else if (!firstFrame && hasSnapshot && !detached && start > 0 && atBottomRef.current && !heldRef.current && scroller.clientHeight > 0 && historyAbovePx(scroller) < scroller.clientHeight) addOlderPage()
   }, [visibleRows, start, firstFrame, hasSnapshot, detached])
 
   const loadOlder = () => {
     if (start === 0 || prependAnchor.current) return
-    holdFirstRow()
     setPinned(false)
-    setFirstKey(olderHistoryKey(visibleRows, start))
+    addOlderPage()
   }
   /** The page below a jumped-to page; appended rows leave the scroll position where it is. */
   const loadNewer = () => {
@@ -1134,11 +1147,6 @@ export function Transcript({
           }
         >
           {leading}
-          {start > 0 ? (
-            <button type="button" className="self-center text-[12px] text-dim hover:text-text" onClick={loadOlder}>
-              Load earlier messages
-            </button>
-          ) : null}
           {visibleRows.length === 0 ? (
             <div className={variant === 'panel' ? 'py-8 text-dim' : 'py-12 text-center text-dim'}>
               {hasSnapshot

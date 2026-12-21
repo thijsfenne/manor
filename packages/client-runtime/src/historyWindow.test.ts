@@ -66,4 +66,17 @@ describe('transcript history pages', () => {
     // Rows too slight to fill a screen stop at a whole page.
     expect(pageStart(rows, undefined)).toBe(100 - HISTORY_PAGE_SIZE)
   })
+
+  it('keeps a page pinned to a short newest stretch at least a first frame long once older rows fill in', () => {
+    const rich = Array.from({ length: 80 }, (_, index) => ({
+      key: `turn-${index}`,
+      kind: 'turn',
+      answer: [{ text: 'Detailed engineering reply with multiple paragraphs.\nSecond line of context.\nThird line of findings.' }],
+    }))
+    // The thread opened on its newest three rows, so the page is pinned to the first of them.
+    expect(pageStart(rich.slice(77), undefined)).toBe(0)
+    // The rest of the thread arrived above them: the page reaches back as far as a first frame would.
+    expect(pageStart(rich, 'turn-77')).toBe(pageStart(rich, undefined))
+    expect(pageStart(rich, undefined)).toBeLessThan(77)
+  })
 })
