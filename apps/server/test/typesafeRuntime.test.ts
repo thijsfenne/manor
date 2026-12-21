@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AutoRulesSchema, MODELS, effortsFor } from '@manor/contracts'
+import { ANTIGRAVITY_MODEL_PREFIX, AutoRulesSchema, MODELS, effortsFor, isAttendedOnly } from '@manor/contracts'
 import { createTypesafeRuntimeSelector } from '../src/drivers/typesafeRuntime.js'
 import { sage as mockSage } from './helpers.js'
 
@@ -32,12 +32,17 @@ describe('TypeSafe runtime selection', () => {
     const request = vi.fn<typeof fetch>().mockImplementation(async () => answer(choice))
     vi.stubGlobal('fetch', request)
     const select = createTypesafeRuntimeSelector('test-key')
+    // A rule on an attended-only provider serves Session cards; Auto leaves the chat where it is.
+    const expected = isAttendedOnly(runtime.driver)
+      ? { reason: 'attended_only', category: choice, confidence: 0.9 }
+      : { runtime, category: choice, confidence: 0.9 }
     for (const current of ['claude', 'codex', 'grok', 'antigravity'] as const) {
-      await expect(select({ ...sage, driver: current }, 'Task')).resolves.toEqual({
-        runtime, category: choice, confidence: 0.9,
-      })
+      await expect(select({ ...sage, driver: current }, 'Task')).resolves.toEqual(expected)
     }
-    expect(MODELS[runtime.driver].some((option) => option.value === runtime.model)).toBe(true)
+    // The signed-in Google account fills the Antigravity catalogue at runtime, so a test
+    // sees it empty. The rule schema checks the id shape instead, and so does this test.
+    if (runtime.driver === 'antigravity') expect(runtime.model.startsWith(ANTIGRAVITY_MODEL_PREFIX)).toBe(true)
+    else expect(MODELS[runtime.driver].some((option) => option.value === runtime.model)).toBe(true)
     expect(effortsFor(runtime.driver, runtime.model).some((option) => option.value === runtime.effort)).toBe(true)
   })
 
