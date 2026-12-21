@@ -134,9 +134,11 @@ function ResultRow({ row, result, onReveal, onRequestChanges }: {
     if (result.worktree && result.mergeInto === undefined && sessionId !== null) askCheckoutStatus(sessionId)
   }, [result.worktree, result.mergeInto, sessionId, askCheckoutStatus])
 
-  useEffect(() => {
+  const [wasConnected, setWasConnected] = useState(connected)
+  if (wasConnected !== connected) {
+    setWasConnected(connected)
     if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST ? null : current)
-  }, [connected])
+  }
 
   const confirm = async () => {
     if (busyRef.current) return

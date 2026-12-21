@@ -30,8 +30,10 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
   const { workspace, status, openSubagentThread, openThreadInBackground, retainChats, prepareSubagentRetain } = useWorkspace()
   const launchThread = threadOf(workspace, chatId)
   const launchLoaded = launchThread.hasSnapshot
-  const launched = useMemo(() => chatSubagents(rowsOf(launchThread)), [launchThread])
-  const subagent = launched.find((candidate) => candidate.step.toolCallId === callId)
+  const subagent = useMemo(
+    () => chatSubagents(rowsOf(launchThread)).find((candidate) => candidate.step.toolCallId === callId),
+    [launchThread, callId],
+  )
   const childId = subagent?.step.subagent?.childChatId
   const summaryOf = useCallback((id: string) => subagentSummaryOf(workspace, id), [workspace.subagents, workspace.threads])
   // The child's own turn rows read the directory from context, as the chat screen's do.

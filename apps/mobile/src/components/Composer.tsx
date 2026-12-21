@@ -272,8 +272,8 @@ export function Composer({
 }: ComposerProps) {
   const [pickError, setPickError] = useState<string | null>(null)
   // Why a command did not run, until the draft changes.
-  const [commandNote, setCommandNote] = useState<string | null>(null)
-  useEffect(() => setCommandNote(null), [draft])
+  const [commandNote, setCommandNote] = useState<{ draft: string; text: string } | null>(null)
+  if (commandNote !== null && commandNote.draft !== draft) setCommandNote(null)
   const [plusOpen, setPlusOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
   // Stable, so the memoized ring skips the renders streamed tokens cause around it.
@@ -492,7 +492,7 @@ export function Composer({
     const refusal = commandContext === undefined || !text.trim().startsWith('/') ? undefined
       : draftCommandRefusal({ text, images, files: textFiles }, commandContext())
     if (refusal !== undefined) {
-      setCommandNote(refusal)
+      setCommandNote({ draft, text: refusal })
       return
     }
     setForced(null)
@@ -884,7 +884,7 @@ export function Composer({
         ) : null}
       </GlassSurface>
       </Animated.View>
-      {(commandNote ?? pickError) === null ? null : <Text accessibilityRole="alert" style={styles.error}>{commandNote ?? pickError}</Text>}
+      {(commandNote?.text ?? pickError) === null ? null : <Text accessibilityRole="alert" style={styles.error}>{commandNote?.text ?? pickError}</Text>}
     </View>
   )
 }

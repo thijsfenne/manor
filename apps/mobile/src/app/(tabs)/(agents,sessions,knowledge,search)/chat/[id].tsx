@@ -410,9 +410,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // Stable, so the memoized rows do not re-render when the stretch moves.
   const setBundleOpen = useCallback((key: string, open: boolean) =>
     setOpenBundles((current) => setThreadBundleOpen(current, stretchRef.current, key, open)), [])
-  useEffect(() => {
-    setFirstKey(visibleRows[historyOffset]?.key)
-  }, [visibleRows, historyOffset])
+  // Pin the page to the row it starts on, so rows that arrive at the end do not move it.
+  const pageFirstKey = visibleRows[historyOffset]?.key
+  if (pageFirstKey !== firstKey) setFirstKey(pageFirstKey)
   const loadOlder = () => {
     if (historyOffset > 0) setFirstKey(olderHistoryKey(visibleRows, historyOffset))
   }

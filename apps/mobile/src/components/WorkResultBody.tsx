@@ -331,9 +331,11 @@ export function WorkResultBody({ result, docked: inDock = false, blocked = false
   }, [inDock, handoffId])
 
   // The reconnect snapshot says what happened to a lost action; the card shows that instead.
-  useEffect(() => {
+  const [wasConnected, setWasConnected] = useState(connected)
+  if (wasConnected !== connected) {
+    setWasConnected(connected)
     if (connected) setError((current) => current === WORK_RESULT_CONNECTION_LOST ? null : current)
-  }, [connected])
+  }
 
   const run = (action: () => Promise<void>, after?: () => void) => {
     if (busyRef.current) return

@@ -56,9 +56,16 @@ export function UsageButton() {
     }),
     sameUsageSources,
   )
+  // A window that reset since its reading drops out of the rings, so the clock ticks on
+  // state as the sheet's does, never read in render.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
   const { rings, more } = useMemo(
-    () => headerRings(providerUsage, providerConnections, Date.now()),
-    [providerUsage, providerConnections],
+    () => headerRings(providerUsage, providerConnections, now),
+    [providerUsage, providerConnections, now],
   )
   // The sheet shows what the Mac last read, so opening it asks for what is old.
   const show = () => {

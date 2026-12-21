@@ -6,7 +6,7 @@ import type { Row } from '@manor/client-runtime/state'
 import { messageBrief, rowsOf } from '@manor/client-runtime/state'
 import { launchDriver, providerHelperKey, providerHelperThread, subagentBarStatus, subagentRuntime, type ChatSubagent, type SubagentState } from '@manor/client-runtime/turn-trace'
 import type { AgentConfig, SubagentSummary } from '@manor/contracts'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -185,9 +185,9 @@ function ProviderConversation(props: SubagentConversationProps & { top: number; 
   const { subagent, state } = props
   // The launch row is rebuilt on every parent render, so the thread follows what it holds.
   const held = providerHelperKey(subagent, state)
-  const subagentRef = useRef(subagent)
-  subagentRef.current = subagent
-  const thread = useMemo(() => providerHelperThread(subagentRef.current, state), [held, state])
+  const [built, setBuilt] = useState(() => ({ held, thread: providerHelperThread(subagent, state) }))
+  if (built.held !== held) setBuilt({ held, thread: providerHelperThread(subagent, state) })
+  const { thread } = built
   const note = 'Its provider ran this helper inside its own turn, so Manor has its brief, its steps and its result, not its conversation.'
   return <Conversation {...props} thread={thread} note={note} />
 }
