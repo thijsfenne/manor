@@ -1,0 +1,67 @@
+diff --git a/gyp/pylib/gyp/generator/make.py b/gyp/pylib/gyp/generator/make.py
+index 16b6f4e80b119a0eca37db086c2245980a7c357a..7fd9ec50d5022c779ca398cf55679eb94afeba9e 100644
+--- a/gyp/pylib/gyp/generator/make.py
++++ b/gyp/pylib/gyp/generator/make.py
+@@ -2388,8 +2388,15 @@ def WriteAutoRegenerationRule(params, root_makefile, makefile_name, build_files)
+         "\t$(call do_cmd,regen_makefile)\n\n"
+         % {
+             "makefile_name": makefile_name,
++            # Escape "=" too: make reads "Makefile: a=b" as a variable, and
++            # pnpm puts a patched node-gyp in a folder named "..._patch_hash=...".
+             "deps": replace_sep(
+-                " ".join(sorted(SourceifyAndQuoteSpaces(bf) for bf in build_files))
++                " ".join(
++                    sorted(
++                        SourceifyAndQuoteSpaces(bf).replace("=", r"\=")
++                        for bf in build_files
++                    )
++                )
+             ),
+             "cmd": replace_sep(
+                 gyp.common.EncodePOSIXShellList(
+diff --git a/lib/install.js b/lib/install.js
+index 3580cdd003b210dd1a93baa759c7cddb05e8c79d..fce1cb4a35124d6881bcd8730b7d0d2972828b0f 100644
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -223,21 +223,26 @@ async function install (gyp, argv) {
+               throw new Error(`${res.status} response downloading ${release.tarballUrl}`)
+             }
+ 
+-            await pipeline(
+-              res.body,
+-              // content checksum
+-              new ShaSum((_, checksum) => {
+-                const filename = path.basename(release.tarballUrl).trim()
+-                contentShasums[filename] = checksum
+-                log.verbose('content checksum', filename, checksum)
+-              }),
+-              tar.extract({
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
+-            )
++            // tar 8 takes the archive as `input` and no longer returns a
++            // writable stream. Read the whole download first, so the
++            // checksum covers every byte even when tar stops reading early.
++            const chunks = []
++            for await (const chunk of res.body) {
++              chunks.push(chunk)
++            }
++            const tarball = Buffer.concat(chunks)
++            const filename = path.basename(release.tarballUrl).trim()
++            const checksum = crypto.createHash('sha256').update(tarball).digest('hex')
++            contentShasums[filename] = checksum
++            log.verbose('content checksum', filename, checksum)
++
++            await tar.extract({
++              input: tarball,
++              strip: 1,
++              cwd: tarExtractDir,
++              filter: isValid,
++              onwarn
++            })
+           } catch (err) {
+           // something went wrong downloading the tarball?
+             if (err.code === 'ENOTFOUND') {
