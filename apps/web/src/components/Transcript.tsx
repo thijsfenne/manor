@@ -1735,7 +1735,7 @@ const TurnRow = memo(function TurnRow({
       {delivered === undefined || delivered.pictures.length === 0 ? null : (
         <AgentBubble bubble={bubbleReplies} color={persona.color} text="" agents={agents} images={delivered.pictures} />
       )}
-      {delivered === undefined ? null : <DeliveredFiles files={delivered.rows} bubble={bubbleReplies} />}
+      {delivered === undefined ? null : <DeliveredFiles files={delivered.rows} />}
       {turn.connects === undefined ? null : <ConnectCards cards={turn.connects} bubble={bubbleReplies} />}
       {turn.designs === undefined ? null : <DesignChangeCards designIds={turn.designs} bubble={bubbleReplies} />}
       {turn.sessionLinks === undefined ? null : (

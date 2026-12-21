@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Writes the files a DM's file library is verified with: pictures, a two-page PDF,
-// markdown, an HTML page, a data file and, when ffmpeg is installed, a short video.
+// Writes the files a DM's file library and the delivered file cards are verified with:
+// pictures, an SVG, a two-page PDF, markdown, an HTML page, a data file, an archive no
+// card can preview and, when ffmpeg is installed, a short video.
 // Usage: node stubs/dm-files-fixture.mjs /tmp/<folder>
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
@@ -100,6 +101,9 @@ write('invoice-kitchen.pdf', pdf([
 write('contract-draft.pdf', pdf([['Contract draft', '', 'Scope, planning and payment in three parts.'], ['Annex', '', 'Drawings and the list of materials.']]))
 write('trip-notes.md', '# Trip notes\n\nThree days in Lisbon, mostly on foot.\n\n## Day one\n\n- Arrive before noon, drop the bags at the flat.\n- Walk up to the viewpoint for the late light.\n\n## Day two\n\n| When | What |\n|---|---|\n| Morning | Tile museum |\n| Afternoon | Tram 28, then the market |\n\n> Book the dinner place a week ahead.\n')
 write('packing-list.md', '# Packing list\n\n- Passport\n- Charger\n- Rain jacket\n')
+// A picture that stays a file card (SVG is never drawn into the chat), and a type no card can preview.
+write('floor-plan.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><rect width="320" height="200" fill="#f4efe6"/><rect x="24" y="24" width="150" height="152" fill="none" stroke="#2f3a4a" stroke-width="6"/><rect x="174" y="24" width="122" height="84" fill="#cfe1f2" stroke="#2f3a4a" stroke-width="6"/><rect x="174" y="108" width="122" height="68" fill="#e9d8b8" stroke="#2f3a4a" stroke-width="6"/><circle cx="96" cy="100" r="26" fill="#d9654f"/></svg>\n')
+write('site-photos.zip', Buffer.concat([Buffer.from('PK\x05\x06', 'latin1'), Buffer.alloc(18)]))
 write('measurements.csv', 'wall,width_cm,height_cm\nnorth,412,260\neast,298,260\nsouth,412,260\n')
 write('budget-overview.html', "<!doctype html><meta charset='utf-8'><title>Budget overview</title><style>body{font:15px/1.5 system-ui;margin:32px;color:#222}h1{font-weight:500}table{border-collapse:collapse;width:100%}td,th{padding:8px 12px;border-bottom:1px solid #ddd;text-align:left}td:last-child,th:last-child{text-align:right}</style><h1>Budget overview</h1><table><tr><th>Post</th><th>Amount</th></tr><tr><td>Cabinet fronts</td><td>2 400</td></tr><tr><td>Worktop</td><td>1 150</td></tr><tr><td>Fitting</td><td>960</td></tr><tr><th>Total</th><th>4 510</th></tr></table>")
 

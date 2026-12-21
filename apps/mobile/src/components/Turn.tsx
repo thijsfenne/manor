@@ -83,7 +83,7 @@ import { ConnectCards } from '@/components/ConnectCards'
 import { Text } from '@/components/Text'
 import type { QuoteSelectionSource } from '@/components/QuoteSelectionSheet'
 import { DOTS_WIDTH } from '@/components/DmWorkingIndicator'
-import { bubbleCorner, ONE_LINE, SENT_BUBBLE_PAD, useBubbleCorner } from '@/components/bubbleShape'
+import { BUBBLE_MAX_WIDTH, bubbleCorner, ONE_LINE, SENT_BUBBLE_PAD, useBubbleCorner } from '@/components/bubbleShape'
 import { colors, fonts, radius, spacing, squircle, transcriptMark, useScheme } from '@/theme'
 import { useWindowInsets } from '@/lib/windowInsets'
 import { serverMediaUri } from '@/lib/connection'
@@ -1538,7 +1538,7 @@ const styles = StyleSheet.create({
   askMissing: { color: colors.warning, fontFamily: fonts.sans, fontSize: 15, lineHeight: 21 },
   reply: { gap: spacing.sm },
   replySwipe: { position: 'relative', alignSelf: 'stretch' },
-  replySwipeBubble: { maxWidth: '86%', alignSelf: 'flex-start' },
+  replySwipeBubble: { maxWidth: BUBBLE_MAX_WIDTH, alignSelf: 'flex-start' },
   replyCue: { position: 'absolute', top: 0, bottom: 0, left: spacing.md, justifyContent: 'center' },
   // Around the words, short of a bubble's padding so it stays inside the bubble.
   replyWash: { top: -spacing.xs, right: -spacing.sm, bottom: -spacing.xs, left: -spacing.sm, borderRadius: radius.md, ...squircle },

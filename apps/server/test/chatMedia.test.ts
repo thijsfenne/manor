@@ -106,6 +106,47 @@ describe('chat media', () => {
     expect((await fetch(`${origin}${documents[0]!.src}`)).status).toBe(404)
   })
 
+  it('answers a delivered PDF\'s preview with a picture of its first page, drawn once', async () => {
+    const delivered = (id: string, name: string, mime: string): ThreadEvent => ({
+      id, ts: 4, type: 'file_delivery', agentId: 'smith', turnId: 't1', file: { id: `file-${id}`, name, mime, size: 4 },
+    })
+    const stored = [delivered('evt_4', 'plan.pdf', 'application/pdf'), delivered('evt_5', 'notes.md', 'text/markdown'), delivered('evt_6', 'gone.pdf', 'application/pdf')]
+    const originals = new Map([['file-evt_4', Buffer.from('%PDF-1.4 one page')], ['file-evt_5', Buffer.from('# Notes')]])
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
+    const drawn: string[] = []
+    const media = createChatMedia({
+      loadEvents: async () => stored,
+      loadDocument: async (_chat, id) => originals.get(id),
+      previewPdf: async (id, bytes) => {
+        drawn.push(`${id}:${Buffer.from(bytes).toString()}`)
+        return jpeg
+      },
+    })
+    const src = (event: ThreadEvent) => {
+      const frame = media.forClient({ type: 'event', chatId: 'chat 1', event })
+      return frame.type === 'event' && frame.event.type === 'file_delivery' ? frame.event.file.src! : ''
+    }
+    const origin = await serve(media)
+
+    const preview = await fetch(`${origin}${src(stored[0]!)}?preview=1`)
+    expect(preview.status).toBe(200)
+    expect(preview.headers.get('content-type')).toBe('image/jpeg')
+    expect(preview.headers.get('cache-control')).toContain('immutable')
+    expect(Buffer.from(await preview.arrayBuffer())).toEqual(jpeg)
+    expect(drawn).toEqual(['file-evt_4:%PDF-1.4 one page'])
+
+    // Only a PDF has a drawn preview, and only while its bytes are there.
+    expect((await fetch(`${origin}${src(stored[1]!)}?preview=1`)).status).toBe(404)
+    expect((await fetch(`${origin}${src(stored[2]!)}?preview=1`)).status).toBe(404)
+    expect(drawn).toHaveLength(1)
+    // The link is signed like the file itself.
+    expect((await fetch(`${origin}${src(stored[0]!).slice(0, -1)}x?preview=1`)).status).toBe(404)
+    // The first bytes of a text file come as a range, so a card never reads the whole file.
+    const head = await fetch(`${origin}${src(stored[1]!)}`, { headers: { range: 'bytes=0-2' } })
+    expect(head.status).toBe(206)
+    expect(await head.text()).toBe('# N')
+  })
+
   it('serves a delivered file to open or save, never as a page, and says when it is gone', async () => {
     const delivered = (id: string, name: string, mime: string): ThreadEvent => ({
       id, ts: 4, type: 'file_delivery', agentId: 'smith', turnId: 't1', file: { id: `file-${id}`, name, mime, size: 4 },

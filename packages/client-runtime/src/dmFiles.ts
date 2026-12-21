@@ -1,4 +1,4 @@
-import { dmFileKind, PDF_MIME, type DeliveredFile, type DmFile, type DmFileKind, type EventImage } from '@manor/contracts'
+import { dmFileKind, type DeliveredFile, type DmFile, type DmFileKind, type EventImage } from '@manor/contracts'
 import { isDeliveredPage } from './deliveredPage'
 
 /** The library's filter chips. Media is pictures and video; Files is everything else. */
@@ -55,18 +55,24 @@ const TEXT_MIME = /^(text\/|application\/(?:[a-z0-9.+-]+\+)?(?:json|xml)$|applic
  */
 export function dmFileReadsAs(file: Pick<DmFile, 'name' | 'mime' | 'size' | 'page'>): 'markdown' | 'text' | null {
   if (file.page === true || file.size > MAX_READ_BYTES) return null
+  return fileTextKind(file)
+}
+
+/** Whether a file is text at all, whatever its size: Markdown by type or name, else by type. */
+export function fileTextKind(file: Pick<DmFile, 'name' | 'mime'>): 'markdown' | 'text' | null {
   if (file.mime === 'text/markdown' || /\.(md|markdown)$/i.test(file.name)) return 'markdown'
   return TEXT_MIME.test(file.mime) ? 'text' : null
 }
 
-/** Delivered pictures the media route shows inline; any other delivered file, SVG included, keeps its row. */
-const PICTURE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+/** Delivered pictures the media route shows inline; any other delivered file, SVG included, keeps its card. */
+export const PICTURE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const MIME_BY_EXTENSION: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' }
 
 /**
  * A turn's delivered files split for the transcript. A picture is drawn, not listed: one
  * the turn's replies already show under the same name is left out, any other becomes a
- * picture of its own. `rows` keeps everything else, and a picture whose bytes are gone.
+ * picture of its own. `rows` keeps everything else, and a picture whose bytes are gone;
+ * each of those is a card.
  */
 export function splitDeliveredFiles(files: readonly DeliveredFile[], shown: readonly EventImage[]): { rows: DeliveredFile[]; pictures: EventImage[] } {
   const shownNames = new Set(shown.map((image) => image.name))
@@ -85,19 +91,6 @@ export const deliveredViewerFile = (file: DeliveredFile): DmFile => ({
   ...(file.src === undefined ? {} : { src: file.src }),
   ...(isDeliveredPage(file) ? { page: true as const } : {}),
 })
-
-/** Media the viewer draws in every browser Manor runs in; other video and image types may not play there. */
-const VIEWER_MEDIA = new Set([...PICTURE_MIMES, 'video/mp4', PDF_MIME])
-
-/**
- * Whether Open on a delivered file's row shows it in the file viewer: pictures, mp4
- * video, PDF, and text the viewer reads (Markdown rendered). Anything else, an HTML
- * page and SVG included, keeps its own way of opening.
- */
-export function opensInViewer(file: DeliveredFile): boolean {
-  if (file.src === undefined || file.mime === 'text/html') return false
-  return VIEWER_MEDIA.has(file.mime) || dmFileReadsAs(file) !== null
-}
 
 /**
  * A message's pictures as the file viewer's set, in their order. The size is unknown on

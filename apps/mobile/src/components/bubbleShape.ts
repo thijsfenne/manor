@@ -6,6 +6,9 @@ import { bubbleText, radius, spacing } from '@/theme'
 /** A DM bubble's padding, which his bubble, hers and the send flight's copy all use. */
 export const SENT_BUBBLE_PAD = { x: spacing.md + 2, y: spacing.sm + 1 }
 
+/** How wide an agent's bubble may grow, as a share of the chat column. A delivered file's card is this wide. */
+export const BUBBLE_MAX_WIDTH = '86%'
+
 /** How tall a bubble of one line is. */
 export const ONE_LINE = bubbleText.lineHeight + SENT_BUBBLE_PAD.y * 2
 

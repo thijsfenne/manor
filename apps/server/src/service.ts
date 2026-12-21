@@ -875,7 +875,7 @@ export class ManorService {
     if (delivery === 'ended') {
       throw new FileDeliveryError('This turn has already ended, so the file was not added.')
     }
-    const shown = file.mime === 'text/html' ? 'drawn live in the chat' : 'with Open and Save'
+    const shown = file.mime === 'text/html' ? 'drawn live in the chat' : 'as a card they can open and save'
     const note = await this.replyLanguage(context)
     const said = delivery === 'held'
       ? `Manor holds ${file.name} until this routine ends. It then appears under your reply ${shown} when the outcome is publish or incomplete; in a DM a quiet outcome discards it. Do not deliver it again and do not repeat its path.`

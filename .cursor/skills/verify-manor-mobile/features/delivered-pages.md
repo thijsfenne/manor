@@ -5,7 +5,7 @@ A persona can deliver an HTML file (a `file_delivery` event whose file has mime 
 ## Sub-features
 
 - `page-inline` is the inline preview, a button labelled `Preview of <file name>` (for example `Preview of week-overview.html`).
-- `page-row` is the file's row with `Open` and `Save`. A drawn page has none, as on the Mac; the row stands in only for a page that cannot be drawn.
+- `page-row` is the file's card with `Open` and `Save` (see `dm-files.md`). A drawn page has none, as on the Mac; the card stands in only for a page that cannot be drawn.
 - `page-viewer` is the full-screen viewer, with `Close` and `Download`.
 - `page-script` is the page's own script running in the sandbox, and hover by tap: the bars in `week-overview.html` listen for `mouseenter` and `mouseleave` only, and in the viewer the line `tip` reads `Hover a bar` until a bar is tapped, then the day, for example `4 Dec: 13.5 h sleep, 720 ml`. A tap on another bar moves it and a tap beside the chart clears it. The inline preview takes no touches of its own, so there every tap opens the viewer. The button in `signup-mockup.html` switches its state line from `Not signed up yet` to `Account created` and back.
 - `page-theme` is the page following the phone's appearance through the injected `--manor-*` variables.

@@ -3,15 +3,12 @@ import { motion, useReducedMotion } from 'motion/react'
 import {
   Cancel01Icon,
   CursorAddSelection01Icon,
-  Download04Icon,
   Globe02Icon,
   MinusSignIcon,
   PlusSignIcon,
-  SquareArrowUpRightIcon,
   ZoomInAreaIcon,
 } from '@hugeicons/core-free-icons'
 import type { AgentConfig, DeliveredFile } from '@manor/contracts'
-import { describeBytes } from '@manor/client-runtime/attachments'
 import {
   createPageSizer,
   deliveredPageUrl,
@@ -25,15 +22,14 @@ import {
   type PageSize,
   type PageTheme,
 } from '@manor/client-runtime/delivered-page'
-import { deliveredViewerFile, opensInViewer, splitDeliveredFiles } from '@manor/client-runtime/dm-files'
+import { deliveredViewerFile, splitDeliveredFiles } from '@manor/client-runtime/dm-files'
 import { requestPageSelection } from '../browserPageSelection'
 import { desktopFiles } from '../desktopBrowser'
+import { DeliveredFileCard, FILE_CARD_COLUMNS } from './DeliveredFileCard'
 import { DISCLOSURE } from '../motion'
 import { BROWSER_EXPANDED_KEY, expandPanel } from '../useFilesPanel'
 import { AgentBubble } from './Bubbles'
 import { useLinkChatId, useOpenWebsite, usePicksPageContext } from './ExternalLink'
-import { FileMark } from './fileMark'
-import { Icon } from './Icon'
 import { Dialog } from './ui/Dialog'
 import { IconButton } from './ui/IconButton'
 import { MiddleCut } from './MiddleCut'
@@ -45,14 +41,12 @@ const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((modul
  * Files a persona handed over, under the answer of the turn that made them; pictures
  * are drawn as pictures instead (see `splitDeliveredFiles`) and never reach this. An HTML
  * page is drawn into the thread itself at the full column width, in a DM too; every
- * other file is a card with Open and Save, which a DM keeps within the reply bubble's
- * width. Open shows what the file viewer can draw (Markdown, text, pictures, video, PDF)
- * in the viewer, stepping through the turn's other such files. Beyond that, the Mac opens
- * SVG in the chat's own Browser panel, other files as a copy in the app macOS picks, and
- * saves through its own dialog; a browser tab opens or downloads the link, where the
- * server itself says when a file is gone.
+ * other file is a card with a preview (`DeliveredFileCard`), and cards of one turn sit
+ * side by side in columns of one width. A card opens the file viewer over the turn's
+ * cards: it draws Markdown, text, pictures, video and PDF, and gives any other file its
+ * own card with Download and Open in default app.
  */
-/** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as rows. */
+/** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as cards. */
 export function DeliveredBlock({ files, color, agents, bubble = false }: {
   files: readonly DeliveredFile[]
   color: string
@@ -63,91 +57,26 @@ export function DeliveredBlock({ files, color, agents, bubble = false }: {
   return (
     <>
       {pictures.length === 0 ? null : <AgentBubble bubble={bubble} color={color} text="" agents={agents} images={pictures} />}
-      <DeliveredFiles files={rows} bubble={bubble} />
+      <DeliveredFiles files={rows} />
     </>
   )
 }
 
-export function DeliveredFiles({ files, bubble = false }: { files: readonly DeliveredFile[]; bubble?: boolean }) {
+export function DeliveredFiles({ files }: { files: readonly DeliveredFile[] }) {
   const [viewing, setViewing] = useState<number | null>(null)
   if (files.length === 0) return null
-  const viewable = files.filter(opensInViewer)
+  const cards = files.filter((file) => !isDeliveredPage(file))
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="grid min-w-0 items-start gap-2" style={{ gridTemplateColumns: FILE_CARD_COLUMNS }}>
       {files.map((file) => {
-        if (isDeliveredPage(file)) return <DeliveredPage key={file.id} file={file} />
-        const at = viewable.indexOf(file)
-        return <DeliveredFileRow key={file.id} file={file} bubble={bubble} onView={at === -1 ? undefined : () => setViewing(at)} />
+        if (isDeliveredPage(file)) return <div key={file.id} className="col-span-full min-w-0"><DeliveredPage file={file} /></div>
+        return <DeliveredFileCard key={file.id} file={file} onOpen={() => setViewing(cards.indexOf(file))} />
       })}
       {viewing === null ? null : (
         <DialogBoundary onClose={() => setViewing(null)}>
-          <FileViewer files={viewable.map(deliveredViewerFile)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+          <FileViewer files={cards.map(deliveredViewerFile)} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
         </DialogBoundary>
       )}
-    </div>
-  )
-}
-
-const withParam = (src: string, param: string) => `${src}${src.includes('?') ? '&' : '?'}${param}`
-
-function DeliveredFileRow({ file, bubble, onView }: { file: DeliveredFile; bubble: boolean; onView: (() => void) | undefined }) {
-  const [busy, setBusy] = useState<'open' | 'save' | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const bridge = desktopFiles()
-  const openWebsite = useOpenWebsite()
-  const src = file.src
-
-  const run = async (action: 'open' | 'save') => {
-    if (src === undefined || bridge === undefined || busy !== null) return
-    if (action === 'open' && file.mime === 'image/svg+xml' && openWebsite?.(withParam(src, 'view=1')) === true) return
-    setBusy(action)
-    setError(null)
-    try {
-      const result = await bridge[action](src, file.name)
-      if (!result.ok) setError(result.error)
-    } catch {
-      setError('Manor could not reach the desktop shell for this file.')
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const button = 'inline-flex flex-none cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[12px] text-muted no-underline [font:inherit] hover:bg-picked hover:text-text disabled:cursor-default disabled:opacity-50'
-  const saveHref = src === undefined ? undefined : withParam(src, 'download=1')
-  // An SVG opens as the viewed page, so a browser tab shows it rather than its source.
-  const openHref = src === undefined ? undefined : file.mime === 'image/svg+xml' ? withParam(src, 'view=1') : src
-  return (
-    <div className={`min-w-0 ${bubble ? 'max-w-bubble' : ''}`}>
-      <div className="min-w-0 overflow-hidden rounded-xl border border-line bg-composer-tray">
-        <div className="flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-[12px]">
-          <FileMark path={file.name} size={16} />
-          <MiddleCut text={file.name} className="flex-1 text-text" />
-          <span className="flex-none text-meta text-dim">{describeBytes(file.size)}</span>
-          {onView !== undefined ? (
-            <button type="button" className={button} onClick={onView}>
-              <Icon icon={SquareArrowUpRightIcon} size={13} />Open
-            </button>
-          ) : bridge === undefined ? (
-            <a className={button} href={openHref} target="_blank" rel="noreferrer" aria-disabled={src === undefined}>
-              <Icon icon={SquareArrowUpRightIcon} size={13} />Open
-            </a>
-          ) : (
-            <button type="button" className={button} disabled={src === undefined || busy !== null} onClick={() => void run('open')}>
-              <Icon icon={SquareArrowUpRightIcon} size={13} />{busy === 'open' ? 'Opening…' : 'Open'}
-            </button>
-          )}
-          {bridge === undefined ? (
-            <a className={button} href={saveHref} download={file.name} aria-disabled={src === undefined}>
-              <Icon icon={Download04Icon} size={13} />Save
-            </a>
-          ) : (
-            <button type="button" className={button} disabled={src === undefined || busy !== null} onClick={() => void run('save')}>
-              <Icon icon={Download04Icon} size={13} />{busy === 'save' ? 'Saving…' : 'Save'}
-            </button>
-          )}
-        </div>
-      </div>
-      {error === null ? null : <p role="alert" className="mt-1 mb-0 px-2.5 text-meta text-warn">{error}</p>}
     </div>
   )
 }

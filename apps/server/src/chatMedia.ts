@@ -6,6 +6,7 @@ import { materialisedImageStem } from './scratch.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { PDF_MIME, type DeliveredFile, type EventDocument, type EventImage, type GoalEvidence, type ServerMessage, type ThreadEvent, type WorkHandoff } from '@manor/contracts'
 import { HTML_VIEW_CSP, htmlViewPage, type ViewTheme } from './deliveredPageView.js'
+import { createPdfPreviewer, type PdfPreviewer } from './pdfPreview.js'
 
 export { injectManorPrelude, type ViewTheme } from './deliveredPageView.js'
 
@@ -15,7 +16,8 @@ export const CHAT_MEDIA_PREFIX = '/media/'
  * The unsigned path of one stored file: its chat, its event and its slot there. A slot is
  * a picture's index, `d` plus a document's index, `t` plus a text file's, `f0` for a
  * delivered file, `e` for a result's screenshot or `i` plus a tool call's target index
- * for a picture that call read or wrote, so no two kinds share a link.
+ * for a picture that call read or wrote, so no two kinds share a link. A delivered PDF's
+ * link answers `?preview=1` with a picture of its first page.
  */
 export const mediaPath = (chatId: string, eventId: string, slot: string) =>
   `${encodeURIComponent(chatId)}/${encodeURIComponent(eventId)}/${slot}`
@@ -105,8 +107,11 @@ export function createChatMedia(options: {
   loadUserImageRefs?(chatId: string): Promise<readonly { eventId: string; count: number }[]>
   loadDocument(chatId: string, documentId: string): Promise<Uint8Array | undefined>
   key?: Buffer
+  /** Draws a delivered PDF's first page for `?preview=1`; the Mac's own by default. */
+  previewPdf?: PdfPreviewer
 }): ChatMedia {
   const key = options.key ?? randomBytes(32)
+  const previewPdf = options.previewPdf ?? createPdfPreviewer()
   const sizes = new Map<string, { width: number; height: number } | null>()
   // Per chat, the stems of its user pictures, known once a whole thread went out and kept
   // current by every user message after it. A chat without an entry links no picture from
@@ -305,6 +310,20 @@ export function createChatMedia(options: {
         // Opened straight in a browser tab, so the body says what happened.
         response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' })
         response.end(head ? undefined : 'This file is no longer available in Manor.\n')
+        return
+      }
+      // The card's picture of a PDF: its first page, drawn here so no client loads the document for it.
+      if (url.searchParams.get('preview') === '1') {
+        const picture = file.mime === PDF_MIME ? await previewPdf(file.id, bytes) : undefined
+        if (picture === undefined) return missing()
+        response.writeHead(200, {
+          'content-type': 'image/jpeg',
+          'content-length': String(picture.byteLength),
+          'cache-control': 'private, max-age=31536000, immutable',
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+        })
+        response.end(head ? undefined : picture)
         return
       }
       const viewed = url.searchParams.get('download') !== '1' && url.searchParams.get('view') === '1' && VIEW_FILE_MIMES.has(file.mime)

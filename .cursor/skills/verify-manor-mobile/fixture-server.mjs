@@ -9,6 +9,7 @@ import { createServer } from 'node:http'
 import { AVATAR_FINISHES, CONTEXT_CLEARED_NOTE, ServerMessageSchema, chatCommandOf } from '../../../packages/contracts/src/index.ts'
 import { NEWEST_BYTES, OLDER_BYTES, stretchStart } from '../../../apps/server/src/threadPages.ts'
 import { HTML_VIEW_CSP, htmlViewPage } from '../../../apps/server/src/deliveredPageView.ts'
+import { createPdfPreviewer } from '../../../apps/server/src/pdfPreview.ts'
 import { WebSocketServer } from 'ws'
 
 /**
@@ -103,6 +104,14 @@ const directory = {
       projectId: 'project-manor',
       title: 'Delivered pages',
       preview: 'The same week chart, for the comparison.',
+      minutesAgo: 0,
+    }), mode: 'single' },
+    // One turn that delivered a PDF, a note, a drawing and an archive, for the file cards.
+    { ...chat({
+      id: 'chat-delivered-files',
+      projectId: 'project-manor',
+      title: 'Delivered files',
+      preview: 'Here are the invoice, the notes, the floor plan and the photos.',
       minutesAgo: 0,
     }), mode: 'single' },
     { ...chat({
@@ -314,7 +323,7 @@ const dmFileBytes = new Map()
 function dmFile(index, { name, mime, daysAgo, body, agentId, messageId }) {
   const bytes = body === undefined ? undefined : Buffer.from(body)
   const src = `/media/dm-files/${index}/fixture`
-  if (bytes !== undefined) dmFileBytes.set(src, { bytes, type: mime.startsWith('text/') ? 'text/plain; charset=utf-8' : mime })
+  if (bytes !== undefined) dmFileBytes.set(src, { id: `dm-file-${index}`, name, bytes, type: mime.startsWith('text/') ? 'text/plain; charset=utf-8' : mime })
   return {
     id: `dm-file-${index}`, name, mime, ts: now - daysAgo * 86_400_000 - index * 60_000,
     kind: mime.startsWith('image/') ? 'image' : mime === 'application/pdf' ? 'pdf' : 'file',
@@ -342,6 +351,60 @@ const dmFiles = [
 function delivered(id, ts, turnId, name) {
   const file = dmFiles.find((entry) => entry.name === name)
   return { id, ts, type: 'file_delivery', agentId: 'agent-marlow', turnId, file: { id: `${id}-doc`, name, mime: file.mime, size: file.size, src: file.src } }
+}
+
+// ── Delivered file cards ──────────────────────────────────────────────────────────────
+// Four files a persona could hand over, one per preview a file card draws: a PDF (its
+// first page), a note (its first lines), a drawing (the picture) and an archive (the type
+// glyph). Each delivery has its own `/media/files/<turn>/<n>/fixture`, answered as the
+// Mac's media route answers a delivered file. Marlow's library is seeded by hand and
+// leaves them out.
+/** A one-page A4 PDF with these lines of text, the first as its heading. */
+function simplePdf(lines) {
+  const text = lines.map((line, index) => `BT /F1 ${index === 0 ? 26 : 13} Tf 56 ${index === 0 ? 760 : 740 - index * 24} Td (${line.replace(/[()\\]/g, '\\$&')}) Tj ET`).join('\n')
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let body = '%PDF-1.4\n'
+  const offsets = objects.map((object, index) => {
+    const at = body.length
+    body += `${index + 1} 0 obj\n${object}\nendobj\n`
+    return at
+  })
+  const xref = body.length
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(body, 'latin1')
+}
+const CARD_FILES = [
+  { name: 'invoice-kitchen.pdf', mime: 'application/pdf',
+    bytes: simplePdf(['Invoice 2026-118', 'Kitchen fronts, oak veneer, 14 pieces', 'Worktop, composite, 3.2 m', 'Fitting, two days', '', 'Total due within 14 days: 4,870.00']) },
+  { name: 'trip-notes.md', mime: 'text/markdown',
+    bytes: Buffer.from('---\ntype: note\n---\n\n# Trip notes\n\nThe ferry leaves at **07:40**, so the car is packed the evening before.\n\n## To bring\n\n- Passports and the booking number\n- The [route](https://example.com/route) on paper\n- Rain jackets\n\n## Day one\n\nDrive to the coast, lunch at the harbour, then the long walk along the dunes if the weather holds.\n') },
+  { name: 'floor-plan.svg', mime: 'image/svg+xml',
+    bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240"><rect width="400" height="240" fill="#f4efe6"/><g fill="none" stroke="#3b3a36" stroke-width="4"><rect x="30" y="30" width="340" height="180"/><path d="M190 30v110M190 180v30M30 140h90M150 140h40"/></g><g fill="#c98b5b"><rect x="50" y="50" width="70" height="40" rx="6"/><rect x="230" y="60" width="110" height="60" rx="8"/></g><circle cx="280" cy="170" r="18" fill="#7a9cc6"/></svg>') },
+  // An empty archive: the end-of-directory record alone.
+  { name: 'site-photos.zip', mime: 'application/zip', bytes: Buffer.concat([Buffer.from('PK\x05\x06', 'latin1'), Buffer.alloc(18)]) },
+]
+/** Every seeded card file by its `src` path. */
+const cardFileBytes = new Map()
+/** A finished turn that hands the four files over, each under its own id and link. */
+function fileCardTurn(prefix, ts, agentId) {
+  const turnId = `turn-${prefix}`
+  return [
+    { id: `${prefix}-ask`, ts, type: 'user_message', text: 'Send me the kitchen files.', mentions: [] },
+    { id: `${prefix}-say`, ts: ts + 1, type: 'agent_message', agentId, turnId, messageId: `${prefix}-m1`, text: 'Here are the invoice, the notes, the floor plan and the photos.' },
+    ...CARD_FILES.map(({ name, mime, bytes }, index) => {
+      const id = `${prefix}-file-${index}`
+      const src = `/media/files/${prefix}/${index}/fixture`
+      cardFileBytes.set(src, { id, name, type: mime, bytes })
+      return { id: `${prefix}-f${index}`, ts: ts + 2 + index, type: 'file_delivery', agentId, turnId, file: { id, name, mime, size: bytes.byteLength, src } }
+    }),
+    { id: `${prefix}-result`, ts: ts + 8, type: 'turn_result', agentId, turnId },
+  ]
 }
 
 // ── Delivered HTML pages ──────────────────────────────────────────────────────────────
@@ -828,6 +891,8 @@ const snapshots = {
     note('tn5', 3 - 1 / 60_000, 'Sent to “Weekmenu”.', { hintFor: 'tn4', sessionForward: { sessionChatId: 'chat-notes-session', title: 'Weekmenu', turnId: 'turn-tn-forward', agentId: '__single__' } }),
     { id: 'tn6', ts: now - 3 * 60_000 + 2, type: 'agent_message', turnId: 'turn-tn-forward', agentId: '__single__', messageId: 'tn-m2', text: 'Doorgestuurd naar Weekmenu. Die meldt zich hier als het klaar is.' },
     { id: 'tn7', ts: now - 3 * 60_000 + 3, type: 'turn_result', turnId: 'turn-tn-forward', agentId: '__single__', contextTokens: 121_000, contextWindow: 400_000 },
+    // A finished turn that delivered four files, each a card with its own preview.
+    ...fileCardTurn('tf', now - 2 * 60_000, '__single__'),
     // A finished turn that delivered an HTML page, the last before the turn still running.
     ...pageTurn('tp', now - 60_000, '__single__', 'Put the week in a chart.', 'Here is the week as a chart.', deliveredPage(2, 'week-overview.html')),
     // A turn still running with a tool call: the phone shows the working face and no tool row.
@@ -978,6 +1043,7 @@ const snapshots = {
     ['week-overview.html', undefined, 'Once more, for the comparison.', 'The same week chart, for the comparison.'],
   ].flatMap(([name, viewport, ask, say], index) =>
     pageTurn(`dp${index + 1}`, now - (12 - index * 2) * 60_000, '__single__', ask, say, deliveredPage(3 + index, name, viewport))),
+  'chat-delivered-files': fileCardTurn('df', now - 9 * 60_000, '__single__'),
   'chat-mail-drafts': (() => {
     const agentId = '__single__'
     const mail = (id, extra) => ({ draftId: id, channel: 'gmail', to: 'info@example.com', from: 'you@example.com', subject: 'Portfolio', body: 'Hi, here is the portfolio link you asked for.', ...extra })
@@ -1116,6 +1182,8 @@ const snapshots = {
     // A short sent line led by a quote pill, for the pill's centre against the words.
     { id: 'wq-short', ts: now - 10_000, type: 'user_message', mentions: [], text: '[Quote #1] al gedaan',
       quotes: [{ kind: 'message', eventId: 'we-say', agentId: 'agent-marlow', text: 'Het icoon en de planning als PDF.' }] },
+    // Four files, each a card with its own preview, just above the newest turn.
+    ...fileCardTurn('wc', now - 8_000, 'agent-marlow'),
     // The newest turn hands over an HTML page, so its chart is on screen when the DM opens.
     ...marlowPageTurn,
   ],
@@ -2404,6 +2472,37 @@ function answerPage(request, response, url, { name, bytes }) {
   response.end(request.method === 'HEAD' ? undefined : body)
 }
 
+const previewPdf = createPdfPreviewer()
+/**
+ * A file as the server's media route answers a delivered one: `?preview=1` with a picture
+ * of a PDF's first page from the server's own previewer (404 for any other file and for a
+ * PDF it cannot draw), one byte range when asked, otherwise the whole file.
+ */
+async function answerFile(request, response, url, { id, type, bytes }) {
+  if (url.searchParams.get('preview') === '1') {
+    const picture = type === 'application/pdf' ? await previewPdf(id, bytes) : undefined
+    if (picture === undefined) {
+      response.writeHead(404, { 'cache-control': 'no-store' }).end()
+      return
+    }
+    response.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(picture.byteLength), 'cache-control': 'private, max-age=31536000, immutable' })
+    response.end(picture)
+    return
+  }
+  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '')
+  const start = range === null ? 0 : Number(range[1])
+  const end = range === null || range[2] === '' ? bytes.byteLength - 1 : Math.min(Number(range[2]), bytes.byteLength - 1)
+  const partial = range !== null && start <= end
+  const body = partial ? bytes.subarray(start, end + 1) : bytes
+  response.writeHead(partial ? 206 : 200, {
+    'content-type': type,
+    'content-length': String(body.byteLength),
+    'accept-ranges': 'bytes',
+    ...(partial ? { 'content-range': `bytes ${start}-${end}/${bytes.byteLength}` } : {}),
+  })
+  response.end(request.method === 'HEAD' ? undefined : body)
+}
+
 // The socket and the result's screenshots share one port, as on the Mac.
 const http = createServer((request, response) => {
   if (BENCH && answerBench(request, response)) return
@@ -2454,10 +2553,9 @@ const http = createServer((request, response) => {
     answerPage(request, response, icon, servedPage)
     return
   }
-  const listed = dmFileBytes.get(icon.pathname)
+  const listed = dmFileBytes.get(icon.pathname) ?? cardFileBytes.get(icon.pathname)
   if (listed !== undefined) {
-    response.writeHead(200, { 'content-type': listed.type, 'content-length': String(listed.bytes.byteLength) })
-    response.end(listed.bytes)
+    void answerFile(request, response, icon, listed)
     return
   }
   const shot = evidence.find((item) => item.src === request.url)
@@ -2496,8 +2594,8 @@ const repoIconOffer = (project) => {
 const overrides = new Map([
   ['chat-single-notes', { __single__: { driver: 'claude', model: 'claude-opus-5-5', effort: 'high', auto: true, autoResolved: true } }],
 ])
-// The delivered pages through the same schema `send()` uses, so a wrong shape stops the fixture at start.
-for (const chatId of ['chat-dm-marlow', 'chat-thread-notes', 'chat-delivered-pages']) {
+// The delivered pages and files through the same schema `send()` uses, so a wrong shape stops the fixture at start.
+for (const chatId of ['chat-dm-marlow', 'chat-thread-notes', 'chat-delivered-pages', 'chat-delivered-files']) {
   if (snapshots[chatId] !== undefined) ServerMessageSchema.parse({ type: 'snapshot', chatId, events: snapshots[chatId], usage: {}, overrides: overrides.get(chatId) ?? {}, ...activeTurns[chatId] })
 }
 ServerMessageSchema.parse({ type: 'dm_files', chatId: 'chat-dm-marlow', files: dmFiles })

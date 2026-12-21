@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DeliveredFile, DmFile } from '@manor/contracts'
-import { deliveredViewerFile, dmFileReadsAs, eventImageFiles, filterDmFiles, groupDmFiles, opensInViewer, splitDeliveredFiles } from './dmFiles'
+import { deliveredViewerFile, dmFileReadsAs, eventImageFiles, filterDmFiles, groupDmFiles, splitDeliveredFiles } from './dmFiles'
 
 const DAY = 24 * 60 * 60 * 1000
 const file = (name: string, kind: DmFile['kind'], mime: string, daysOld = 0, more: Partial<DmFile> = {}): DmFile =>
@@ -63,26 +63,6 @@ describe('delivered files in the transcript', () => {
       { id: 'picture:0', mime: 'image/jpeg', kind: 'image', src: '/media/c/m/0/sig' },
       { id: 'picture:1', mime: 'image/webp', kind: 'image', src: 'data:image/webp;base64,AAAA' },
     ])
-  })
-
-  it('opens what the viewer draws in the viewer and leaves the rest to the system', () => {
-    const opens = (name: string, mime: string, more: Partial<DeliveredFile> = {}) =>
-      opensInViewer({ id: name, name, mime, size: 10, src: `/media/c/${name}/f0/sig`, ...more })
-    expect(opens('notes.md', 'text/markdown')).toBe(true)
-    expect(opens('notes.md', 'application/octet-stream')).toBe(true)
-    expect(opens('log.txt', 'text/plain')).toBe(true)
-    expect(opens('data.json', 'application/json')).toBe(true)
-    expect(opens('report.pdf', 'application/pdf')).toBe(true)
-    expect(opens('clip.mp4', 'video/mp4')).toBe(true)
-    expect(opens('shot.png', 'image/png')).toBe(true)
-
-    expect(opens('logo.svg', 'image/svg+xml')).toBe(false)
-    expect(opens('page.html', 'text/html')).toBe(false)
-    expect(opens('photo.heic', 'image/heic')).toBe(false)
-    expect(opens('clip.mov', 'video/quicktime')).toBe(false)
-    expect(opens('deck.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation')).toBe(false)
-    expect(opens('huge.md', 'text/markdown', { size: 2 * 1024 * 1024 })).toBe(false)
-    expect(opensInViewer(delivered('gone.md', 'text/markdown', true))).toBe(false)
   })
 
   it('reads only text from a delivered file, which is what the phone opens in its viewer', () => {
