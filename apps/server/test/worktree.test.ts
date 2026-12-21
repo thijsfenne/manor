@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, utimesSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -425,6 +425,205 @@ describe('copyIncludes', () => {
 
     expect(existsSync(path.join(dest, 'config/app.local.json'))).toBe(true)
     expect(existsSync(path.join(dest, 'config/skip.json'))).toBe(false)
+  })
+
+  it('clones matched files and ignored directories via the clone hook and falls back when cloning fails', async () => {
+    const source = repo('manor-wt-clone-', {
+      'README.md': 'hi\n',
+      '.gitignore': 'cache/\nsecret.env\n',
+      'cache/a.bin': 'payload-a\n',
+      'cache/nested/b.bin': 'payload-b\n',
+      'secret.env': 'TOKEN=1\n',
+      '.worktreeinclude': 'cache/\nsecret.env\n',
+    })
+
+    const clonedFiles: string[] = []
+    const clonedDirs: string[] = []
+    const cloneDest = temp('manor-wt-clone-dest-')
+    await copyIncludes(source, cloneDest, {
+      platform: 'darwin',
+      sameVolume: async () => true,
+      cloneFile: async (from, to) => {
+        clonedFiles.push(path.relative(source, from))
+        writeFileSync(to, readFileSync(from))
+      },
+      cloneDirectory: async (from, to) => {
+        clonedDirs.push(path.relative(source, from))
+        cpSync(from, to, { recursive: true })
+      },
+    })
+
+    expect(clonedFiles).toEqual(['secret.env'])
+    expect(clonedDirs).toEqual(['cache'])
+    expect(readFileSync(path.join(cloneDest, 'secret.env'), 'utf8')).toBe('TOKEN=1\n')
+    expect(readFileSync(path.join(cloneDest, 'cache/nested/b.bin'), 'utf8')).toBe('payload-b\n')
+
+    const fallbackDest = temp('manor-wt-fallback-dest-')
+    await copyIncludes(source, fallbackDest, {
+      platform: 'darwin',
+      sameVolume: async () => true,
+      cloneFile: async () => {
+        throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' })
+      },
+      cloneDirectory: async () => {
+        throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' })
+      },
+    })
+
+    expect(readFileSync(path.join(fallbackDest, 'secret.env'), 'utf8')).toBe('TOKEN=1\n')
+    expect(readFileSync(path.join(fallbackDest, 'cache/nested/b.bin'), 'utf8')).toBe('payload-b\n')
+  })
+
+  it('filters credential files nested inside a matched .worktreeinclude directory', async () => {
+    const source = repo('manor-wt-cred-dir-', {
+      'README.md': 'hi\n',
+      '.gitignore': 'local-state/\n',
+      'local-state/keep.json': '{"ok":true}\n',
+      'local-state/.npmrc': 'token=nothing-real\n',
+      'local-state/sub/credentials.json': '{"secret":true}\n',
+      '.worktreeinclude': 'local-state/\n',
+    })
+    const dest = temp('manor-wt-cred-dir-dest-')
+    await copyIncludes(source, dest)
+
+    expect(readFileSync(path.join(dest, 'local-state/keep.json'), 'utf8')).toBe('{"ok":true}\n')
+    expect(existsSync(path.join(dest, 'local-state/.npmrc'))).toBe(false)
+    expect(existsSync(path.join(dest, 'local-state/sub/credentials.json'))).toBe(false)
+  })
+
+  it('handles literal brackets in ignored paths and skips node_modules unless listed', async () => {
+    const source = repo('manor-wt-bracket-', {
+      'README.md': 'hi\n',
+      '.gitignore': '.env\nnode_modules/\n',
+      'apps/[id]/.env': 'ROUTE=1\n',
+      'node_modules/pkg/.env': 'NO=1\n',
+      '.worktreeinclude': '.env\n',
+    })
+    const dest = temp('manor-wt-bracket-dest-')
+    await copyIncludes(source, dest)
+
+    expect(readFileSync(path.join(dest, 'apps/[id]/.env'), 'utf8')).toBe('ROUTE=1\n')
+    expect(existsSync(path.join(dest, 'node_modules/pkg/.env'))).toBe(false)
+  })
+
+  it('finds default includes inside ignored directories while skipping node_modules', async () => {
+    const source = repo('manor-wt-default-nested-', {
+      'README.md': 'hi\n',
+      '.gitignore': 'config/\nnode_modules/\n',
+      'config/.env': 'NESTED=1\n',
+      'config/sub/.env.local': 'DEEP=2\n',
+      'node_modules/pkg/.env': 'SKIP=1\n',
+    })
+    const dest = temp('manor-wt-default-nested-dest-')
+    await copyIncludes(source, dest)
+
+    expect(readFileSync(path.join(dest, 'config/.env'), 'utf8')).toBe('NESTED=1\n')
+    expect(readFileSync(path.join(dest, 'config/sub/.env.local'), 'utf8')).toBe('DEEP=2\n')
+    expect(existsSync(path.join(dest, 'node_modules/pkg/.env'))).toBe(false)
+  })
+
+  it('materializes escaping symlinks inside a matched directory as independent files so edits cannot mutate source', async () => {
+    const source = repo('manor-wt-symlink-iso-', {
+      'README.md': 'hi\n',
+      '.gitignore': 'cache/\nshared.json\n',
+      'shared.json': '{"owner":"main"}\n',
+      'cache/local.txt': 'inside\n',
+      '.worktreeinclude': 'cache/\n',
+    })
+    symlinkSync(path.join(source, 'shared.json'), path.join(source, 'cache', 'abs-settings.json'))
+    symlinkSync('../shared.json', path.join(source, 'cache', 'rel-settings.json'))
+    symlinkSync('local.txt', path.join(source, 'cache', 'internal-link.txt'))
+
+    const dest = temp('manor-wt-symlink-iso-dest-')
+    await copyIncludes(source, dest)
+
+    const absCopy = path.join(dest, 'cache', 'abs-settings.json')
+    const relCopy = path.join(dest, 'cache', 'rel-settings.json')
+    expect(lstatSync(absCopy).isFile()).toBe(true)
+    expect(lstatSync(relCopy).isFile()).toBe(true)
+    expect(readFileSync(absCopy, 'utf8')).toBe('{"owner":"main"}\n')
+    expect(readFileSync(relCopy, 'utf8')).toBe('{"owner":"main"}\n')
+    writeFileSync(absCopy, '{"owner":"worktree"}\n', 'utf8')
+    writeFileSync(relCopy, '{"owner":"worktree-2"}\n', 'utf8')
+    expect(readFileSync(path.join(source, 'shared.json'), 'utf8')).toBe('{"owner":"main"}\n')
+
+    expect(lstatSync(path.join(dest, 'cache', 'internal-link.txt')).isSymbolicLink()).toBe(true)
+    expect(readFileSync(path.join(dest, 'cache', 'internal-link.txt'), 'utf8')).toBe('inside\n')
+  })
+
+  it('materializes chained symlinks that escape the matched directory through an intermediate link', async () => {
+    const source = repo('manor-wt-chain-iso-', {
+      'README.md': 'hi\n',
+      '.gitignore': 'cache/\nshared.json\n',
+      'shared.json': '{"owner":"main"}\n',
+      'cache/a/b/keep.txt': 'ok\n',
+      '.worktreeinclude': 'cache/\n',
+    })
+    symlinkSync('..', path.join(source, 'cache', 'a', 'b', 'up'))
+    symlinkSync('a/b/up/../../shared.json', path.join(source, 'cache', 'leak.json'))
+
+    const dest = temp('manor-wt-chain-iso-dest-')
+    await copyIncludes(source, dest)
+
+    const leakedCopy = path.join(dest, 'cache', 'leak.json')
+    expect(lstatSync(leakedCopy).isFile()).toBe(true)
+    expect(readFileSync(leakedCopy, 'utf8')).toBe('{"owner":"main"}\n')
+    writeFileSync(leakedCopy, '{"owner":"worktree"}\n', 'utf8')
+    expect(readFileSync(path.join(source, 'shared.json'), 'utf8')).toBe('{"owner":"main"}\n')
+  })
+
+  it('waits for in-flight include copies to settle before rejecting on failure', async () => {
+    const source = repo('manor-wt-inflight-', {
+      'README.md': 'hi\n',
+      '.gitignore': 'a.env\nb.env\n',
+      'a.env': 'A=1\n',
+      'b.env': 'B=2\n',
+      '.worktreeinclude': '*.env\n',
+    })
+    const unreadable = path.join(source, 'a.env')
+    chmodSync(unreadable, 0)
+    const dest = temp('manor-wt-inflight-dest-')
+
+    let inFlightFinished = false
+    let releaseInFlight!: () => void
+    let enteredInFlight!: () => void
+    const inFlightStarted = new Promise<void>((resolve) => {
+      enteredInFlight = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      releaseInFlight = resolve
+    })
+
+    try {
+      const copying = copyIncludes(source, dest, {
+        platform: 'darwin',
+        sameVolume: async () => true,
+        cloneFile: async (from, to) => {
+          if (path.basename(from) === 'b.env') {
+            enteredInFlight()
+            await gate
+            writeFileSync(to, readFileSync(from))
+            inFlightFinished = true
+            return
+          }
+          throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+        },
+      })
+
+      await inFlightStarted
+      let rejectedEarly = false
+      const settled = copying.catch(() => {
+        if (!inFlightFinished) rejectedEarly = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(rejectedEarly).toBe(false)
+      releaseInFlight()
+      await settled
+      expect(inFlightFinished).toBe(true)
+      expect(rejectedEarly).toBe(false)
+    } finally {
+      chmodSync(unreadable, 0o644)
+    }
   })
 })
 

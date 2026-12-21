@@ -1,10 +1,10 @@
-import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_HOUSE_SETTINGS, HouseSettingsSchema, daysToMs } from '@manor/contracts'
+import { cloneFileSync } from './apfsClone.js'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -74,15 +74,6 @@ export interface SnapshotOptions {
 }
 
 /**
- * Clones a file with `/bin/cp -c`: copy-on-write on APFS, a plain copy on other macOS
- * volumes. The copy runs in a child process because opening and closing the database
- * file in this process would drop the POSIX locks SQLite holds on it.
- */
-function cloneWithCp(source: string, dest: string): void {
-  execFileSync('/bin/cp', ['-c', source, dest], { stdio: 'ignore' })
-}
-
-/**
  * Moves every WAL frame into the main database file and empties the WAL, so that file
  * alone is the whole database. False when a reader kept the checkpoint from finishing.
  */
@@ -130,7 +121,7 @@ export function snapshotBeforeMigration(
   const dir = path.join(path.dirname(filename), 'pre-migration')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const dest = path.join(dir, `manor-v${fromVersion}-${stamp(now)}.db`)
-  const cloneFile = options.cloneFile ?? (process.platform === 'darwin' ? cloneWithCp : undefined)
+  const cloneFile = options.cloneFile ?? (process.platform === 'darwin' ? cloneFileSync : undefined)
   const cloned = cloneFile !== undefined && cloneDatabase(db, filename, dest, cloneFile)
   if (!cloned) db.exec(`VACUUM INTO ${sqlString(dest)}`)
   chmodSync(dest, 0o600)

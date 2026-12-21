@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFile, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { lstat, mkdir, readdir, readFile, readlink, realpath, rm, stat, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { ChatWorktree } from './store.js'
+import { cloneDirectoryWithFallback, cloneFileWithFallback, type CloneOptions } from './apfsClone.js'
 import { setLru } from './setLru.js'
 import { gitBinary } from './gitBinary.js'
 
@@ -532,46 +532,239 @@ async function rollback(mapping: readonly ChatWorktree[]): Promise<void> {
   }
 }
 
-export async function copyIncludes(source: string, dest: string): Promise<void> {
-  const listed = await filesMatchingInclude(source)
-  for (const relative of listed) {
-    const base = path.basename(relative)
-    if (NEVER_COPY.has(base) || NEVER_COPY.has(relative.split('/')[0] ?? '')) continue
-    const from = path.join(source, relative)
-    const to = path.join(dest, relative)
-    const info = await stat(from).catch(() => undefined)
-    if (info === undefined || !info.isFile()) continue
-    await mkdir(path.dirname(to), { recursive: true })
-    await copyFile(from, to)
+const DEFAULT_INCLUDE_SET = new Set<string>(DEFAULT_WORKTREE_INCLUDES)
+const DEFAULT_INCLUDE_SKIP_DIRS = new Set(['node_modules', 'Pods', '.git'])
+const INCLUDE_PATHSPEC_BATCH = 200
+const INCLUDE_COPY_CONCURRENCY = 8
+
+function isBlockedIncludePath(relative: string): boolean {
+  const normalized = relative.replace(/\/+$/, '')
+  return normalized.split('/').some((segment) => NEVER_COPY.has(segment))
+}
+
+function isInsideRoot(root: string, candidate: string): boolean {
+  const rel = path.relative(root, candidate)
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+/**
+ * True when a directory contains any credential entry or any symlink whose target
+ * is absolute or escapes `boundaryRoot`. Only directories that pass this check
+ * are bulk-cloned with `-P`; others fall back to `copyDirectoryFiltered` so
+ * escaping file symlinks become independent copies and never link back to source.
+ */
+async function containsUnsafeDirEntry(
+  dir: string,
+  boundaryRoot: string,
+  realBoundaryRoot: string,
+): Promise<boolean> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (NEVER_COPY.has(entry.name)) return true
+    const full = path.join(dir, entry.name)
+    if (entry.isSymbolicLink()) {
+      const target = await readlink(full).catch(() => undefined)
+      if (target === undefined || path.isAbsolute(target)) return true
+      if (!isInsideRoot(boundaryRoot, path.resolve(dir, target))) return true
+      const realTarget = await realpath(full).catch(() => undefined)
+      if (realTarget === undefined || !isInsideRoot(realBoundaryRoot, realTarget)) return true
+      continue
+    }
+    if (entry.isDirectory() && (await containsUnsafeDirEntry(full, boundaryRoot, realBoundaryRoot))) return true
+  }
+  return false
+}
+
+async function copyDirectoryFiltered(
+  source: string,
+  dest: string,
+  boundaryRoot: string,
+  realBoundaryRoot: string,
+  options: CloneOptions,
+): Promise<void> {
+  await mkdir(dest, { recursive: true })
+  const entries = await readdir(source, { withFileTypes: true })
+  for (const entry of entries) {
+    if (NEVER_COPY.has(entry.name)) continue
+    const from = path.join(source, entry.name)
+    const to = path.join(dest, entry.name)
+    if (entry.isSymbolicLink()) {
+      const target = await readlink(from)
+      if (!path.isAbsolute(target) && isInsideRoot(boundaryRoot, path.resolve(source, target))) {
+        const realFrom = await realpath(from).catch(() => undefined)
+        if (realFrom !== undefined && isInsideRoot(realBoundaryRoot, realFrom)) {
+          const targetExists = await lstat(to).then(() => true, () => false)
+          if (!targetExists) await symlink(target, to)
+          continue
+        }
+      }
+      // Materialize absolute or escaping file symlinks as independent copies so
+      // edits in the worktree cannot mutate files in the source checkout.
+      const info = await stat(from).catch(() => undefined)
+      if (info !== undefined && info.isFile()) {
+        await cloneFileWithFallback(from, to, options)
+      }
+      continue
+    }
+    if (entry.isDirectory()) {
+      await copyDirectoryFiltered(from, to, boundaryRoot, realBoundaryRoot, options)
+      continue
+    }
+    if (entry.isFile()) {
+      await cloneFileWithFallback(from, to, options)
+    }
+  }
+}
+
+async function copyIncludeEntry(
+  source: string,
+  dest: string,
+  entry: IncludeEntry,
+  options: CloneOptions,
+): Promise<void> {
+  if (isBlockedIncludePath(entry.relative)) return
+  const from = path.join(source, entry.relative)
+  const to = path.join(dest, entry.relative)
+  if (entry.isDirectory) {
+    const info = await lstat(from).catch(() => undefined)
+    if (info === undefined || !info.isDirectory()) return
+    const destAlreadyExists = await lstat(to).then(() => true, () => false)
+    const realBoundary = await realpath(from).catch(() => from)
+    if (!destAlreadyExists && !(await containsUnsafeDirEntry(from, from, realBoundary))) {
+      await cloneDirectoryWithFallback(from, to, options)
+    } else {
+      await copyDirectoryFiltered(from, to, from, realBoundary, options)
+    }
+    return
+  }
+  const info = await stat(from).catch(() => undefined)
+  if (info === undefined || !info.isFile()) return
+  await cloneFileWithFallback(from, to, options)
+}
+
+export async function copyIncludes(source: string, dest: string, options: CloneOptions = {}): Promise<void> {
+  const listed = await entriesMatchingInclude(source)
+  if (listed.length === 0) return
+  let nextIndex = 0
+  let failed = false
+  let firstError: unknown
+  const workerCount = Math.min(INCLUDE_COPY_CONCURRENCY, listed.length)
+  // Stop scheduling new entries on first failure and wait for active workers to
+  // finish before rejecting so rollback never races an in-flight copy.
+  await Promise.allSettled(
+    Array.from({ length: workerCount }, async () => {
+      while (!failed && nextIndex < listed.length) {
+        const entry = listed[nextIndex++]!
+        try {
+          await copyIncludeEntry(source, dest, entry, options)
+        } catch (error: unknown) {
+          if (!failed) {
+            failed = true
+            firstError = error
+          }
+          return
+        }
+      }
+    }),
+  )
+  if (failed) throw firstError
+}
+
+interface IncludeEntry {
+  relative: string
+  isDirectory: boolean
+}
+
+function mentionsNodeModules(content: string): boolean {
+  return content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .some((line) => line.length > 0 && !line.startsWith('#') && line.includes('node_modules'))
+}
+
+async function scanDefaultIncludesInDir(source: string, relDir: string, matches: IncludeEntry[]): Promise<void> {
+  const entries = await readdir(path.join(source, relDir), { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (NEVER_COPY.has(entry.name) || DEFAULT_INCLUDE_SKIP_DIRS.has(entry.name)) continue
+    const rel = `${relDir}/${entry.name}`
+    if (entry.isDirectory()) {
+      await scanDefaultIncludesInDir(source, rel, matches)
+    } else if (DEFAULT_INCLUDE_SET.has(entry.name)) {
+      matches.push({ relative: rel, isDirectory: false })
+    }
   }
 }
 
 /**
- * `.worktreeinclude` is gitignore syntax (Claude Code's format), not a list of
- * literal paths. Expand it against untracked gitignored files so a pattern like
- * `config/*.local.json` actually copies. Tracked files are already in the
- * worktree; unignored untracked files stay behind on purpose.
+ * `.worktreeinclude` is gitignore syntax, not a list of literal paths. Start from
+ * `--exclude-standard --directory` so ignored dependency trees like `node_modules/`
+ * stay collapsed instead of listing hundreds of thousands of files, then expand
+ * `.worktreeinclude` (or default `.env*` names) only against those ignored
+ * candidates. Tracked files are already in the worktree; unignored untracked
+ * files stay behind on purpose.
  */
-async function filesMatchingInclude(source: string): Promise<string[]> {
+async function entriesMatchingInclude(source: string): Promise<IncludeEntry[]> {
+  const ignored = await git(source, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'])
+  if (!ignored.ok || ignored.stdout.length === 0) return []
+  const ignoredEntries = ignored.stdout.split('\0').filter((name) => name.length > 0)
+
   const includeFile = path.join(source, '.worktreeinclude')
-  const hasFile = await stat(includeFile).then((info) => info.isFile()).catch(() => false)
-  let spec = includeFile
-  let cleanup: string | undefined
-  if (!hasFile) {
-    cleanup = path.join(os.tmpdir(), `manor-wt-inc-${process.pid}-${Date.now()}`)
-    await writeFile(cleanup, `${[...DEFAULT_WORKTREE_INCLUDES].join('\n')}\n`)
-    spec = cleanup
+  const includeContent = await readFile(includeFile, 'utf8').catch(() => undefined)
+  if (includeContent === undefined) {
+    const matches: IncludeEntry[] = []
+    const ignoredDirs: string[] = []
+    for (const entry of ignoredEntries) {
+      const isDir = entry.endsWith('/')
+      const normalized = isDir ? entry.slice(0, -1) : entry
+      if (isBlockedIncludePath(normalized)) continue
+      if (isDir) {
+        if (DEFAULT_INCLUDE_SKIP_DIRS.has(path.basename(normalized))) continue
+        ignoredDirs.push(normalized)
+      } else if (DEFAULT_INCLUDE_SET.has(path.basename(normalized))) {
+        matches.push({ relative: normalized, isDirectory: false })
+      }
+    }
+    await Promise.all(ignoredDirs.map((dir) => scanDefaultIncludesInDir(source, dir, matches)))
+    return matches
   }
-  try {
-    const matching = await git(source, ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${spec}`])
-    const ignored = await git(source, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard'])
-    const ignoredSet = new Set((ignored.ok ? ignored.stdout : '').split('\0').filter((name) => name.length > 0))
-    return (matching.ok ? matching.stdout : '')
-      .split('\0')
-      .filter((name) => name.length > 0 && ignoredSet.has(name))
-  } finally {
-    if (cleanup !== undefined) await rm(cleanup).catch(() => undefined)
+
+  const allowNodeModules = mentionsNodeModules(includeContent)
+  const candidates: string[] = []
+  for (const entry of ignoredEntries) {
+    const isDir = entry.endsWith('/')
+    const normalized = isDir ? entry.slice(0, -1) : entry
+    if (isBlockedIncludePath(normalized)) continue
+    if (isDir && !allowNodeModules && path.basename(normalized) === 'node_modules') continue
+    candidates.push(normalized)
   }
+  if (candidates.length === 0) return []
+
+  const seen = new Set<string>()
+  const matches: IncludeEntry[] = []
+  for (let i = 0; i < candidates.length; i += INCLUDE_PATHSPEC_BATCH) {
+    const batch = candidates.slice(i, i + INCLUDE_PATHSPEC_BATCH)
+    const matched = await git(source, [
+      '--literal-pathspecs',
+      'ls-files',
+      '-z',
+      '--others',
+      '--ignored',
+      `--exclude-from=${includeFile}`,
+      '--directory',
+      '--',
+      ...batch,
+    ])
+    if (!matched.ok || matched.stdout.length === 0) continue
+    for (const entry of matched.stdout.split('\0')) {
+      if (entry.length === 0 || seen.has(entry)) continue
+      seen.add(entry)
+      const isDirectory = entry.endsWith('/')
+      const relative = isDirectory ? entry.slice(0, -1) : entry
+      if (isBlockedIncludePath(relative)) continue
+      matches.push({ relative, isDirectory })
+    }
+  }
+  return matches
 }
 
 export type RemoveResult = { ok: true } | { ok: false; dirty: boolean; message: string }
