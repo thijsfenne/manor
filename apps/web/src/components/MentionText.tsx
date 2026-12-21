@@ -1,9 +1,11 @@
 import { ArtboardIcon, BoxIcon, BubbleChatIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
-import { numberedMarks, quoteExcerpt, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { numberedMarks, quoteExcerpt, shortUrl, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
 import { accentStyle } from '../accent'
 import { useRef, useState, type ReactNode } from 'react'
+import { useLinkTitle } from '../linkTitles'
 import { Avatar } from './Avatar'
+import { Favicon } from './Favicon'
 import { Icon } from './Icon'
 import { HoverCard } from './ui/HoverCard'
 import { useDismiss } from './ui/useDismiss'
@@ -33,6 +35,22 @@ export function FileChip({ path }: { path: string }) {
     >
       <Icon icon={File01Icon} className={CHIP_ICON} />
       {path.slice(path.lastIndexOf('/') + 1)}
+    </span>
+  )
+}
+
+/**
+ * A web address pasted into the composer, shown as the link the sent bubble will show:
+ * the site's icon and the page's title in the link blue, regular weight. The draft keeps
+ * the address itself, which the title stands in for until it is sent.
+ */
+export function LinkChip({ url }: { url: string }) {
+  const title = useLinkTitle(url)
+  return (
+    <span title={url} data-inline-chip data-link-chip className="mx-[1px] whitespace-normal text-[var(--color-busy)]">
+      {/* Asked again once the title is in: that ask is what lets the Mac fetch a draft's icon. */}
+      <Favicon key={title === undefined ? 'asking' : 'asked'} href={url} className="mr-[3px] inline-block h-[0.875em] w-[0.875em] align-[-0.07em]" />
+      {title ?? shortUrl(url)}
     </span>
   )
 }

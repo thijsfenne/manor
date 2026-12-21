@@ -42,9 +42,23 @@ describe('ExternalLink', () => {
     expect(rightClick(host.querySelector('a')!)).toBe(true)
     expect(rowMenu).not.toHaveBeenCalled()
     const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-    expect(items.map((item) => item.textContent)).toEqual(['Open in default browser', 'Open in Manor browser', 'Open in chat browser'])
+    expect(items.map((item) => item.textContent)).toEqual(['Open in default browser', 'Open in Manor browser', 'Open in chat browser', 'Copy link'])
     act(() => items[2]!.click())
     expect(openIn).toHaveBeenCalledWith('https://example.com/', 'chat', 'chat-1')
+  })
+
+  it('copies the real address, whatever the link shows', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    act(() => root.render(
+      <ExternalLinkProvider open={() => true} route={{ targets: () => ['system', 'full'], openIn: vi.fn() }}>
+        <ExternalLink href="https://www.uwv.nl/particulieren/?a=1">Mijn UWV</ExternalLink>
+      </ExternalLinkProvider>,
+    ))
+    expect(rightClick(host.querySelector('a')!)).toBe(true)
+    const copy = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === 'Copy link')!
+    await act(async () => copy.click())
+    expect(writeText).toHaveBeenCalledWith('https://www.uwv.nl/particulieren/?a=1')
   })
 
   it('keeps the native right click where Manor has no Browser of its own, and for mailto', () => {

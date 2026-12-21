@@ -44,6 +44,9 @@ const PAIRS: ReadonlyArray<readonly [keyof Palette, keyof Palette, number]> = [
   ['warn', 'bg', 4.5],
   ['danger', 'bg', 4.5],
   ['busy', 'bg', 4.5],
+  // Links in a reply and in the user's grey bubble are the link blue.
+  ['busy', 'bubble', 4.5],
+  ['busy', 'userBubble', 4.5],
 ]
 
 describe('colour themes', () => {

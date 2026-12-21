@@ -100,6 +100,7 @@ import {
   type WorkspaceState,
   type WorkspaceStore,
 } from './state'
+import { linkTitles } from './linkTitles'
 
 export type { ConnectionStatus } from '@manor/client-runtime/connection'
 
@@ -908,6 +909,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       },
       onStatus: setStatus,
       onOpen: () => {
+        linkTitles.setSender(send)
         externalBrowserRef.current = null
         setExternalBrowser(null)
         setRepoFileApps([])
@@ -940,6 +942,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         for (const chatId of resume) send(openChatRequest(chatId, threadsRef.current[chatId], false, socketRef.current?.syncOf(chatId)))
       },
       onClose: () => {
+        linkTitles.setSender(null)
         // The server can no longer disarm Escape through this socket, so the shell
         // posts the stop itself and lets go of Escape only once it has landed.
         void desktopComputer()?.connectionLost?.()
@@ -956,6 +959,10 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       onMessage: (parsed) => {
         browserCursors.receive(parsed)
         workAcceptance.current.receive(parsed)
+        if (parsed.type === 'link_titles') {
+          linkTitles.receive(parsed)
+          return
+        }
         // The palette's and find bar's answers go to whoever asked; workspace state never holds them.
         if (parsed.type === 'search_results' || parsed.type === 'chat_find_results' || parsed.type === 'reply_prediction') {
           for (const listener of requestListeners.current) listener(parsed)

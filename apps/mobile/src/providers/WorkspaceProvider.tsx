@@ -87,6 +87,7 @@ import {
 } from '@/lib/notifications'
 import { watchForeground } from './appLifecycle'
 import { useConnection } from './ConnectionProvider'
+import { linkTitles } from '@/lib/linkTitles'
 
 const PUSH_ACK_WAIT_MS = 2_000
 const PUSH_RETRY_DELAYS_MS = [2_000, 10_000, 30_000] as const
@@ -531,6 +532,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setStatus(next)
       },
       onOpen: () => {
+        linkTitles.setSender((message) => connection.send(message))
         setWorkspace((current) => clearArtifactRequest(clearRunningTurns(current)))
         const token = pushTokenRef.current
         if (token !== null) connection.send({ type: 'register_push_token', token })
@@ -541,6 +543,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       },
       onInvalidMessage: () => console.warn('manor mobile received a message outside the contract'),
       onClose: () => {
+        linkTitles.setSender(null)
         workAcceptance.current.cancel()
         dropResultRequests()
       },
@@ -552,6 +555,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // When a chat's events arrived, and when a thread taken newest first became whole.
         if (message.type === 'snapshot') benchMark('snapshot', { chatId: message.chatId, events: message.events.length })
         if (message.type === 'older_events' && message.older === undefined) benchMark('whole', { chatId: message.chatId })
+        if (message.type === 'link_titles') {
+          linkTitles.receive(message)
+          return
+        }
         if (
           message.type === 'browser_tool_request' ||
           message.type === 'browser_session_close' ||

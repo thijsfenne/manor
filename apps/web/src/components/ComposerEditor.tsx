@@ -9,7 +9,7 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { $isListItemNode, $isListNode, ListItemNode, ListNode } from '@lexical/list'
 import { $convertFromMarkdownString, $convertToMarkdownString, ORDERED_LIST, UNORDERED_LIST, type Transformer } from '@lexical/markdown'
-import { formatImageRef, quoteExcerpt, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { formatImageRef, quoteExcerpt, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import {
   $applyNodeReplacement,
   $createLineBreakNode,
@@ -51,7 +51,7 @@ import { useContextSuggestion, type PredictionTarget } from '../useContextSugges
 import { PromptSuggestion } from './PromptSuggestion'
 import { mentionSegments } from '../mentions'
 import { useStableCallback } from '../useStableCallback'
-import { AgentChip, DestinationChip, ImageRefChip, QuoteRefChip, SessionRefChip, SkillChip } from './MentionText'
+import { AgentChip, DestinationChip, ImageRefChip, LinkChip, QuoteRefChip, SessionRefChip, SkillChip } from './MentionText'
 
 // Lexical supports React 18, but its published JSX return type can resolve through
 // the workspace's React 19 mobile types. Keep that package-manager detail outside
@@ -82,6 +82,7 @@ type ComposerMention =
   | { kind: 'quote'; source: string; number: number; quote: InlineQuote }
   | { kind: 'session'; source: string; number: number; session: SessionMention }
   | { kind: 'browser' | 'computer' | 'work'; source: string }
+  | { kind: 'link'; source: string }
 
 /**
  * What a tray thumbnail carries when it is dragged into the text: its 1-based number.
@@ -136,7 +137,9 @@ class ComposerMentionNode extends DecoratorNode<ReactElement> {
                 ? <QuoteRefChip number={this.__mention.number} quote={this.__mention.quote} />
                 : this.__mention.kind === 'session'
                   ? <SessionRefChip number={this.__mention.number} session={this.__mention.session} />
-                  : <DestinationChip kind={this.__mention.kind} />}
+                  : this.__mention.kind === 'link'
+                    ? <LinkChip url={this.__mention.source} />
+                    : <DestinationChip kind={this.__mention.kind} />}
       </span>
     )
   }
@@ -159,8 +162,31 @@ function $mentionNodes(text: string, agents: readonly AgentConfig[], skills: rea
       return $createComposerMentionNode({ kind: segment.kind, source: segment.text })
     }
     if (segment.kind === 'skill') return $createComposerMentionNode({ kind: 'skill', source: segment.text, skill: segment.skill })
-    return $createTextNode(segment.text)
-  })
+    return linkParts(segment.text).map((part) => part.link ? $createComposerMentionNode({ kind: 'link', source: part.text }) : $createTextNode(part.text))
+  }).flat()
+}
+
+/** A bare web address in prose; one written as a markdown link's target or inside `<…>` stays text. */
+const BARE_URL = /(?<!\]\(|<)\bhttps?:\/\/[^\s<>"'`]+/gi
+
+/**
+ * Text cut around the bare web addresses in it, so a pasted address reads as its page's
+ * title. Only a paste or a restored draft is cut, never typing, so an address being
+ * typed stays text. The sentence's own punctuation after an address is left outside it.
+ */
+export function linkParts(text: string): { text: string; link: boolean }[] {
+  const parts: { text: string; link: boolean }[] = []
+  let at = 0
+  for (const match of text.matchAll(BARE_URL)) {
+    let url = match[0].replace(/[.,:;!?]+$/, '')
+    if (url.endsWith(')') && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1)
+    if (webLinkOrigin(url) === undefined) continue
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), link: false })
+    parts.push({ text: url, link: true })
+    at = match.index + url.length
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), link: false })
+  return parts
 }
 
 function $pastedNodes(text: string, agents: readonly AgentConfig[], skills: readonly SkillConfig[], allowBrowser: boolean, allowComputer: boolean, allowWork: boolean, imageCount: number, quotes: readonly InlineQuote[], sessions: readonly SessionMention[]) {

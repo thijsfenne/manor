@@ -47,6 +47,7 @@ import { interviewInstruction } from './agentInterview.js'
 import { ChatModule } from './chatModule.js'
 import type { GuestMessage } from './deviceScope.js'
 import type { ReplyPredictions } from './replyPredictions.js'
+import type { LinkTitles } from './linkTitles.js'
 import type { GenerateChatTitle } from './chatTitle.js'
 import type { AdvanceChatSummary } from './chatSummary.js'
 import { ConnectionModule } from './connectionModule.js'
@@ -266,6 +267,8 @@ export interface ManorServiceOptions {
   /** Names a default chat once its first user message has made the subject clear. */
   generateTitle?: GenerateChatTitle
   replyPredictions?: ReplyPredictions
+  /** Page titles for the web links a client shows; absent, every link keeps its short address. */
+  linkTitles?: LinkTitles
   /** Title generation is auxiliary and reports errors here instead of breaking chat. */
   onTitleError?: (error: unknown) => void
   /** Manor-owned summary advance, scheduled after settled turns. */
@@ -1701,6 +1704,11 @@ export class ManorService {
       case 'search':
         await this.searchModule.handle(message, reply)
         return
+      case 'get_link_titles': {
+        const titles = await this.options.linkTitles?.titles(message.urls) ?? message.urls.map((url) => ({ url, title: null }))
+        reply({ type: 'link_titles', titles })
+        return
+      }
       case 'predict_reply': {
         const { chatId, turnId, requestId } = message
         const busy = () => this.orchestrator.activeTurn(chatId) !== undefined

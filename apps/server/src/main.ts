@@ -191,6 +191,7 @@ import { validateRepoPath } from './repo.js'
 import { createMemoryWriter, MEMORY_WRITER_FALLBACK_MODEL, MEMORY_WRITER_MODEL } from './memoryWriter.js'
 import { REPLY_PREDICTION_MODEL } from './composerPrediction.js'
 import { ReplyPredictions } from './replyPredictions.js'
+import { createLinkTitles } from './linkTitles.js'
 import { liveAttempts, type SideAttempt } from './sideAttempts.js'
 import { checkoutServerDir, hasCheckoutServerDir, readBuildInfo, SERVER_ROOT, serverFile } from './serverRoot.js'
 import { createMemoryCompressor, MEMORY_COMPRESS_INTERVAL_MS } from './memoryCompress.js'
@@ -818,6 +819,8 @@ async function main(): Promise<void> {
   })
   // The mock driver's spike serves its test pictures from loopback; no real agent runs there.
   const remoteImages = createRemoteImages({ allowPrivateHosts: forceMock })
+  // The mock driver's spike may link to its own loopback pages, as with its pictures.
+  const linkTitles = createLinkTitles({ allowPrivateHosts: forceMock })
   const repoIconMedia = createRepoIconMedia({ getProject: (projectId) => store.getProject(projectId) })
   const forClient = (message: ServerMessage) => {
     remoteImages.observe(message)
@@ -1213,6 +1216,8 @@ async function main(): Promise<void> {
     broadcast,
     onChatFinished: (chatId, startedAt, notice) => push.notifyChatFinished(chatId, startedAt, notice),
     generateTitle,
+    // A title is asked over the paired socket, so its site's icon may load too, a draft's included.
+    linkTitles: { titles: (urls) => { remoteImages.learnLinks(urls); return linkTitles.titles(urls) } },
     replyPredictions: new ReplyPredictions(store, forceMock
       ? [{ driver: createMockDriver(), runtime: 'mock', model: 'mock' }]
       : side([

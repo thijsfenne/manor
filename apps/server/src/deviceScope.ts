@@ -24,6 +24,8 @@ export function scopeRefusal(scope: ScopedSocket, message: ClientMessage): strin
     case 'ping':
     case 'register_push_token':
     case 'unregister_push_token':
+    // A page title for a link in its own DM; the Mac reads only public pages.
+    case 'get_link_titles':
       return undefined
     case 'stop':
       return scope.turns.has(message.turnId) ? undefined : SCOPE_REFUSAL
@@ -72,6 +74,7 @@ export function scopeOutbound(scope: ScopedSocket, message: ServerMessage, direc
     case 'device_scope':
       return message
     case 'notice':
+    case 'link_titles':
       return direct ? message : undefined
     case 'host_capabilities':
       return { type: 'host_capabilities', externalBrowser: null }

@@ -37,6 +37,7 @@ import {
 export * from './directoryPatch.js'
 export { UrlStringSchema } from './urlString.js'
 import { UrlStringSchema } from './urlString.js'
+import { LINK_TITLE_CHARS, LINK_TITLE_URL_CHARS, LINK_TITLES_PER_REQUEST } from './webLinks.js'
 import { SessionMentionsSchema } from './sessionRefs.js'
 import { SlackRichTextSchema, type SlackRichText } from './slackRichText.js'
 import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME } from './vaultImages.js'
@@ -5114,6 +5115,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   }),
   /** The icon the project's linked folders offer for the icon picker, answered as `repo_icon`. */
   z.object({ type: z.literal('find_repo_icon'), projectId: z.string(), ...optionalRequestId }),
+  /** The page titles of web links a client shows, answered as `link_titles` to the asker. */
+  z.object({ type: z.literal('get_link_titles'), urls: z.array(z.string().min(1).max(LINK_TITLE_URL_CHARS)).min(1).max(LINK_TITLES_PER_REQUEST) }),
   /** The user's one reaction on an agent message in a DM; `null` removes it. */
   z.object({ type: z.literal('set_reaction'), chatId: z.string(), eventId: z.string().min(1).max(120), emoji: ReactionEmojiSchema.nullable(), ...optionalRequestId }),
   /** Takes back one memory tool write, only while the line it wrote still reads that way. */
@@ -5998,6 +6001,11 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('canvas_design_created'), ...optionalRequestId, designId: z.string() }),
   /** Reply to get_canvas_design, to the socket that asked. `null` when the design is gone or cannot be read. */
   z.object({ type: z.literal('canvas_design'), ...optionalRequestId, designId: z.string(), design: CanvasDesignSchema.nullable() }),
+  /** Reply to get_link_titles, to the socket that asked. `title` is null when the page gave none. */
+  z.object({
+    type: z.literal('link_titles'),
+    titles: z.array(z.object({ url: z.string().max(LINK_TITLE_URL_CHARS), title: z.string().max(LINK_TITLE_CHARS).nullable() })).max(LINK_TITLES_PER_REQUEST),
+  }),
   /** Reply to find_repo_icon, to the socket that asked. `icon` is null when no folder holds one. */
   z.object({
     type: z.literal('repo_icon'),

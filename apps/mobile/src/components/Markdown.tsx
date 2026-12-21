@@ -8,24 +8,27 @@ import Image01Icon from '@hugeicons/core-free-icons/Image01Icon'
 import MessageMultiple01Icon from '@hugeicons/core-free-icons/MessageMultiple01Icon'
 import SquareIcon from '@hugeicons/core-free-icons/SquareIcon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
-import { faviconSource, imageRefSpans, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
+import { faviconSource, imageRefSpans, isBareLink, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { personaOf } from '@manor/client-runtime/state'
 import MaskedView from '@react-native-masked-view/masked-view'
+import * as Clipboard from 'expo-clipboard'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { createContext, Fragment, memo, useContext, useRef, useState, type ReactNode } from 'react'
 import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler'
-import { Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { ActionSheetIOS, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ColorValue, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle, type ViewStyle } from 'react-native'
 
 import { ImageViewer } from '@/components/Attachments'
 import { Blobatar } from '@/components/Blobatar'
 import { useBubbleTint } from '@/components/bubbleTint'
+import { webLinkLabel } from '@/components/linkLabel'
 import { imageParts } from '@/components/markdownImageParts'
 import { INLINE, noteLinkAt, splitRow } from '@/components/markdownSyntax'
 import { sourceItemHref } from '@/components/sourceLinks'
 import { Text } from '@/components/Text'
 import { PagerSwipe } from '@/components/ThreadPager'
 import { serverMediaUri } from '@/lib/connection'
+import { useLinkTitle } from '@/lib/linkTitles'
 import { noteImageWidth } from '@/lib/noteImages'
 import { bubbleText, colors, fonts, radius, scrims, spacing, squircle } from '@/theme'
 
@@ -81,8 +84,9 @@ export const Markdown = memo(function Markdown({
    */
   size?: ReadingSize
   /**
-   * Whether web links read as sources (pills inline, site icons on a Sources list), as on
-   * the Mac. On for a reply, off for a note and for what the user wrote themselves.
+   * Whether web links read as sources (a Sources list takes site icons for bullets), as on
+   * the Mac. On for a reply, off for a note and for what the user wrote themselves. In a
+   * reply and a sent message a web link also carries its site's icon inline.
    */
   sources?: boolean
   /**
@@ -654,7 +658,6 @@ function MarkdownImage({ alt, src, href: link }: { alt: string; src: string; hre
   const [natural, setNatural] = useState<{ width: number; height: number }>()
   const [open, setOpen] = useState(false)
   const screen = useWindowDimensions()
-  const linkStyle = useLinkStyle()
   const { ink } = useLineProps()
   const inNote = useContext(VaultImages)
   const [column, setColumn] = useState<number>()
@@ -669,7 +672,7 @@ function MarkdownImage({ alt, src, href: link }: { alt: string; src: string; hre
     if (label === '') return null
     return target === undefined
       ? <Text style={[styles.paragraph, ink]}>{label}</Text>
-      : <Text accessibilityRole="link" onPress={() => void Linking.openURL(target)} style={[styles.paragraph, linkStyle]}>{label}</Text>
+      : <Text style={[styles.paragraph, ink]}><ExternalLink href={target} label={label} /></Text>
   }
   // Sized from the picture and the window rather than from the parent: a sent bubble is
   // only as wide as its content, so its width says nothing until the picture claims one.
@@ -718,49 +721,79 @@ function noteFrame(natural: { width: number; height: number } | undefined, store
   return { width, height: (width * natural.height) / natural.width }
 }
 
-/** False for text that cites nothing: a note, or a message the user wrote. Its links stay links. */
+/** False for text that cites nothing: a note, or a message the user wrote. Neither turns a list into Sources. */
 const CitesSources = createContext(true)
-/** True inside a Sources list item, whose link stays a plain link beside its site's icon. */
+/** True inside a Sources list item, whose link needs no icon beside the one in the bullet's place. */
 const PlainLinks = createContext(false)
 
 /**
  * A site's icon, fetched by the Mac so no third party is asked. It holds its square while
  * loading, and a site without one shows a neutral globe instead of a broken picture.
  */
-function Favicon({ href, size }: { href: string; size: number }) {
+function Favicon({ href, size, color = colors.dim }: { href: string; size: number; color?: ColorValue }) {
   const [failed, setFailed] = useState(false)
   const source = faviconSource(href)
   const uri = source === undefined ? undefined : serverMediaUri(source)
   const box = { width: size, height: size }
-  if (uri === undefined || failed) return <HugeiconsIcon color={colors.dim} icon={Globe02Icon} size={size} strokeWidth={1.8} />
+  if (uri === undefined || failed) return <HugeiconsIcon color={color} icon={Globe02Icon} size={size} strokeWidth={1.8} />
   return <Image accessibilityIgnoresInvertColors contentFit="contain" onError={() => setFailed(true)} source={{ uri }} style={[box, styles.favicon]} />
-}
-
-/**
- * A cited page inside a sentence: the site's icon, then the label, on a rounded wash.
- * It is an inline view rather than styled text: nested text paints its background as a
- * square block per line and breaks it mid-label. One line only; a long title ends in an
- * ellipsis and keeps its whole label for VoiceOver.
- */
-function SourcePill({ href, label, onPress }: { href: string; label: string; onPress: () => void }) {
-  const tint = useBubbleTint()
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole="link"
-      onPress={onPress}
-      style={({ pressed }) => [styles.sourcePill, tint === undefined ? undefined : { backgroundColor: tint.wash }, pressed && styles.sourcePillPressed]}
-    >
-      <Favicon href={href} key={href} size={12} />
-      <Text numberOfLines={1} style={[styles.sourcePillText, tint === undefined ? undefined : { color: tint.ink }]}>{label}</Text>
-    </Pressable>
-  )
 }
 
 /** A link's colour, taking a tinted bubble's ink the way every other link in it does. */
 function useLinkStyle(): TextStyle[] {
   const tint = useBubbleTint()
   return tint === undefined ? [styles.link] : [styles.link, { color: tint.ink }]
+}
+
+/** What a long press on a link offers, with the whole address to read first. */
+function showLinkActions(url: string) {
+  const open = () => void Linking.openURL(url)
+  const copy = () => void Clipboard.setStringAsync(url)
+  if (Platform.OS !== 'ios') {
+    Alert.alert(url, undefined, [{ text: 'Open link', onPress: open }, { text: 'Copy link', onPress: copy }, { text: 'Cancel', style: 'cancel' }])
+    return
+  }
+  ActionSheetIOS.showActionSheetWithOptions({ title: url, options: ['Open link', 'Copy link', 'Cancel'], cancelButtonIndex: 2 }, (index) => {
+    if (index === 0) open()
+    else if (index === 1) copy()
+  })
+}
+
+/**
+ * A link that leaves the app, as words in the sentence. A web link in a chat takes the
+ * site's icon and no underline, and a bare one its page's title; a note's stays as written.
+ * Its long press is the innermost, so it wins over the message's own.
+ */
+function ExternalLink({ href, label }: { href: string; label: string }) {
+  const tint = useBubbleTint()
+  const inBubble = useContext(InBubble)
+  const sent = useContext(SentContext) !== undefined
+  const cites = useContext(CitesSources)
+  const sourceItem = useContext(PlainLinks)
+  const linkStyle = useLinkStyle()
+  const web = (cites || sent) && webLinkOrigin(href) !== undefined
+  const title = useLinkTitle(web && isBareLink(href, label) ? href : undefined)
+  const shown = web ? webLinkLabel(href, label, title) : label
+  return (
+    <Text
+      accessibilityHint={href}
+      accessibilityLabel={shown}
+      accessibilityRole="link"
+      onLongPress={() => showLinkActions(href)}
+      onPress={() => void Linking.openURL(href)}
+      style={web ? [styles.webLink, tint && { color: tint.ink }] : linkStyle}
+    >
+      {web && !sourceItem ? (
+        <>
+          <ChipGlyph size={inBubble ? 14 : 12}><Favicon color={tint?.ink ?? colors.busy} href={href} key={href} size={inBubble ? 14 : 12} /></ChipGlyph>
+          {/* A narrow no-break space: the gap a margin on an inline view does not give, and the
+              icon never ends a line without its words. */}
+          {'\u202f'}
+        </>
+      ) : null}
+      {shown}
+    </Text>
+  )
 }
 
 /** Every branch of `INLINE` contains at least one of these characters. */
@@ -810,8 +843,6 @@ function Inline({
   // page colours sat on the fill at whatever contrast they happened to get.
   const tint = useBubbleTint()
   const message = useContext(SentContext)
-  const cites = useContext(CitesSources)
-  const plainLinks = useContext(PlainLinks) || !cites
   if (!INLINE_TRIGGER.test(text)) return <Mentions agents={agents} text={text} />
   // Code too long for a pill follows the pills' colours: the tint, blue in his grey bubble.
   const codeStyle = tint !== undefined
@@ -857,17 +888,15 @@ function Inline({
       const repoPath = repo?.resolve(href) ?? null
       const open = repoPath !== null && repo !== undefined
         ? () => repo.open(repoPath)
-        : external
-        ? () => void Linking.openURL(href)
         : relative && follow !== undefined
           ? () => follow(href)
           : undefined
       // A local destination the current repo does not hold is still authored as a
       // labelled link. Show that compact label, never its machine-specific path.
-      out.push(open === undefined
-        ? <Fragment key={key}>{match[5]}</Fragment>
-        : repoPath === null && !plainLinks && webLinkOrigin(href) !== undefined
-          ? <SourcePill href={href} key={key} label={match[5]} onPress={open} />
+      out.push(repoPath === null && external
+        ? <ExternalLink href={href} key={key} label={match[5]} />
+        : open === undefined
+          ? <Fragment key={key}>{match[5]}</Fragment>
           : <Text accessibilityRole="link" key={key} onPress={open} style={linkStyle}>{match[5]}</Text>)
     } else if (match[7] !== undefined) {
       out.push(<Text key={key} style={styles.strike}><Inline agents={agents} links={links} text={match[7]} /></Text>)
@@ -876,9 +905,7 @@ function Inline({
     } else if (match[10] !== undefined) {
       // Punctuation right after a bare address closes the sentence, not the address, as on the Mac.
       const url = match[10].replace(/[.,:;!?*_~]+$/, '')
-      out.push(!plainLinks && webLinkOrigin(url) !== undefined
-        ? <SourcePill href={url} key={key} label={url} onPress={() => void Linking.openURL(url)} />
-        : <Text accessibilityRole="link" key={key} onPress={() => void Linking.openURL(url)} style={linkStyle}>{url}</Text>)
+      out.push(<ExternalLink href={url} key={key} label={url} />)
       if (url.length < match[10].length) out.push(<Fragment key={`${key}p`}>{match[10].slice(url.length)}</Fragment>)
     } else if (match[12] !== undefined || match[15] !== undefined) {
       const linked = match[12] !== undefined
@@ -888,7 +915,7 @@ function Inline({
       const label = alt === '' ? target ?? '' : alt
       out.push(target === undefined
         ? <Fragment key={key}>{label}</Fragment>
-        : <Text accessibilityRole="link" key={key} onPress={() => void Linking.openURL(target)} style={linkStyle}>{label}</Text>)
+        : <ExternalLink href={target} key={key} label={label} />)
     } else if (match[11] !== undefined) {
       // A note's own link syntax. Outside a note the brackets stay the characters they are;
       // in one, a link that points at nothing reads as its label.
@@ -1048,7 +1075,7 @@ function InlinePill({ label, title = label, tone, icon, onPress }: {
         {...(onPress === undefined ? {} : { accessibilityRole: 'link' as const, onPress })}
         style={[styles.linkPillText, { color }]}
       >
-        {shown === undefined ? null : <ChipGlyph><HugeiconsIcon color={color} icon={shown} size={inBubble ? 16 : 13} strokeWidth={1.8} /></ChipGlyph>}
+        {shown === undefined ? null : <ChipGlyph size={inBubble ? 16 : 13}><HugeiconsIcon color={color} icon={shown} size={inBubble ? 16 : 13} strokeWidth={1.8} /></ChipGlyph>}
         {label}
       </Text>
     )
@@ -1061,7 +1088,7 @@ function InlinePill({ label, title = label, tone, icon, onPress }: {
       accessibilityLabel={title}
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [...box, pressed && styles.sourcePillPressed]}
+      style={({ pressed }) => [...box, pressed && styles.pillPressed]}
     >
       {text}
     </Pressable>
@@ -1077,7 +1104,7 @@ function AgentPill({ agent }: { agent: AgentConfig }) {
   const inBubble = useContext(InBubble)
   return (
     <Text accessibilityLabel={`@${agent.name}`} style={[styles.linkPillText, { color: tint?.ink ?? agent.color }]}>
-      <ChipGlyph>
+      <ChipGlyph size={inBubble ? 17 : 14}>
         <Blobatar color={agent.color} name={agent.name} shape={agent.avatarShape} size={inBubble ? 17 : 14} src={agent.avatar} finish={agent.avatarFinish} tone={agent.avatarTone} />
       </ChipGlyph>
       {agent.name}
@@ -1086,11 +1113,18 @@ function AgentPill({ agent }: { agent: AgentConfig }) {
 }
 
 /**
- * The glyph or face in front of a chip's words, centred on the capitals, with a narrow gap
- * before the words.
+ * How far above an inline view's resting bottom the middle of the capitals sits, in body and
+ * bubble text alike (both on a 25 point line), measured on the Simulator. iOS rests the view
+ * on the line's foot, below the baseline, so a fixed lift put small glyphs too high.
  */
-function ChipGlyph({ children }: { children: ReactNode }) {
-  return <View style={styles.chipGlyph}>{children}</View>
+const CAPS_MIDDLE = 9.3
+
+/**
+ * The glyph or face in front of a chip's words, its middle on the middle of the capitals,
+ * with a narrow gap before the words.
+ */
+function ChipGlyph({ size, children }: { size: number; children: ReactNode }) {
+  return <View style={[styles.chipGlyph, { transform: [{ translateY: size / 2 - CAPS_MIDDLE }] }]}>{children}</View>
 }
 
 type ReadingSize = 'small' | 'bubble'
@@ -1133,14 +1167,16 @@ const styles = StyleSheet.create({
   inlineCode: { fontFamily: fonts.mono, fontSize: 14, color: colors.text, backgroundColor: colors.chip, borderRadius: 4, ...squircle },
   inlineCodeBlue: { color: colors.busy, backgroundColor: colors.busyWash },
   link: { color: colors.busy, textDecorationLine: 'underline' },
+  // No underline, size or weight of its own: it reads as words of the sentence it sits in.
+  webLink: { color: colors.busy },
   mention: { fontWeight: '500' },
-  // Sized like `sourcePill`, so it sits on the type without pushing lines apart.
+  // Shorter than the paragraph's fixed line height, so a pill never pushes lines apart.
   pill: { flexDirection: 'row', alignItems: 'center', height: 19, maxWidth: 220, transform: [{ translateY: 2 }] },
   codePill: { paddingHorizontal: 7, borderRadius: radius.round, ...squircle, backgroundColor: colors.chip },
   codePillText: { fontFamily: fonts.mono, fontSize: 13 },
   linkPillText: { fontFamily: fonts.sans, fontWeight: '500' },
   // iOS stands an inline view low against the line; lifted 3pt it centres on the capitals (measured).
-  chipGlyph: { marginRight: 3, transform: [{ translateY: -3 }] },
+  chipGlyph: { marginRight: 3 },
   pillText: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 14, lineHeight: 17 },
   // A taller inline view lifts the line's top to its own, so at the bubble size a 19pt pill
   // made a one-line bubble taller and pushed its words down. At 18 the line keeps a plain
@@ -1168,14 +1204,7 @@ const styles = StyleSheet.create({
   box: { width: MARK_WIDTH, alignItems: 'flex-end', paddingTop: 4 },
   sourceMark: { width: MARK_WIDTH, alignItems: 'flex-end', paddingTop: 5 },
   favicon: { borderRadius: radius.xs },
-  // An inline view rests its bottom on the baseline; the nudge centres it on the type.
-  // Shorter than the paragraph's fixed line height, so a pill never pushes lines apart.
-  sourcePill: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, height: 19, maxWidth: 220, paddingHorizontal: 7,
-    borderRadius: radius.round, backgroundColor: colors.chip, transform: [{ translateY: 1 }],
-  },
-  sourcePillPressed: { opacity: 0.6 },
-  sourcePillText: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 14, lineHeight: 17 },
+  pillPressed: { opacity: 0.6 },
   // A scroll view grows by default. Inside a box that sizes to its content (a DM bubble),
   // Yoga then counts free space it never hands out into that box's height, so the bubble's
   // fill runs on below its last line and under the rows after it. The style belongs on the

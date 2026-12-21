@@ -359,4 +359,22 @@ describe('the desktop composer editor', () => {
       expect($getRoot().getTextContent()).toBe('Voor: @Sage, $distill en @browser')
     })
   })
+
+  it('reads a pasted web address as one link node and sends the address itself', async () => {
+    await renderEditor('Kijk: ')
+    const event = new TestClipboardEvent('https://www.uwv.nl/particulieren/werkloos/. En [UWV](https://uwv.nl) of http://localhost:5173/')
+    await act(() => {
+      lexicalEditor.update(() => {
+        $getRoot().selectEnd()
+        lexicalEditor.dispatchCommand(PASTE_COMMAND, event as ClipboardEvent)
+      }, { discrete: true })
+    })
+    lexicalEditor.getEditorState().read(() => {
+      const paragraph = $getRoot().getFirstChildOrThrow()
+      if (!$isElementNode(paragraph)) throw new Error('Expected a composer paragraph')
+      const links = paragraph.getChildren().filter((node) => node.getType() === 'composer-mention')
+      expect(links.map((node) => node.getTextContent())).toEqual(['https://www.uwv.nl/particulieren/werkloos/'])
+      expect($getRoot().getTextContent()).toBe('Kijk: https://www.uwv.nl/particulieren/werkloos/. En [UWV](https://uwv.nl) of http://localhost:5173/')
+    })
+  })
 })

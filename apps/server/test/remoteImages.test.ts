@@ -270,6 +270,14 @@ describe('site icons', () => {
     expect(hits()).toBe(1)
   })
 
+  it('serves the icon of a site a client asked a page title for, such as an address in a draft', async () => {
+    const { images, port, ask } = await sites()
+    const site = `http://icons.example:${port}`
+    expect((await ask(site)).status).toBe(404)
+    images.learnLinks([`${site}/draft/page`, 'http://localhost:5173/x'])
+    expect((await ask(site)).status).toBe(200)
+  })
+
   it('fails a site whose icon address answers with a page, and refuses anything but an origin', async () => {
     const { images, port, ask } = await sites()
     const site = `http://plain.example:${port}`

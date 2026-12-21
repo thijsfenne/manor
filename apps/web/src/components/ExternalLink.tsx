@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from 'react'
 import type { IconSvgElement } from '@hugeicons/react'
-import { Globe02Icon, SidebarRightIcon, SquareArrowUpRightIcon } from '@hugeicons/core-free-icons'
+import { Copy01Icon, Globe02Icon, SidebarRightIcon, SquareArrowUpRightIcon } from '@hugeicons/core-free-icons'
+import { copyText } from '../clipboard'
 import type { LinkTarget } from '../websiteLinkRoute'
 import { ContextMenu } from './ui/ContextMenu'
 
@@ -85,7 +86,11 @@ export function useLinkMenu(): { show: (url: string, x: number, y: number) => bo
   }
   const menu = open === null ? null : (
     <ContextMenu x={open.x} y={open.y} onClose={() => setOpen(null)}
-      items={open.targets.map((target) => ({ ...LINK_CHOICE[target], onSelect: () => scope?.route?.openIn(open.url, target, scope.chatId) }))} />
+      items={[
+        ...open.targets.map((target) => ({ ...LINK_CHOICE[target], onSelect: () => scope?.route?.openIn(open.url, target, scope.chatId) })),
+        // The address itself, never the title a bare link shows in its place.
+        { label: 'Copy link', icon: Copy01Icon, separatorBefore: true, onSelect: () => void copyText(open.url) },
+      ]} />
   )
   return { show, menu }
 }

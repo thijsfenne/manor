@@ -1387,6 +1387,10 @@ const TABLE_ROWS = [
 const tableOf = (header, rows) => [header, header.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`).join('\n')
 const WIDE_TABLE = tableOf(['Stap', 'Deze week', 'Volgende week', 'Opmerking'], TABLE_ROWS)
 function mockReplyText(text) {
+  if (/\bmock links\b/i.test(text)) return [
+    'Zo doe je het:',
+    '1. Log in op [Mijn UWV](https://www.uwv.nl/particulieren/) met je DigiD.\n2. Kort en bare: https://www.digid.nl/ werkt ook.\n3. Een heel lange link midden in een zin: https://www.rijksoverheid.nl/onderwerpen/werkloosheidswet-ww-uitkering/vraag-en-antwoord/hoe-lang-krijg-ik-een-ww-uitkering en dan loopt de zin gewoon door.\n4. Zonder favicon: https://no-icon.invalid/no/icon/here toont een globe.',
+  ].join('\n\n')
   if (/\bmock code\b/i.test(text)) return 'Draai dit:\n\n```\npnpm --filter @manor/mobile test -- --reporter verbose --run src/components/markdownSyntax.test.ts\n```\n\n- Daarna de typecheck.\n- En dan pas de build, want die duurt het langst van de drie stappen.'
   if (/\bmock short\b/i.test(text)) return 'Graag gedaan, tot morgen.'
   if (/\bmock table small\b/i.test(text)) return `Kort overzicht:\n\n${tableOf(['Wat', 'Tijd'], TABLE_ROWS.slice(0, 3).map((row) => row.slice(0, 2)))}\n\nMeer is het niet.`
@@ -2295,8 +2299,16 @@ function hostStatuses() {
   ]
 }
 
-/** The public sites the sources message in Smith's DM cites; `no-icon.invalid` never answers. */
-const ICON_SITES = new Set(['https://www.cuimc.columbia.edu', 'https://www.healio.com', 'https://no-icon.invalid', 'https://pubmed.ncbi.nlm.nih.gov'])
+/**
+ * The public sites the sources message in Smith's DM and the `mock links` reply cite;
+ * `no-icon.invalid` never answers.
+ */
+const ICON_SITES = new Set(['https://www.cuimc.columbia.edu', 'https://www.healio.com', 'https://no-icon.invalid', 'https://pubmed.ncbi.nlm.nih.gov', 'https://www.uwv.nl', 'https://www.digid.nl', 'https://www.rijksoverheid.nl'])
+/** Page titles as the Mac reads them; an address not listed has none, so it shows as host and path. */
+const LINK_TITLES = new Map([
+  ['https://www.uwv.nl/particulieren/', 'Home | UWV'],
+  ['https://www.digid.nl/', 'Home Nederlands | DigiD'],
+])
 
 /**
  * Pairing as the Mac answers it, for the Connect screen: one fixed code that works
@@ -2585,6 +2597,10 @@ server.on('connection', (socket, request) => {
       return
     }
     // A project with a linked folder offers its repo icon; one without offers none.
+    if (message.type === 'get_link_titles') {
+      send(socket, { type: 'link_titles', titles: message.urls.map((url) => ({ url, title: LINK_TITLES.get(url) ?? null })) })
+      return
+    }
     if (message.type === 'find_repo_icon') {
       send(socket, { type: 'repo_icon', projectId: message.projectId, requestId: message.requestId, icon: repoIconOffer(projects.find((candidate) => candidate.id === message.projectId)) })
       return

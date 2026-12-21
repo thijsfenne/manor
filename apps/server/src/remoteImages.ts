@@ -168,6 +168,28 @@ export function isPrivateAddress(address: string): boolean {
   return family === 0 || PRIVATE.check(address, family === 6 ? 'ipv6' : 'ipv4')
 }
 
+/**
+ * A DNS lookup that refuses a name resolving to any address that is not the public
+ * internet. Used at connect time, so a name cannot be swapped to a private address
+ * between a check and the request.
+ */
+export function createGuardedLookup(lookup: typeof dnsLookup, allowPrivate: boolean): LookupFunction {
+  return (hostname, lookupOptions, callback) => {
+    lookup(hostname, { ...lookupOptions, all: true }, (error, addresses: LookupAddress[]) => {
+      if (error !== null) {
+        callback(error, '', 4)
+        return
+      }
+      if (addresses.length === 0 || (!allowPrivate && addresses.some(({ address }) => isPrivateAddress(address)))) {
+        callback(Object.assign(new Error('refused address'), { code: 'MANOR_REFUSED' }), '', 4)
+        return
+      }
+      if (lookupOptions.all === true) (callback as unknown as (error: null, addresses: LookupAddress[]) => void)(null, addresses)
+      else callback(null, addresses[0]!.address, addresses[0]!.family)
+    })
+  }
+}
+
 /** How one kind of picture is fetched and which bytes it may be. */
 interface Profile {
   accept: string
@@ -187,6 +209,11 @@ const FAILURE_STATUS = { unknown: 404, refused: 403, not_image: 415, too_large: 
 export interface RemoteImages {
   /** Every message a client receives passes here, so the proxy knows which addresses a message showed. */
   observe(message: ServerMessage): void
+  /**
+   * Sites a paired client showed as links outside a message, such as an address pasted
+   * into a draft, so their icons load before the message is sent.
+   */
+  learnLinks(urls: readonly string[]): void
   /** Serves `REMOTE_IMAGE_PATH`; false when the request is something else. */
   handle(request: IncomingMessage, response: ServerResponse): boolean
 }
@@ -237,20 +264,7 @@ export function createRemoteImages(options: {
     if (event.type === 'agent_message' && event.messageId !== undefined) live.delete(`${chatId}:${event.messageId}`)
   }
 
-  const guardedLookup: LookupFunction = (hostname, lookupOptions, callback) => {
-    lookup(hostname, { ...lookupOptions, all: true }, (error, addresses: LookupAddress[]) => {
-      if (error !== null) {
-        callback(error, '', 4)
-        return
-      }
-      if (addresses.length === 0 || (!allowPrivate && addresses.some(({ address }) => isPrivateAddress(address)))) {
-        callback(Object.assign(new Error('refused address'), { code: 'MANOR_REFUSED' }), '', 4)
-        return
-      }
-      if (lookupOptions.all === true) (callback as unknown as (error: null, addresses: LookupAddress[]) => void)(null, addresses)
-      else callback(null, addresses[0]!.address, addresses[0]!.family)
-    })
-  }
+  const guardedLookup = createGuardedLookup(lookup, allowPrivate)
 
   const fetchOnce = (url: URL, redirects: number, profile: Profile): Promise<Fetched> => new Promise((resolve) => {
     const host = url.hostname.replace(/^\[|\]$/g, '')
@@ -360,6 +374,9 @@ export function createRemoteImages(options: {
   }
 
   return {
+    learnLinks(urls) {
+      learn(sites, urls.flatMap((url) => webLinkOrigin(url) ?? []))
+    },
     observe(message) {
       if (message.type === 'snapshot' || message.type === 'older_events') for (const event of message.events) observeEvent(message.chatId, event)
       else if (message.type === 'event') observeEvent(message.chatId, message.event)

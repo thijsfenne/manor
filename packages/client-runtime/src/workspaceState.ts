@@ -1674,6 +1674,8 @@ export function reduce(
     case 'search_results':
     case 'reply_prediction':
     case 'chat_find_results':
+    // Held by the link title store, so an arriving title repaints only the links it names.
+    case 'link_titles':
       return state
 
     case 'auto_rules':

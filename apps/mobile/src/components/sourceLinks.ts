@@ -3,7 +3,7 @@ import { webLinkOrigin } from '@manor/contracts'
 /**
  * One item that is nothing but a link, spelled the way `Inline` reads one, or a bare
  * address. A bare address ending in punctuation is not link-only: the punctuation is
- * prose, as on the Mac, so the item keeps its bullet and its link reads as a pill.
+ * prose, as on the Mac, so the item keeps its bullet and its link reads as one in prose.
  */
 const LINK_ONLY = /^\[(?!!\[)[^\]\n]+\]\(([^)\s]+)\)$|^<(https?:\/\/[^\s<>)]+)>$|^(https?:\/\/[^\s<>)]*[^\s<>).,:;!?*_~])$/
 

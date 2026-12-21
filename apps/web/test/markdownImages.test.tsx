@@ -3,6 +3,7 @@ import { act, create } from 'react-test-renderer'
 import { describe, expect, it } from 'vitest'
 import { REMOTE_FAVICON_PATH, REMOTE_IMAGE_PATH } from '@manor/contracts'
 import { Markdown } from '../src/components/Markdown'
+import { linkTitles } from '../src/linkTitles'
 
 const PHOTO = 'https://example.com/bed bug.jpg'
 const PROXIED = `${REMOTE_IMAGE_PATH}?url=${encodeURIComponent(new URL(PHOTO).href)}`
@@ -102,36 +103,55 @@ describe('web links in a reply', () => {
   const icon = (site: string) => `${REMOTE_FAVICON_PATH}?site=${encodeURIComponent(site)}`.replace(/&/g, '&amp;')
   const render = (text: string, variant?: 'chat' | 'document') => renderToStaticMarkup(<Markdown text={text} variant={variant} />)
 
-  it('draws a link inside a sentence as a pill with its site icon', () => {
-    const html = render('Vooral E. coli ([Columbia-studie](https://www.cuimc.columbia.edu/news/x), [Healio](https://healio.com/a)).')
+  it('draws a link inside a sentence as inline blue text led by its site icon, glued to the first word', () => {
+    const html = render('Vooral E. coli ([Columbia-studie](https://www.cuimc.columbia.edu/news/x), [Healio over IBD](https://healio.com/a)).')
     expect(html).toContain(`src="${icon('https://www.cuimc.columbia.edu')}"`)
     expect(html).toContain(`src="${icon('https://healio.com')}"`)
-    expect(html.match(/rounded-full/g)).toHaveLength(2)
+    expect(html).not.toContain('rounded-full')
+    expect(html.match(/class="text-busy/g)).toHaveLength(2)
+    expect(html).toMatch(/<span class="whitespace-nowrap"><img[^>]*>H<\/span>ealio over IBD<\/a>/)
+    expect(html).toContain('title="https://healio.com/a"')
+  })
+
+  it('shows a bare address as its host and path until the page title lands, then the title', () => {
+    const url = 'https://www.uwv.nl/particulieren/werkloos/?ref=1'
+    expect(render(`Log in op ${url} met DigiD`)).toMatch(/>u<\/span>wv\.nl\/<wbr\/>particulieren\/<wbr\/>werkloos<\/a>/)
+    act(() => linkTitles.receive({ type: 'link_titles', titles: [{ url, title: 'Mijn UWV' }] }))
+    const titled = render(`Log in op ${url} met DigiD`)
+    expect(titled).toMatch(/>M<\/span>ijn UWV<\/a>/)
+    expect(titled).toContain(`href="${url}"`)
+    // A link written with its own words keeps them.
+    expect(render(`[Inloggen](${url})`)).toMatch(/>I<\/span>nloggen<\/a>/)
+    // A page that gave no title, or failed or timed out on the Mac, keeps the short address.
+    const silent = 'https://example.com/slow/page'
+    act(() => linkTitles.receive({ type: 'link_titles', titles: [{ url: silent, title: null }] }))
+    expect(render(silent)).toMatch(/>e<\/span>xample\.com\/<wbr\/>slow\/<wbr\/>page<\/a>/)
   })
 
   it('gives a Sources list icons for bullets and plain links, while keeping mixed and numbered lists intact', () => {
     const sources = render('Sources:\n\n- [Healio, IBD flares](https://healio.com/a)\n- https://pubmed.ncbi.nlm.nih.gov/123/\n')
     expect(sources.match(/<li class="relative list-none/g)).toHaveLength(2)
     expect(sources).toContain(`src="${icon('https://pubmed.ncbi.nlm.nih.gov')}"`)
-    expect(sources).not.toContain('rounded-full')
+    // The icon is the bullet, so the link itself carries none.
+    expect(sources.match(/<img/g)).toHaveLength(2)
 
     const mixed = render('- [Healio](https://healio.com/a), over flares\n- plain item')
     expect(mixed).not.toContain('relative list-none')
-    expect(mixed.match(/rounded-full/g)).toHaveLength(1)
+    expect(mixed.match(/class="text-busy/g)).toHaveLength(1)
 
     const numbered = render('1. [Healio](https://healio.com/a)\n2. [PMC](https://pmc.ncbi.nlm.nih.gov/x)')
     expect(numbered).not.toContain('relative list-none')
-    expect(numbered.match(/rounded-full/g)).toHaveLength(2)
+    expect(numbered.match(/<img/g)).toHaveLength(2)
   })
 
-  it('leaves mail, local, picture, document and user links plain, and falls back to a globe on icon error', () => {
+  it('leaves mail, local, picture and document links plain, gives the user\'s own links icons without Sources bullets, and falls back to a globe on icon error', () => {
     for (const text of [
       '[mail](mailto:a@b.nl)', '[dev](http://localhost:5173/x)', '[file](file:///Users/x/a.md)',
       '[![logo](https://example.com/logo.png)](https://example.com)',
     ]) expect(render(text), text).not.toContain(REMOTE_FAVICON_PATH)
     expect(render('Zie [Healio](https://healio.com/a)', 'document')).not.toContain(REMOTE_FAVICON_PATH)
     const userHtml = renderToStaticMarkup(<Markdown text={'Zie [Healio](https://healio.com/a)\n\n- [PMC](https://pmc.ncbi.nlm.nih.gov/x)'} sources={false} />)
-    expect(userHtml).not.toContain(REMOTE_FAVICON_PATH)
+    expect(userHtml.match(/<img/g)).toHaveLength(2)
     expect(userHtml).toContain('list-disc')
 
     let tree: ReturnType<typeof create>

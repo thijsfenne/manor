@@ -16,6 +16,14 @@ describe('a limited device', () => {
     expect(scopeRefusal(scope, { type: 'stop', turnId: 'turn-1' })).toBe(SCOPE_REFUSAL)
   })
 
+  it('may ask page titles for its links, and hears the answer only as its own', () => {
+    const scope = scoped()
+    expect(scopeRefusal(scope, { type: 'get_link_titles', urls: ['https://uwv.nl/'] })).toBeUndefined()
+    const titles: ServerMessage = { type: 'link_titles', titles: [{ url: 'https://uwv.nl/', title: 'UWV' }] }
+    expect(scopeOutbound(scope, titles, true)).toEqual(titles)
+    expect(scopeOutbound(scope, titles, false)).toBeUndefined()
+  })
+
   it('sees only its DM in a listing, and a notice only as an answer to itself', () => {
     const scope = scoped()
     const listing = scopeOutbound(scope, {

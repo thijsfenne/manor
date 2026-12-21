@@ -196,7 +196,7 @@ describe('MailHtmlFrame', () => {
 
     expect(rightClick(doc.getElementById('web')!)).toBe(true)
     const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-    expect(items.map((item) => item.textContent)).toEqual(['Open in default browser', 'Open in Manor browser'])
+    expect(items.map((item) => item.textContent)).toEqual(['Open in default browser', 'Open in Manor browser', 'Copy link'])
     act(() => items[1]!.click())
     expect(openIn).toHaveBeenCalledWith('https://example.com/a', 'full', undefined)
     expect(document.querySelector('[role="menu"]')).toBeNull()

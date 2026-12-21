@@ -235,6 +235,18 @@ test('only links to the public web read as sources', async () => {
   assert.equal(faviconSource('mailto:a@b.nl'), undefined)
 })
 
+test('a bare link reads as its host and path until its page title arrives', async () => {
+  const { isBareLink, shortUrl } = await import('./webLinks.js')
+  assert.equal(shortUrl('https://www.uwv.nl/particulieren/?x=1#top'), 'uwv.nl/particulieren')
+  assert.equal(shortUrl('https://example.com/'), 'example.com')
+  assert.equal(shortUrl('https://docs.example.com/guides/getting-started/chapter-two', 40), 'docs.example.com/…/chapter-two')
+  assert.ok(shortUrl('https://docs.example.com/guides/getting-started/a-very-long-chapter-name-that-goes-on', 40).length <= 40)
+  assert.equal(shortUrl('not a url'), 'not a url')
+  assert.equal(isBareLink('https://uwv.nl/a', 'https://uwv.nl/a'), true)
+  assert.equal(isBareLink('http://www.uwv.nl', 'www.uwv.nl'), true)
+  assert.equal(isBareLink('https://uwv.nl/a', 'Mijn UWV'), false)
+})
+
 test('a user message keeps Manor\'s wording for the model apart from what the user reads', () => {
   const opening = '[Manor] Session accepted as Single with claude-opus-5-5. Complete the task below in this session.\n\n'
   const task = '## Problem\nThe kickoff is a wall.\n\n[Manor] stays when it is not the opening.'

@@ -9,12 +9,13 @@ import {
   Note01Icon,
   QuoteDownIcon,
 } from '@hugeicons/core-free-icons'
-import { createContext, createElement, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ElementType, type ReactNode } from 'react'
+import { Children, createContext, createElement, Fragment, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ElementType, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps, type UrlTransform } from 'react-markdown'
-import { isSingleUseConnectLink, markdownImageSource } from '@manor/contracts'
+import { isBareLink, isSingleUseConnectLink, markdownImageSource, shortUrl } from '@manor/contracts'
 import remarkGfm from 'remark-gfm'
 import { rehypeRevealWords, type RevealCount } from '../revealWords'
 import { isSourceLink, sourceItemHref } from '../sourceLinks'
+import { useLinkTitle } from '../linkTitles'
 import { calloutTone, type CalloutTone } from '../vaultNotes'
 import { ExternalLink } from './ExternalLink'
 import { Favicon } from './Favicon'
@@ -76,7 +77,7 @@ const chat: Components = {
     ),
   a: ({ children, href, node }) => (
     <InLink.Provider value={true}>
-      <MarkdownLink href={href} source={isSourceLink(href, node)}>{children}</MarkdownLink>
+      <MarkdownLink href={href} web={isSourceLink(href, node)} bare={node !== undefined && isBareLink(href, textOf(node))}>{children}</MarkdownLink>
     </InLink.Provider>
   ),
   strong: ({ children }) => <strong className="font-semibold text-text">{children}</strong>,
@@ -165,13 +166,13 @@ const textOf = (node: HastChild): string =>
 
 const LINK = 'text-[var(--accent-fg)] underline underline-offset-2 hover:no-underline'
 /**
- * A cited page inside a sentence. The wash and the slightly smaller type set it apart
- * from prose; its own line box stays under the paragraph's, so it never pushes the line
- * apart. It never breaks between icon and label: a title too long for the line ends in
- * an ellipsis, and the link keeps the whole title as its name.
+ * A web page inside a sentence: ordinary text in the theme's link blue, the site's icon
+ * in front. It keeps the sentence's size and line height and wraps like the words around
+ * it, so a long one never drops to a line of its own. A tinted bubble paints it in its ink.
  */
-const SOURCE_PILL =
-  'inline-flex max-w-full items-center gap-[0.3em] rounded-full bg-[color-mix(in_srgb,var(--color-text)_7%,transparent)] px-[0.5em] py-[0.08em] align-[-0.1em] text-[0.88em] leading-[1.3] text-muted no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--color-text)_12%,transparent)] hover:text-text'
+const WEB_LINK = 'text-busy decoration-1 underline-offset-2 hover:underline'
+/** A size under the text's, its middle on the middle of the capitals. */
+const LINK_ICON = 'mr-[0.25em] inline-block h-[0.875em] w-[0.875em] align-[-0.07em]'
 
 /**
  * Where a written link goes. A path a linked folder holds opens in the files panel,
@@ -180,15 +181,14 @@ const SOURCE_PILL =
  * `ExternalLink` sets. A repo file is a button rather than an anchor: it navigates
  * nothing, and a middle click should not open a tab onto a path that does not exist.
  */
-function MarkdownLink({ href, source = false, children }: { href?: string; source?: boolean; children: ReactNode }) {
+function MarkdownLink({ href, web = false, bare = false, children }: { href?: string; web?: boolean; bare?: boolean; children: ReactNode }) {
   const openFile = useRepoFileLink(href)
-  const cites = useContext(CitesSources)
+  const chatLinks = useContext(ChatLinks)
   const inSourceItem = useContext(InSourceItem)
-  if (openFile === null && source && cites && !inSourceItem) {
+  if (openFile === null && web && chatLinks && href !== undefined) {
     return (
-      <ExternalLink href={href} target="_blank" rel="noreferrer noopener" className={SOURCE_PILL}>
-        <Favicon key={href} href={href} className="h-[1em] w-[1em] flex-none text-dim" />
-        <span className="min-w-0 truncate">{children}</span>
+      <ExternalLink href={href} target="_blank" rel="noreferrer noopener" title={href} className={WEB_LINK}>
+        {bare ? <PageTitle href={href} icon={!inSourceItem} /> : withIcon(inSourceItem ? null : <Favicon key={href} href={href} className={LINK_ICON} />, children)}
       </ExternalLink>
     )
   }
@@ -206,6 +206,45 @@ function MarkdownLink({ href, source = false, children }: { href?: string; sourc
   )
 }
 
+/**
+ * A bare address read as its page's title, which the Mac fetches; until it lands, and
+ * for a page without one, the address's host and path. The written text keeps the address.
+ */
+function PageTitle({ href, icon }: { href: string; icon: boolean }) {
+  const title = useLinkTitle(href)
+  const glyph = icon ? <Favicon key={href} href={href} className={LINK_ICON} /> : null
+  if (title !== undefined && title !== null) return withIcon(glyph, title)
+  // An address has no spaces, so it may break after each slash, as a sentence does between
+  // words; held whole it would jump to the next line and leave a gap behind it.
+  const [first = '', ...rest] = shortUrl(href).split('/')
+  return withIcon(glyph, [first, ...rest.map((part, index) => <Fragment key={index}>/<wbr />{part}</Fragment>)])
+}
+
+/**
+ * The icon glued to the link's first character, so a line never ends on an icon whose
+ * words start the next one. Only that one character is held: a long word or address
+ * after it still wraps as text does. Words that are not plain text (bold, a reveal's
+ * word spans) keep the icon with a word joiner instead.
+ */
+function withIcon(icon: ReactNode, children: ReactNode): ReactNode {
+  if (icon === null) return children
+  const parts = Children.toArray(children)
+  const first = parts[0]
+  if (typeof first === 'string' && first !== '') {
+    const [head = ''] = first
+    return (
+      <>
+        <span className="whitespace-nowrap">{icon}{head}</span>
+        {first.slice(head.length)}
+        {parts.slice(1)}
+      </>
+    )
+  }
+  return <>{icon}{'\u2060'}{children}</>
+}
+
+/** True in chat text, whose web links read as inline links with their site's icon; notes keep plain links. */
+const ChatLinks = createContext(false)
 /** False for text that cites nothing: a note, or a message the user wrote. Its links stay links. */
 const CitesSources = createContext(true)
 /** True directly inside a bulleted list, the only list whose marks a source may replace. */
@@ -227,7 +266,7 @@ function ListItem({ className, node, children }: { className: string | undefined
   }
   return (
     <li className="relative list-none [&>p]:my-0">
-      <Favicon key={source} href={source} className="absolute top-[0.3em] -left-5 h-[1em] w-[1em] text-dim" />
+      <Favicon key={source} href={source} className="absolute top-[0.36em] -left-5 h-[0.875em] w-[0.875em] text-dim" />
       <InSourceItem.Provider value={true}>{children}</InSourceItem.Provider>
     </li>
   )
@@ -567,11 +606,13 @@ export const Markdown = memo(function Markdown({
   const nested = streaming !== null ? streaming.nestedTail : undefined
   return (
     <div className={`[overflow-wrap:anywhere] ${CONTINUATION[variant]}`}>
+      <ChatLinks.Provider value={variant === 'chat'}>
       <CitesSources.Provider value={sources}>
         {blocks.map((block, index) => index === blocks.length - 1 && nested !== undefined
           ? <NestedTail key={index} tail={nested} plugins={remarkPlugins} components={merged} />
           : <MarkdownBlock key={index} text={block} reveal={reveal} open={reveal && index === blocks.length - 1} plugins={remarkPlugins} components={merged} />)}
       </CitesSources.Provider>
+      </ChatLinks.Provider>
     </div>
   )
 })

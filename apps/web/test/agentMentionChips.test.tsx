@@ -127,7 +127,7 @@ describe('markdown in what the user sends and in a Session kickoff', () => {
     // wrapped around one keeps its own syntax.
     const edges = renderToStaticMarkup(<UserBubble text={'@Manor/src/__tests__ en @Manor/app/[id]_x_.tsx\n\n[@Manor/a_b.ts][ref]\n\n[ref]: https://example.com'} agents={ROSTER} skills={SKILLS} />)
     expect(files(edges)).toEqual(['Manor/src/__tests__', 'Manor/app/[id]_x_.tsx'])
-    expect(edges).toMatch(/<a [^>]*href="https:\/\/example.com">@Manor\/a_b.ts<\/a>/)
+    expect(edges).toMatch(/<a [^>]*href="https:\/\/example.com">.*>@<\/span>Manor\/a_b.ts<\/a>/)
 
     // Bold opened words earlier still closes after the path, and a closed pair
     // earlier in the line does not eat the path's own underscores.
@@ -146,7 +146,7 @@ describe('markdown in what the user sends and in a Session kickoff', () => {
 
   it('keeps a typed line break inside a link label', () => {
     const html = renderToStaticMarkup(<UserBubble text={'[line one\nline two](https://example.com)'} agents={ROSTER} skills={SKILLS} />)
-    expect(html).toMatch(/line one<br\/>\s*line two<\/a>/)
+    expect(html).toMatch(/>l<\/span>ine one<br\/>\s*line two<\/a>/)
   })
 
   it('keeps raw html as text', () => {
