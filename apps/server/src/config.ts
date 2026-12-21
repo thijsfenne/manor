@@ -129,21 +129,25 @@ export function resolveWakeCap(env: NodeJS.ProcessEnv): DelegationCapResult {
 }
 
 export const DEFAULT_RELAY_DEPTH = 2
-export const DEFAULT_RELAY_CAP = 4
 
 export type RelayLimitsResult =
-  | { ok: true; depth: number; cap: number }
+  | { ok: true; depth: number; cap?: number }
   | { ok: false; message: string }
 
-/** Two independent hard ceilings for one user-originated agent relay chain. */
+/**
+ * Two independent hard ceilings for one user-originated agent relay chain. Without
+ * `MANOR_RELAY_CAP` the turn budget has no fixed value: the relay counts the DM agents
+ * each time it checks (see `defaultRelayCap`).
+ */
 export function resolveRelayLimits(env: NodeJS.ProcessEnv): RelayLimitsResult {
   const depthSetting = env['MANOR_RELAY_DEPTH'] ?? ''
   const capSetting = env['MANOR_RELAY_CAP'] ?? ''
   const depth = depthSetting === '' ? DEFAULT_RELAY_DEPTH : Number(depthSetting)
-  const cap = capSetting === '' ? DEFAULT_RELAY_CAP : Number(capSetting)
   if (!Number.isInteger(depth) || depth < 0) {
     return { ok: false, message: `MANOR_RELAY_DEPTH=${depthSetting} is not a whole non-negative depth.` }
   }
+  if (capSetting === '') return { ok: true, depth }
+  const cap = Number(capSetting)
   if (!Number.isInteger(cap) || cap < 0) {
     return { ok: false, message: `MANOR_RELAY_CAP=${capSetting} is not a whole non-negative turn budget.` }
   }

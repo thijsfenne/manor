@@ -337,6 +337,50 @@ describe('AgentRelay', () => {
     )).toHaveLength(1)
   })
 
+  it('defaults the budget to the DM agents plus one, counted at each check', async () => {
+    const mercer = { ...smith, id: 'mercer', name: 'Mercer' }
+    const wren: AgentConfig = { ...smith, id: 'wren', name: 'Wren', placement: 'session' }
+    // Four DM agents and a Session persona, which cannot be messaged and does not count.
+    const roster: AgentConfig[] = [...agents, mercer, wren]
+    const { relay, store, dm } = await relayHarness({ roster })
+    const ask = async (originTurnId: string, from: string, to: string): Promise<string> => {
+      if (from === 'marlow') return relay.request(rootContext(dm.id, originTurnId), to, `${from} asks ${to}`)
+      const pair = await store.pairChatFor('marlow', from)
+      return relay.request({
+        chatId: pair.id,
+        agentId: from,
+        turnId: `${originTurnId}-${from}`,
+        relay: { originChatId: dm.id, originTurnId, depth: 1, parentAgentId: 'marlow' },
+      }, to, `${from} asks ${to}`)
+    }
+    const capNotes = async (turns: number) => (await store.loadEvents(dm.id)).filter(
+      (event) => event.type === 'system_note' && event.text.includes(`at most ${turns} agent turns per message`),
+    )
+
+    for (const [from, to] of [['marlow', 'Sage'], ['marlow', 'Smith'], ['marlow', 'Mercer'], ['sage', 'Smith'], ['sage', 'Mercer']] as const) {
+      await expect(ask('first', from, to)).resolves.toBeTypeOf('string')
+    }
+    await expect(ask('first', 'smith', 'Mercer')).rejects.toThrow('budget exhausted after 5')
+    expect(await capNotes(5)).toHaveLength(1)
+
+    // A new DM agent raises the budget for the next message, with no restart.
+    roster.push({ ...smith, id: 'nova', name: 'Nova' })
+    for (const [from, to] of [['marlow', 'Sage'], ['marlow', 'Smith'], ['marlow', 'Mercer'], ['marlow', 'Nova'], ['sage', 'Smith'], ['sage', 'Mercer']] as const) {
+      await expect(ask('second', from, to)).resolves.toBeTypeOf('string')
+    }
+    await expect(ask('second', 'smith', 'Mercer')).rejects.toThrow('budget exhausted after 6')
+    expect(await capNotes(6)).toHaveLength(1)
+  })
+
+  it('keeps an explicit budget when the roster grows', async () => {
+    const roster: AgentConfig[] = [...agents]
+    const { relay, dm } = await relayHarness({ roster, maxTurns: 1 })
+    roster.push({ ...smith, id: 'mercer', name: 'Mercer' })
+
+    await expect(relay.request(rootContext(dm.id), 'Sage', 'first')).resolves.toContain('Messaged Sage')
+    await expect(relay.request(rootContext(dm.id), 'Smith', 'second')).rejects.toThrow('budget exhausted after 1')
+  })
+
   it('keeps the turn budget and pair ledger after fast receivers finish', async () => {
     const mercer = { ...smith, id: 'mercer', name: 'Mercer' }
     const { relay, dm, synthesize } = await relayHarness({

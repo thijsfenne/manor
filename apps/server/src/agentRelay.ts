@@ -4,8 +4,8 @@ import type { UserInputContext } from './interactionCapability.js'
 import type { DraftEvent, Store } from './store.js'
 import type { TurnResult } from './turnRunner.js'
 
-export { DEFAULT_RELAY_DEPTH, DEFAULT_RELAY_CAP } from './config.js'
-import { DEFAULT_RELAY_CAP, DEFAULT_RELAY_DEPTH } from './config.js'
+export { DEFAULT_RELAY_DEPTH } from './config.js'
+import { DEFAULT_RELAY_DEPTH } from './config.js'
 export const AGENT_RELAY_OUTBOUND_MAX = 8_000
 export const AGENT_RELAY_INBOUND_MAX = 12_000
 /** A routine handing the same words to the same agent again within this window is refused. */
@@ -185,6 +185,15 @@ function receivedExchangeNote(marker: AgentRelayMarker, thread: readonly ThreadE
     : `You answered ${peer} in your private agent thread.`
 }
 
+/**
+ * The agent turns one user message may start when `MANOR_RELAY_CAP` is unset: one per
+ * DM agent plus one, so a round that asks every colleague still fits. Session personas
+ * cannot be messaged and do not count.
+ */
+export function defaultRelayCap(agents: readonly AgentConfig[]): number {
+  return agents.filter((agent) => agent.placement !== 'session').length + 1
+}
+
 /** Guards and records one bounded agent-to-agent exchange. */
 export class AgentRelay {
   private readonly usage = new Map<string, RelayUsage>()
@@ -197,6 +206,7 @@ export class AgentRelay {
       agents: () => readonly AgentConfig[]
       runtime: RelayRuntime
       maxDepth?: number
+      /** A fixed budget from `MANOR_RELAY_CAP`; unset, the roster sets it at each check. */
       maxTurns?: number
     },
   ) {}
@@ -251,7 +261,7 @@ export class AgentRelay {
 
       const maxDepth = this.options.maxDepth ?? DEFAULT_RELAY_DEPTH
       if (relay.depth >= maxDepth) throw new Error(`Agent-message depth is capped at ${maxDepth}.`)
-      const maxTurns = this.options.maxTurns ?? DEFAULT_RELAY_CAP
+      const maxTurns = this.options.maxTurns ?? defaultRelayCap(this.options.agents())
       const held = this.usage.get(relay.originTurnId) ?? { turns: 0, pairs: new Set<string>(), capNoted: false }
       if (held.turns >= maxTurns) {
         await this.noteCap(relay, held, maxTurns)

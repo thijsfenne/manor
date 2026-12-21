@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- One message can now have its agent ask every other agent. The limit on agent turns per message was a fixed 4; it is now the number of agents you have a direct chat with, plus one, and it follows when you add or remove an agent, without a restart. `MANOR_RELAY_CAP` still sets a fixed limit.
+
 - A brief an agent hands from its direct message to a project thread now shows in the thread as that agent's own message bubble, with its face at the bottom left, instead of a bordered card. A long brief still folds behind Show more. The Session the thread starts keeps its brief card. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 
 - The Mac app no longer leaves parts of its window blank. In a large window or in full screen on a Retina display, messages, lists and icons could stay undrawn on any screen while their space was kept. A limit on graphics memory caused this, and it is gone. The app uses more memory for it in a large window.

@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_DELEGATION_CAP,
   DEFAULT_DEV_ORIGINS,
-  DEFAULT_RELAY_CAP,
   DEFAULT_RELAY_DEPTH,
   resolveAllowedOrigins,
   resolveAuthConfig,
@@ -192,8 +191,9 @@ describe('resolveDelegationCap', () => {
 })
 
 describe('resolveRelayLimits', () => {
-  it('defaults to a two-hop chain and four agent turns', () => {
-    expect(resolveRelayLimits({})).toEqual({ ok: true, depth: DEFAULT_RELAY_DEPTH, cap: DEFAULT_RELAY_CAP })
+  it('defaults to a two-hop chain and leaves the turn budget to the roster', () => {
+    expect(resolveRelayLimits({})).toEqual({ ok: true, depth: DEFAULT_RELAY_DEPTH })
+    expect(resolveRelayLimits({ MANOR_RELAY_CAP: '' })).toEqual({ ok: true, depth: DEFAULT_RELAY_DEPTH })
   })
 
   it('accepts explicit whole-number limits, including zero', () => {

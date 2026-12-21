@@ -318,7 +318,7 @@ export interface OrchestratorOptions {
   usageLimitResetAt?: (driver: UsageLimitDriver, now: number) => number | undefined
   /** How long ended children wait for running siblings; `WAKE_HOLD_MAX_MS` when unset. */
   wakeHoldMs?: number
-  /** Agent-to-agent receiver turns allowed per originating the user message. */
+  /** Agent-to-agent receiver turns allowed per user message; unset, the DM agent count plus one. */
   relayCap?: number
   /** Deepest receiver in one relay chain; nested consultations remain synchronous. */
   relayDepth?: number
