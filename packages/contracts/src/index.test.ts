@@ -335,8 +335,8 @@ test('a lead hands work to its own provider only: a search, a light and a strong
   const all = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'wren')
   assert.deepEqual(workModelsFor('claude', all), {
     search: { model: 'claude-haiku-5-5', effort: 'high' },
-    light: { model: 'claude-sonnet-5-5', effort: 'high' },
-    strong: { model: 'claude-opus-5-5', effort: 'high' },
+    light: { model: 'claude-sonnet-5-6', effort: 'high' },
+    strong: { model: 'claude-opus-5-6', effort: 'high' },
   })
   // The newest of a family, and no search tier of its own: the light model searches too.
   assert.deepEqual(workModelsFor('codex', all), {
@@ -345,11 +345,11 @@ test('a lead hands work to its own provider only: a search, a light and a strong
     strong: { model: 'gpt-6.2-sol', effort: 'high' },
   })
   // A weight whose family is not allowed takes the next heavier one, never another provider's model.
-  const noHaiku = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'wren', ['claude-haiku-5-5', 'claude-sonnet-5-5'])
+  const noHaiku = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'wren', ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5-6'])
   assert.deepEqual(workModelsFor('claude', noHaiku), {
-    search: { model: 'claude-opus-5-5', effort: 'high' },
-    light: { model: 'claude-opus-5-5', effort: 'high' },
-    strong: { model: 'claude-opus-5-5', effort: 'high' },
+    search: { model: 'claude-opus-5-6', effort: 'high' },
+    light: { model: 'claude-opus-5-6', effort: 'high' },
+    strong: { model: 'claude-opus-5-6', effort: 'high' },
   })
   // A line-up without families runs everything on its default model, at the highest level left.
   const lowOnly = subagentChoices({ ...DEFAULT_SUBAGENT_POLICY, efforts: ['low', 'medium'] }, 'wren')

@@ -6,6 +6,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 - A running Session that finds separate work can now propose a new Session for it, instead of asking you to paste a brief. The card waits in the project thread under "From" and the Session it came from, which opens on a click; nothing runs until you Accept. A Session proposes at most three per turn, in its own project only. The phone shows it too.
 
+- Opus 5.6 and Sonnet 5.6 are in the Claude model list. Existing chats and defaults keep the model they had; subagents of a Claude lead now use the newest Sonnet and Opus you allow in Settings.
+
 ## 0.5.0, 2026-12-21
 
 - Mail works again in the downloaded app. In 0.4.0 every mailbox check of the built app failed with "d is not a constructor", so Mail and the mail tools stayed empty.

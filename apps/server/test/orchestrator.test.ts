@@ -7103,15 +7103,15 @@ describe('Single review prompt composition', () => {
     })
     await orchestrator.submitUserMessage(chatId, '@Sage inspect the change.')
     expect(seen[0]?.agent.character).toContain('in this order: gpt-6.2-sol at high')
-    expect(seen[0]?.agent.character).toContain('Use claude-sonnet-5-5 at high for light work')
+    expect(seen[0]?.agent.character).toContain('Use claude-sonnet-5-6 at high for light work')
     policy = {
       ...DEFAULT_SUBAGENT_POLICY,
-      models: DEFAULT_SUBAGENT_POLICY.models.filter((model) => model !== 'claude-sonnet-5-5'),
+      models: DEFAULT_SUBAGENT_POLICY.models.filter((model) => !model.startsWith('claude-sonnet-')),
       reviewers: [{ model: 'grok-4.7', effort: 'xhigh' }, { model: 'claude-opus-5-5', effort: 'high' }],
     }
     await orchestrator.submitUserMessage(chatId, '@Sage inspect it again.')
     expect(seen[1]?.agent.character).toContain(subagentRule(routingFor('claude', policy)))
-    expect(seen[1]?.agent.character).not.toContain('claude-sonnet-5-5')
+    expect(seen[1]?.agent.character).not.toContain('claude-sonnet-')
     // The model rules pick Auto and Session cards. A persona turn without start_work never reads them.
     expect(seen[1]?.agent.character).not.toContain('Front-end work.')
     expect(modelRules).not.toHaveBeenCalled()

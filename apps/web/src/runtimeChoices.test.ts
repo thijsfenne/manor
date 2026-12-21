@@ -188,17 +188,26 @@ describe('Codex catalog', () => {
 })
 
 describe('Claude catalog', () => {
-  it('offers Opus 5.5, Sonnet 5.5 and Haiku 5.5 and no longer offers Opus 5 or Sonnet 5', () => {
+  it('offers Opus 5.6, Sonnet 5.6, the 5.5 models and Haiku 5.5 and no longer offers Opus 5 or Sonnet 5', () => {
     expect(MODELS.claude.map((option) => option.value)).toEqual([
       'claude-fable-5-2',
       'claude-haiku-5-5',
       'claude-opus-5-5',
+      'claude-opus-5-6',
       'claude-sonnet-5-5',
+      'claude-sonnet-5-6',
     ])
+    expect(defaultModel('claude')).toBe('claude-fable-5-2')
     expect(driverForModel('claude-opus-5-5')).toBe('claude')
     expect(driverForModel('claude-sonnet-5-5')).toBe('claude')
     expect(driverForModel('claude-haiku-5-5')).toBe('claude')
+    expect(driverForModel('claude-opus-5-6')).toBe('claude')
+    expect(driverForModel('claude-sonnet-5-6')).toBe('claude')
+    expect(modelLabel('claude', 'claude-opus-5-6')).toBe('Opus 5.6')
+    expect(modelLabel('claude', 'claude-sonnet-5-6')).toBe('Sonnet 5.6')
     expect(contextWindow(agent('claude', 'claude-haiku-5-5'))).toBe(1_000_000)
+    expect(contextWindow(agent('claude', 'claude-opus-5-6'))).toBe(1_000_000)
+    expect(contextWindow(agent('claude', 'claude-sonnet-5-6'))).toBe(1_000_000)
     expect(modelLabel('claude', 'claude-opus-5')).toBe('Opus 5')
     expect(modelLabel('claude', 'claude-sonnet-5')).toBe('Sonnet 5')
     expect(modelLabel('claude', 'claude-fable-5-1')).toBe('Fable 5.1')
@@ -252,11 +261,13 @@ describe('models turned off in Settings', () => {
 
   it('leaves a picker, except the model this chat still runs on, which stays marked off', () => {
     const off = ['claude-haiku-5-5', 'claude-opus-5-5']
-    expect(modelRowsFor(sage, { model: 'claude-sonnet-5-5' }, off).map((row) => row.value)).toEqual(['claude-fable-5-2', 'claude-sonnet-5-5'])
+    expect(modelRowsFor(sage, { model: 'claude-sonnet-5-5' }, off).map((row) => row.value)).toEqual(['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6'])
     expect(modelRowsFor(sage, {}, off)).toEqual([
       { value: 'claude-fable-5-2', label: 'Fable 5.2' },
       { value: 'claude-opus-5-5', label: 'Opus 5.5', off: true },
+      { value: 'claude-opus-5-6', label: 'Opus 5.6' },
       { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+      { value: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
     ])
   })
 

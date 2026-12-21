@@ -78,7 +78,7 @@ describe('Single subagent guidance', () => {
     for (const instruction of [
       'Default to delegation for broad code search across files you have not opened',
       'Keep small lookups with the lead',
-      'claude-haiku-5-5 at high for cheap, broad work', 'claude-sonnet-5-5 at high for light work',
+      'claude-haiku-5-5 at high for cheap, broad work', 'claude-sonnet-5-6 at high for light work',
       'in this order: gpt-6.2-sol at high', 'Never use it to review or verify',
       'never a built-in agent or task tool', 'A subagent’s result is a claim',
       'Review only significant code changes in Single Sessions. Judge', 'one read-only review subagent through delegate_task',
@@ -151,8 +151,8 @@ describe('Single subagent guidance', () => {
     expect(subagentWorkRule('claude', DEFAULT_CHOICES)).toBe(
       'A subagent that does work (search, implementation, research) runs on your own provider, Claude; delegate_task refuses another provider\'s model for work. '
       + 'Use claude-haiku-5-5 at high for cheap, broad work: locating code (where X is defined, every use of Y), gathering and summarizing files, or trying many variants in parallel, asking for file:line hits and the searches it ran. Never use it to review or verify. '
-      + 'Use claude-sonnet-5-5 at high for light work: a part that needs understanding or judgment, or implementation with a clear spec. '
-      + 'Use claude-opus-5-5 at high for complex work that needs deep reasoning.',
+      + 'Use claude-sonnet-5-6 at high for light work: a part that needs understanding or judgment, or implementation with a clear spec. '
+      + 'Use claude-opus-5-6 at high for complex work that needs deep reasoning.',
     )
     // A provider without a search tier folds search into its light pick.
     const codex = subagentWorkRule('codex', DEFAULT_CHOICES)
