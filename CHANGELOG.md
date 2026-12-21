@@ -4,6 +4,25 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+## 0.5.0, 2026-12-21
+
+- Mail works again in the downloaded app. In 0.4.0 every mailbox check of the built app failed with "d is not a constructor", so Mail and the mail tools stayed empty.
+- Mail shows as soon as it is read, without waiting for its remote pictures. Before, a mail with a slow picture could stay a thin strip that took no clicks. Attachments under a mail are now cards with Open and Download; Open shows the file in Manor's file viewer. HTML, SVG and unknown files only download, so nothing from a mail runs inside Manor.
+- On a MacBook with a notch, Manor can show what waits on you, what runs and what finished unread in a small black shape at the notch. Hover it for a list of up to four chats, and click one to open it. Turn it on under Settings → General → Status in the notch; it is off by default. While it is on, closing the window hides Manor instead, so the status stays live.
+- A turn that stops on your plan's usage limit (Claude, Codex or Antigravity) now continues by itself once the limit resets, also after a restart or sleep. The turn says when it will continue. A new message or Stop cancels it. A scheduled task that hits the limit pauses instead of counting a failure.
+- A file an agent delivers is now a card with a preview: the first page of a PDF, the picture itself, the first lines of a text file, or the file type's icon. On the Mac a click opens the file viewer, which holds Download. On the phone a tap reads text in the viewer and opens other files in the in-app browser; the phone needs a new build of the app.
+- Links in a chat now read as inline words in the link colour with the site's icon, instead of pills that broke the line. A bare address shows the page's title once the Mac has read it. Copy link is in the link menu and, on the phone, under a long press.
+- Website links outside a chat, such as in Mail, Knowledge and Settings, now open as a new tab in Manor's Browser instead of your default browser. A right click offers Open in default browser, Open in Manor browser and, where the chat has a Browser panel, Open in chat browser.
+- An agent can take several browser steps in one go, such as filling a form, picking from a list, submitting and waiting for the result, and gets a short report of what changed instead of the whole page each time. Page flows are faster and use less of its context. Each step still asks for approval where a single click would, and typing into a password field is refused.
+- GPT-6.3 Astra is in the Codex model list. In a Single chat's own model picker it offers Persistent, after Max, where one turn may keep working for up to a day. Auto, agent defaults, subagents and scheduled tasks never use Persistent.
+- Phone notifications from an agent now show its face beside the app icon, and their text no longer shows raw Markdown, on the phone and the Mac. The in-app notice on the phone shows up to three lines. The phone needs a new build of the app.
+- On the phone, an agent's reply in a direct message now grows out of the typing dots, and the dots stay from your message until the reply is whole. The phone needs a new build of the app.
+- A message you send in a settled Session that changes files now gets its own result card with Confirm, instead of a report that went missing.
+- Manor uses far less memory. An idle window went from about 320 MB to 210 MB and a busy one from about 990 MB to 530 MB. A hidden or unfocused window stops drawing its animations, and the app starts several times faster on a large database.
+- A Session in its own checkout starts faster: files the project lists to copy into a new checkout are cloned by the Mac's file system instead of copied, which took a large project from about 6.5 to under 1 second.
+- Scrollbars now float over the edge of a list and fade after you scroll, so a list that overflows no longer shifts its rows inward.
+- The Antigravity limits refresh when you open a usage view or a reset time passes. A limit that has reset since the last reading says so instead of showing an old number.
+
 - A project's Sessions tab with nothing live now reads No active sessions under the Sessions icon, in place of All settled under a checkmark. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 
 - On the Mac and the web, a chat no longer opens on only its newest exchange with a Load earlier messages button above it. A long chat whose newest messages are short now opens with enough history to fill the window, and scrolling up loads older messages by itself before you reach the top. The button is gone. The phone keeps more history on screen in the same case; it needs a new build of the app.

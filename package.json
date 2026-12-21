@@ -1,7 +1,7 @@
 {
   "name": "manor",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "scripts": {
     "dev": "pnpm --parallel --filter @manor/server --filter @manor/web dev",
     "dev:web": "VITE_MANOR_WS=ws://localhost:43179/ws pnpm --filter @manor/web dev",
@@ -53,7 +53,12 @@
       "esbuild"
     ],
     "overrides": {
-      "node-forge@<1.4.1": "^1.4.1"
+      "node-forge@<1.4.1": "^1.4.1",
+      "cross-spawn@<7.1.1": "^7.1.1",
+      "minimatch@>=11.0.0 <11.0.7": "^11.0.7",
+      "tar@<8.0.2": "^8.0.2",
+      "ws@>=7.0.0 <7.5.14": "^7.5.14",
+      "ws@>=8.0.0 <8.23.0": "^8.23.0"
     }
   }
 }

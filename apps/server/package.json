@@ -1,7 +1,7 @@
 {
   "name": "@manor/server",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
@@ -36,7 +36,7 @@
     "nodemailer": "^10.0.16",
     "tsdav": "^2.3.4",
     "unpdf": "^1.8.1",
-    "ws": "^8.18.0",
+    "ws": "^8.23.0",
     "zod": "^3.25.0"
   },
   "devDependencies": {
