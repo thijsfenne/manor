@@ -6,7 +6,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 - A running Session that finds separate work can now propose a new Session for it, instead of asking you to paste a brief. The card waits in the project thread under "From" and the Session it came from, which opens on a click; nothing runs until you Accept. A Session proposes at most three per turn, in its own project only. The phone shows it too.
 
-- Opus 5.6 and Sonnet 5.6 are in the Claude model list. Existing chats and defaults keep the model they had; subagents of a Claude lead now use the newest Sonnet and Opus you allow in Settings.
+- Opus 5.6 and Sonnet 5.6 are in the Claude model list. Existing chats and the default models keep what they had, while the standard Auto rules now pick 5.6, with features and bug fixes at medium effort. Subagents of a Claude lead now use the newest Sonnet and Opus you allow in Settings.
 
 - A Session's result card now names what failed, was assumed or was not tested as its limitation, still in one line.
 
