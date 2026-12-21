@@ -112,6 +112,7 @@ import { effectiveRepoPaths } from './worktree.js'
 import type { RuntimeDiagnostics } from './runtimeDiagnostics.js'
 import { ReactionRefusal, Reactions, type ReactionNotice } from './reactions.js'
 import { announcesNextStep } from './stalledTurn.js'
+import { CONTINUE_AFTER_LIMIT_INSTRUCTION, continuationKey, localMoment, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
 
 export { PROVIDER_RECOVERY_NUDGE, REPORT_BACK_NUDGE, usageFrom, withOverride }
 
@@ -309,6 +310,12 @@ export interface OrchestratorOptions {
   delegationCap?: number
   /** Wakes a chat may run since the user last spoke there; `DEFAULT_WAKE_CAP` when unset. */
   wakeCap?: number
+  /**
+   * When a provider's spent plan limit resets, from its usage readings. Set only on the
+   * server that runs unattended work (the one whose tick continues these turns); absent,
+   * a turn the usage limit stopped fails like any other.
+   */
+  usageLimitResetAt?: (driver: UsageLimitDriver, now: number) => number | undefined
   /** How long ended children wait for running siblings; `WAKE_HOLD_MAX_MS` when unset. */
   wakeHoldMs?: number
   /** Agent-to-agent receiver turns allowed per originating the user message. */
@@ -510,6 +517,10 @@ export class Orchestrator {
   private readonly agentRelay: AgentRelay
   /** Receiver DMs with a handoff take-up turn queued but not started. */
   private readonly queuedTakeUps = new Set<string>()
+  /** Turns waiting out a usage limit, by chat and persona; the store is the truth, this the directory's copy. */
+  private readonly limitPauses = new Map<string, UsageContinuation>()
+  /** Continuations started in a row per chat and persona, for the loop guard; a finished turn clears it. */
+  private readonly limitAttempts = new Map<string, number>()
   readonly subagents: Subagents
   readonly reactions: Reactions
 
@@ -567,10 +578,19 @@ export class Orchestrator {
       changed: () => { void options.broadcastDirectory?.().catch(() => undefined) },
       ...(options.subagentMcp === undefined ? {} : { nestedMcp: options.subagentMcp }),
     })
+    const resetAt = options.usageLimitResetAt
     this.turnRunner = new TurnRunner(
       options,
       this.turnContext,
       (chat, chatId, draft, originals) => this.append(chat, chatId, draft, originals),
+      resetAt === undefined ? undefined : {
+        resetAt,
+        paused: (continuation) => {
+          this.limitPauses.set(continuationKey(continuation.chatId, continuation.agentId), continuation)
+          this.liveChanged()
+        },
+        attempts: (chatId, agentId) => this.limitAttempts.get(continuationKey(chatId, agentId)) ?? 0,
+      },
     )
   }
 
@@ -714,6 +734,8 @@ export class Orchestrator {
     const chat = this.runtimeFor(chatId)
     const message = { text, images, pageContexts, files, replyTo, quotes, sessions, uploads, ...(instruction === undefined ? {} : { instruction }), ...(sender === undefined ? {} : { sender }) }
     const command = origin === undefined && instruction === undefined ? chatCommandOf(message) : undefined
+    // The user's own message replaces a turn that waits for a usage limit to reset.
+    if (origin === undefined && command === undefined) void this.cancelLimitPauses(chatId)
     // Reserve arrival order before asynchronous quote/routing validation.
     chat.inflight += 1
     const accepted = chat.acceptanceTail.then(() => command === undefined
@@ -1300,6 +1322,7 @@ export class Orchestrator {
   stopChat(chatId: string): void {
     const chat = this.runtimeFor(chatId)
     chat.halted = true
+    void this.cancelLimitPauses(chatId)
     if (chat.active !== undefined) this.stop(chat.active.turnId)
     this.stopBackground(chat, chatId, 'Stopped when the chat was settled.')
   }
@@ -1310,13 +1333,14 @@ export class Orchestrator {
    */
   async stopBackgroundWork(chatId: string): Promise<boolean> {
     const chat = this.runtimeFor(chatId)
+    const cancelled = await this.cancelLimitPauses(chatId, true)
     const stopped = this.stopBackground(chat, chatId, 'Stopped by the user.')
     // Sent while the chat only waited, it can land once a wake has begun: that wake is
     // what the user stopped. Still preparing, the hold set above keeps it from starting.
     const wakeTurn = chat.wakeRunning ? chat.active?.turnId : undefined
     if (wakeTurn !== undefined) this.stop(wakeTurn)
     // No line of its own: each stopped helper or command already reads Stopped in its turn.
-    return stopped.length > 0 || wakeTurn !== undefined
+    return cancelled || stopped.length > 0 || wakeTurn !== undefined
   }
 
   /** Lets a later kickoff run after a settle that did not commit, or after reopen. */
@@ -1874,6 +1898,7 @@ export class Orchestrator {
     // Pins need no cleanup here: they are rows keyed on the chat, and the delete this
     // call runs ahead of takes them with it.
     this.subagents.discardChat(chatId)
+    void this.cancelLimitPauses(chatId)
     this.options.liveSessions?.close(chatId)
     const chat = this.chats.get(chatId)
     if (chat === undefined) return
@@ -2028,10 +2053,90 @@ export class Orchestrator {
   backgroundWork(chatIds: readonly string[]): Record<string, BackgroundWork[]> {
     // Read from the sessions themselves: a deleted persona or a Single chat's voice is no roster row.
     const busy = this.options.liveSessions?.busyWork() ?? new Map<string, LiveSessionItem[]>()
+    const now = Date.now()
     return Object.fromEntries(chatIds.flatMap((chatId) => {
-      const running = busy.get(chatId)
-      return running === undefined ? [] : [[chatId, running.map(({ title, kind }) => ({ title, kind }))]]
+      const work: BackgroundWork[] = (busy.get(chatId) ?? []).map(({ title, kind }) => ({ title, kind }))
+      // A turn waiting out a usage limit waits like background work, with its Stop.
+      for (const pause of this.limitPauses.values()) {
+        if (pause.chatId === chatId) work.push({ title: `Continues at ${localMoment(pause.continueAt, now)}`, kind: 'agent' })
+      }
+      return work.length === 0 ? [] : [[chatId, work]]
     }))
+  }
+
+  /** The waiting continuations as the store holds them, read once at boot for the directory. */
+  async loadLimitPauses(): Promise<void> {
+    for (const pause of await this.options.store.listUsageContinuations()) {
+      this.limitPauses.set(continuationKey(pause.chatId, pause.agentId), pause)
+    }
+    if (this.limitPauses.size > 0) this.liveChanged()
+  }
+
+  /**
+   * Drops this chat's turns that wait for a usage limit to reset: the user wrote, stopped
+   * or settled, or the chat is gone. Says so in the chat when the user pressed Stop.
+   */
+  private async cancelLimitPauses(chatId: string, said = false): Promise<boolean> {
+    // Only this server pauses turns, and it read the store at boot: no entry, no write.
+    if (![...this.limitPauses.values()].some((pause) => pause.chatId === chatId)) return false
+    for (const [key, pause] of this.limitPauses) {
+      if (pause.chatId === chatId) {
+        this.limitPauses.delete(key)
+        this.limitAttempts.delete(key)
+      }
+    }
+    const gone = await this.options.store.cancelUsageContinuations(chatId).catch(() => [])
+    for (const pause of gone) this.limitAttempts.delete(continuationKey(pause.chatId, pause.agentId))
+    if (gone.length === 0) return false
+    this.liveChanged()
+    // A DM shows no stop lines; the Waiting state going away says it there.
+    if (said && (await this.options.store.getChat(chatId))?.kind !== 'dm') {
+      await this.append(this.runtimeFor(chatId), chatId, {
+        type: 'system_note', kind: 'info', text: 'Stopped. The turn will not continue after the usage limit resets.',
+      }).catch(() => undefined)
+    }
+    return true
+  }
+
+  /** Whether this continuation still waits: a new message or Stop since the claim drops it. */
+  limitPauseHeld(continuation: UsageContinuation): boolean {
+    return this.limitPauses.get(continuationKey(continuation.chatId, continuation.agentId))?.turnId === continuation.turnId
+  }
+
+  /**
+   * A continuation the tick claimed is starting, here or through the routine scheduler:
+   * it leaves the directory, and its attempt is what the loop guard counts from now on.
+   */
+  noteLimitResume(continuation: UsageContinuation): void {
+    const key = continuationKey(continuation.chatId, continuation.agentId)
+    this.limitPauses.delete(key)
+    this.limitAttempts.set(key, continuation.attempt)
+    this.liveChanged()
+  }
+
+  /**
+   * Continues a chat turn the usage limit stopped, once the limit reset. It goes in as
+   * the user's own invisible message, addressed to the persona that stopped, through the
+   * recoverable queue: a restart before it runs still runs it, and the chat's next turn
+   * reads the stopped one from the transcript. False when the chat is gone.
+   */
+  async continueAfterUsageLimit(continuation: UsageContinuation): Promise<boolean> {
+    const { chatId, agentId } = continuation
+    // Cancelled after the tick claimed it: nothing to continue, and nothing to hand back.
+    if (!this.limitPauseHeld(continuation)) return true
+    this.noteLimitResume(continuation)
+    const room = await this.options.store.getChat(chatId)
+    const chat = this.runtimeFor(chatId)
+    if (room === undefined || chat.discarded) return false
+    const event = await this.appendEvent(chat, chatId, {
+      type: 'user_message', text: '', instruction: CONTINUE_AFTER_LIMIT_INSTRUCTION, dispatchState: 'pending',
+      mentions: isSoloRoom(room) ? [] : [agentId],
+    })
+    if (event?.type !== 'user_message') return false
+    chat.halted = false
+    void this.enqueueAcceptedMessage(chat, chatId, event).catch((error: unknown) =>
+      console.warn('manor: the turn after the usage limit did not finish', chatId, error))
+    return true
   }
 
   /** What a live session runs moved, so the directory's `backgroundChatIds` did too. */
@@ -2632,6 +2737,7 @@ export class Orchestrator {
         allowRoutineManagement: origin === undefined && room?.kind === 'dm',
         quietRoutine: origin?.source === 'routine' && (room?.kind === 'dm' || room?.kind === 'run'),
         oneTime: origin?.source === 'routine' && origin.dueAt !== undefined,
+        ...(origin?.source === 'routine' ? { routineId: origin.routineId } : {}),
         ...(origin?.source === 'routine' && origin.literal !== undefined ? { literal: origin.literal } : {}),
         ...(origin?.source === 'routine' && origin.expiry !== undefined ? { expiry: origin.expiry } : {}),
         ...(origin?.source === 'routine' && origin.notice !== undefined ? { notice: origin.notice } : {}),
@@ -2659,6 +2765,8 @@ export class Orchestrator {
           message.sender?.guest !== true ? { userNamed: agentsNamedIn(text, this.options.agents()) } : {}),
       })
       if (outcome.kind === 'discarded') break
+      // Any end but a failure closes the errand the loop guard counts continuations for.
+      if (outcome.kind !== 'error') this.limitAttempts.delete(continuationKey(chatId, next.agent.id))
       // A child that ended during the turn and was never read wakes its persona now.
       if (chainWakes) this.wakeWhenReady(chat, chatId, next.agent.id)
       ran.add(next.agent.id)

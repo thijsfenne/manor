@@ -460,6 +460,8 @@ describe('an Antigravity turn that does not finish', () => {
     const [message] = errors(events)
     expect(message).toMatch(/usage limit of this Google account\. It resets (?:at|on .+ at) \d\d:\d\d\.$/)
     expect(await antigravity.describeAccount!()).toMatchObject({ problem: { kind: 'limit', message } })
+    // The reset moment rides on the error, so the turn can wait for it rather than fail.
+    expect(events[0]).toMatchObject({ usageLimit: { resetsAt: expect.any(Number) } })
   })
 
   it('asks to sign in', async () => {

@@ -57,6 +57,7 @@ import { mcpHttpHeaderEnvMap } from '../mcp/httpHeaders.js'
 import { todosFromToolInput } from './todos.js'
 import { cliShutdownStarted, isSignallableGroupPid, terminateCliTree, trackCliChild } from './childTermination.js'
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
+import { claudeUsageLimit } from './usageLimit.js'
 
 import type { ChildLike, SpawnFn } from './cliTurn.js'
 import { isRecord } from '../isRecord.js'
@@ -1194,7 +1195,13 @@ export class StreamParser {
         // Settled before the result, so whether the turn still waits counts only work that runs.
         const events = this.reconcileVanished()
         if (failed) {
-          return [...events, { type: 'error', message: text.length > 0 ? text : failedTurnMessage(parsed) }]
+          // Claude's own limit line; Grok shares this parser and words its limits differently.
+          const usageLimit = this.followsBackground ? claudeUsageLimit(text) : undefined
+          return [...events, {
+            type: 'error',
+            message: text.length > 0 ? text : failedTurnMessage(parsed),
+            ...(usageLimit === undefined ? {} : { usageLimit }),
+          }]
         }
         const completed = this.finishMessage(this.currentText)
         if (completed !== undefined) events.push(completed)

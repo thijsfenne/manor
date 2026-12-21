@@ -537,7 +537,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   )
   const activeTurn = thread.liveTurns.find((turn) => turn.state === 'running') ?? null
   // Children outlive the turn that started them, so the chat can wait with no turn running.
-  const waiting = useMemo(() => activeTurn === null && chatWaitsOnBackground(rows), [activeTurn, rows])
+  // A turn that waits for a usage limit to reset lists itself as the chat's work.
+  const pausedWork = chatId !== undefined && (workspace.backgroundWork[chatId]?.length ?? 0) > 0
+  const waiting = useMemo(() => activeTurn === null && (chatWaitsOnBackground(rows) || pausedWork), [activeTurn, rows, pausedWork])
   const startedAgentIds = useMemo(() => runtimeStartedAgentIds({ events: thread.events, liveTurns: thread.liveTurns }), [thread.events, thread.liveTurns])
   const askTurn = ask === null
     ? null

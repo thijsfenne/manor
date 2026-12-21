@@ -167,6 +167,19 @@ export class ProviderUsageService {
     this.probe(provider)
   }
 
+  /**
+   * When this provider's spent limit resets, from its last good reading: the latest
+   * reset among its windows that are full. Undefined when no full window names one,
+   * which is how a turn stopped by the limit learns to fail rather than guess.
+   */
+  limitResetAt(provider: UsageProvider, now = this.options.now()): number | undefined {
+    const last = this.states.get(provider)?.last
+    if (last?.status !== 'ok') return undefined
+    const resets = last.windows.flatMap((window) =>
+      window.usedPercent >= 100 && window.resetsAt !== undefined && window.resetsAt > now ? [window.resetsAt] : [])
+    return resets.length === 0 ? undefined : Math.max(...resets)
+  }
+
   /** Background refresh, armed only while somebody is connected. */
   start(): void {
     if (!this.enabled || this.timer !== undefined) return

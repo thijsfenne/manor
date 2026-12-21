@@ -59,13 +59,14 @@ import type { DriverResolver, DriverSet } from './drivers/index.js'
 import { memoryRoot, type MemoryTarget } from './memoryTarget.js'
 import type { GenerateMemoryTrace } from './memoryTrace.js'
 import type { WriteDailyLog } from './memoryWriter.js'
+import type { UsageContinuation } from './usageContinuation.js'
 import type { MemoryRowRanker } from './structuredMemory.js'
 import type { RouteGroupTurn } from './groupTurnRouter.js'
 import type { SelectAutoRuntime } from './drivers/typesafeRuntime.js'
 import { createAutoRulesFile, type AutoRulesFile } from './autoRules.js'
 import { HostModule } from './hostModule.js'
 import type { EditNote } from './noteEdit.js'
-import { Orchestrator, type RevocableSkillMcp } from './orchestrator.js'
+import { Orchestrator, type OrchestratorOptions, type RevocableSkillMcp } from './orchestrator.js'
 import { ReactionRefusal } from './reactions.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
 import { ProjectModule } from './projectModule.js'
@@ -144,6 +145,8 @@ export interface ManorServiceOptions {
   browserTabsNote?: (sessionId: string, agent: AgentConfig) => Promise<string>
   /** The Ledger's latest limit readings, for a project thread's turn. */
   providerUsage?: () => readonly ProviderUsage[]
+  /** See `OrchestratorOptions.usageLimitResetAt`: set where unattended work runs. */
+  usageLimitResetAt?: OrchestratorOptions['usageLimitResetAt']
   /** Providers that cannot run work now, for a project thread's turn. */
   unavailableProviders?: () => readonly DriverName[]
   /** Wraps registry connectors in the server-owned pre-effect gate for this turn. */
@@ -445,6 +448,7 @@ export class ManorService {
       ...(options.computerTargetReady === undefined ? {} : { computerTargetReady: options.computerTargetReady }),
       ...(options.browserTabsNote === undefined ? {} : { browserTabsNote: options.browserTabsNote }),
       ...(options.providerUsage === undefined ? {} : { providerUsage: options.providerUsage }),
+      ...(options.usageLimitResetAt === undefined ? {} : { usageLimitResetAt: options.usageLimitResetAt }),
       ...(options.unavailableProviders === undefined ? {} : { unavailableProviders: options.unavailableProviders }),
       ...(options.guardMcp === undefined ? {} : { guardMcp: options.guardMcp }),
       ...(options.interactionMcp === undefined ? {} : { interactionMcp: options.interactionMcp }),
@@ -1183,8 +1187,28 @@ export class ManorService {
    * `main.ts` and by `run_routine_now`: a second execution path would drift from
    * this one and every guard in `driveTurn` would have to be built twice.
    */
-  runRoutineTurn(routine: Routine, chatId: string): Promise<void> {
-    return this.routineModule.run(routine, chatId)
+  runRoutineTurn(routine: Routine, chatId: string, continuation = false): Promise<void> {
+    return this.routineModule.run(routine, chatId, continuation)
+  }
+
+  /** The turns that wait out a usage limit, read back once at boot. */
+  loadLimitPauses(): Promise<void> {
+    return this.orchestrator.loadLimitPauses()
+  }
+
+  /** A chat turn whose usage limit has reset continues; false when it cannot start now. */
+  continueAfterUsageLimit(continuation: UsageContinuation): Promise<boolean> {
+    return this.orchestrator.continueAfterUsageLimit(continuation)
+  }
+
+  /** Whether a claimed continuation still waits, or the user cancelled it since. */
+  limitPauseHeld(continuation: UsageContinuation): boolean {
+    return this.orchestrator.limitPauseHeld(continuation)
+  }
+
+  /** A routine's paused turn was taken over by the scheduler, or dropped. */
+  noteLimitResume(continuation: UsageContinuation): void {
+    this.orchestrator.noteLimitResume(continuation)
   }
 
   /** A routine's standing line with no turn behind it, e.g. a one-time routine that expired. */

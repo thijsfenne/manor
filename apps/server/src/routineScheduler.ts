@@ -13,6 +13,7 @@ import type { ClaimedRoutine, Store } from './store.js'
 import { singleRoutineRuntime } from './singleChat.js'
 import { routineDidNotFinish } from './composer.js'
 import { alreadyExplainedRoutineFailure, oneTimeSucceeded, runWantsAttention } from './routineHistory.js'
+import type { UsageContinuation } from './usageContinuation.js'
 
 /**
  * How often the scheduler looks for a due routine. Half a minute, because the claim
@@ -44,7 +45,7 @@ export interface RoutineSchedulerOptions {
    * which is what lets the grace window and the failure counter be driven without a
    * driver. The chat is passed explicitly so both target shapes share this seam.
    */
-  runTurn: (routine: Routine, chatId: string) => Promise<void>
+  runTurn: (routine: Routine, chatId: string, continuation?: boolean) => Promise<void>
   /**
    * Called once the claim is won, before the turn starts. The row now says it is
    * running and every open client should hear that at the start of a long turn
@@ -127,6 +128,8 @@ export type RoutineTick =
   /** A one-time routine past its `lateUntil`: ended `expired`, with a visible line. */
   | { kind: 'expired'; routine: Routine; dueAt: number }
   | { kind: 'ran'; routine: Routine; ok: boolean; disabled: boolean }
+  /** The usage limit stopped the run; it continues after the reset and counts as nothing yet. */
+  | { kind: 'paused'; routine: Routine; continueAt: number }
 
 /**
  * One pass of the scheduler: claim a due routine and see it through.
@@ -321,6 +324,12 @@ async function runClaimed(
     await announceClaim(options, routine)
     return runRoutine(options, claimed, now)
   }
+  // A run the usage limit stopped continues after the reset. A fire before then would
+  // stop on the same spent limit, so it is skipped the way a missed slot is.
+  if ((await options.store.listUsageContinuations()).some((pause) => pause.routineId === routine.id)) {
+    await options.store.recordRoutineSkip(routine.id, now, claimed.lease)
+    return { kind: 'skipped', routine, dueAt }
+  }
   // Outside the window the run is dropped rather than queued. Many missed slots
   // collapse into this one skip, because the claim already rolled `nextRunAt` to
   // the next future slot; nothing is posted in the chat, and the stamp is what
@@ -347,12 +356,14 @@ async function runRoutine(
   options: RoutineSchedulerOptions,
   claimed: ClaimedRoutine,
   now: number,
+  /** The thread of the run the usage limit stopped, continued rather than started anew. */
+  resume?: { chatId: string },
 ): Promise<RoutineTick> {
   const { store } = options
   const { routine, lease } = claimed
   const oneTime = routine.runAt !== null
-  const target = await openTarget(options, routine)
-  const cursor = routine.chatId === null || target === undefined
+  const target = resume === undefined ? await openTarget(options, routine) : await store.getChat(resume.chatId)
+  const cursor = (routine.chatId === null && resume === undefined) || target === undefined
     ? undefined
     : (await store.loadEvents(target.id)).at(-1)?.id
 
@@ -378,13 +389,26 @@ async function runRoutine(
   let ownTurn: readonly ThreadEvent[] = []
   let promptId: string | undefined
   try {
-    await options.runTurn(routine, target.id)
+    await options.runTurn(routine, target.id, resume !== undefined)
     ;({ promptId, events: ownTurn } = ownTurnOf(await store.loadEvents(target.id), cursor, routine.id))
     answer = resultOf(ownTurn, routine.agentId)
   } catch {
     // A driver error reaches here as a throw. It is one failure, not a reason to
     // stop the tick: the counter below is what eventually turns the routine off.
     answer = undefined
+  }
+  // Stopped by the usage limit and waiting for the reset: not a failure, not a run that
+  // happened. The lease goes back and the counters stay; the continuation is judged.
+  const pause = answer === undefined ? await pausedTurn(store, routine, target.id, ownTurn) : undefined
+  if (pause !== undefined) {
+    const saved = await store.recordRoutineRun(routine.id, {
+      lease,
+      consecutiveFailures: routine.consecutiveFailures,
+      disabled: false,
+      disabledReason: null,
+      contextTokens: routine.lastContextTokens,
+    })
+    return { kind: 'paused', routine: saved ?? routine, continueAt: pause.continueAt }
   }
   // A recurring run that answered at all happened. A one-time fire is held to what
   // the user asked for: a published, complete result, never the failure bubble.
@@ -438,6 +462,38 @@ async function runRoutine(
   // one-time fire also skips the short-turn floor, since its result is the news.
   if (routine.notify) await announceFinished(options, target, now, oneTime)
   return { kind: 'ran', routine: saved, ok, disabled }
+}
+
+/** The continuation this fire's turn left when the usage limit stopped it, if it did. */
+async function pausedTurn(
+  store: Store,
+  routine: Routine,
+  chatId: string,
+  ownTurn: readonly ThreadEvent[],
+): Promise<UsageContinuation | undefined> {
+  const turns = new Set(ownTurn.flatMap((event) => 'turnId' in event && event.turnId !== undefined ? [event.turnId] : []))
+  return (await store.listUsageContinuations()).find((pause) =>
+    pause.routineId === routine.id && pause.chatId === chatId && turns.has(pause.turnId))
+}
+
+/**
+ * Continues a routine run the usage limit stopped, in that run's own thread, once the
+ * limit reset. Judged, counted and recorded the way any run is. `busy` while another run
+ * holds the routine, for a later tick; `dropped` when there is nothing left to continue:
+ * the routine is gone, off or ended, or a later run already answered.
+ */
+export async function resumeRoutine(
+  options: RoutineSchedulerOptions & { continuation: UsageContinuation },
+): Promise<{ kind: 'busy' | 'dropped' } | { kind: 'started'; done: Promise<RoutineTick> }> {
+  const { store, continuation } = options
+  const now = options.now ?? Date.now()
+  const routine = (await store.listRoutines()).find((entry) => entry.id === continuation.routineId)
+  if (routine === undefined || !routine.enabled || routine.endState !== null) return { kind: 'dropped' }
+  if (routine.lastRunAt !== null && routine.lastRunAt >= continuation.createdAt) return { kind: 'dropped' }
+  const claimed = await store.leaseRoutine(routine.id, now)
+  if (claimed === undefined) return { kind: 'busy' }
+  await announceClaim(options, claimed.routine)
+  return { kind: 'started', done: runRoutine(options, claimed, now, { chatId: continuation.chatId }) }
 }
 
 /**

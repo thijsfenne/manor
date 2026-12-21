@@ -67,6 +67,8 @@ export type TurnOutcome =
       sessionId?: string
       usage?: Usage
       memoryReads?: MemoryRead[]
+      /** The plan's usage limit ended the turn; see the runtime error event. */
+      usageLimit?: { resetsAt?: number }
     }
 
 export const mergeMemoryReads = (...groups: readonly MemoryRead[][]): MemoryRead[] => {
@@ -565,6 +567,7 @@ export function createTurnStream({
           ...(firstError.retryable === true ? { retryable: true } : {}),
           ...(firstError.sessionId === undefined ? {} : { sessionId: firstError.sessionId }),
           ...(firstError.usage === undefined ? {} : { usage: firstError.usage }),
+          ...(firstError.usageLimit === undefined ? {} : { usageLimit: firstError.usageLimit }),
           ...(memoryReads.length === 0 ? {} : { memoryReads }),
         }
       }

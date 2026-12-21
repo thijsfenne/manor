@@ -129,7 +129,8 @@ import {
   resolveVaultDir,
   vaultDirPinned,
 } from './config.js'
-import { ROUTINE_TICK_INTERVAL_MS, tickRoutines, recoverFinishedRoutines, purgeEndedRoutines } from './routineScheduler.js'
+import { ROUTINE_TICK_INTERVAL_MS, tickRoutines, recoverFinishedRoutines, purgeEndedRoutines, resumeRoutine } from './routineScheduler.js'
+import { tickUsageContinuations, type UsageLimitDriver } from './usageContinuation.js'
 import { createNoteEditor } from './noteEdit.js'
 import { ScratchLifecycle } from './scratch.js'
 import {
@@ -1061,6 +1062,9 @@ async function main(): Promise<void> {
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
     browserTabsNote: (sessionId, agent) => browserTabsNote(browser, sessionId, { id: agent.id, name: agent.name }),
     providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
+    // Only the server that runs unattended work waits out a usage limit, since only
+    // its tick continues the turn after the reset. Elsewhere the stop stays a failure.
+    ...(routines.on ? { usageLimitResetAt: (driver: UsageLimitDriver, now: number) => usage.limitResetAt(driver, now) } : {}),
     unavailableProviders: () => {
       const usable = providerConnections.usable()
       return providerConnections.message().providers.map((row) => row.provider).filter((provider) => !usable.includes(provider))
@@ -1475,17 +1479,59 @@ async function main(): Promise<void> {
       console.log(`[manor] skipped routine "${tick.routine.name}": too far past ${new Date(tick.dueAt).toISOString()}`)
     } else if (tick.kind === 'expired') {
       console.log(`[manor] expired one-time routine "${tick.routine.name}": due ${new Date(tick.dueAt).toISOString()}`)
+    } else if (tick.kind === 'paused') {
+      console.log(`[manor] routine "${tick.routine.name}" reached a usage limit and continues at ${new Date(tick.continueAt).toISOString()}`)
     } else if (tick.disabled) {
       console.warn(`[manor] disabled routine "${tick.routine.name}" after three runs with no answer`)
     }
     await service.broadcastRoutines()
   }
 
+  /**
+   * Turns a usage limit stopped continue once it has reset. The rows live in the
+   * database, so a restart or a Mac that slept through the reset catches up on the
+   * first tick. A routine's turn goes back through the scheduler, which judges and
+   * records it like any fire; a busy routine keeps its row for the next tick.
+   */
+  const runLimitContinuations = () => tickUsageContinuations({
+    claimDue: (now) => store.claimDueUsageContinuations(now),
+    requeue: (continuation) => store.saveUsageContinuation(continuation),
+    resume: async (continuation) => {
+      if (continuation.routineId === undefined) return service.continueAfterUsageLimit(continuation)
+      if (!service.limitPauseHeld(continuation)) return true
+      const resumed = await resumeRoutine({
+        store,
+        runTurn: (routine, chatId, continued) => service.runRoutineTurn(routine, chatId, continued),
+        onClaimed: async () => service.broadcastRoutines(),
+        onRunFinished: (run, startedAt, alert) => push.notifyChatFinished(run.id, startedAt, { alert }),
+        postNote: (chatId, text) => service.postRoutineNote(chatId, text),
+        continuation,
+      })
+      if (resumed.kind === 'busy') return false
+      service.noteLimitResume(continuation)
+      if (resumed.kind === 'started') {
+        void resumed.done
+          .then(() => service.broadcastRoutines())
+          .catch((error: unknown) => console.error('[manor] a routine continuation failed', error))
+      }
+      return true
+    },
+  })
+
   let routineTicking: NodeJS.Timeout | undefined
   if (routines.on) {
     console.log('[manor] this server runs routines (MANOR_ROUTINES=on)')
+    // The first continuation waits for the first tick, so boot recovery of waiting
+    // messages has run before a continuation adds one of its own.
+    void service.loadLimitPauses()
+      .catch((error: unknown) => console.error('[manor] could not read the turns that wait out a usage limit', error))
     routineTicking = setInterval(() => {
-      void runRoutines().catch((error: unknown) => console.error('[manor] a routine tick failed', error))
+      // Continuations first and in turn: a resumed routine holds its lease before the
+      // routine tick looks, so a scheduled fire cannot start beside it.
+      void runLimitContinuations()
+        .catch((error: unknown) => console.error('[manor] a usage-limit continuation tick failed', error))
+        .then(runRoutines)
+        .catch((error: unknown) => console.error('[manor] a routine tick failed', error))
     }, ROUTINE_TICK_INTERVAL_MS)
     routineTicking.unref?.()
   }

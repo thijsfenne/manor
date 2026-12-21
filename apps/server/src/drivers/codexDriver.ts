@@ -30,6 +30,7 @@ import { materialiseImages } from '../turnContext.js'
 import { runtimeVersion } from './runtimeVersion.js'
 import { parseCodexAccount, runStatusCommand } from './providerAccount.js'
 import { RESUME_FAILURE_PREFIX } from './resumeFailure.js'
+import { codexUsageLimit } from './usageLimit.js'
 import { codexCommandOverride, sharedCodexInstallation } from './codexCommand.js'
 import { latestCodexRelease, type CodexInstallation } from './codexInstallation.js'
 import { readRolloutPatches, readRolloutTurn, type RolloutReading } from './codexRollout.js'
@@ -1231,7 +1232,9 @@ export class CodexStreamParser {
         if (status !== 'completed') {
           const error = turn['error']
           const message = isRecord(error) ? asString(error['message']) : undefined
-          return [this.errorEvent(message ?? this.finalError ?? EMPTY_TURN_FAILURE)]
+          const failed = this.errorEvent(message ?? this.finalError ?? EMPTY_TURN_FAILURE)
+          const usageLimit = codexUsageLimit(failed.message, isRecord(error) ? error['codexErrorInfo'] : undefined)
+          return [usageLimit === undefined ? failed : { ...failed, usageLimit }]
         }
         const result: Extract<RuntimeEvent, { type: 'result' }> = {
           type: 'result',

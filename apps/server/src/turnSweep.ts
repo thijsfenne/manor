@@ -18,11 +18,11 @@ export interface UnterminatedTurn {
 }
 
 /**
- * The turn ended on the record: a result, or a note that was not the mid-turn "hit a
- * problem and carried on" kind.
+ * The turn ended on the record: a result, a note that was not the mid-turn "hit a
+ * problem and carried on" kind, or the note of a turn that waits for a usage limit.
  */
 const isEnd = (event: ThreadEvent): boolean =>
-  event.type === 'turn_result' || (event.type === 'system_note' && event.kind !== 'info')
+  event.type === 'turn_result' || (event.type === 'system_note' && (event.kind !== 'info' || event.pausedUntil !== undefined))
 
 /**
  * Every turn in one chat's transcript that never accounted for itself.

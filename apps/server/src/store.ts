@@ -1,4 +1,5 @@
 import type { NoteAges } from './noteMarkers.js'
+import type { UsageContinuation } from './usageContinuation.js'
 import type {
   AgentConfig,
   AgentDraft,
@@ -550,6 +551,13 @@ export interface Store {
   turnSweepScope(): Promise<{ through: TurnSweepMark | undefined; chatIds?: string[] }>
   /** Once a boot sweep closed everything it read and found no input waiting. */
   markTurnSweep(through: TurnSweepMark | undefined): Promise<void>
+  /** Keeps a turn the usage limit stopped until it continues; replaces this chat and persona's earlier one. */
+  saveUsageContinuation(continuation: UsageContinuation): Promise<void>
+  listUsageContinuations(): Promise<UsageContinuation[]>
+  /** Removes and answers every continuation due at `now`, in one write, so two servers never both take one. */
+  claimDueUsageContinuations(now: number): Promise<UsageContinuation[]>
+  /** Removes and answers this chat's continuations, or only this persona's there. */
+  cancelUsageContinuations(chatId: string, agentId?: string): Promise<UsageContinuation[]>
   /**
    * The thread with where its rewrites stand, read in one go so the two agree.
    * `rewritten` names the events rewritten in place after `since`; it is absent when
@@ -777,6 +785,12 @@ export interface Store {
    * routine still runs exactly once.
    */
   claimRoutine(routineId: string, now: number): Promise<ClaimedRoutine | undefined>
+  /**
+   * The lease alone, for continuing a run the usage limit stopped: the schedule stays as
+   * it is, which a paused one-time routine needs, its fire time being spent. Refused for
+   * a routine that is gone, off, ended or running.
+   */
+  leaseRoutine(routineId: string, now: number): Promise<ClaimedRoutine | undefined>
   /**
    * What one finished run leaves behind; see `RoutineRunRecord`. Applied only while
    * `record.lease` is still the lease on the row, so a worker that comes back after

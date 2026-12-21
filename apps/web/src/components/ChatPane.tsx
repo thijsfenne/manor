@@ -445,7 +445,8 @@ export function ChatPane({
     else revealRow(rowKey, focus)
   }
   // Children outlive the turn that started them, so a chat can wait with no turn running.
-  const waiting = runningTurnIds.length === 0 && chatWaitsOnBackground(rows)
+  // So does a turn that waits for a usage limit to reset, which lists itself as work.
+  const waiting = runningTurnIds.length === 0 && (chatWaitsOnBackground(rows) || (backgroundWork[chat.id]?.length ?? 0) > 0)
   const stopAll = () => {
     for (const turnId of runningTurnIds) stopTurn(turnId)
     // A turn's Stop already ends the chat's background work on the server.

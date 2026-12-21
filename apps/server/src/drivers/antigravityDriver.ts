@@ -222,9 +222,9 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
       void terminateCliTree(child).then(() => queue.close())
     }
 
-    const fail = (message: string) => {
+    const fail = (message: string, usageLimit?: { resetsAt?: number }) => {
       if (settled || stopped) return
-      push({ type: 'error', message })
+      push({ type: 'error', message, ...(usageLimit === undefined ? {} : { usageLimit }) })
       finish()
     }
 
@@ -451,7 +451,10 @@ export function createAntigravityDriver(options: AntigravityDriverOptions): Driv
     const failWith = (failure: AntigravityFailure, detail: string, resuming: boolean) => {
       if (settled || stopped) return
       runtime.noteFailure(failure, detail)
-      if (failure !== 'other') fail(failureText(failure, limitResetsAt(detail)))
+      if (failure === 'limit') {
+        const resetsAt = limitResetsAt(detail)
+        fail(failureText(failure, resetsAt), resetsAt === undefined ? {} : { resetsAt })
+      } else if (failure !== 'other') fail(failureText(failure))
       else fail(resuming ? `${RESUME_FAILURE_PREFIX}${detail}` : detail)
     }
 

@@ -2886,6 +2886,9 @@ export const SystemNoteEventSchema = z.object({
   fileChangesFailed: z.literal(true).optional(),
   // What a stopped or failed turn ran on, on that same note. Absent when no CLI started.
   runtime: TurnRuntimeSchema.optional(),
+  // On an `info` note: the turn the usage limit stopped ends here and continues by
+  // itself at this moment, unless the user writes or stops first.
+  pausedUntil: z.number().optional(),
   // A write to a project thread's own file. Clients show it as a small card labelled
   // "Saved to preferences.md" with the line under it; `text` is the plain fallback.
   projectFileWrite: ProjectFileWriteSchema.optional(),
@@ -6370,6 +6373,8 @@ export type RuntimeEvent =
       retryable?: boolean
       sessionId?: string
       usage?: Usage
+      /** The plan's usage limit ended the turn; `resetsAt` when the provider named the moment. */
+      usageLimit?: { resetsAt?: number }
     }
 
 export interface CatchUpSummary {

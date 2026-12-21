@@ -129,6 +129,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { continueAtFor, isUsageLimitDriver, MAX_LIMIT_CONTINUATIONS, pausedNote, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
 
 /**
  * The files native edits name for the project thread guard: an edit whose path, as the
@@ -209,6 +210,8 @@ export interface TurnRequest {
   readonly quietRoutine: boolean
   /** A one-time routine fire: never quiet, and its end is announced however short. */
   readonly oneTime?: boolean
+  /** The routine that fired this turn; its usage-limit continuation runs through the scheduler. */
+  readonly routineId?: string
   /** A literal reminder: the text becomes the persona's message without a provider. */
   readonly literal?: string
   /** A one-time routine's deadline, checked when the turn starts rather than queues. */
@@ -467,6 +470,26 @@ const sumBreakdown = (
   }
   return { ...parts, apiPricedInputEquivalent: apiPricedInputEquivalent(parts) }
 }
+
+/** What the runner needs to wait out a spent plan limit. */
+export interface UsageLimitPause {
+  /** When the driver's spent limit resets, from its last usage reading; undefined when not known. */
+  resetAt: (driver: UsageLimitDriver, now: number) => number | undefined
+  /** A continuation was stored. */
+  paused: (continuation: UsageContinuation) => void
+  /** Continuations already run in a row for this persona in this chat, for the loop guard. */
+  attempts: (chatId: string, agentId: string) => number
+}
+
+/**
+ * Turns that may wait for a reset. Anything another agent or a tool waits on right now
+ * (a consultation, a relay, a summoned review) answers with its failure instead, and a
+ * side chat or an interview has no errand to come back to.
+ */
+const waitsOutLimit = (turn: TurnRequest): boolean =>
+  turn.room?.kind !== 'side' && turn.room?.kind !== 'pair' && turn.room?.kind !== 'subagent' &&
+  turn.relayContext === undefined && turn.relayReturn === undefined && turn.relayHandoff !== true &&
+  turn.relayPost === undefined && turn.reviewHop !== true && turn.instructionsInterview !== true
 
 export const sumUsage = (previous: Usage | undefined, next: Usage | undefined): Usage | undefined => {
   if (next === undefined) return previous
@@ -927,6 +950,8 @@ export class TurnRunner {
       draft: DraftEvent,
       originals?: readonly DocumentOriginal[],
     ) => Promise<ThreadEvent | undefined>,
+    /** Absent: a usage-limit stop fails like any other error. */
+    private readonly pause?: UsageLimitPause,
   ) {}
 
   /** Live roster; room policy below decides which personas are visible. */
@@ -2556,6 +2581,10 @@ export class TurnRunner {
       await stream.persistInterrupted()
       // A failed run is never a quiet one, and the file was finished before it failed.
       await this.publishHeldFiles(chat, chatId, state)
+      if (outcome.usageLimit !== undefined && await this.pauseForUsageLimit(turn, state, runningOn, outcome.usageLimit)) {
+        this.emitTerminal(chatId, state, 'error')
+        return { kind: 'error' }
+      }
       await this.persistProviderFailure(
         chat, chatId, agent, turnId, quietRoutine && room?.kind === 'dm',
         `${agent.name} could not answer: ${outcome.message}`,
@@ -2564,6 +2593,50 @@ export class TurnRunner {
       this.emitTerminal(chatId, state, 'error')
       return { kind: 'error' }
     }
+  }
+
+  /**
+   * A turn the plan's usage limit stopped waits for the reset instead of failing: the
+   * continuation is stored, the chat says when it goes on, and the error line is left
+   * out. False when Manor cannot wait it out (no known reset, a turn kind that answers
+   * someone now, or the loop guard), and the turn then fails as it always did.
+   */
+  private async pauseForUsageLimit(
+    turn: TurnRequest,
+    state: ActiveTurn,
+    driver: string,
+    limit: { resetsAt?: number },
+  ): Promise<boolean> {
+    const pause = this.pause
+    const { chat, chatId, agent } = turn
+    if (pause === undefined || !isUsageLimitDriver(driver) || !waitsOutLimit(turn)) return false
+    const now = Date.now()
+    const attempt = pause.attempts(chatId, agent.id) + 1
+    if (attempt > MAX_LIMIT_CONTINUATIONS) return false
+    const resetsAt = limit.resetsAt ?? pause.resetAt(driver, now)
+    const continueAt = continueAtFor(resetsAt, now)
+    if (resetsAt === undefined || continueAt === undefined) return false
+    const continuation: UsageContinuation = {
+      chatId, agentId: agent.id, driver, turnId: state.turnId, resetsAt, continueAt, attempt, createdAt: now,
+      ...(turn.routineId === undefined ? {} : { routineId: turn.routineId }),
+    }
+    try {
+      await this.options.store.saveUsageContinuation(continuation)
+    } catch {
+      // Not kept means not continued, so the turn says it failed rather than promise a return.
+      return false
+    }
+    pause.paused(continuation)
+    // Nothing ended badly yet, so no failure notice; the line below is the news.
+    state.notice = 'silent'
+    // The turn's terminal note, so the boot sweep reads it as ended and a Session's
+    // review still sees the files it changed.
+    await this.append(chat, chatId, {
+      type: 'system_note', kind: 'info', agentId: agent.id, turnId: state.turnId,
+      text: pausedNote(agent.name, continuation, now), pausedUntil: continueAt,
+      ...await terminalFacts(state),
+    })
+    return true
   }
 
   /**

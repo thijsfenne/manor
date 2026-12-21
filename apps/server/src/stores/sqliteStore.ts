@@ -14,6 +14,7 @@ import { sessionChangedFiles } from '../goalReview.js'
 import { attachmentFields } from '../handoffAttachments.js'
 import { nextRunAfter } from '../routineSchedule.js'
 import type { NoteAges } from '../noteMarkers.js'
+import { continuationKey, type UsageContinuation } from '../usageContinuation.js'
 import { checkChatDraft, checkGroupMembers, checkRoutineDraft, assertEventId, deriveAgentId, isLaterEventId, SIDE_CHAT_TITLE, stampEvent, scrubPersistedEvent, type ChatDraft, type ChatSummary, type ChatWorktree, type ClaimedRoutine, type DraftEvent, type OutboundThreadDecision, type RoutineRunRecord, type Store, type TurnSweepMark, ENDED_ROUTINE, RUNNING_ONE_TIME, SUPERSEDED_PROPOSAL, withRoutineDefaults, withUnreadRun, } from '../store.js'
 export interface SqliteStoreOptions {
   filename: string
@@ -126,6 +127,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   const setupSteps = new SqliteRecords<boolean>(db, 'setupSteps')
   const noteAges = new SqliteRecords<NoteAges>(db, 'noteAges')
   const turnSweep = new SqliteRecords<TurnSweepMark>(db, 'turnSweep')
+  const usageContinuations = new SqliteRecords<UsageContinuation>(db, 'usageContinuations')
   let projectCounter = 0
   let chatCounter = 0
   let mcpCounter = 0
@@ -1241,6 +1243,22 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       else turnSweep.set('through', through)
       return undefined
     },
+    saveUsageContinuation(continuation) {
+      usageContinuations.set(continuationKey(continuation.chatId, continuation.agentId), continuation)
+      return undefined
+    },
+    listUsageContinuations: () => [...usageContinuations.values()],
+    claimDueUsageContinuations(now) {
+      const due = [...usageContinuations.entries()].filter(([, continuation]) => continuation.continueAt <= now)
+      for (const [key] of due) usageContinuations.delete(key)
+      return due.map(([, continuation]) => continuation)
+    },
+    cancelUsageContinuations(chatId, agentId) {
+      const gone = [...usageContinuations.entries()].filter(([, continuation]) =>
+        continuation.chatId === chatId && (agentId === undefined || continuation.agentId === agentId))
+      for (const [key] of gone) usageContinuations.delete(key)
+      return gone.map(([, continuation]) => continuation)
+    },
     loadThread(chatId, since) {
       // Read first: it is `get` that notices a write from outside and starts a new epoch.
       const thread = events.get(chatId) ?? []
@@ -1593,6 +1611,13 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         return undefined
       return claim(routine, now)
     },
+    leaseRoutine(routineId, now) {
+      const routine = routines.get(routineId)
+      if (routine === undefined || !routine.enabled || routine.endState !== null || !free(routine, now))
+        return undefined
+      routines.set(routineId, { ...routine, runningSince: now })
+      return { routine: { ...routine, runningSince: now }, dueAt: now, lease: now }
+    },
     recordRoutineRun(routineId, record: RoutineRunRecord) {
       const routine = routines.get(routineId)
       if (routine === undefined)
@@ -1754,5 +1779,5 @@ const READS = new Set<keyof SyncStore>([
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',
   'getProfile', 'getHouseSettings', 'getProjectSetup', 'setupDone', 'loadNoteAges', 'chatReopenedAt',
-  'listTriggerEvents', 'getTriggerCursor',
+  'listTriggerEvents', 'getTriggerCursor', 'listUsageContinuations',
 ])

@@ -10,6 +10,7 @@ import type { Orchestrator } from './orchestrator.js'
 import { routineRuns } from './routineHistory.js'
 import { checkCron, checkTimezone, formatMoment } from './routineSchedule.js'
 import { runRoutineNow } from './routineScheduler.js'
+import { CONTINUE_ROUTINE_INSTRUCTION } from './usageContinuation.js'
 import { singleRoutineRuntime } from './singleChat.js'
 import {
   parseMoment,
@@ -244,7 +245,7 @@ export class RoutineModule {
   }
 
   /** Scheduled and manual runs share this one execution path. */
-  run(routine: Routine, chatId: string): Promise<void> {
+  run(routine: Routine, chatId: string, continuation = false): Promise<void> {
     return this.options.orchestrator.submitUserMessage(chatId, routine.prompt, [], {
       source: 'routine',
       routineId: routine.id,
@@ -262,7 +263,8 @@ export class RoutineModule {
       // Notify off is silent for every routine; notify on only needs saying for a
       // one-time fire, which skips the short-turn floor.
       ...(!routine.notify ? { notice: 'silent' as const } : routine.runAt !== null ? { notice: 'alert' as const } : {}),
-    })
+    // A run the usage limit stopped goes on from where it was, told so ahead of its prompt.
+    }, [], [], undefined, [], [], continuation ? CONTINUE_ROUTINE_INSTRUCTION : undefined)
   }
 
   /** Stops routine work that an agent delete will cascade from persistence. */
