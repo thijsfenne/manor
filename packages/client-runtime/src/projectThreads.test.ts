@@ -4,7 +4,7 @@ import { NO_OPEN_THREAD_BUNDLES, feedIndexOf, openThreadBundleAt, threadBundleOp
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
-import { changeableAnswers, inbox, openThreadQuestion, projectSessionOverview, projectThreads, sessionsDot, projectsByRecentActivity, sessionLiveOf, sessionThreadOf, sitsSettled, waitingOnYou, withSessionTitle } from './workspaceSelectors'
+import { changeableAnswers, inbox, openThreadQuestion, projectSessionOverview, projectThreads, sessionsDot, projectsByRecentActivity, sessionLiveOf, sessionThreadOf, sitsSettled, threadBriefAgentId, waitingOnYou, withSessionTitle } from './workspaceSelectors'
 
 const project: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project', threadChatId: 'thread' }
 const chat = (id: string, extra: Partial<Chat> = {}): Chat => ({
@@ -51,6 +51,22 @@ describe('project picker order', () => {
 
 describe('project thread selectors', () => {
   const started = handoff('h1', { workChatId: 'session' })
+
+  it('names the DM agent behind a brief the thread was handed, never a brief from elsewhere', () => {
+    const chats = [chat('dm', { projectId: null, kind: 'dm', memberIds: ['marlow'] }), chat('group', { projectId: null, kind: 'group' }), chat('thread', { mode: 'single' })]
+    const state = { chats, workHandoffs: [
+      handoff('old', { sourceChatId: 'dm', authorAgentId: 'sage', task: 'Clone worktrees', forwardedAt: 2 }),
+      handoff('brief', { sourceChatId: 'dm', authorAgentId: 'marlow', task: 'Clone worktrees\n', forwardedAt: 5 }),
+      handoff('later', { sourceChatId: 'dm', authorAgentId: 'smith', task: 'Clone worktrees', forwardedAt: 50 }),
+      handoff('group', { sourceChatId: 'group', authorAgentId: 'sage', task: 'Group brief', forwardedAt: 5 }),
+      handoff('card', { authorAgentId: 'manor-single', task: 'Thread card' }),
+      handoff('elsewhere', { sourceChatId: 'dm', authorAgentId: 'sage', task: 'Clone worktrees', forwardedAt: 8, projectId: 'p2' }),
+    ] }
+    expect(threadBriefAgentId(state, project.id, 'Clone worktrees', 10)).toBe('marlow')
+    expect(threadBriefAgentId(state, project.id, 'Group brief', 10)).toBeUndefined()
+    expect(threadBriefAgentId(state, project.id, 'Thread card', 10)).toBeUndefined()
+    expect(threadBriefAgentId(state, project.id, 'Something else', 10)).toBeUndefined()
+  })
 
   it('keeps the thread out of the inbox and its sessions out of the Mac list only', () => {
     const state = workspace([started])

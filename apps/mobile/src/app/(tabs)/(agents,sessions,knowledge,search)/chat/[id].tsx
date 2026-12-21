@@ -27,7 +27,7 @@ import { chatFallbackTargets, composerRecipients, composerShowsRecipients, reply
 import { chatChangedFiles, resolveMarkdownRepoLink } from '@manor/client-runtime/changed-files'
 import { defaultSingleRuntime, effectiveDriver, isAutoPending, readSingleRuntime, runtimeLabel, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
 import type { ChangeableAnswer, OpenAsk, PendingDocument, QuietWorkspace, RelayExchange, Row, SessionLink, ThreadShape, TurnConsultation, TurnRow, WorkHandoffRow } from '@manor/client-runtime/state'
-import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedIndexOf, NO_OPEN_THREAD_BUNDLES, openThreadBundleAt, setThreadBundleOpen, threadBundleOpen, threadBundleOpenItems, threadStretch, onlyConsulted, runtimeStartedAgentIds, sessionReadyRow, sessionThreadOf, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, type ScreenSpan } from '@manor/client-runtime/state'
+import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedIndexOf, NO_OPEN_THREAD_BUNDLES, openThreadBundleAt, setThreadBundleOpen, threadBundleOpen, threadBundleOpenItems, threadStretch, onlyConsulted, runtimeStartedAgentIds, sessionReadyRow, sessionThreadOf, threadBriefAgentId, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, type ScreenSpan } from '@manor/client-runtime/state'
 import { actionNotice } from '@manor/client-runtime/notices'
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
@@ -1744,6 +1744,18 @@ function LiveTranscript({
   const isolatedBranch = chat?.kind === 'project' && chat.checkout.mode === 'worktree' ? chat.checkout.branch ?? undefined : undefined
   const opening = isolatedBranch === undefined ? undefined : rows.find((row) => row.kind === 'event' && row.event.type === 'user_message')
   const kickoffKey = opening?.kind === 'event' && opening.event.type === 'user_message' && opening.event.source === 'work_handoff' ? opening.key : undefined
+  // A brief a DM agent handed the thread reads as her bubble, with her face. Through a
+  // string, so a streamed frame keeps the map and the rows do not all redraw.
+  const briefPairs = useMemo(() => projectThread && project !== undefined ? rows.flatMap((row) => {
+    if (row.kind !== 'event' || row.event.type !== 'user_message' || row.event.source !== 'project_thread' || row.event.threadReason !== 'brief') return []
+    const agentId = threadBriefAgentId(workspace, project.id, messageBrief(row.event), row.event.ts)
+    return agentId === undefined ? [] : [`${row.key}\n${agentId}`]
+  }).join('\n\n') : '', [projectThread, project, rows, workspace])
+  const briefAgents = useMemo(() => new Map(briefPairs === '' ? [] : briefPairs.split('\n\n').flatMap((pair) => {
+    const [key = '', agentId] = pair.split('\n')
+    const agent = agents.find((entry) => entry.id === agentId)
+    return agent === undefined ? [] : [[key, agent] as const]
+  })), [briefPairs, agents])
   // A side chat runs no skill, so its bubbles draw `$word` as text, as its composer does.
   const skills = chatKind === 'side' ? NO_SKILLS : workspace.skills
   /**
@@ -1754,8 +1766,8 @@ function LiveTranscript({
    * on. Everything in it holds still through a streamed frame.
    */
   const rowContext = useMemo(
-    () => ({ openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, skills }),
-    [openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, skills],
+    () => ({ openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills }),
+    [openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills],
   )
 
   const renderRow = (item: Row) => (
@@ -1772,6 +1784,7 @@ function LiveTranscript({
       {...(projectThread && project !== undefined ? { threadProject: project } : {})}
       pinPlan={chatKind === 'project' && !projectThread}
       {...(isolatedBranch === undefined || item.key !== kickoffKey ? {} : { isolatedBranch })}
+      {...(briefAgents.has(item.key) ? { briefAgent: briefAgents.get(item.key) } : {})}
       joinsAbove={around.places.get(item.key)?.joinsAbove === true}
       joinsBelow={around.places.get(item.key)?.joinsBelow === true}
       latest={item.key === latestTurnKey}
@@ -1974,6 +1987,8 @@ interface TranscriptRowProps {
   pinPlan: boolean
   /** In an isolated Session: the branch it works on, named above its brief. */
   isolatedBranch?: string
+  /** In a project thread: the DM agent who wrote this brief, so it reads as her bubble. */
+  briefAgent?: AgentConfig | undefined
   /** A project thread bundle: whether it stands open, and how it opens or folds. */
   bundleOpen?: boolean
   bundleOpenItems?: ReadonlySet<string>
@@ -2023,6 +2038,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     memoryChanges,
     pinPlan,
     isolatedBranch,
+    briefAgent,
     bundleOpen,
     bundleOpenItems,
     onBundleOpen,
@@ -2040,7 +2056,7 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
       : eventRow.event.source === 'background_wake'
         ? <WakeNotices items={eventRow.event.wakeItems ?? []} ts={eventRow.event.ts} />
       : brief !== ''
-        ? <KickoffCard agents={agents} text={brief} images={eventRow.event.images ?? []} files={eventRow.event.files ?? []} />
+        ? <KickoffCard agents={agents} text={brief} images={eventRow.event.images ?? []} files={eventRow.event.files ?? []} {...(briefAgent === undefined ? {} : { from: briefAgent })} />
       : eventRow.event.source === 'project_thread'
         // Manor's wake of the thread: `projectThreadFeed` drops it, and it never reads as his bubble.
         ? null

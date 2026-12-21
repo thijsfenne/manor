@@ -1,8 +1,10 @@
 import { StyleSheet, View } from 'react-native'
 import type { AgentConfig, EventImage, FileAttachment } from '@manor/contracts'
 import { Attachments } from './Attachments'
+import { Blobatar } from './Blobatar'
+import { SENT_BUBBLE_PAD, useBubbleCorner } from './bubbleShape'
 import { FoldedBody } from './FoldedBody'
-import { colors, fonts, radius, spacing, squircle } from '@/theme'
+import { bubbleText, colors, fonts, radius, spacing, squircle } from '@/theme'
 import { Markdown } from './Markdown'
 import { Text } from './Text'
 
@@ -20,7 +22,8 @@ const ROLE_LINES = 3
  * last lines dissolve into the card through a mask on the text itself, as on the Mac,
  * and Show more sits on that faded tail rather than under it.
  */
-export function KickoffCard({ text, agents, images = [], files = [], role }: { text: string; agents: AgentConfig[]; images?: EventImage[]; files?: FileAttachment[]; role?: string | undefined }) {
+export function KickoffCard({ text, agents, images = [], files = [], role, from }: { text: string; agents: AgentConfig[]; images?: EventImage[]; files?: FileAttachment[]; role?: string | undefined; from?: AgentConfig }) {
+  if (from !== undefined) return <BriefBubble agents={agents} files={files} from={from} images={images} text={text} />
   return (
     <View style={styles.card}>
       <Attachments images={images} files={files} size={52} />
@@ -38,7 +41,28 @@ export function KickoffCard({ text, agents, images = [], files = [], role }: { t
   )
 }
 
+/**
+ * A DM agent's brief in the Session it started: her DM bubble with her face at its foot,
+ * so it reads as what she said in the DM.
+ */
+function BriefBubble({ text, agents, images, files, from }: { text: string; agents: AgentConfig[]; images: EventImage[]; files: FileAttachment[]; from: AgentConfig }) {
+  const [corner, measureCorner] = useBubbleCorner()
+  return (
+    <View style={styles.briefRow}>
+      <Blobatar color={from.color} name={from.name} shape={from.avatarShape} finish={from.avatarFinish} tone={from.avatarTone} size={32} src={from.avatar} />
+      <View onLayout={measureCorner} style={[styles.bubble, { borderRadius: corner }]}>
+        <Attachments images={images} files={files} size={52} />
+        <FoldedBody lineHeight={bubbleText.lineHeight} lines={CLOSED_LINES}>
+          <Markdown agents={agents} size="bubble" text={text} />
+        </FoldedBody>
+      </View>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
+  briefRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, maxWidth: '86%' },
+  bubble: { flexShrink: 1, gap: spacing.sm, ...squircle, backgroundColor: colors.bubble, paddingHorizontal: SENT_BUBBLE_PAD.x, paddingVertical: SENT_BUBBLE_PAD.y },
   card: { gap: spacing.sm, borderRadius: radius.lg, ...squircle, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   role: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, lineHeight: LINE },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: spacing.sm, backgroundColor: colors.line },

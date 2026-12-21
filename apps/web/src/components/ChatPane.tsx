@@ -46,6 +46,8 @@ import {
   threadQuestionAdvice,
   sessionLiveOf,
   sessionThreadOf,
+  threadBriefAgentId,
+  messageBrief,
   sessionReadyRow,
   repoListingKey,
   roomOf,
@@ -395,6 +397,16 @@ export function ChatPane({
   // A project thread (2026-10-10) holds its sessions' questions; a session it started
   // confirms there and asks there. Its sessions themselves stand in the room's overview.
   const projectThread = isProjectThread(workspace, chat.id)
+  // A brief a DM agent handed the thread reads as her bubble, with her face.
+  const briefAgents = new Map<string, AgentConfig>()
+  if (projectThread && chat.projectId !== null) {
+    for (const row of rows) {
+      if (row.kind !== 'event' || row.event.type !== 'user_message' || row.event.source !== 'project_thread' || row.event.threadReason !== 'brief') continue
+      const agentId = threadBriefAgentId(workspace, chat.projectId, messageBrief(row.event), row.event.ts)
+      const agent = agentId === undefined ? undefined : workspace.agents.find((entry) => entry.id === agentId)
+      if (agent !== undefined) briefAgents.set(row.key, agent)
+    }
+  }
   // The thread's `@` also names its own Sessions, open ones first.
   const sessionMentions = projectThread ? projectSessionMentions(workspace, chat.id) : undefined
   // The thread bundles what needs nothing from the user; the docks and the question card read the full rows.
@@ -763,6 +775,7 @@ export function ChatPane({
             {...(canBrowseFiles && composerFiles !== undefined ? { repoFiles: composerFiles.files, onOpenFile } : {})}
             {...(subagentStage === undefined ? {} : { onOpenSubagents: subagentStage.open })}
             {...(isolation === undefined ? {} : { isolation })}
+            {...(briefAgents.size === 0 ? {} : { briefAgents })}
             held={levels.length > 0}
             connected={status === 'live'}
             draftActions={outboundActions}

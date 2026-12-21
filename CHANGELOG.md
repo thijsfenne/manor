@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A brief an agent hands from its direct message to a project thread now shows in the thread as that agent's own message bubble, with its face at the bottom left, instead of a bordered card. A long brief still folds behind Show more. The Session the thread starts keeps its brief card. This is on the Mac, the web and the phone; the phone needs a new build of the app.
+
 - The Mac app no longer leaves parts of its window blank. In a large window or in full screen on a Retina display, messages, lists and icons could stay undrawn on any screen while their space was kept. A limit on graphics memory caused this, and it is gone. The app uses more memory for it in a large window.
 
 - On the phone, an agent's bubble with a table in a direct message now ends after its last line. Before, its background ran on below the text and behind the messages after it, with large gaps around them. The phone needs a new build of the app.

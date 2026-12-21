@@ -540,6 +540,23 @@ export function sessionThreadOf(state: Pick<WorkspaceShape, 'projects' | 'workHa
 }
 
 /**
+ * The DM agent who wrote a brief the project thread was handed, so the brief reads as her
+ * message. The thread's wake carries the brief's task word for word, so that text and the
+ * hand-over time find it in the thread's project; the newest match wins. A brief from anywhere else has none.
+ */
+export function threadBriefAgentId(state: Pick<WorkspaceShape, 'workHandoffs' | 'chats'>, projectId: string, text: string, ts: number): string | undefined {
+  const task = text.trim()
+  let found: WorkHandoff | undefined
+  for (const handoff of state.workHandoffs) {
+    if (handoff.projectId !== projectId || handoff.forwardedAt === undefined || handoff.forwardedAt > ts || handoff.authorAgentId === undefined) continue
+    if ((handoff.task ?? handoff.kickoff ?? handoff.title).trim() !== task) continue
+    if (chatOf(state, handoff.sourceChatId)?.kind !== 'dm') continue
+    if (found === undefined || handoff.forwardedAt > (found.forwardedAt ?? 0)) found = handoff
+  }
+  return found?.authorAgentId
+}
+
+/**
  * What runs in a chat right now, as every Session reader takes it. The card reads it
  * through `projectWorkHandoffs`, the overview and the project row read it directly.
  * Running counts a turn and the work it started that outlives the turn (a Manor helper,

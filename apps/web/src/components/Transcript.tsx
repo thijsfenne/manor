@@ -54,7 +54,7 @@ import { Icon } from './Icon'
 import { Badge } from './ui/Badge'
 import { ThreadBundle } from './ThreadBundle'
 import { AnswerChange, OTHER_ANSWER } from './bundleTile'
-import { AgentBubble, ClampedMessage, FileWriteFootnote, KickoffAttachments, ProjectFileWriteCard, RoutineLine, SystemLine, TurnHeader, UserBubble } from './Bubbles'
+import { AgentBubble, ClampedMessage, DM_BUBBLE, DM_CORNER, FileWriteFootnote, KickoffAttachments, ProjectFileWriteCard, RoutineLine, SystemLine, TurnHeader, UserBubble } from './Bubbles'
 import { SelectionQuoteBar } from './SelectionQuoteBar'
 import { QUIET_CHROME, TurnStatus } from './TurnStatus'
 import { DmWorkingIndicator } from './DmWorkingIndicator'
@@ -76,6 +76,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { INSTANT, POPOVER_CLOSING_SCALE, POPOVER_IN, POPOVER_OUT, POPOVER_PRE_SCALE, prefersReducedMotion } from '../motion'
 import { AgentStack } from './inbox/AgentStack'
 import { Avatar } from './Avatar'
+import { accentStyle } from '../accent'
 import { Popover } from './ui/Popover'
 import { useDismiss } from './ui/useDismiss'
 import type { WorkResultActions } from './WorkResultBody'
@@ -205,6 +206,8 @@ interface TranscriptProps {
   leading?: ReactNode
   /** The row of an isolated Session's first brief, which names the branch above itself. */
   isolation?: { rowKey: string; branch: string }
+  /** In a project thread: the DM agent behind each brief row she wrote, by row key. */
+  briefAgents?: ReadonlyMap<string, AgentConfig>
   /** The role a helper was given, shown muted at the top of its task card. */
   taskRole?: string
   /**
@@ -332,6 +335,7 @@ export function Transcript({
   held = false,
   leading,
   isolation,
+  briefAgents,
   taskRole,
   variant = 'stage',
   denseText = false,
@@ -987,6 +991,7 @@ export function Transcript({
   const renderRow = (row: Row, joinedBelow = false): ReactNode => {
     const consultationMarker = row.kind === 'event' ? consultationMarkers.get(row.event.id) : undefined
     const exchange = row.kind === 'event' ? exchanges.get(row.event.id) : undefined
+    const briefAgent = briefAgents?.get(row.key)
     return row.kind === 'event' && row.event.type === 'agent_relay' && exchange != null ? (
       <RelayMarker
         event={row.event}
@@ -1015,6 +1020,7 @@ export function Transcript({
         {...(forwardSource === undefined ? {} : { forwardSource })}
         onOpenQuoteSource={stableOpenQuoteSource}
         {...(isolation?.rowKey === row.key ? { isolatedBranch: isolation.branch } : {})}
+        {...(briefAgent === undefined ? {} : { briefAgent })}
         joinedBelow={joinedBelow}
         {...(taskRole === undefined ? {} : { taskRole })}
       />
@@ -1246,9 +1252,22 @@ function JumpToLatest({ shown, panel, onJump }: { shown: boolean; panel: boolean
  * a step below the messages' size so it does not outweigh them. The breadcrumb already
  * names the project. A helper's task card also carries its role above a divider.
  */
-function KickoffCard({ text, agents, images = [], files = [], branch, role }: { text: string; agents: AgentConfig[]; images?: EventImage[]; files?: FileAttachment[]; branch?: string; role?: string }) {
+function KickoffCard({ text, agents, images = [], files = [], branch, role, from }: { text: string; agents: AgentConfig[]; images?: EventImage[]; files?: FileAttachment[]; branch?: string; role?: string; from?: AgentConfig }) {
   const { plugins, components } = useAgentMentions(agents)
-  const card = (
+  // A DM agent's brief reads as her message in the DM: her bubble, her face at its foot.
+  const card = from !== undefined ? (
+    <div className="flex min-w-0 max-w-bubble items-end gap-2">
+      <span className="-ml-1 flex-none">
+        <Avatar name={from.name} color={from.color} src={from.avatar} shape={from.avatarShape} tone={from.avatarTone} finish={from.avatarFinish} size={32} />
+      </span>
+      <div className={`flex min-w-0 flex-col gap-2 bg-bubble text-[length:var(--msg-size,16px)] ${DM_CORNER} ${DM_BUBBLE}`} style={accentStyle(from.color)}>
+        <KickoffAttachments images={images} files={files} />
+        <ClampedMessage clamp lines={KICKOFF_LINES}>
+          <Markdown text={text} plugins={plugins} components={components} />
+        </ClampedMessage>
+      </div>
+    </div>
+  ) : (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-composer-tray px-4 py-3">
       <KickoffAttachments images={images} files={files} />
       {/* The size sits outside the clamp so its line unit is the brief's own. */}
@@ -1301,6 +1320,7 @@ const EventRow = memo(function EventRow({
   forwardSource,
   onOpenQuoteSource,
   isolatedBranch,
+  briefAgent,
   taskRole,
   joinedBelow = false,
 }: {
@@ -1318,6 +1338,8 @@ const EventRow = memo(function EventRow({
   onOpenQuoteSource?: (eventId: string) => void
   /** An isolated Session's first brief: the branch shown above it. */
   isolatedBranch?: string
+  /** In a project thread: the DM agent who wrote this brief, so it reads as her bubble. */
+  briefAgent?: AgentConfig
   /** A helper's role, which its task card carries above the task. */
   taskRole?: string
   /** The next bubble is the same person's, so it carries the name for both. */
@@ -1354,7 +1376,7 @@ const EventRow = memo(function EventRow({
       ) : event.source === 'background_wake' ? (
         <WakeNotices items={event.wakeItems ?? []} ts={event.ts} />
       ) : brief !== '' ? (
-        <KickoffCard text={brief} agents={agents} images={event.images ?? []} files={event.files ?? []} />
+        <KickoffCard text={brief} agents={agents} images={event.images ?? []} files={event.files ?? []} {...(briefAgent === undefined ? {} : { from: briefAgent })} />
       ) : event.source === 'project_thread' ? (
         // Manor's wake of the thread: `projectThreadFeed` drops it, and it never reads as the user's bubble.
         null

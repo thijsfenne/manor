@@ -102,10 +102,10 @@ export function TurnHeader({
  * A DM bubble's padding, either side. Both cap at 80% of the column; the agent's cap
  * sits on her wrapper.
  */
-const DM_BUBBLE = 'px-3.5 pt-2 pb-[10px]'
+export const DM_BUBBLE = 'px-3.5 pt-2 pb-[10px]'
 
 /** A DM bubble's corner: the block corner, and a capsule on a bubble `useOneLineMark` marked. */
-const DM_CORNER = 'rounded-2xl data-[one-line]:rounded-full'
+export const DM_CORNER = 'rounded-2xl data-[one-line]:rounded-full'
 /** A one-line DM bubble is under this tall at every `--msg-size` a column sets; a second line puts it over. */
 const ONE_LINE_MAX_PX = 50
 /** A longer text wraps in every column the app draws, so its bubble need not be measured. */
