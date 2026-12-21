@@ -14,11 +14,12 @@ describe('the clay finish', () => {
     // FNV-1a over fifty default faces, retaken when white, grey, muted and dusk joined the tone bands
     // and moved some seeded tones, when the triangle was redrawn and its eyes sized, when its eyes
     // were seated high in it, when the round head became a true circle, when the eyes became pills,
-    // and when the name stopped moving the eyes up and down. A change to the layout ranges or to a
-    // silhouette moves it; a change to a finish must not.
+    // when the name stopped moving the eyes up and down, and when every silhouette was sized to look
+    // as big as the others. A change to the layout ranges or to a silhouette moves it; a change to a
+    // finish must not.
     let hash = 2166136261
     for (let i = 0; i < 50; i++) for (const c of blobatar(`p${i}`, { size: 24 })) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619) >>> 0
-    expect(hash.toString(16)).toBe('2d4b2829')
+    expect(hash.toString(16)).toBe('4c1e5ceb')
     expect(blobatar('Wren', { shading: undefined, idPrefix: 'x' })).toBe(blobatar('Wren'))
   })
 

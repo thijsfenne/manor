@@ -43,7 +43,14 @@ export interface Deco {
 
 export interface Shape {
   name: string;
-  /** How much of the frame the core body takes. */
+  /**
+   * How much of the frame the core body takes. Set per silhouette so they all look
+   * equally big beside each other, not so they measure the same: a circle fills more
+   * of its box than a triangle and looks larger at the same width. The measure is the
+   * ink's area and its bounding box, weighted three to two; `blobShapes.test` holds
+   * every silhouette near the others on it. The eyes are sized from the body, so they
+   * follow.
+   */
   core: number;
   /** Patches the body before the face is measured. */
   body?(t: Traits, b: Body): void;
@@ -76,23 +83,20 @@ const pill = (b: Body) => stadium(b.cx, b.cy, b.rx, b.ry);
 
 // ---------------------------------------------------------------------------
 
-/**
- * A true circle, whatever proportion and squareness the traits ask of a body. Slightly
- * larger than the core it replaced, which was taller than wide, so it looks as big.
- */
+/** A true circle, whatever proportion and squareness the traits ask of a body. */
 export const round: Shape = {
-  name: "round", core: 1.04,
+  name: "round", core: 0.94,
   body: (_t, b) => { b.ry = b.rx; b.n = 2; },
 };
 
 /** The face is sized for the deepest dent a name can put in the outline, 0.16 of it. */
 export const organic: Shape = {
-  name: "organic", core: 0.98, path: spline, face: shrunk(0.84 * 0.95),
+  name: "organic", core: 0.89, path: spline, face: shrunk(0.84 * 0.95),
 };
 
 /** The default path, squared off and tilted. */
 export const boxy: Shape = {
-  name: "boxy", core: 0.86,
+  name: "boxy", core: 0.83,
   body: (t, b) => {
     b.n = t.num("body.n", 3.4, 6);
     b.rot = t.num("body.rot", -20, 20);
@@ -101,14 +105,14 @@ export const boxy: Shape = {
 
 /** The face is sized for the flattest capsule a name can come out as. */
 export const capsule: Shape = {
-  name: "capsule", core: 1.02,
+  name: "capsule", core: 1.1,
   body: (t, b) => { b.ry *= t.num("capsule.squat", 0.55, 0.68); },
   face: b => ({ cx: b.cx, cy: b.cy, rx: b.rx * 0.94, ry: b.rx * 0.55 }),
   path: pill,
 };
 
 export const nub: Shape = {
-  name: "nub", core: 0.88,
+  name: "nub", core: 0.87,
   decorate: (t, b, out) => {
     const count = t.int("nub.n", 1, 2);
     for (let i = 0; i < count; i++) {
@@ -127,7 +131,7 @@ export const nub: Shape = {
  * of it. Manor's own drawing: the library's lobed blob read as a lump.
  */
 export const cloud: Shape = {
-  name: "cloud", core: 0.8,
+  name: "cloud", core: 0.95,
   body: (_t, b) => { b.ry *= 0.66; b.cy += b.ry * 0.3; },
   face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.2, rx: b.rx * 0.7, ry: b.ry * 0.7 }),
   decorate: (_t, b, out) => {
@@ -140,6 +144,10 @@ export const cloud: Shape = {
   path: pill,
 };
 
+/**
+ * The one silhouette smaller than the others look: its point comes as close to the top of
+ * the slot as a head turn, the phone's bob and the fluffy fringe allow.
+ */
 export const droplet: Shape = {
   name: "droplet", core: 0.78,
   // Shifted down by what the taper adds above, so the whole silhouette — head
@@ -153,7 +161,7 @@ export const droplet: Shape = {
 };
 
 export const hexagon: Shape = {
-  name: "hexagon", core: 1.05, path: poly, face: polyFace,
+  name: "hexagon", core: 0.99, path: poly, face: polyFace,
   body: (t, b) => {
     b.sides = 6;
     b.rot = t.num("body.rot", -12, 12);
@@ -162,7 +170,7 @@ export const hexagon: Shape = {
 };
 
 export const sun: Shape = {
-  name: "sun", core: 0.7,
+  name: "sun", core: 0.8,
   decorate: (t, b, out) => {
     const count = t.int("sun.n", 6, 9);
     const dist = b.rx * t.num("sun.dist", 1.0, 1.08);
@@ -175,9 +183,8 @@ export const sun: Shape = {
   },
 };
 
-/** The triangle's body, which sizes its eyes, and how much of it the outline fills. */
-const BODY = 0.88;
-const DRAWN = 0.92 / BODY;
+/** How much of the triangle's body, which sizes its eyes, the outline fills. */
+const DRAWN = 0.92 / 0.88;
 
 /**
  * A triangle with two straight flanks and a flat base, its three corners eased in
@@ -197,7 +204,7 @@ const DRAWN = 0.92 / BODY;
  * squashes the triangle like every other silhouette.
  */
 export const triangle: Shape = {
-  name: "triangle", core: BODY,
+  name: "triangle", core: 1,
   face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.1, rx: b.rx * 0.9, ry: b.ry * 0.6, seated: true }),
   path: ({ cx, cy, rx: wide, ry: tall }) => {
     const [rx, ry] = [wide * DRAWN, tall * DRAWN];
@@ -235,8 +242,8 @@ export const triangle: Shape = {
  * sized from the body and then fitted into `face`, so a small face shrinks them.
  * The face sits inside the core, which is what a working face clips its eyes to.
  */
-const lobed = (name: string, count: number, k: number, dist: number, r: number, face: number): Shape => ({
-  name, core: 1, face: shrunk(face),
+const lobed = (name: string, core: number, count: number, k: number, dist: number, r: number, face: number): Shape => ({
+  name, core, face: shrunk(face),
   path: b => superellipse({ ...b, rx: b.rx * k, ry: b.ry * k, n: 2 }),
   decorate: (_t, b, out) => {
     for (let i = 0; i < count; i++) {
@@ -247,19 +254,19 @@ const lobed = (name: string, count: number, k: number, dist: number, r: number, 
 });
 
 /** Five round petals, one pointing up. */
-export const flower: Shape = lobed("flower", 5, 0.6, 0.59, 0.36, 0.6);
+export const flower: Shape = lobed("flower", 1.08, 5, 0.6, 0.59, 0.36, 0.6);
 
 /** Six shallow puffs, a scalloped round. */
-export const clover: Shape = lobed("clover", 6, 0.76, 0.51, 0.42, 0.75);
+export const clover: Shape = lobed("clover", 1.06, 6, 0.76, 0.51, 0.42, 0.75);
 
 /** A soft five-pointed star: the spline through alternating long and short radii. */
 export const star: Shape = {
-  name: "star", core: 1.08, face: shrunk(0.5),
+  name: "star", core: 1.06, face: shrunk(0.5),
   path: b => blobPath(b.cx, b.cy, b.rx, b.ry, [1, 0.66, 1, 0.66, 1, 0.66, 1, 0.66, 1, 0.66], -90),
 };
 
 export const heart: Shape = {
-  name: "heart", core: 1,
+  name: "heart", core: 0.99,
   face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.12, rx: b.rx * 0.62, ry: b.ry * 0.5 }),
   path: ({ cx: x, cy: y, rx: w, ry: h }) => {
     const p = (dx: number, dy: number) => `${r2(x + w * dx)} ${r2(y + h * dy)}`;
@@ -272,7 +279,7 @@ export const heart: Shape = {
 
 /** A dome over straight sides and a hem of three scallops. */
 export const ghost: Shape = {
-  name: "ghost", core: 0.9,
+  name: "ghost", core: 0.97,
   face: b => ({ cx: b.cx, cy: b.cy - b.ry * 0.15, rx: b.rx * 0.7, ry: b.ry * 0.55 }),
   path: b => {
     const w = b.rx * 0.88, top = b.cy - b.ry * 0.1, hem = b.cy + b.ry * 0.85, wave = b.ry * 0.28;

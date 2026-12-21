@@ -40,8 +40,32 @@ describe('blobatar shapes', () => {
         for (const pair of eyes) expect(pair, shape.id).toEqual(eyes[0])
       }
     }
-    // The height itself, on the commonest head: a little above its middle.
-    expect(_layout('Smith', { traits: BLOB_FACE_TRAITS, shape: 'round' }).eyes[0]?.cy).toBeCloseTo(42.1, 1)
+    // The height itself, on the commonest head: a fifth of its radius above its middle.
+    const { body, eyes: [eye] } = _layout('Smith', { traits: BLOB_FACE_TRAITS, shape: 'round' })
+    expect((body.cy - (eye?.cy ?? 0)) / body.rx).toBeCloseTo(0.2, 2)
+  })
+
+  it('sizes every silhouette to look as big as the others', () => {
+    // A circle fills more of its box than a triangle, so equal widths do not look equal.
+    // The measure weighs the ink's area against its bounding box, three to two. The droplet
+    // is the one left smaller: its point already comes as close to the edge of the slot as a
+    // turn and a bob allow.
+    const looks = BLOB_SHAPES.filter((shape) => shape.id !== 'droplet').map((shape) => {
+      const head = blobatar('Smith', { traits: BLOB_FACE_TRAITS, shape: shape.id }).split('<g fill=')[1] ?? ''
+      const outlines = [...head.matchAll(/<path d="([^"]+)"/g)].map(([, d]) => outlinePoints([d ?? ''], []))
+      const circles = [...head.matchAll(/<circle cx="([^"]+)" cy="([^"]+)" r="([^"]+)"/g)].map((match) => match.slice(1).map(Number))
+      let [area, left, right, top, bottom] = [0, 100, 0, 100, 0]
+      for (let y = 0.25; y < 100; y += 0.5) {
+        for (let x = 0.25; x < 100; x += 0.5) {
+          const ink = outlines.some((outline) => inside(outline, [x, y])) || circles.some(([cx = 0, cy = 0, r = 0]) => Math.hypot(x - cx, y - cy) <= r)
+          if (!ink) continue
+          area += 0.25
+          ;[left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)]
+        }
+      }
+      return Math.sqrt(area) ** 0.6 * Math.sqrt((right - left) * (bottom - top)) ** 0.4
+    })
+    expect(Math.max(...looks) / Math.min(...looks)).toBeLessThan(1.06)
   })
 
   it('draws every eye with straight sides and fully round ends', () => {
