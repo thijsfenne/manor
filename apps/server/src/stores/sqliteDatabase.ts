@@ -52,6 +52,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '027_shared_dm.sql' },
   { file: '028_work_handoffs_index.sql' },
   { file: '029_turn_ending.sql', after: recordTurnEndings },
+  { file: '030_replaced_evidence.sql' },
 ]
 
 /** The `user_version` the last migration sets. */

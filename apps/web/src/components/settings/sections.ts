@@ -107,7 +107,7 @@ export const SETTINGS_GROUPS: readonly { label: string; sections: readonly Secti
   {
     label: 'System',
     sections: [
-      { id: 'storage', label: 'Storage', icon: HardDriveIcon, keywords: ['settle quiet sessions', 'delete archived chats', 'keep picture copies', 'keep backups', 'retention'] },
+      { id: 'storage', label: 'Storage', icon: HardDriveIcon, keywords: ['settle quiet sessions', 'delete archived chats', 'keep work files', 'picture copies', 'keep backups', 'retention'] },
       { id: 'phone', label: 'Phone', icon: SmartPhone01Icon, keywords: ['pair phone', 'tailscale https', 'paired devices', 'revoke', 'qr code', 'forget this mac'] },
       { id: 'about', label: 'About', icon: InformationCircleIcon, keywords: ['version', 'logs', 'diagnostics', 'server running since'] },
     ],

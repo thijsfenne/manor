@@ -979,34 +979,47 @@ async function listCandidateDirs(chatDir: string): Promise<string[]> {
   return found
 }
 
+/** iOS build output, which can outweigh the checkout many times. */
+const isBuildOutput = (parent: string, name: string): boolean =>
+  name === 'Pods' || name === 'DerivedData' || (name === 'build' && path.basename(parent) === 'ios')
+
+/** Git ignores this folder and tracks nothing in it, so a build makes it again. */
+async function ignoredByGit(dir: string): Promise<boolean> {
+  const cwd = path.dirname(dir)
+  const name = path.basename(dir)
+  if (!(await git(cwd, ['check-ignore', '--quiet', '--', name])).ok) return false
+  const tracked = await git(cwd, ['ls-files', '--', name])
+  return tracked.ok && tracked.stdout === ''
+}
+
 /**
- * Drops every `node_modules` directory under a worktree checkout. Walks past
- * `.git` and does not follow the directory it is about to delete. Missing
- * roots are an ordinary zero.
+ * Drops every `node_modules` directory under a worktree checkout, and build output Git
+ * ignores. Walks past `.git` and does not follow the directory it is about to delete.
+ * Missing roots are an ordinary zero.
  */
-async function pruneNodeModules(root: string): Promise<number> {
+async function pruneBuilds(root: string): Promise<number> {
   let removed = 0
   const entries = await readdir(root, { withFileTypes: true }).catch(() => [])
   for (const entry of entries) {
     if (entry.name === '.git') continue
     if (!entry.isDirectory() && !entry.isSymbolicLink()) continue
     const target = path.join(root, entry.name)
-    if (entry.name === 'node_modules') {
+    if (entry.name === 'node_modules' || (entry.isDirectory() && isBuildOutput(root, entry.name) && await ignoredByGit(target))) {
       await rm(target, { recursive: true, force: true })
       removed += 1
       continue
     }
-    if (entry.isDirectory()) removed += await pruneNodeModules(target)
+    if (entry.isDirectory()) removed += await pruneBuilds(target)
   }
   return removed
 }
 
 /**
- * Strips `node_modules` from one chat's worktrees. The checkout stays.
- * Missing paths are an ordinary zero. Callers that race a turn must hold
+ * Strips installed packages and build output from one chat's worktrees. The checkout
+ * stays. Missing paths are an ordinary zero. Callers that race a turn must hold
  * that chat's queue around this, the same reserve checkout uses.
  */
-export async function pruneWorktreeNodeModules(input: {
+export async function pruneWorktreeBuilds(input: {
   worktreesRoot: string
   projectId: string
   chatId: string
@@ -1014,7 +1027,7 @@ export async function pruneWorktreeNodeModules(input: {
   const chatDir = chatWorktreesDir(input.worktreesRoot, input.projectId, input.chatId)
   let removed = 0
   for (const dest of await listCandidateDirs(chatDir)) {
-    removed += await pruneNodeModules(dest)
+    removed += await pruneBuilds(dest)
   }
   return removed
 }

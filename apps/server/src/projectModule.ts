@@ -1,6 +1,6 @@
 import { listStructuredProjectMemory } from './structuredProjectFiles.js'
 import { HOME_PROJECT_ID, defaultSingleRuntime, isFolder, isProjectThreadFile, SINGLE_CHAT_VOICE } from '@manor/contracts'
-import { realpath } from 'node:fs/promises'
+import { readdir, realpath } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { singleRuntime, singleRuntimeRequired } from './singleChat.js'
 import type { AgentConfig, Chat, ChatOverride, CheckoutRequest, ClientMessage, Project, ProjectFileWrite, ProjectRepoIcon, ServerMessage } from '@manor/contracts'
@@ -21,6 +21,8 @@ import type { ExternalFileOpener } from './externalFiles.js'
 import type { ChatWorktree, Store } from './store.js'
 import { notesRows, shortNoteId } from './noteMarkers.js'
 import { projectThreadPaths, readThreadFile, threadFilePath } from './projectFiles.js'
+import { scratchDirectoryName } from './scratch.js'
+import { cleanScratchFolder } from './scratchCleanup.js'
 import { subagentDirectory } from './subagents.js'
 import {
   attachWorktrees,
@@ -29,7 +31,7 @@ import {
   gitRoots,
   listLeftovers,
   liveWorktreeBranch,
-  pruneWorktreeNodeModules,
+  pruneWorktreeBuilds,
   readCheckoutStatus,
   releaseMergedWorktrees,
   removeProjectWorktrees,
@@ -247,14 +249,14 @@ export class ProjectModule {
 
   async sweepChatWorktrees(
     chats: readonly Pick<Chat, 'id' | 'projectId' | 'settledAt' | 'archivedAt'>[],
-  ): Promise<{ directoriesRemoved: number; nodeModulesRemoved: number; worktreesReleased: number }> {
+  ): Promise<{ directoriesRemoved: number; buildFoldersRemoved: number; worktreesReleased: number }> {
     const worktreesRoot = this.options.worktreesRoot
-    if (worktreesRoot === undefined) return { directoriesRemoved: 0, nodeModulesRemoved: 0, worktreesReleased: 0 }
+    if (worktreesRoot === undefined) return { directoriesRemoved: 0, buildFoldersRemoved: 0, worktreesReleased: 0 }
     const orphans = await sweepWorktrees({
       worktreesRoot,
       liveChatIds: chats.map((chat) => chat.id),
     })
-    let nodeModulesRemoved = 0
+    let buildFoldersRemoved = 0
     let worktreesReleased = 0
     for (const chat of chats) {
       if (chat.projectId === null) continue
@@ -264,15 +266,55 @@ export class ProjectModule {
         const current = await this.options.store.getChat(chat.id)
         if (current === undefined || current.projectId === null) return 0
         if (current.settledAt === null && current.archivedAt === null) return 0
-        return pruneWorktreeNodeModules({
+        return pruneWorktreeBuilds({
           worktreesRoot,
           projectId: current.projectId,
           chatId: current.id,
         })
       })
-      if (!outcome.occupied) nodeModulesRemoved += outcome.value
+      if (!outcome.occupied) buildFoldersRemoved += outcome.value
     }
-    return { directoriesRemoved: orphans.directoriesRemoved, nodeModulesRemoved, worktreesReleased }
+    return { directoriesRemoved: orphans.directoriesRemoved, buildFoldersRemoved, worktreesReleased }
+  }
+
+  /**
+   * Empties the work folders of Sessions settled at least `quietMs` ago; see
+   * `cleanScratchFolder` for what stays. Every check repeats inside the chat's own queue,
+   * so a turn, an Unsettle or work still running under the chat wins from the sweep.
+   */
+  async sweepSettledScratch(
+    chats: readonly Pick<Chat, 'id'>[], scratchRoot: string, quietMs: number, now = Date.now(),
+  ): Promise<{ foldersCleaned: number; bytesRemoved: number }> {
+    const { store, orchestrator } = this.options
+    let foldersCleaned = 0
+    let bytesRemoved = 0
+    const present = new Set(await readdir(scratchRoot).catch(() => []))
+    for (const { id } of chats) {
+      const folder = scratchDirectoryName(id)
+      if (!present.has(folder)) continue
+      const quiet = await this.quietSince(id)
+      if (quiet === undefined || now - quiet < quietMs) continue
+      const outcome = await orchestrator.tryRunExclusive(id, async () => {
+        const quietSince = await this.quietSince(id)
+        if (quietSince === undefined || now - quietSince < quietMs) return undefined
+        if (orchestrator.subagents.runsUnder(id) || orchestrator.backgroundChatIds([id]).length > 0) return undefined
+        return cleanScratchFolder({ scratchRoot, chatId: id, quietSince, now, mentions: () => store.scratchMentions(id, folder) })
+      }).catch((error: unknown) => {
+        console.error(`[manor] could not clean the work folder of ${id}`, error)
+        return { occupied: true as const }
+      })
+      if (outcome.occupied || outcome.value === undefined || outcome.value.filesRemoved === 0) continue
+      foldersCleaned += 1
+      bytesRemoved += outcome.value.bytesRemoved
+    }
+    return { foldersCleaned, bytesRemoved }
+  }
+
+  /** When a settled Session last showed life; undefined for any chat that is not one, so a DM's folder is never touched. */
+  private async quietSince(chatId: string): Promise<number | undefined> {
+    const chat = await this.options.store.getChat(chatId)
+    if (chat === undefined || chat.kind !== 'project' || chat.settledAt === null) return undefined
+    return Math.max(chat.settledAt, chat.lastMessageAt)
   }
 
   /** A project thread's notes.md as rows for the memory panel, its Sessions named and its ages from the store. */

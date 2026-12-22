@@ -780,6 +780,26 @@ export class SqliteTranscript {
     if (expressions === null) return []
     return this.stmtFindInChat.all({ match: expressions.match, chat: chatId, limit }).map((row) => String(row.event_id))
   }
+  /**
+   * What messages and the trace still point at in one chat's work folder; `folder` is that
+   * folder's name. Subagents work in their parent's folder, so pictures in their trace count too.
+   */
+  scratchMentions(chatId: string, folder: string): { texts: string[]; pictures: string[] } {
+    const own = this.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events
+      WHERE chat_id = ? AND json_extract(payload, '$.type') IN ('user_message', 'agent_message')`).all(chatId)
+    // Another chat can only mean this folder by naming it, and the index finds that name as a phrase.
+    const words = searchWords(folder)
+    const elsewhere = words.length === 0 ? [] : this.db.prepare(
+      'SELECT text FROM message_search WHERE message_search MATCH ? AND chat_id <> ?').all(`"${words.join(' ')}"`, chatId)
+    const pictures = this.db.prepare(`SELECT target.value AS target FROM events, json_each(events.payload, '$.targets') AS target
+      WHERE chat_id IN (SELECT key FROM records WHERE collection = 'chats' AND (key = ?1 OR json_extract(value, '$.parentChatId') = ?1))
+        AND json_extract(payload, '$.type') = 'tool_use'
+        AND (target.value LIKE '%.png' OR target.value LIKE '%.jpg' OR target.value LIKE '%.jpeg' OR target.value LIKE '%.webp')`).all(chatId)
+    return {
+      texts: [...own, ...elsewhere].flatMap((row) => typeof row.text === 'string' ? [row.text] : []),
+      pictures: pictures.map((row) => String(row.target)),
+    }
+  }
   saveDocument(chatId: string, documentId: string, bytes: Uint8Array): void {
     this.stmtSaveDoc.run(chatId, documentId, bytes)
   }
@@ -790,6 +810,14 @@ export class SqliteTranscript {
   documentIds(chatId: string): Set<string> {
     const rows = this.stmtDocIds.all(chatId)
     return new Set(rows.map((row) => String(row.document_id)))
+  }
+  /** Drops result screenshots of this chat that are not in `current`; every other original stays. */
+  dropReplacedEvidence(chatId: string, current: ReadonlySet<string>): void {
+    for (const id of this.documentIds(chatId)) {
+      if (id.startsWith('evidence_') && !current.has(id)) {
+        this.db.prepare('DELETE FROM documents WHERE chat_id = ? AND document_id = ?').run(chatId, id)
+      }
+    }
   }
   delete(chatId: string): void {
     this.cache.delete(chatId)

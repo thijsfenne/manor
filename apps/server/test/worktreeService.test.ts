@@ -946,7 +946,7 @@ describe('ManorService worktrees', () => {
     await store.setChatSettled(chatId, true)
 
     const swept = await manor.sweepChatWorktrees(await store.listChats())
-    expect(swept.nodeModulesRemoved).toBe(1)
+    expect(swept.buildFoldersRemoved).toBe(1)
     expect(existsSync(row!.worktreePath)).toBe(true)
     expect(existsSync(path.join(row!.worktreePath, 'README.md'))).toBe(true)
     expect(existsSync(path.join(row!.worktreePath, 'node_modules'))).toBe(false)
@@ -995,13 +995,13 @@ describe('ManorService worktrees', () => {
 
     const pending = manor.handle({ type: 'send_message', chatId, text: '@Sage hold' }, reply)
     const busy = await manor.sweepChatWorktrees(await store.listChats())
-    expect(busy.nodeModulesRemoved).toBe(0)
+    expect(busy.buildFoldersRemoved).toBe(0)
     expect(existsSync(path.join(row!.worktreePath, 'node_modules', 'keep.js'))).toBe(true)
 
     release()
     await pending
     const idle = await manor.sweepChatWorktrees(await store.listChats())
-    expect(idle.nodeModulesRemoved).toBe(1)
+    expect(idle.buildFoldersRemoved).toBe(1)
     expect(existsSync(path.join(row!.worktreePath, 'node_modules'))).toBe(false)
   })
 
@@ -1028,7 +1028,7 @@ describe('ManorService worktrees', () => {
     await store.setChatArchived(archivedId, false)
 
     const swept = await manor.sweepChatWorktrees(snapshot)
-    expect(swept.nodeModulesRemoved).toBe(0)
+    expect(swept.buildFoldersRemoved).toBe(0)
     expect(existsSync(path.join(settledRow.worktreePath, 'node_modules', 'keep.js'))).toBe(true)
     expect(existsSync(path.join(archivedRow.worktreePath, 'node_modules', 'keep.js'))).toBe(true)
   })

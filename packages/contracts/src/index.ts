@@ -3452,9 +3452,9 @@ export const HouseSettingsSchema = z.object({
    * archive is a waiting room, not a second inbox.
    */
   archiveRetentionDays: z.number().int().min(3).max(90).default(10),
-  /** Picture copies agents read from a chat's working folder. Null keeps them. */
+  /** Picture copies agents read, and the work folder of a Session settled this long. Null keeps both. */
   attachmentRetentionDays: z.number().int().min(1).max(365).nullable().default(7),
-  /** Nightly database copies. Null keeps every copy. */
+  /** Nightly database copies; the newest weekly full copy stays at any age. Null keeps every copy. */
   backupRetentionDays: z.number().int().min(1).max(365).nullable().default(14),
   /**
    * Where memory lives, when the user picked a folder in Settings. Null is the default

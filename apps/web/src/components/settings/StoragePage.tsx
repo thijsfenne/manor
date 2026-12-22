@@ -117,10 +117,10 @@ export function StoragePage({ settings, archivedAt, notice, requestEvents, onSav
         )}
       </SettingsGroup>
       <SettingsGroup title="Files" {...restore(['attachmentRetentionDays', 'backupRetentionDays'])}>
-        <SettingsRow label="Keep picture copies" description="Copies agents read from a chat's working folder. The chat keeps the picture itself.">
-          {control('attachmentRetentionDays', 'Keep picture copies', 'Keep all')}
+        <SettingsRow label="Keep work files" description="Picture copies agents read, and what a settled Session left in its work folder. Files a message names stay, and so does everything in the chat itself.">
+          {control('attachmentRetentionDays', 'Keep work files', 'Keep all')}
         </SettingsRow>
-        <SettingsRow label="Keep backups" description="Nightly copies of Manor's database in ~/.manor/backups.">
+        <SettingsRow label="Keep backups" description="Nightly copies of Manor's database in ~/.manor/backups. The newest full copy, made once a week, always stays.">
           {control('backupRetentionDays', 'Keep backups', 'Keep all')}
         </SettingsRow>
       </SettingsGroup>

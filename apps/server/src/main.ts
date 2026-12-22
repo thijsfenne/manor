@@ -1384,14 +1384,21 @@ async function main(): Promise<void> {
       retentionMs: attachmentRetentionDays === null ? null : daysToMs(attachmentRetentionDays),
     }))
     const worktrees = await service.sweepChatWorktrees(chats)
+    const cleaned = attachmentRetentionDays === null
+      ? undefined
+      : await service.sweepSettledScratch(chats, paths.scratch, daysToMs(attachmentRetentionDays))
+    if (cleaned !== undefined && cleaned.foldersCleaned > 0) {
+      console.log(`[manor] cleaned ${cleaned.foldersCleaned} work ${cleaned.foldersCleaned === 1 ? 'folder' : 'folders'} of settled Sessions, ` +
+        `${Math.round(cleaned.bytesRemoved / 1e6)} MB`)
+    }
     const purged = await purgeEndedRoutines(store)
     if (purged > 0) await service.broadcastRoutines()
-    if (worktrees.directoriesRemoved > 0 || worktrees.nodeModulesRemoved > 0 || worktrees.worktreesReleased > 0) {
+    if (worktrees.directoriesRemoved > 0 || worktrees.buildFoldersRemoved > 0 || worktrees.worktreesReleased > 0) {
       console.log(
         `[manor] worktree sweep removed ${worktrees.directoriesRemoved} stale ` +
           `${worktrees.directoriesRemoved === 1 ? 'directory' : 'directories'}, ` +
           `${worktrees.worktreesReleased} merged ${worktrees.worktreesReleased === 1 ? 'worktree' : 'worktrees'} and ` +
-          `${worktrees.nodeModulesRemoved} idle node_modules`,
+          `${worktrees.buildFoldersRemoved} idle build folders`,
       )
     }
     if (swept.directoriesRemoved > 0 || swept.attachmentsRemoved > 0) {

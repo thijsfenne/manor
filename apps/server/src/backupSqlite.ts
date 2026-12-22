@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, unlinkSync, utimesSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -44,25 +44,153 @@ function savedRetentionMs(db: InstanceType<typeof DatabaseSync>): number | null 
   }
 }
 
-/** Consistent live backup via VACUUM INTO. Drops copies older than the window set in Settings. */
+export interface BackupResult {
+  /** Tonight's backup. */
+  file: string
+  /** A copy that shares no disk blocks with the live database, on the nights one was due. */
+  full?: string
+  /** Why the full copy that was due is missing. The nightly backup itself is fine. */
+  fullProblem?: string
+}
+
+export interface BackupOptions {
+  /** Replaces the file clone, so a test can make it fail or leave it out. */
+  cloneFile?: (source: string, dest: string) => void
+  /** Free bytes on the backup volume, for a test. */
+  freeBytes?: (dir: string) => number
+}
+
+/** A clone shares its blocks with the live file, so one bad block would hit both. One copy a week does not. */
+const FULL_EVERY_MS = daysToMs(7)
+const FULL_PREFIX = 'manor-full-'
+/** What a full copy leaves free, so the backup never fills the disk the server writes to. */
+const SPARE_BYTES = 2 * 1024 ** 3
+
+const freeOnVolume = (dir: string): number => {
+  const { bavail, bsize } = statfsSync(dir)
+  return bavail * bsize
+}
+
+/**
+ * Clones a database another process is writing to. `reader` holds a read snapshot over
+ * both clones: until it ends, SQLite neither overwrites a page that snapshot needs nor
+ * restarts the WAL under it, so the two files always recover to one committed state. The
+ * WAL is then folded in, which leaves a single file that opens on its own.
+ */
+function cloneLive(
+  reader: InstanceType<typeof DatabaseSync>,
+  source: string,
+  dest: string,
+  cloneFile: NonNullable<BackupOptions['cloneFile']>,
+): void {
+  reader.exec('BEGIN')
+  try {
+    // BEGIN alone takes no snapshot; the first read does.
+    reader.prepare('SELECT count(*) FROM sqlite_schema').get()
+    cloneFile(source, dest)
+    if (existsSync(`${source}-wal`)) cloneFile(`${source}-wal`, `${dest}-wal`)
+  } finally {
+    reader.exec('COMMIT')
+  }
+  chmodSync(dest, 0o600)
+  const copy = new DatabaseSync(dest)
+  try {
+    copy.exec('PRAGMA journal_mode = DELETE')
+  } finally {
+    copy.close()
+  }
+}
+
+function assertSound(file: string): void {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    const verdict = db.prepare('PRAGMA quick_check(1)').get()?.quick_check
+    if (verdict !== 'ok') throw new Error(`The backup failed SQLite's own check: ${String(verdict)}`)
+  } finally {
+    db.close()
+  }
+}
+
+const dropPartial = (file: string): void => {
+  for (const suffix of ['', '-wal', '-shm', '-journal']) rmSync(`${file}${suffix}`, { force: true })
+}
+
+const fullBackups = (destDir: string): { file: string; at: number }[] => readdirSync(destDir)
+  .filter((name) => name.startsWith(FULL_PREFIX) && name.endsWith('.db'))
+  .map((name) => ({ file: path.join(destDir, name), at: statSync(path.join(destDir, name)).mtimeMs }))
+  .sort((left, right) => right.at - left.at)
+
+/**
+ * Tonight's backup of a database that may be in use. On a Mac it is a file clone, which
+ * costs only the blocks that change afterwards, and once a week a full copy lands beside
+ * it. Elsewhere, or when the clone fails, `VACUUM INTO` writes the nightly one in full.
+ *
+ * Every copy is checked under a temporary name first, and one that fails the check throws,
+ * because the live database may be damaged. Older copies go only after that:
+ * nightly copies past the window set in Settings, and the previous full copy once a newer
+ * one is in place.
+ */
 export function backupSqlite(
   source: string,
   destDir: string,
   now = Date.now(),
-): string {
+  options: BackupOptions = {},
+): BackupResult {
   mkdirSync(destDir, { recursive: true, mode: 0o700 })
+  const cloneFile = options.cloneFile ?? (process.platform === 'darwin' ? cloneFileSync : undefined)
   const dest = path.join(destDir, `manor-${stamp(now)}.db`)
   const db = new DatabaseSync(source, { readOnly: true })
+  const place = (target: string, write: (partial: string) => void): void => {
+    const partial = `${target}.partial`
+    dropPartial(partial)
+    try {
+      write(partial)
+      chmodSync(partial, 0o600)
+      assertSound(partial)
+      // A clone may carry the source's file time, and the window counts from this one.
+      utimesSync(partial, new Date(now), new Date(now))
+      renameSync(partial, target)
+    } catch (error) {
+      dropPartial(partial)
+      throw error
+    }
+  }
+  const vacuumInto = (partial: string) => db.exec(`VACUUM INTO ${sqlString(partial)}`)
+  const result: BackupResult = { file: dest }
   let retainMs: number | null
   try {
-    db.exec(`VACUUM INTO ${sqlString(dest)}`)
+    db.exec('PRAGMA busy_timeout = 5000')
+    let cloned = false
+    place(dest, (partial) => {
+      if (cloneFile !== undefined) {
+        try {
+          cloneLive(db, source, partial, cloneFile)
+          cloned = true
+          return
+        } catch {
+          // Another volume or file system: written in full instead.
+          dropPartial(partial)
+        }
+      }
+      vacuumInto(partial)
+    })
     retainMs = savedRetentionMs(db)
+
+    const newestFull = fullBackups(destDir)[0]
+    if (cloned && (newestFull === undefined || now - newestFull.at >= FULL_EVERY_MS)) {
+      const full = path.join(destDir, `${FULL_PREFIX}${stamp(now)}.db`)
+      if ((options.freeBytes ?? freeOnVolume)(destDir) < statSync(source).size + SPARE_BYTES) {
+        result.fullProblem = 'not enough free disk space'
+      } else {
+        place(full, vacuumInto)
+        result.full = full
+      }
+    }
   } finally {
     db.close()
   }
-  chmodSync(dest, 0o600)
   if (retainMs !== null) pruneBackups(destDir, now, retainMs)
-  return dest
+  return result
 }
 
 /** Pre-migration copies kept beside the database; older ones go when a new one lands. */
@@ -133,9 +261,14 @@ export function snapshotBeforeMigration(
   return dest
 }
 
+/**
+ * Drops nightly copies past the window, and every full copy but the newest. That one stays
+ * whatever its age: it is the only backup that shares nothing with the live database.
+ */
 export function pruneBackups(destDir: string, now = Date.now(), retainMs = RETAIN_MS): void {
+  for (const { file } of fullBackups(destDir).slice(1)) unlinkSync(file)
   for (const name of readdirSync(destDir)) {
-    if (!name.startsWith('manor-') || !name.endsWith('.db')) continue
+    if (!name.startsWith('manor-') || name.startsWith(FULL_PREFIX) || !name.endsWith('.db')) continue
     const file = path.join(destDir, name)
     if (now - statSync(file).mtimeMs > retainMs) unlinkSync(file)
   }
@@ -151,6 +284,10 @@ const invoked = process.argv[1] !== undefined && /backupSqlite\.(?:ts|mjs|js)$/.
 if (invoked) {
   const source = defaultSqlitePath()
   process.stdout.write(`source ${source}\n`)
-  const dest = backupSqlite(source, defaultBackupDir())
-  process.stdout.write(`${dest}\n`)
+  const { file, full, fullProblem } = backupSqlite(source, defaultBackupDir())
+  process.stdout.write(`${file}\n${full === undefined ? '' : `full copy ${full}\n`}`)
+  if (fullProblem !== undefined) {
+    process.stderr.write(`weekly full copy failed: ${fullProblem}\n`)
+    process.exitCode = 1
+  }
 }

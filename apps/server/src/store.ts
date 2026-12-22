@@ -38,6 +38,7 @@ import { checkCron, checkTimezone, nextRunAfter } from './routineSchedule.js'
 import { HOME_PROJECT_ID, ROUTINE_UNREAD_LIMIT, SINGLE_CHAT_VOICE } from '@manor/contracts'
 import { singleRoutineRuntime } from './singleChat.js'
 import type { HandoffAttachmentContent } from './handoffAttachments.js'
+import type { ScratchMentions } from './scratchCleanup.js'
 import type { UsageRun } from './usageReport.js'
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never
@@ -567,6 +568,8 @@ export interface Store {
   loadThread(chatId: string, since?: EventSync): Promise<{ events: readonly ThreadEvent[]; sync: EventSync; rewritten?: readonly string[] }>
   /** Original bytes of a PDF or Word attachment, deleted with the chat. */
   loadDocument(chatId: string, documentId: string): Promise<Uint8Array | undefined>
+  /** What messages and the trace still point at in this chat's work folder, whose name is `folder`. */
+  scratchMentions(chatId: string, folder: string): Promise<ScratchMentions>
   /** The ids of every original this chat still holds, read without their bytes. */
   documentIds(chatId: string): Promise<ReadonlySet<string>>
   /**

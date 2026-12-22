@@ -1027,6 +1027,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
           workHandoffId: handoff.id, workHandoffVersion: saved.version,
         })
       }
+      // No card draws the screenshots of a result this one replaces, and they are most of what a Session stores.
+      events.dropReplacedEvidence(handoff.workChatId, new Set(handoffsForTarget(handoff.workChatId)
+        .flatMap((held) => held.goalReport?.evidence?.map((shot) => shot.id) ?? [])))
       // The screenshots live in the Session's own store, written with its note.
       return operations.appendEvent(handoff.workChatId, {
         ...note, ...(note.goalReport === undefined ? {} : { workHandoffVersion: saved.version }),
@@ -1269,6 +1272,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     loadDocument: (chatId, documentId) => events.loadDocument(chatId, documentId),
     documentIds: (chatId) => events.documentIds(chatId),
+    scratchMentions: (chatId, folder) => events.scratchMentions(chatId, folder),
     recordTriggerEvents: (drafts) => triggers.record(drafts),
     listTriggerEvents: (source, options) => triggers.list(source, options?.open === true),
     holdTriggerEvents: (source) => triggers.hold(source),
@@ -1776,7 +1780,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
   'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
-  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds',
+  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds', 'scratchMentions',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',

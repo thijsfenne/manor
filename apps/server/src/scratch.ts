@@ -10,11 +10,12 @@ export const SCRATCH_ATTACHMENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
  */
 export const materialisedImageStem = (eventId: string, index: number): string => `${eventId}-${index}`
 
-const directoryName = (threadId: string): string => threadId.replace(/[^a-zA-Z0-9_-]/g, '_')
+/** The folder name of a thread below the scratch root. */
+export const scratchDirectoryName = (threadId: string): string => threadId.replace(/[^a-zA-Z0-9_-]/g, '_')
 
 /** Creates the empty scratch directory one thread's turns run in. */
 export async function ensureScratchDir(scratchRoot: string, threadId: string): Promise<string> {
-  const dir = path.join(scratchRoot, directoryName(threadId))
+  const dir = path.join(scratchRoot, scratchDirectoryName(threadId))
   await mkdir(dir, { recursive: true })
   return dir
 }
@@ -82,13 +83,13 @@ export async function sweepScratch(options: {
   const retentionMs = options.retentionMs === undefined ? SCRATCH_ATTACHMENT_RETENTION_MS : options.retentionMs
   const live = new Set(
     options.liveChatIds.flatMap((chatId) => [
-      directoryName(chatId),
-      directoryName(`title_${chatId}`),
-      directoryName(`summary_${chatId}`),
-      directoryName(`memory_${chatId}`),
+      scratchDirectoryName(chatId),
+      scratchDirectoryName(`title_${chatId}`),
+      scratchDirectoryName(`summary_${chatId}`),
+      scratchDirectoryName(`memory_${chatId}`),
     ]),
   )
-  const protectedDirectories = new Set((options.protectedThreadIds ?? []).map(directoryName))
+  const protectedDirectories = new Set((options.protectedThreadIds ?? []).map(scratchDirectoryName))
   const entries = await readdir(options.scratchRoot, { withFileTypes: true }).catch(() => [])
   let directoriesRemoved = 0
   let attachmentsRemoved = 0

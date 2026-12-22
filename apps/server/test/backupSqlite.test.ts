@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,7 +11,7 @@ import { openSqlite, SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
 describe('backupSqlite', () => {
-  it('copies a live database with VACUUM INTO and drops old copies', () => {
+  it('copies a live database and drops old copies', () => {
     const root = path.join(os.tmpdir(), `manor-backup-${Date.now()}`)
     mkdirSync(root, { recursive: true, mode: 0o700 })
     const source = path.join(root, 'manor.db')
@@ -21,7 +21,7 @@ describe('backupSqlite', () => {
     db.close()
     chmodSync(source, 0o600)
 
-    const dest = backupSqlite(source, destDir, Date.parse('2026-09-09T16:00:00Z'))
+    const { file: dest } = backupSqlite(source, destDir, Date.parse('2026-09-09T16:00:00Z'))
     expect(dest).toContain('manor-2026-09-09T160000Z.db')
 
     const copy = new DatabaseSync(dest, { readOnly: true })
@@ -58,7 +58,7 @@ describe('backupSqlite', () => {
       args.map((arg) => arg.startsWith('src/') ? path.join(serverDir, arg) : arg), { cwd: root, env, encoding: 'utf8' })
 
     expect(output).toContain(`source ${source}`)
-    const [copy] = readdirSync(destDir)
+    const copy = readdirSync(destDir).find((name) => !name.startsWith('manor-full-'))
     const backup = new DatabaseSync(path.join(destDir, copy!), { readOnly: true })
     expect(backup.prepare('SELECT body FROM notes').get()).toEqual({ body: 'nondefault' })
     backup.close()
@@ -92,6 +92,146 @@ describe('backup retention from Settings', () => {
     backupSqlite(source, destDir, now + 2000)
     expect(existsSync(twentyDaysOld)).toBe(false)
     store.close()
+  })
+})
+
+describe('nightly clones and the weekly full copy', () => {
+  const DAY = 86_400_000
+  const START = Date.parse('2026-12-01T03:00:00Z')
+  const setup = () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'manor-backup-clone-'))
+    const source = path.join(root, 'manor.db')
+    const live = new DatabaseSync(source)
+    live.exec('PRAGMA journal_mode = WAL; CREATE TABLE items (id INTEGER PRIMARY KEY, body TEXT);')
+    return { root, source, destDir: path.join(root, 'backups'), live, names: () => readdirSync(path.join(root, 'backups')).sort() }
+  }
+  const rows = (file: string) => {
+    const db = new DatabaseSync(file, { readOnly: true })
+    try { return Number(db.prepare('SELECT count(*) AS n FROM items').get()?.n) } finally { db.close() }
+  }
+
+  it('clones a database that is open and has committed rows only in its WAL, as one file that restores', () => {
+    const { root, source, destDir, live, names } = setup()
+    try {
+      live.exec("PRAGMA wal_autocheckpoint = 0; INSERT INTO items(body) VALUES ('wal-a'), ('wal-b');")
+      const { file, full, fullProblem } = backupSqlite(source, destDir, START, { freeBytes: () => Infinity, cloneFile: copyFileSync })
+      live.exec('DELETE FROM items')
+
+      expect(fullProblem).toBeUndefined()
+      expect(names()).toEqual(['manor-2026-12-01T030000Z.db', 'manor-full-2026-12-01T030000Z.db'])
+      expect(statSync(file).mode & 0o777).toBe(0o600)
+      const restored = path.join(root, 'restored.db')
+      copyFileSync(file, restored)
+      expect(rows(restored)).toBe(2)
+      expect(rows(full!)).toBe(2)
+    } finally {
+      live.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('stays consistent while another process commits and checkpoints', async () => {
+    const { root, source, destDir, live } = setup()
+    live.exec('CREATE TABLE pair (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER); INSERT INTO pair VALUES (1, 0, 0);')
+    live.close()
+    // Both columns move in one commit on different rows' pages; a torn copy would show them apart.
+    const writer = spawn(process.execPath, ['--no-warnings', '-e', `
+      const { DatabaseSync } = require('node:sqlite')
+      const db = new DatabaseSync(process.argv[1])
+      db.exec('PRAGMA busy_timeout = 5000; PRAGMA wal_autocheckpoint = 5')
+      process.stdout.write('ready')
+      for (let n = 1; ; n += 1) {
+        db.exec('BEGIN')
+        db.prepare('INSERT INTO items(body) VALUES (?)').run('x'.repeat(3000))
+        db.exec('UPDATE pair SET a = a + 1, b = (SELECT count(*) FROM items)')
+        db.exec('COMMIT')
+        if (n % 7 === 0) db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      }`, source], { stdio: ['ignore', 'pipe', 'inherit'] })
+    try {
+      await new Promise((resolve) => writer.stdout.once('data', resolve))
+      let last = -1
+      for (let night = 0; night < 12; night += 1) {
+        const { file } = backupSqlite(source, destDir, START + night * DAY, { freeBytes: () => 0 })
+        const copy = new DatabaseSync(file, { readOnly: true })
+        const pair = copy.prepare('SELECT a, b, (SELECT count(*) FROM items) AS n FROM pair').get()!
+        copy.close()
+        expect(pair.a).toBe(pair.n)
+        expect(pair.b).toBe(pair.n)
+        // The writer keeps committing: a backup never holds it up.
+        expect(Number(pair.n)).toBeGreaterThan(last)
+        last = Number(pair.n)
+        await new Promise((resolve) => setTimeout(resolve, 60))
+      }
+    } finally {
+      writer.kill('SIGKILL')
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps fourteen nights and one full copy, which a newer full copy replaces after a week', () => {
+    const { root, source, destDir, live, names } = setup()
+    try {
+      const fulls: string[] = []
+      for (let night = 0; night < 30; night += 1) {
+        live.exec("INSERT INTO items(body) VALUES ('night')")
+        const { full } = backupSqlite(source, destDir, START + night * DAY, { freeBytes: () => Infinity, cloneFile: copyFileSync })
+        if (full !== undefined) fulls.push(path.basename(full))
+      }
+      expect(fulls.map((name) => name.slice(11, 21))).toEqual(['2026-12-01', '2026-12-08', '2026-12-15', '2026-12-22', '2026-12-29'])
+      expect(names().filter((name) => name.startsWith('manor-full-'))).toEqual([fulls.at(-1)])
+      const nightly = names().filter((name) => !name.startsWith('manor-full-'))
+      // Fourteen whole days back from the newest, which is itself the fifteenth file.
+      expect(nightly).toHaveLength(15)
+      expect(nightly.map((name) => rows(path.join(destDir, name)))).toEqual(Array.from({ length: 15 }, (_, index) => index + 16))
+    } finally {
+      live.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('never removes the only full copy, an older copy when tonight failed, or a file it did not write', () => {
+    const { root, source, destDir, live, names } = setup()
+    const options = { freeBytes: () => Infinity, cloneFile: copyFileSync }
+    try {
+      backupSqlite(source, destDir, START, options)
+      for (const name of ['before-something.db', 'hosted.json', 'notes.txt']) {
+        writeFileSync(path.join(destDir, name), 'x')
+        utimesSync(path.join(destDir, name), new Date(0), new Date(0))
+      }
+      // No room for a new full copy: the old one stays, however old, and the night still counts.
+      const later = backupSqlite(source, destDir, START + 60 * DAY, { ...options, freeBytes: () => 0 })
+      expect(later.fullProblem).toBe('not enough free disk space')
+      expect(names()).toEqual(['before-something.db', 'hosted.json', 'manor-2027-01-30T030000Z.db', 'manor-full-2026-12-01T030000Z.db', 'notes.txt'])
+
+      // A copy that fails SQLite's check is dropped and prunes nothing.
+      live.exec("INSERT INTO items(body) VALUES ('a'); PRAGMA wal_checkpoint(TRUNCATE);")
+      const before = names()
+      expect(() => backupSqlite(source, destDir, START + 120 * DAY, { ...options, cloneFile: (from, to) => {
+        const bytes = readFileSync(from)
+        if (!to.endsWith('-wal')) bytes.fill(0xff, 4096, 8192)
+        writeFileSync(to, bytes)
+      } })).toThrow(/malformed|SQLite's own check/)
+      expect(names()).toEqual(before)
+    } finally {
+      live.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('writes the nightly copy in full where files cannot be cloned', () => {
+    const { root, source, destDir, live, names } = setup()
+    try {
+      live.exec("INSERT INTO items(body) VALUES ('a')")
+      const result = backupSqlite(source, destDir, START, { freeBytes: () => Infinity, cloneFile: (_from, to) => {
+        writeFileSync(to, 'half a file')
+        throw new Error('ENOTSUP')
+      } })
+      expect(names()).toEqual([path.basename(result.file)])
+      expect(rows(result.file)).toBe(1)
+    } finally {
+      live.close()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 

@@ -1051,6 +1051,35 @@ describe('durable Work proposals', () => {
     expect((await store.workHandoffForTarget(target))?.unsettledAt).toEqual(expect.any(Number))
   })
 
+  it('drops the screenshots of a replaced result only, on a new result and once for older ones', async () => {
+    const { store, filename } = fixture()
+    const proposal = await pendingProposal(store)
+    const target = await workModule(store).module.accept(proposal.id)
+    const bytes = new Uint8Array([1])
+    const reach = (...ids: string[]) => store.reachWorkGoal(proposal.id, {
+      type: 'system_note', kind: 'info', text: 'Ready.', workGoalHandoffId: proposal.id,
+      goalReport: { result: 'Done.', evidence: ids.map((id) => ({ id, name: `${id}.png`, mediaType: 'image/png' as const, size: 1 })) },
+    }, ids.map((id) => ({ id, bytes })))
+    const revise = async () => store.reviseWorkGoal(proposal.id, (await store.listWorkHandoffs())[0]!.version, 'Again.')
+    await store.appendEvent(target, { type: 'agent_message', agentId: 'sage', turnId: 't1', text: 'Delivered.' }, [{ id: 'file_1', bytes }])
+    await reach('evidence_a', 'evidence_b')
+    await revise()
+    expect([...await store.documentIds(target)].sort()).toEqual(['evidence_a', 'evidence_b', 'file_1'])
+    await reach('evidence_c')
+    expect([...await store.documentIds(target)].sort()).toEqual(['evidence_c', 'file_1'])
+
+    const other = proposal.sourceChatId
+    for (const [chat, id] of [[target, 'evidence_old'], [other, 'evidence_c'], [other, 'upload_1'], [other, 'evidenceless']] as const) {
+      store.db.prepare('INSERT INTO documents(chat_id, document_id, bytes) VALUES (?, ?, ?)').run(chat, id, bytes)
+    }
+    store.db.exec('PRAGMA user_version = 29')
+    store.close()
+    const migrated = createSqliteStore({ filename })
+    opened.push(migrated)
+    expect([...await migrated.documentIds(target)].sort()).toEqual(['evidence_c', 'file_1'])
+    expect([...await migrated.documentIds(other)].sort()).toEqual(['evidenceless', 'upload_1'])
+  })
+
   it('publishes a compact result atomically and keeps feedback in the same Session across restart', async () => {
     const { store, filename } = fixture()
     const runtime = workModule(store)

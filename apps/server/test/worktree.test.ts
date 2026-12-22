@@ -19,7 +19,7 @@ import {
   sourceKey,
   sweepWorktrees,
   treeStatus,
-  pruneWorktreeNodeModules,
+  pruneWorktreeBuilds,
   worktreeDir,
 } from '../src/worktree.js'
 
@@ -956,7 +956,7 @@ describe('sweepWorktrees', () => {
   })
 })
 
-describe('pruneWorktreeNodeModules', () => {
+describe('pruneWorktreeBuilds', () => {
   it('strips nested node_modules and leaves the checkout', async () => {
     const source = repo('manor-wt-idle-nm-')
     const worktreesRoot = temp('manor-wt-root-')
@@ -976,13 +976,33 @@ describe('pruneWorktreeNodeModules', () => {
     writeFileSync(path.join(dest, 'apps', 'web', 'index.ts'), 'export {}\n')
 
     expect(
-      await pruneWorktreeNodeModules({ worktreesRoot, projectId: 'project_1', chatId: 'live' }),
+      await pruneWorktreeBuilds({ worktreesRoot, projectId: 'project_1', chatId: 'live' }),
     ).toBe(2)
     expect(existsSync(dest)).toBe(true)
     expect(existsSync(path.join(dest, 'README.md'))).toBe(true)
     expect(existsSync(path.join(dest, 'apps', 'web', 'index.ts'))).toBe(true)
     expect(existsSync(path.join(dest, 'node_modules'))).toBe(false)
     expect(existsSync(path.join(dest, 'apps', 'web', 'node_modules'))).toBe(false)
+  })
+
+  it('drops iOS build output Git ignores and keeps what is tracked or not ignored', async () => {
+    const source = repo('manor-wt-build-', {
+      'README.md': 'hi\n', '.gitignore': 'app/ios/build/\nPods/\n', 'vendor/Pods/Podfile.lock': 'tracked\n',
+    })
+    git(source, 'add', '--force', 'vendor/Pods/Podfile.lock')
+    git(source, 'commit', '--quiet', '--allow-empty', '-m', 'vendored pods')
+    const worktreesRoot = temp('manor-wt-root-')
+    const living = await attachWorktrees({ worktreesRoot, projectId: 'project_1', chatId: 'live', repoPaths: [source] })
+    if (!living.ok) throw new Error('expected a worktree')
+    const dest = living.mapping[0]!.worktreePath
+    for (const dir of ['app/ios/build', 'app/ios/Pods', 'web/build', 'lib/ios/build', 'DerivedData']) {
+      mkdirSync(path.join(dest, dir), { recursive: true })
+      writeFileSync(path.join(dest, dir, 'file'), '1\n')
+    }
+    expect(await pruneWorktreeBuilds({ worktreesRoot, projectId: 'project_1', chatId: 'live' })).toBe(2)
+    for (const gone of ['app/ios/build', 'app/ios/Pods']) expect(existsSync(path.join(dest, gone)), gone).toBe(false)
+    for (const kept of ['vendor/Pods/Podfile.lock', 'web/build/file', 'lib/ios/build/file', 'DerivedData/file'])
+      expect(existsSync(path.join(dest, kept)), kept).toBe(true)
   })
 })
 

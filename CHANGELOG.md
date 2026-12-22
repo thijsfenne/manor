@@ -4,6 +4,9 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Manor takes far less disk space. The nightly backup is now a copy that shares its unchanged data with the live database, so it only costs what changed since, plus one full copy a week. The work folder of a Session is emptied once the Session has been settled for a week. Files a message names, pictures in the trace and Git work that was not pushed stay, and files delivered in a chat always open. Set the period under Settings → Storage → Keep work files; Keep all turns this off.
+- Screenshots of a Session result that a newer result replaced are no longer stored. The current result keeps its own.
+
 - A running Session that finds separate work can now propose a new Session for it, instead of asking you to paste a brief. The card waits in the project thread under "From" and the Session it came from, which opens on a click; nothing runs until you Accept. A Session proposes at most three per turn, in its own project only. The phone shows it too.
 
 - Opus 5.6 and Sonnet 5.6 are in the Claude model list. Existing chats and the default models keep what they had, while the standard Auto rules now pick 5.6, with features and bug fixes at medium effort. Subagents of a Claude lead now use the newest Sonnet and Opus you allow in Settings.

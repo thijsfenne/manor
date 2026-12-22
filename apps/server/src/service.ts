@@ -766,8 +766,13 @@ export class ManorService {
   /** Hourly clean-orphan sweep, next to `sweepScratch`. */
   async sweepChatWorktrees(
     chats: readonly Pick<Chat, 'id' | 'projectId' | 'settledAt' | 'archivedAt'>[],
-  ): Promise<{ directoriesRemoved: number; nodeModulesRemoved: number; worktreesReleased: number }> {
+  ): Promise<{ directoriesRemoved: number; buildFoldersRemoved: number; worktreesReleased: number }> {
     return this.projectModule.sweepChatWorktrees(chats)
+  }
+
+  /** Hourly, after the worktrees: work folders of Sessions settled longer than `quietMs` ago. */
+  async sweepSettledScratch(chats: readonly Pick<Chat, 'id'>[], scratchRoot: string, quietMs: number): Promise<{ foldersCleaned: number; bytesRemoved: number }> {
+    return this.projectModule.sweepSettledScratch(chats, scratchRoot, quietMs)
   }
 
   /** Scratch resources the hourly lifecycle sweep must leave alone. */
