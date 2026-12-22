@@ -1,6 +1,7 @@
 import type { Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { feedPlaceOf, fileWriteGroups, foldedSessions, foldsCard, followUpLine, forwardedLine, orderedSessions, projectThreadFeed, threadQuestionAdvice, threadUpdates, projectWorkHandoffs, rowsOf, sessionBranches, stackFront, threadCardWaits, threadSpacing, workCardStatus, type Row, type SessionListEntry, type SessionMark, type WorkHandoffRow } from './transcriptState'
+import { sessionRuntimeLabel } from './runtimeChoices'
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
@@ -858,6 +859,25 @@ describe('the Session list in a project thread', () => {
     expect(after.map((row) => row.key)).toEqual(before.map((row) => row.key))
     // Nothing changed: the same row object, so a streamed delta draws no list again.
     expect(lists(projectThreadFeed([...rowsWith(events, later)]))[0]).toBe(lists(after)[0])
+  })
+
+  it('names what each Session runs on, and follows a change', () => {
+    const events = [mine('u1', 1), card('c1', 'h_runs', 2)]
+    const on = (singleOverride?: Chat['singleOverride']) => {
+      const { runtime } = lists(projectThreadFeed(rowsWith(events, {
+        ...state, chats: state.chats.map((held) => held.id === 'runs' && singleOverride !== undefined ? { ...held, singleOverride } : held),
+      })))[0]!.sessions[0]!
+      return runtime && [runtime.driver, sessionRuntimeLabel(runtime)]
+    }
+    expect(on({ driver: 'claude', model: 'claude-opus-5-6', effort: 'high' })).toEqual(['claude', 'Opus 5.6, High'])
+    expect(on({ driver: 'codex', model: 'gpt-6.1-sol', effort: 'medium' })).toEqual(['codex', 'GPT-6.1 Sol, Medium'])
+    // The effort is unknown: no comma.
+    expect(on({ driver: 'claude', model: 'claude-opus-5-6' })).toEqual(['claude', 'Opus 5.6'])
+    // No model known, or Auto has not chosen one yet: the title stands alone.
+    expect(on()).toBeUndefined()
+    expect(on({ driver: 'claude', effort: 'high' })).toBeUndefined()
+    expect(on({ driver: 'claude', model: 'claude-opus-5-6', effort: 'high', auto: true })).toBeUndefined()
+    expect(on({ driver: 'claude', model: 'claude-opus-5-6', effort: 'high', auto: true, autoResolved: true })).toEqual(['claude', 'Opus 5.6, High'])
   })
 
   const entry = (chatId: string, mark: SessionMark, at = 1): SessionListEntry => ({ chatId, title: chatId, mark, at, cardKeys: [`work:${chatId}`] })

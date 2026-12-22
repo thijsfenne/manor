@@ -1410,6 +1410,18 @@ snapshots['chat-thread-punt'] = [
 // moves `Laadtijd van de startpagina` on, so its row changes place.
 projects.push({ id: 'project-webshop', name: 'Webshop', icon: 'book', color: '#8FB573', repoPaths: [], threadChatId: 'chat-thread-webshop' })
 directory.chats.push({ ...chat({ id: 'chat-thread-webshop', projectId: 'project-webshop', title: 'Webshop', preview: 'Ik zet ze klaar.', minutesAgo: 1 }), mode: 'single' })
+// What each runs on, for the line under its title: three providers, one without an effort and
+// one without a model, which is its title alone.
+const webshopRuntimes = {
+  colour: { driver: 'claude', model: 'claude-opus-5-6', effort: 'high' },
+  speed: { driver: 'codex', model: 'gpt-6.1-sol', effort: 'medium' },
+  copy: { driver: 'claude', model: 'claude-sonnet-5-6' },
+  quote: { driver: 'grok', model: 'grok-4.7', effort: 'high' },
+  sort: { driver: 'claude', model: 'claude-opus-5-6', effort: 'high' },
+  dark: { driver: 'codex', model: 'gpt-6.1-sol', effort: 'high' },
+  search: { driver: 'claude', model: 'claude-haiku-5-5', effort: 'medium' },
+}
+const singlePin = (singleOverride) => singleOverride === undefined ? {} : { singleDriver: singleOverride.driver, singleOverride }
 const webshopSessions = [
   ['colour', 'Knop op de productpagina kiezen', 'finished'], ['speed', 'Laadtijd van de startpagina', 'finished'], ['queue', 'Voorraad per filiaal tonen', undefined],
   ['copy', 'Foutmeldingen in gewone taal', 'failed'], ['quote', 'Offerte als pdf versturen', 'stopped'],
@@ -1418,7 +1430,7 @@ const webshopSessions = [
 ].map(([id, title, lastTurnEnding], index) => {
   const session = notesSession(`webshop-${id}`, title, 20 - index, { sourceChatId: 'chat-thread-webshop', projectId: 'project-webshop', projectName: 'Webshop' })
   directory.workHandoffs.push(session)
-  directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-webshop', title, preview: session.task, minutesAgo: 10 - index }), mode: 'single', lastTurnEnding })
+  directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-webshop', title, preview: session.task, minutesAgo: 10 - index }), mode: 'single', lastTurnEnding, ...singlePin(webshopRuntimes[id]) })
   snapshots[session.workChatId] = [{ id: `${session.id}-u`, ts: now - 12 * 60_000, type: 'user_message', source: 'work_handoff', text: session.task, mentions: [] }]
   return session
 })
@@ -1446,6 +1458,18 @@ snapshots['chat-thread-webshop'] = [
     projectFileWrite: { action: 'add', file: 'preferences.md', line: 'Knoppen krijgen geen iconen.', by: 'Project thread', writeId: 'ws-write-1' },
   }),
   { id: 'ws-u3', ts: now - 2 * 60_000, type: 'user_message', text: 'Prima, ik kijk er straks naar.', mentions: [] },
+]
+
+// A thread with one Session, whose row stands alone, without a title or branching line.
+projects.push({ id: 'project-alleen', name: 'Alleen', icon: 'book', color: '#C98F6F', repoPaths: [], threadChatId: 'chat-thread-alleen' })
+directory.chats.push({ ...chat({ id: 'chat-thread-alleen', projectId: 'project-alleen', title: 'Alleen', preview: 'De Session staat klaar.', minutesAgo: 3 }), mode: 'single' })
+const loneSession = notesSession('alleen-list', 'Lijst met Sessions duidelijker maken', 8, { sourceChatId: 'chat-thread-alleen', projectId: 'project-alleen', projectName: 'Alleen' })
+directory.workHandoffs.push(loneSession)
+directory.chats.push({ ...chat({ id: loneSession.workChatId, projectId: 'project-alleen', title: loneSession.title, preview: loneSession.task, minutesAgo: 5 }), mode: 'single', ...singlePin(webshopRuntimes.colour) })
+snapshots['chat-thread-alleen'] = [
+  { id: 'al-u1', ts: now - 10 * 60_000, type: 'user_message', text: 'Zet de Session klaar.', mentions: [] },
+  ...spoken('al1', 8.5, 'De Session staat hieronder.'),
+  note('al-c1', 8, 'Session proposed.', { workHandoffId: loneSession.id, workHandoffVersion: 1, workHandoffPhase: 'created' }),
 ]
 
 // Fourteen cards that wait above enough talk to scroll them away, so the pill over the

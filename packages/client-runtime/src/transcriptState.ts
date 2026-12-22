@@ -47,6 +47,7 @@ import { plainDraftText, plainPreview } from './plainPreview'
 import { clockOf } from './usage'
 import { projectLettersField } from './projectLetters'
 import { reuseRows } from './rowReuse'
+import { sessionRuntime, type SessionRuntime } from './runtimeChoices'
 
 export type { PlanStanding, TaskLine } from './confirmTasks'
 export { foldsWhenDone, planRowKeys, planStanding, planTitle } from './confirmTasks'
@@ -676,11 +677,13 @@ export type Row =
 /** Where a Session stands in its thread's list, told by the dot on its icon alone. */
 export type SessionMark = 'waiting' | 'working' | 'started' | 'failed' | 'stopped' | 'done'
 
-/** One Session as a project thread lists it: its title and its dot, nothing else. */
+/** One Session as a project thread lists it: its title, its dot, and what it runs on. */
 export interface SessionListEntry {
   chatId: string
   title: string
   mark: SessionMark
+  /** Absent when no model is known; the row is then its title alone. */
+  runtime?: SessionRuntime
   /** When its chat last moved, which orders the finished ones. */
   at: number
   /** The cards it stands for, so a jump to one lands on this row. */
@@ -1772,7 +1775,11 @@ function listedSession(
   const chat = chatId === null ? undefined : chatById.get(chatId)
   const own = handoff.workChatId === chatId ? handoff : [...byId.values()].find((candidate) => candidate.workChatId === chatId)
   if (chat === undefined || own === undefined || own.state === 'deleted' || own.acceptedAt === null) return {}
-  return { listed: { chatId: chat.id, title: chat.title, mark: sessionMark(own, chat, live(chat.id)), at: chat.lastMessageAt } }
+  const runtime = sessionRuntime(chat.singleOverride)
+  return { listed: {
+    chatId: chat.id, title: chat.title, mark: sessionMark(own, chat, live(chat.id)), at: chat.lastMessageAt,
+    ...(runtime === undefined ? {} : { runtime }),
+  } }
 }
 
 /** The Session a card is about in its thread: its own, or the one its follow-up was sent to. */

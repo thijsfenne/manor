@@ -1,11 +1,13 @@
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, type SessionListEntry, type SessionListRow, type SessionMark } from '@manor/client-runtime/state'
-import { useEffect } from 'react'
+import { sessionRuntimeLabel, subscribeOffModels, type SessionRuntime } from '@manor/client-runtime/runtime-choices'
+import { useEffect, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native'
 import Animated, { Easing, FadeIn, LayoutAnimationConfig, ReduceMotion, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import Svg, { Path } from 'react-native-svg'
 
+import { ProviderMark } from '@/components/ProviderMark'
 import { useSeen } from '@/components/Seen'
 import { Text } from '@/components/Text'
 import { colors, fonts, spacing } from '@/theme'
@@ -21,9 +23,11 @@ const DOT: Record<SessionMark, ColorValue> = {
 
 /** The Mac's reorder: a row whose Session moved up or down the list travels there. */
 const REORDER = { duration: 280, easing: Easing.bezier(0.4, 0, 0.2, 1), reduceMotion: ReduceMotion.System }
-const ROW_HEIGHT = 30
-const ROW_GAP = 2
+const ROW_HEIGHT = 38
+const ROW_GAP = 6
 const TITLE_LINE = 17
+const RUNTIME_LINE = 16
+const LINE_GAP = 1
 const MORE_HEIGHT = 22
 /** Where the rows start when the branching line stands before them. */
 const BRANCH_ROOM = 22
@@ -32,7 +36,8 @@ const PULSE_MS = 1800
 
 /**
  * The Sessions of one stretch of a project thread, the phone twin of the Mac's list: the
- * Sessions mark with a dot for where it stands, and the title. A tap opens the Session.
+ * Sessions mark with a dot for where it stands, the title, and under it what the Session runs on.
+ * It has no frame, time or chevron, so it never reads as a subagent's card. A tap opens the Session.
  * Several stand under the title "Sessions", tied to it by one branching line.
  * Above three rows the oldest finished ones wait behind a quiet line that opens them.
  */
@@ -48,8 +53,9 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
   const more = open ? 0 : folded.more
   const several = row.sessions.length > 1
   // The user's own text size can need more than the face's room.
-  const line = Math.ceil(TITLE_LINE * useWindowDimensions().fontScale)
-  const height = Math.max(ROW_HEIGHT, line)
+  const { fontScale } = useWindowDimensions()
+  const line = Math.ceil(TITLE_LINE * fontScale)
+  const height = Math.max(ROW_HEIGHT, line + LINE_GAP + Math.ceil(RUNTIME_LINE * fontScale))
   const moreHeight = Math.max(MORE_HEIGHT, line)
   const step = height + ROW_GAP
   const list = (
@@ -86,7 +92,8 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
  * around it.
  */
 function SessionRow({ session, height, place, onOpen }: { session: SessionListEntry; height: number; place: number; onOpen: () => void }) {
-  const { mark, title } = session
+  const { mark, title, runtime } = session
+  const label = useRuntimeLabel(runtime)
   const top = useSharedValue(place)
   useEffect(() => {
     top.set(withTiming(place, REORDER))
@@ -98,8 +105,9 @@ function SessionRow({ session, height, place, onOpen }: { session: SessionListEn
       <Pressable
         accessibilityLabel={`${title}, ${SESSION_MARK_TEXT[mark]}`}
         accessibilityRole="button"
+        {...(label === undefined ? {} : { accessibilityValue: { text: label } })}
         // The rows sit close, so the reach grows sideways and only to the next row's edge.
-        hitSlop={{ top: 1, bottom: 1, left: 8, right: 24 }}
+        hitSlop={{ top: ROW_GAP / 2, bottom: ROW_GAP / 2, left: 8, right: 24 }}
         onPress={onOpen}
         style={({ pressed }) => [styles.row, { height }, pressed && styles.pressed]}
       >
@@ -115,10 +123,24 @@ function SessionRow({ session, height, place, onOpen }: { session: SessionListEn
             )}
           </View>
         </View>
-        <Text numberOfLines={1} style={styles.title}>{title}</Text>
+        <View style={styles.text}>
+          <Text numberOfLines={1} style={styles.title}>{title}</Text>
+          {runtime === undefined ? null : (
+            <View style={styles.runtime}>
+              <ProviderMark driver={runtime.driver} size={12} />
+              <Text numberOfLines={1} style={styles.runtimeText}>{label}</Text>
+            </View>
+          )}
+        </View>
       </Pressable>
     </Animated.View>
   )
+}
+
+/** Redrawn when an account's own model names arrive after the thread. */
+function useRuntimeLabel(runtime: SessionRuntime | undefined): string | undefined {
+  const read = () => runtime === undefined ? undefined : sessionRuntimeLabel(runtime)
+  return useSyncExternalStore(subscribeOffModels, read, read)
 }
 
 /** The ring that leaves the dot while a Session works. Still under Reduce Motion. */
@@ -150,7 +172,10 @@ const styles = StyleSheet.create({
   dot: { position: 'absolute', right: -4, bottom: -3, width: 14, height: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: 2, borderColor: colors.background },
   ring: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, borderWidth: 1.5, borderColor: colors.muted },
   pulse: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, backgroundColor: colors.busy },
-  title: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', lineHeight: TITLE_LINE },
+  text: { flexShrink: 1, minWidth: 0, gap: LINE_GAP },
+  title: { color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', lineHeight: TITLE_LINE },
+  runtime: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  runtimeText: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 12, lineHeight: RUNTIME_LINE },
   more: { justifyContent: 'center' },
   moreText: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 17 },
 })

@@ -7,6 +7,7 @@ import {
   readGrokModels,
   setAntigravityModels,
   setGrokModels,
+  driverForModel,
   effectiveSpeed,
   supportsFastMode,
   type AgentConfig,
@@ -260,6 +261,24 @@ export function runtimeLabel(agent: AgentConfig, override: ChatOverride, hostAut
   const { model, effort, speed } = runtimeParts(agent, override, hostAuto)
   return [model, effort, speed].filter((part) => part !== undefined && part !== '').join(', ')
 }
+
+/** What a Session runs on, as its row in a project thread names it. */
+export type SessionRuntime = Pick<SingleRuntime, 'driver' | 'model'> & Partial<Pick<SingleRuntime, 'effort'>>
+
+/** The runtime a Session's own pin names; nothing without a model, or while Auto still has to choose one. */
+export function sessionRuntime(override: ChatOverride | undefined): SessionRuntime | undefined {
+  if (override?.model === undefined || (override.auto === true && override.autoResolved !== true)) return undefined
+  const driver = override.driver ?? driverForModel(override.model)
+  if (driver === undefined || driver === 'mock') return undefined
+  return { driver, model: override.model, ...(override.effort === undefined ? {} : { effort: override.effort }) }
+}
+
+/**
+ * "Opus 5.6, High", or the model alone when its effort is unknown. Read it when the row
+ * draws and again on `subscribeOffModels`: an account's own model names can arrive later.
+ */
+export const sessionRuntimeLabel = ({ driver, model, effort }: SessionRuntime): string =>
+  effort === undefined ? modelLabel(driver, model) : runtimeLabel(singleRuntimeVoice({ driver, model, effort }), {}, false)
 
 /**
  * The providers this persona's menu offers. The mock is configuration, not a thing

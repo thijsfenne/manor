@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { useState } from 'react'
+import { applyListedModels } from '@manor/client-runtime/runtime-choices'
 import { CardStack } from '../src/components/CardStack'
 import { SessionList } from '../src/components/SessionList'
 import type { SessionListEntry, StackFront, WorkHandoffRow } from '../src/state'
@@ -58,8 +59,34 @@ describe('the Sessions of a stretch', () => {
   it('stand under a title with a line to each only when there are several', () => {
     expect(markup(entry('a'))).not.toContain('>Sessions<')
     expect(markup(entry('a'), entry('b'))).toContain('>Sessions<')
-    expect(markup(entry('a'), entry('b'))).toContain('d="M7 0V40M7 8q0 7 7 7H18M7 40q0 7 7 7H18"')
+    expect(markup(entry('a'), entry('b'))).toContain('d="M7 0V56M7 12q0 7 7 7H18M7 56q0 7 7 7H18"')
     // The line reaches the fold too.
-    expect(markup(entry('a'), entry('b'), entry('c'), entry('d'))).toContain('M7 100q0 7 7 7H18')
+    expect(markup(entry('a'), entry('b'), entry('c'), entry('d'))).toContain('M7 136q0 7 7 7H18')
+  })
+
+  it('show the provider, model and effort under the title, and the title alone without a model', () => {
+    const known = markup({ ...entry('a'), runtime: { driver: 'codex', model: 'gpt-6.1-sol', effort: 'high' } })
+    expect(known).toContain('>GPT-6.1 Sol, High</span>')
+    expect(known).toContain('aria-label="a, Done" aria-description="GPT-6.1 Sol, High"')
+    expect(known.match(/<svg[^>]*width="12"/g)).toHaveLength(1)
+    const unknown = markup(entry('a'))
+    expect(unknown).not.toContain('width="12"')
+    expect(unknown).not.toContain('aria-description')
+  })
+
+  it('redraw when the model changes, and when an account names its model later', () => {
+    const model = 'grok:muse-wonder-1.0'
+    const row = (runtime: SessionListEntry['runtime']) => (
+      <SessionList row={{ kind: 'session_list', key: 'sessions:u1', sessions: [{ ...entry('a'), ...(runtime === undefined ? {} : { runtime }) }] }} open={false} onShowAll={() => undefined} />
+    )
+    let view!: ReactTestRenderer
+    act(() => { view = create(row({ driver: 'claude', model: 'claude-opus-5-6', effort: 'high' })) })
+    onTestFinished(() => { act(() => { view.unmount(); applyListedModels('grok', []) }) })
+    const described = () => view.root.findByType('button').props['aria-description'] as string
+    expect(described()).toBe('Opus 5.6, High')
+    act(() => view.update(row({ driver: 'grok', model, effort: 'high' })))
+    expect(described()).not.toContain('Muse Wonder')
+    act(() => applyListedModels('grok', [{ value: model, label: 'Muse Wonder', efforts: ['high'], contextTokens: 400_000 }]))
+    expect(described()).toBe('Muse Wonder, High')
   })
 })
