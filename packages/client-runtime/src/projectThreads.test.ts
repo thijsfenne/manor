@@ -1,6 +1,6 @@
 import type { Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { feedPlaceOf, fileWriteGroups, foldedSessions, foldsCard, followUpLine, forwardedLine, orderedSessions, projectThreadFeed, threadQuestionAdvice, threadUpdates, projectWorkHandoffs, rowsOf, threadCardWaits, threadSpacing, workCardStatus, type Row, type SessionListEntry, type SessionMark, type WorkHandoffRow } from './transcriptState'
+import { feedPlaceOf, fileWriteGroups, foldedSessions, foldsCard, followUpLine, forwardedLine, orderedSessions, projectThreadFeed, threadQuestionAdvice, threadUpdates, projectWorkHandoffs, rowsOf, sessionBranches, stackFront, threadCardWaits, threadSpacing, workCardStatus, type Row, type SessionListEntry, type SessionMark, type WorkHandoffRow } from './transcriptState'
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
@@ -740,15 +740,15 @@ describe('the project thread feed', () => {
     expect(threadQuestionAdvice(rowsOf({ ...emptyThread, events: [...asked, itself] })).size).toBe(0)
   })
 
-  it('stacks cards, and spaces the user and the row under a reply', () => {
-    const card = { kind: 'work_handoff' } as Row
+  it('spaces the user and the row under a reply', () => {
+    const card: Row = { kind: 'card_stack', key: 'cards:e1', cards: [] }
     const [mine, turn, error, brief, thanks] = projectThreadFeed(rows)
-    expect(threadSpacing(card, card)).toBe('group')
     expect(threadSpacing(mine!, undefined)).toBeUndefined()
     expect(threadSpacing(thanks!, brief!)).toBeUndefined()
     const list: Row = { kind: 'session_list', key: 'sessions:e1', sessions: [] }
     expect(threadSpacing(brief!, list)).toBe('beat')
-    expect(threadSpacing(list, card)).toBe('group')
+    expect(threadSpacing(list, card)).toBeUndefined()
+    expect(threadSpacing(card, list)).toBeUndefined()
     expect(threadSpacing(error!, turn!)).toBe('beat')
     expect(threadSpacing(card, turn!)).toBe('beat')
     expect(threadSpacing(turn!, mine!)).toBeUndefined()
@@ -792,6 +792,7 @@ describe('the Session list in a project thread', () => {
     rowsOf({ ...emptyThread, events }), from.workHandoffs, from.chats, from.projects, from.agents, from.checkoutStatus, sessionLiveOf(from))
   const feedOf = (events: ThreadEvent[]) => projectThreadFeed(rowsWith(events))
   const lists = (feed: Row[]) => feed.flatMap((row) => row.kind === 'session_list' ? [row] : [])
+  const stacks = (feed: Row[]) => feed.flatMap((row) => row.kind === 'card_stack' ? [row.cards.map(({ key }) => key)] : [])
   const marks = (feed: Row[]) => lists(feed).map((row) => row.sessions.map(({ chatId, mark }) => `${chatId} ${mark}`))
 
   it('gives every status its dot, needs you first and done last', () => {
@@ -803,8 +804,41 @@ describe('the Session list in a project thread', () => {
 
   it('stands beside a result that waits on Confirm, and not beside a proposal that never started', () => {
     const feed = feedOf([mine('u1', 1), card('c1', 'h_open', 2), card('c2', 'h_ready', 3), card('c3', 'h_rejected', 4)])
-    expect(feed.map((row) => row.key)).toEqual(['u1', 'work:h_open', 'work:h_ready', 'sessions:u1'])
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'cards:u1', 'sessions:u1'])
+    expect(stacks(feed)).toEqual([['work:h_open', 'work:h_ready']])
     expect(marks(feed)).toEqual([['ready waiting']])
+  })
+
+  it('stacks cards that follow each other, and keeps the stack when one joins or is decided', () => {
+    const events = [mine('u1', 1), card('c1', 'h_open', 2), card('c2', 'h_ready', 3), ...reply('t1', 4), card('c3', 'h_later', 6)]
+    const later = { ...state, workHandoffs: [...state.workHandoffs, handoff('h_later', { acceptedAt: null })] }
+    const rows = rowsWith(events, later)
+    const feed = projectThreadFeed(rows)
+    // Nothing changed: the same row object, so a streamed delta draws no card again.
+    expect(projectThreadFeed([...rows])[1]).toBe(feed[1])
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'cards:u1', 'turn:t1:__single__', 'cards:turn:t1:__single__', 'sessions:u1'])
+    expect(stacks(feed)).toEqual([['work:h_open', 'work:h_ready'], ['work:h_later']])
+    // The first card is decided: the same row, one card fewer.
+    const decided = { ...later, workHandoffs: later.workHandoffs.map((entry) => entry.id === 'h_open' ? { ...entry, state: 'settled' as const } : entry) }
+    const after = projectThreadFeed(rowsWith(events, decided))
+    expect(after.map((row) => row.key)).toEqual(feed.map((row) => row.key))
+    expect(stacks(after)).toEqual([['work:h_ready'], ['work:h_later']])
+    // A jump to a card lands on its stack, also when its Session is listed below.
+    expect(feed[feedPlaceOf(feed, rows, (row) => row.key === 'work:h_ready')]?.key).toBe('cards:u1')
+  })
+
+  it('keeps the card the user browsed to in front, then the one that takes its place', () => {
+    const cards = ['a', 'b', 'c'].map((key) => ({ key }) as WorkHandoffRow)
+    expect(stackFront(cards, undefined)).toBe(0)
+    expect(stackFront(cards, { key: 'b', place: 1 })).toBe(1)
+    expect(stackFront(cards.slice(1), { key: 'b', place: 1 })).toBe(0)
+    expect(stackFront([cards[0]!, cards[2]!], { key: 'b', place: 1 })).toBe(1)
+    expect(stackFront(cards.slice(0, 2), { key: 'c', place: 2 })).toBe(1)
+  })
+
+  it('draws one line from the title with a branch to every row', () => {
+    expect(sessionBranches([15, 47])).toBe('M7 0V40M7 8q0 7 7 7H18M7 40q0 7 7 7H18')
+    expect(sessionBranches([])).toBe('')
   })
 
   it('lists a Session once per stretch, a follow-up to it included, and again after the user writes', () => {

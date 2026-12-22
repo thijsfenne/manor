@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import { CellsIcon } from '@hugeicons/core-free-icons'
-import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, type SessionListEntry, type SessionListRow, type SessionMark } from '../state'
+import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, type SessionListEntry, type SessionListRow, type SessionMark } from '../state'
 import { EASE_TRAVEL, LATE_MARK, TAB_REORDER, prefersReducedMotion } from '../motion'
 import { Icon } from './Icon'
 
@@ -15,9 +15,15 @@ const DOT: Record<SessionMark, string> = {
 
 const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
+/** A row is 30px high, 2px above the next; the line that opens the rest is 22px. */
+const ROW_STEP = 32
+const ROW_CENTRE = 15
+const MORE_CENTRE = 11
+
 /**
  * The Sessions of one stretch of a project thread, a row each (2026-12-21): the Sessions
- * mark with a dot for where it stands, and the title. A press opens the Session. Above
+ * mark with a dot for where it stands, and the title. A press opens the Session. Several
+ * stand under the title "Sessions", tied to it by one branching line (2026-12-22). Above
  * three rows the oldest finished ones wait behind a quiet line that opens them.
  */
 export function SessionList({ row, open, onShowAll, onOpenChat }: {
@@ -29,9 +35,16 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
 }) {
   const folded = foldedSessions(row.sessions)
   const shown = open ? row.sessions : folded.shown
+  const more = open ? 0 : folded.more
+  const several = row.sessions.length > 1
   const listRef = useMovingRows(shown)
-  return (
-    <div className="flex w-full min-w-0 flex-col items-start gap-0.5 text-[13px]">
+  const list = (
+    <div className={`relative flex w-full min-w-0 flex-col items-start gap-0.5 text-[13px]${several ? ' pl-5.5' : ''}`}>
+      {several ? (
+        <svg aria-hidden="true" fill="none" strokeWidth="1.25" className="pointer-events-none absolute top-0 left-0 h-full w-5.5 stroke-dim opacity-60">
+          <path d={sessionBranches([...shown.map((_, index) => index * ROW_STEP + ROW_CENTRE), ...(more === 0 ? [] : [shown.length * ROW_STEP + MORE_CENTRE])])} />
+        </svg>
+      ) : null}
       <ul ref={listRef} aria-label="Sessions" className="relative m-0 flex w-full min-w-0 list-none flex-col items-start gap-0.5 p-0">
         {shown.map((session) => (
           <li key={session.chatId} data-session={session.chatId} className="flex max-w-full min-w-0">
@@ -39,18 +52,23 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
           </li>
         ))}
       </ul>
-      {open || folded.more === 0 ? null : (
+      {more === 0 ? null : (
         <button
           type="button"
           onClick={onShowAll}
-          // Under the titles: the face's 26px and the row's gap.
-          className={`ml-9 h-5.5 cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left text-muted [font:inherit] hover:text-text ${FOCUS}`}
+          className={`h-5.5 cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left text-muted [font:inherit] hover:text-text ${FOCUS}`}
         >
-          {folded.more} more done
+          {more} more done
         </button>
       )}
     </div>
   )
+  return several ? (
+    <div className="flex w-full min-w-0 flex-col gap-1">
+      <span aria-hidden="true" className="text-[13px] leading-[18px] text-muted">Sessions</span>
+      {list}
+    </div>
+  ) : list
 }
 
 function SessionRow({ session, onOpen }: { session: SessionListEntry; onOpen?: () => void }) {

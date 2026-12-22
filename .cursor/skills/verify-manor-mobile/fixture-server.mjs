@@ -1422,6 +1422,10 @@ const webshopSessions = [
   snapshots[session.workChatId] = [{ id: `${session.id}-u`, ts: now - 12 * 60_000, type: 'user_message', source: 'work_handoff', text: session.task, mentions: [] }]
   return session
 })
+// Three proposals that still wait, so their cards form one stack above the list.
+const webshopProposals = [['tax', 'Btw per land tonen'], ['stock', 'Melding bij lage voorraad'], ['photos', 'Foto’s sneller laden']]
+  .map(([id, title]) => notesSession(`webshop-${id}`, title, 12, { sourceChatId: 'chat-thread-webshop', projectId: 'project-webshop', projectName: 'Webshop', workChatId: null, acceptedAt: null }))
+directory.workHandoffs.push(...webshopProposals)
 directory.awaitingInput['chat-webshop-colour'] = ['request-webshop-1']
 directory.backgroundChatIds.push('chat-webshop-speed')
 directory.backgroundWork['chat-webshop-speed'] = [{ title: 'Build the shop', kind: 'command' }]
@@ -1429,6 +1433,7 @@ snapshots['chat-thread-webshop'] = [
   { id: 'ws-u1', ts: now - 22 * 60_000, type: 'user_message', text: 'Zet alles voor de webshop klaar.', mentions: [] },
   ...spoken('ws1', 21, 'Ik zet ze klaar.'),
   ...webshopSessions.map((session, index) => note(`ws-c${index}`, 20 - index, 'Session proposed.', { workHandoffId: session.id, workHandoffVersion: 1, workHandoffPhase: 'created' })),
+  ...webshopProposals.map((session, index) => note(`ws-p${index}`, 12 - index, 'Session proposed.', { workHandoffId: session.id, workHandoffVersion: 1, workHandoffPhase: 'created' })),
   { id: 'ws-u2', ts: now - 5 * 60_000, type: 'user_message', text: 'Mooi. Hoeken zijn overal rond.', mentions: [] },
   ...spoken('ws2', 5 - 1 / 60, 'Dat houd ik aan.'),
   note('ws-q1', 4, 'Donkere modus voor de instellingen asks Webshop: Ronde of vierkante hoeken?', {
@@ -2883,7 +2888,7 @@ server.on('connection', (socket, request) => {
       return
     }
     const proposed = message.type === 'accept_work_handoff'
-      ? [...proposals, ...notesSessions, ...stilteSessions, ...liveProposals].find((record) => record.id === message.handoffId && record.acceptedAt === null)
+      ? [...proposals, ...notesSessions, ...stilteSessions, ...webshopProposals, ...liveProposals].find((record) => record.id === message.handoffId && record.acceptedAt === null)
       : undefined
     if (proposed !== undefined) {
       const workChatId = `chat-${proposed.id}`

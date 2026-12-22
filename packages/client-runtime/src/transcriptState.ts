@@ -671,6 +671,7 @@ export type Row =
     }
   | TurnRow
   | SessionListRow
+  | CardStackRow
 
 /** Where a Session stands in its thread's list, told by the dot on its icon alone. */
 export type SessionMark = 'waiting' | 'working' | 'started' | 'failed' | 'stopped' | 'done'
@@ -695,6 +696,17 @@ export interface SessionListRow {
   key: string
   /** In the order they draw (`orderedSessions`). */
   sessions: SessionListEntry[]
+}
+
+/**
+ * In a project thread: the cards that wait on the user and follow each other, as one stack
+ * (2026-12-22). One card alone is a stack of one, so a second card joining it, or its
+ * neighbour being decided, keeps the row and what is open in it.
+ */
+export interface CardStackRow {
+  kind: 'card_stack'
+  key: string
+  cards: readonly WorkHandoffRow[]
 }
 
 /** Finds the visual row that owns a quote's durable source event. */
@@ -991,6 +1003,7 @@ const threadViews = new WeakMap<readonly Row[], ProjectThreadView>()
 /**
  * What a project thread shows (2026-12-21): the user's own messages, the thread's replies to
  * the user, what waits on the user, and at the end of each stretch one row per Session in it.
+ * Cards that follow each other stand as one stack.
  * A new message from the user starts the next stretch, so earlier lists stay where they were.
  *
  * Standing alone: the user's messages and a brief handed over from a DM, the thread's turns
@@ -1072,9 +1085,52 @@ function projectThreadView(rows: readonly Row[]): ProjectThreadView {
     quiet.push(row)
   }
   close()
-  const view = { feed, quiet, advice }
+  const view = { feed: stackCards(feed), quiet, advice }
   threadViews.set(rows, view)
   return view
+}
+
+/** The stack a run of cards had last time, so a streamed delta redraws no card. By its first card, like `sessionLists`. */
+const cardStacks = new WeakMap<WorkHandoffRow, CardStackRow>()
+
+/** Gathers cards that follow each other into one stack, named after the row above it so it outlives any one card. */
+function stackCards(feed: readonly Row[]): Row[] {
+  const stacked: Row[] = []
+  for (let index = 0; index < feed.length; index += 1) {
+    const row = feed[index]!
+    if (row.kind !== 'work_handoff') {
+      stacked.push(row)
+      continue
+    }
+    const cards = [row]
+    for (let next = feed[index + 1]; next?.kind === 'work_handoff'; next = feed[index + 1]) {
+      cards.push(next)
+      index += 1
+    }
+    const key = `cards:${stacked.at(-1)?.key ?? 'start'}`
+    const held = cardStacks.get(row)
+    const same = held !== undefined && held.key === key && held.cards.length === cards.length && held.cards.every((card, at) => card === cards[at])
+    const stack: CardStackRow = same ? held : { kind: 'card_stack', key, cards }
+    cardStacks.set(row, stack)
+    stacked.push(stack)
+  }
+  return stacked
+}
+
+/** The card the user last put in front of a stack, and the place it had there. */
+export interface StackFront {
+  key: string
+  place: number
+}
+
+/**
+ * Which card of a closed stack stands in front: the one the user put there, or once that
+ * one is decided the card that took its place. The first until they browse.
+ */
+export function stackFront(cards: readonly WorkHandoffRow[], front: StackFront | undefined): number {
+  if (front === undefined) return 0
+  const at = cards.findIndex(({ key }) => key === front.key)
+  return at === -1 ? Math.min(front.place, cards.length - 1) : at
 }
 
 /** The two updates the thread's own module writes as words alone, without a field that says what they are. */
@@ -1114,6 +1170,20 @@ export function foldedSessions(sessions: readonly SessionListEntry[]): { shown: 
   const unfinished = sessions.filter((session) => session.mark !== 'done').length
   const shown = sessions.slice(0, Math.max(LISTED_SESSIONS, unfinished))
   return { shown, more: sessions.length - shown.length }
+}
+
+/** Where the line that ties a list of several Sessions together runs, and how far its branches reach. */
+export const SESSION_BRANCH = { x: 7, reach: 11, radius: 7 } as const
+
+/**
+ * That line as an SVG path: down from the title, with a rounded branch to each row at the
+ * given heights. One path, so the see-through stroke never doubles where a branch leaves it.
+ */
+export function sessionBranches(rows: readonly number[]): string {
+  const { x, reach, radius } = SESSION_BRANCH
+  const end = rows.at(-1)
+  if (end === undefined) return ''
+  return [`M${x} 0V${end - radius}`, ...rows.map((y) => `M${x} ${y - radius}q0 ${radius} ${radius} ${radius}H${x + reach}`)].join('')
 }
 
 /** One entry per Session: a follow-up sent to one that already has a card here adds no second row. */
@@ -1324,6 +1394,9 @@ export function feedPlaceOf(feed: readonly Row[], rows: readonly Row[], holds: (
   const own = feed.findIndex(holds)
   const at = own === -1 ? rows.findIndex(holds) : -1
   if (at === -1) return own
+  // A card that waits stands in its stack also when the Session it started is listed below.
+  const stacked = feed.findIndex((row) => row.kind === 'card_stack' && row.cards.some(holds))
+  if (stacked !== -1) return stacked
   const places = new Map(feed.flatMap((row, index) => [
     [row.key, index] as const,
     ...(row.kind === 'session_list' ? row.sessions.flatMap(({ cardKeys }) => cardKeys.map((key) => [key, index] as const)) : []),
@@ -1338,18 +1411,14 @@ export const foldsCard = (row: SessionListRow, cardKey: string): boolean => {
   return at >= foldedSessions(row.sessions).shown.length
 }
 
-const isCardRow = (row: Row): boolean => row.kind === 'work_handoff' || row.kind === 'session_list'
-
 /**
  * How a project thread row sits against the row above it, beyond the feed's own gap.
- * `group` stacks cards and the Session list that follow each other (8px apart, one group). `beat` opens 16px
- * more room above the user's own message, so it reads as a new beat, and under a reply,
- * where its copy and reply actions hang on hover and need clear room before the next
- * card or message. Web and phone map both onto the same spacing scale.
+ * `beat` opens 16px more room above the user's own message, so it reads as a new beat, and
+ * under a reply, where its copy and reply actions hang on hover and need clear room before
+ * the next card or message.
  */
-export function threadSpacing(row: Row, previous: Row | undefined): 'group' | 'beat' | undefined {
+export function threadSpacing(row: Row, previous: Row | undefined): 'beat' | undefined {
   if (previous === undefined) return undefined
-  if (isCardRow(row) && isCardRow(previous)) return 'group'
   if (isOwnBeat(row)) return isOwnBeat(previous) ? undefined : 'beat'
   // A reply after a reply already has its own header slot to hold the actions.
   return previous.kind === 'turn' && row.kind !== 'turn' ? 'beat' : undefined

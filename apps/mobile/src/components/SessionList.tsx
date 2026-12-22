@@ -1,6 +1,6 @@
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, type SessionListEntry, type SessionListRow, type SessionMark } from '@manor/client-runtime/state'
+import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, type SessionListEntry, type SessionListRow, type SessionMark } from '@manor/client-runtime/state'
 import { useEffect } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native'
 import Animated, { Easing, FadeIn, LayoutAnimationConfig, ReduceMotion, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
@@ -8,7 +8,7 @@ import Svg, { Path } from 'react-native-svg'
 
 import { useSeen } from '@/components/Seen'
 import { Text } from '@/components/Text'
-import { colors, fonts } from '@/theme'
+import { colors, fonts, spacing } from '@/theme'
 
 const DOT: Record<SessionMark, ColorValue> = {
   waiting: colors.warning,
@@ -24,12 +24,16 @@ const REORDER = { duration: 280, easing: Easing.bezier(0.4, 0, 0.2, 1), reduceMo
 const ROW_HEIGHT = 30
 const ROW_GAP = 2
 const TITLE_LINE = 17
+const MORE_HEIGHT = 22
+/** Where the rows start when the branching line stands before them. */
+const BRANCH_ROOM = 22
 const JOIN = FadeIn.duration(360).reduceMotion(ReduceMotion.System)
 const PULSE_MS = 1800
 
 /**
  * The Sessions of one stretch of a project thread, the phone twin of the Mac's list: the
  * Sessions mark with a dot for where it stands, and the title. A tap opens the Session.
+ * Several stand under the title "Sessions", tied to it by one branching line.
  * Above three rows the oldest finished ones wait behind a quiet line that opens them.
  */
 export function SessionList({ row, open, onShowAll, onOpenChat }: {
@@ -41,24 +45,39 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
 }) {
   const folded = foldedSessions(row.sessions)
   const shown = open ? row.sessions : folded.shown
+  const more = open ? 0 : folded.more
+  const several = row.sessions.length > 1
   // The user's own text size can need more than the face's room.
-  const height = Math.max(ROW_HEIGHT, Math.ceil(TITLE_LINE * useWindowDimensions().fontScale))
+  const line = Math.ceil(TITLE_LINE * useWindowDimensions().fontScale)
+  const height = Math.max(ROW_HEIGHT, line)
+  const moreHeight = Math.max(MORE_HEIGHT, line)
   const step = height + ROW_GAP
-  return (
-    <View style={styles.list}>
+  const list = (
+    <View style={[styles.list, several && styles.branched]}>
+      {several ? (
+        <Svg pointerEvents="none" fill="none" height={shown.length * step + moreHeight} style={styles.line} width={BRANCH_ROOM}>
+          <Path d={sessionBranches([...shown.map((_, index) => index * step + height / 2), ...(more === 0 ? [] : [shown.length * step + moreHeight / 2])])} opacity={0.6} stroke={colors.dim} strokeWidth={1.25} />
+        </Svg>
+      ) : null}
       <View style={[styles.rows, { height: shown.length * step }]}>
         {/* The rows the list draws with are simply there; only one that joins later fades in. */}
         <LayoutAnimationConfig skipEntering>
           {shown.map((session, index) => <SessionRow key={session.chatId} height={height} place={index * step} session={session} onOpen={() => onOpenChat(session.chatId)} />)}
         </LayoutAnimationConfig>
       </View>
-      {open || folded.more === 0 ? null : (
-        <Pressable accessibilityRole="button" hitSlop={{ top: 4, bottom: 12, left: 8, right: 24 }} onPress={onShowAll} style={({ pressed }) => [styles.more, pressed && styles.pressed]}>
-          <Text style={styles.moreText}>{folded.more} more done</Text>
+      {more === 0 ? null : (
+        <Pressable accessibilityRole="button" hitSlop={{ top: 4, bottom: 12, left: 8, right: 24 }} onPress={onShowAll} style={({ pressed }) => [styles.more, { height: moreHeight }, pressed && styles.pressed]}>
+          <Text style={styles.moreText}>{more} more done</Text>
         </Pressable>
       )}
     </View>
   )
+  return several ? (
+    <View style={styles.titled}>
+      <Text accessibilityRole="header" style={styles.heading}>Sessions</Text>
+      {list}
+    </View>
+  ) : list
 }
 
 /**
@@ -119,6 +138,10 @@ function Pulse() {
 
 const styles = StyleSheet.create({
   list: { alignSelf: 'stretch', alignItems: 'flex-start' },
+  titled: { alignSelf: 'stretch', gap: spacing.xs },
+  heading: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
+  branched: { paddingLeft: BRANCH_ROOM },
+  line: { position: 'absolute', top: 0, left: 0 },
   rows: { alignSelf: 'stretch' },
   item: { position: 'absolute', top: 0, left: 0, maxWidth: '100%' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -128,7 +151,6 @@ const styles = StyleSheet.create({
   ring: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, borderWidth: 1.5, borderColor: colors.muted },
   pulse: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, backgroundColor: colors.busy },
   title: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', lineHeight: TITLE_LINE },
-  // Under the titles: the face's 26 and the row's gap.
-  more: { minHeight: 22, marginLeft: 36, justifyContent: 'center' },
+  more: { justifyContent: 'center' },
   moreText: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 17 },
 })

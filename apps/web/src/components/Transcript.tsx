@@ -34,12 +34,14 @@ import {
   type RelayExchange,
   type Row,
   type SessionLink,
+  type StackFront,
   type WorkHandoffRow,
   type ThreadState,
   type TurnRow as TurnRowState,
   type TurnConsultation,
   type TurnStanding,
   messageBrief,
+  stackFront,
   threadSpacing,
   streamedMessages,
 } from '../state'
@@ -50,6 +52,7 @@ import { SubagentLaunchesContext, type SubagentLaunches } from '../subagentConte
 import { WakeNotices } from './SubagentRows'
 import { Icon } from './Icon'
 import { Badge } from './ui/Badge'
+import { CardStack } from './CardStack'
 import { SessionList } from './SessionList'
 import { AgentBubble, ClampedMessage, DM_BUBBLE, DM_CORNER, FileWriteFootnote, KickoffAttachments, ProjectFileWriteCard, RoutineLine, SystemLine, TurnHeader, UserBubble } from './Bubbles'
 import { SelectionQuoteBar } from './SelectionQuoteBar'
@@ -89,6 +92,7 @@ import { ProviderSwitchLine } from './ProviderSwitchLine'
 const NO_CONSULTATION_MARKERS: ReadonlyMap<string, readonly TurnConsultation[]> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
 const NO_OPEN_LISTS: ReadonlySet<string> = new Set()
+const NO_FRONTS: ReadonlyMap<string, StackFront> = new Map()
 const NO_CHANGED_FILES: ReturnType<typeof turnChangedFiles> = []
 const NO_SUBAGENT_MAP: ReadonlyMap<string, ChatSubagent> = new Map()
 
@@ -133,9 +137,10 @@ let findMarksOwner: object | null = null
 const messageElement = (scroller: HTMLElement | null | undefined, eventId: string) =>
   scroller?.querySelector<HTMLElement>(`[data-quote-event-id="${CSS.escape(eventId)}"], [data-message-ids~="${CSS.escape(eventId)}"]`) ?? null
 
-/** A row by its key; a project thread's Session list answers for the cards its rows stand for. */
+/** A row by its key; in a project thread also a card in its stack, or the Session list row that stands for it. */
 const rowElement = (scroller: HTMLElement | null | undefined, rowKey: string) =>
   scroller?.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowKey)}"]`) ??
+  scroller?.querySelector<HTMLElement>(`[data-stack-card="${CSS.escape(rowKey)}"]`) ??
   scroller?.querySelector<HTMLElement>(`[data-session-cards~="${CSS.escape(rowKey)}"]`) ?? null
 
 /** What a chat's find bar asks of its transcript, through `findRef`. */
@@ -169,15 +174,11 @@ function relaySpacing(row: Row, previous: Row | undefined, panel: boolean): stri
 }
 
 /**
- * A project thread's rhythm against the feed gap (32px, 24px in a panel): cards that
- * follow each other close to 8px, and the user's own message, like any row under a reply,
- * sits 16px lower. The reply's hung actions need that room; see `threadSpacing`.
+ * A project thread's rhythm against the feed gap (32px, 24px in a panel): the user's own
+ * message, like any row under a reply, sits 16px lower. The reply's hung actions need that
+ * room; see `threadSpacing`.
  */
-function threadRhythm(row: Row, previous: Row | undefined, panel: boolean): string {
-  const rhythm = threadSpacing(row, previous)
-  if (rhythm === 'group') return panel ? ' -mt-4' : ' -mt-6'
-  return rhythm === 'beat' ? ' mt-4' : ''
-}
+const threadRhythm = (row: Row, previous: Row | undefined): string => threadSpacing(row, previous) === 'beat' ? ' mt-4' : ''
 
 function DateSeparator({ label }: { label: string }) {
   return <div className="text-center text-[12px] text-dim">{label}</div>
@@ -430,15 +431,25 @@ export function Transcript({
     open: onOpenSubagents === undefined ? undefined : stableOpenSubagents,
   }
   const waitingOnByTurn = waitingOnByTurnOf(rows)
-  // The Session lists of a project thread that show their folded finished rows too.
+  // The Session lists of a project thread that show their folded finished rows too, and its open card stacks.
   const [openLists, setOpenLists] = useState<ReadonlySet<string>>(NO_OPEN_LISTS)
   const openList = (key: string) => setOpenLists((current) => new Set(current).add(key))
+  const closeList = (key: string) => setOpenLists((current) => new Set([...current].filter((open) => open !== key)))
+  /** The card in front of each closed stack the user browsed, by the stack's row key. */
+  const [fronts, setFronts] = useState<ReadonlyMap<string, StackFront>>(NO_FRONTS)
+  const bringToFront = (key: string, front: StackFront) => setFronts((current) => new Map(current).set(key, front))
   /** Where the row a jump is after draws, for a project thread also one its feed leaves out. */
   const placeOf = (holds: (row: Row) => boolean): number =>
     inThread ? feedPlaceOf(visibleRows, rows, holds) : visibleRows.findIndex(holds)
-  /** Opens the Session list a jump lands in when it folds that Session away; true when the reveal must wait a frame for it to mount. */
+  /** Brings what a jump lands on into view: its Session in a folded list, its card in a closed stack. True when the reveal must wait a frame for it to mount. */
   const unfoldAt = (index: number, rowKey: string): boolean => {
     const row = visibleRows[index]
+    if (row?.kind === 'card_stack') {
+      const place = row.cards.findIndex(({ key }) => key === rowKey)
+      if (place === -1 || openLists.has(row.key) || place === stackFront(row.cards, fronts.get(row.key))) return false
+      bringToFront(row.key, { key: rowKey, place })
+      return true
+    }
     if (row?.kind !== 'session_list' || openLists.has(row.key) || !foldsCard(row, rowKey)) return false
     openList(row.key)
     return true
@@ -575,7 +586,10 @@ export function Transcript({
     for (const card of cards) {
       // The card's top scroll margin is the header floating over the thread.
       const header = parseFloat(getComputedStyle(card).scrollMarginTop) || 0
-      if (workCardInView(card.getBoundingClientRect(), { top: box.top + header, bottom: box.bottom - covered })) shown.add(card.dataset.workCard!)
+      if (workCardInView(card.getBoundingClientRect(), { top: box.top + header, bottom: box.bottom - covered })) {
+        shown.add(card.dataset.workCard!)
+        for (const key of card.closest<HTMLElement>('[data-stacked-cards]')?.dataset.stackedCards?.split(' ') ?? []) shown.add(key)
+      }
     }
     const previous = cardsInViewRef.current
     if (previous !== null && previous.size === shown.size && [...shown].every((key) => previous.has(key))) return
@@ -994,6 +1008,25 @@ export function Transcript({
     jumpFrameRef.current = requestAnimationFrame(animate)
   }
 
+  const renderCard = (row: WorkHandoffRow): ReactNode => (
+    <>
+      <FromSessionLine row={row} {...(onOpenAgentRelay === undefined ? {} : { onOpen: onOpenAgentRelay })} />
+      <WorkHandoffCard
+        row={row}
+        agents={agents}
+        identityAgents={identityAgents}
+        onReveal={revealRow}
+        onAccept={onAcceptWork}
+        onReject={onRejectWork}
+        {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
+        onOpenThread={onOpenAgentRelay}
+        {...(onOpenReport === undefined ? {} : { onOpenReport })}
+        {...(resultActions === undefined ? {} : { resultActions })}
+        {...(inThread ? { inThread } : {})}
+      />
+    </>
+  )
+
   /** One row as it stands in the feed. */
   const renderRow = (row: Row, joinedBelow = false): ReactNode => {
     const consultationMarker = row.kind === 'event' ? consultationMarkers.get(row.event.id) : undefined
@@ -1032,22 +1065,16 @@ export function Transcript({
         {...(taskRole === undefined ? {} : { taskRole })}
       />
     ) : row.kind === 'work_handoff' ? (
-      <div className={bubbleReplies ? 'min-w-0 max-w-bubble' : 'contents'}>
-      <FromSessionLine row={row} {...(onOpenAgentRelay === undefined ? {} : { onOpen: onOpenAgentRelay })} />
-      <WorkHandoffCard
+      <div className={bubbleReplies ? 'min-w-0 max-w-bubble' : 'contents'}>{renderCard(row)}</div>
+    ) : row.kind === 'card_stack' ? (
+      <CardStack
         row={row}
-        agents={agents}
-        identityAgents={identityAgents}
-        onReveal={revealRow}
-        onAccept={onAcceptWork}
-        onReject={onRejectWork}
-        {...(onOpenDiff === undefined ? {} : { onOpenDiff })}
-        onOpenThread={onOpenAgentRelay}
-        {...(onOpenReport === undefined ? {} : { onOpenReport })}
-        {...(resultActions === undefined ? {} : { resultActions })}
-        {...(inThread ? { inThread } : {})}
+        open={openLists.has(row.key)}
+        front={fronts.get(row.key)}
+        onOpen={(open) => (open ? openList : closeList)(row.key)}
+        onFront={(front) => bringToFront(row.key, front)}
+        renderCard={renderCard}
       />
-      </div>
     ) : row.kind === 'pending' ? (
       <UserBubble
         text={row.text}
@@ -1150,7 +1177,7 @@ export function Transcript({
             pageRows.map((row, pageIndex) => {
               const switched = switches.get(row.key)
               const spacing = dateLabels[pageIndex] === undefined && switched === undefined
-                ? relaySpacing(row, pageRows[pageIndex - 1], variant === 'panel') + (threadProject === undefined ? '' : threadRhythm(row, pageRows[pageIndex - 1], variant === 'panel'))
+                ? relaySpacing(row, pageRows[pageIndex - 1], variant === 'panel') + (threadProject === undefined ? '' : threadRhythm(row, pageRows[pageIndex - 1]))
                 : ''
               return (
                 <Fragment key={row.key}>

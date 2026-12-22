@@ -1,3 +1,4 @@
+import { CardStack } from '@/components/CardStack'
 import { WorkHandoffCard } from '@/components/WorkHandoffCard'
 import { projectSessionMentions } from '@manor/client-runtime/session-mentions'
 import { Badge } from '@/components/Badge'
@@ -26,7 +27,7 @@ import { chatSubagents, chatWaitsOnBackground, dmHeaderStatus, dmStatus, dmWorki
 import { chatFallbackTargets, composerRecipients, composerShowsRecipients, replyFallbackTargets, roomAgents } from '@manor/client-runtime/mentions'
 import { chatChangedFiles, resolveMarkdownRepoLink } from '@manor/client-runtime/changed-files'
 import { defaultSingleRuntime, effectiveDriver, isAutoPending, readSingleRuntime, runtimeLabel, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
-import type { ChangeableAnswer, OpenAsk, PendingDocument, QuietWorkspace, RelayExchange, Row, SessionLink, ThreadShape, TurnConsultation, TurnRow, WorkHandoffRow } from '@manor/client-runtime/state'
+import type { ChangeableAnswer, OpenAsk, PendingDocument, QuietWorkspace, RelayExchange, Row, SessionLink, StackFront, ThreadShape, TurnConsultation, TurnRow, WorkHandoffRow } from '@manor/client-runtime/state'
 import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedPlaceOf, foldsCard, onlyConsulted, runtimeStartedAgentIds, sessionReadyRow, sessionThreadOf, threadBriefAgentId, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadUpdates, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, proposedFromSession, type ScreenSpan } from '@manor/client-runtime/state'
 import { actionNotice } from '@manor/client-runtime/notices'
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
@@ -159,15 +160,13 @@ function relayOffset(row: Row, previous: Row | undefined): number | undefined {
 
 /**
  * The top margin of a project thread row against the 24pt feed gap, on the same scale as
- * the Mac: cards that follow each other sit 8pt apart, and the user's own message sits 16pt lower.
+ * the Mac: the user's own message, like any row under a reply, sits 16pt lower.
  */
-function threadOffset(row: Row, previous: Row | undefined): number | undefined {
-  const spacingKind = threadSpacing(row, previous)
-  if (spacingKind === 'group') return spacing.sm - spacing.xl
-  return spacingKind === 'beat' ? spacing.lg : undefined
-}
+const threadOffset = (row: Row, previous: Row | undefined): number | undefined =>
+  threadSpacing(row, previous) === 'beat' ? spacing.lg : undefined
 
 const NO_OPEN_LISTS: ReadonlySet<string> = new Set()
+const NO_FRONTS: ReadonlyMap<string, StackFront> = new Map()
 const NO_CHANGEABLE: ReadonlyMap<string, ChangeableAnswer> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
 
@@ -403,9 +402,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // would add rows above while the list still settles at its end.
   const historyOffset = pageStart(visibleRows, firstKey)
   const pageRows = useMemo(() => visibleRows.slice(historyOffset), [visibleRows, historyOffset])
-  // The Session lists that show their finished rows too, by row key.
+  // The Session lists that show their finished rows too and the card stacks that show every card, by row key.
   const [openLists, setOpenLists] = useState(NO_OPEN_LISTS)
-  const openList = useCallback((key: string) => setOpenLists((current) => new Set(current).add(key)), [])
+  const openList = useCallback((key: string, open = true) => setOpenLists((current) => new Set(open ? [...current, key] : [...current].filter((held) => held !== key))), [])
+  // The card in front of each closed stack he browsed, by the stack's row key.
+  const [fronts, setFronts] = useState(NO_FRONTS)
+  const bringToFront = useCallback((key: string, front: StackFront) => setFronts((current) => new Map(current).set(key, front)), [])
   // Pin the page to the row it starts on, so rows that arrive at the end do not move it.
   const pageFirstKey = visibleRows[historyOffset]?.key
   if (pageFirstKey !== firstKey) setFirstKey(pageFirstKey)
@@ -651,24 +653,28 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     [projectThread, rows, visibleRows],
   )
   // Scrolls to the row that draws a target. A Session its list folds away opens the list
-  // first; the scroll then waits for it to draw.
+  // first; the scroll then waits for it to draw. A card comes to the front of its closed
+  // stack, because an open one can be taller than the screen.
   const scrollToHolder = useCallback((holder: Row, cardKey: string | undefined, animated = true) => {
+    const place = holder.kind === 'card_stack' ? holder.cards.findIndex(({ key }) => key === cardKey) : -1
     const unfold = holder.kind === 'session_list' && cardKey !== undefined && foldsCard(holder, cardKey)
-    if (unfold) openList(holder.key)
+    const redraws = unfold || place !== -1
+    if (redraws) openList(holder.key, unfold)
+    if (place !== -1) bringToFront(holder.key, { key: cardKey!, place })
     // Off the end like a drag, or the footer of a chat that just opened takes it back there.
     draggedAwayRef.current = true
     followTimersRef.current.forEach(clearTimeout)
     const scroll = (index: number) => void listRef.current?.scrollToIndex({ animated, index, viewPosition: 0.5 })
-    const later = (index: number) => requestAnimationFrame(() => unfold ? requestAnimationFrame(() => scroll(index)) : scroll(index))
+    const later = (index: number) => requestAnimationFrame(() => redraws ? requestAnimationFrame(() => scroll(index)) : scroll(index))
     const visibleAt = pageRows.findIndex((row) => row.key === holder.key)
     if (visibleAt >= 0) {
-      if (unfold) later(visibleAt)
+      if (redraws) later(visibleAt)
       else scroll(visibleAt)
       return
     }
     setFirstKey(holder.key)
     later(0)
-  }, [openList, pageRows])
+  }, [bringToFront, openList, pageRows])
 
   // The message a jump landed on, washed for a moment so the eye finds it.
   const [landed, setLanded] = useState<{ eventId: string; id: number } | null>(null)
@@ -748,10 +754,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const workDockRef = useRef<View>(null)
   const measureRound = useRef(0)
   const workDockHeight = useRef(-1)
-  const openCardKeys = useMemo(
-    () => pageRows.flatMap((row) => row.kind === 'work_handoff' && workDecisionOpen(row) ? [row.key] : []),
+  // By the row that draws it: the cards of one stack are in view or out of it together.
+  const openCardRows = useMemo(
+    () => new Map(pageRows.flatMap((row) => (row.kind === 'card_stack' ? row.cards : row.kind === 'work_handoff' ? [row] : [])
+      .filter(workDecisionOpen).map((card) => [card.key, row.key] as const))),
     [pageRows],
   )
+  const openCardKeys = useMemo(() => [...openCardRows.keys()], [openCardRows])
   const workCardsInView = useMemo(
     () => cardsOut !== null && cardsOut.chatId === chatId ? cardsShownInThread(openCardKeys, cardsOut.keys) : null,
     [cardsOut, chatId, openCardKeys],
@@ -789,7 +798,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     void Promise.all([
       measureInWindow(workDockRef.current),
       ...openCardKeys.map((key) => {
-        const index = state.indexByKey(key)
+        const index = state.indexByKey(openCardRows.get(key)!)
         return measureInWindow(index === undefined ? undefined : state.elementAtIndex(index))
       }),
     ]).then(([floor, ...cards]) => {
@@ -799,7 +808,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       const settlingAtEnd = settling && listRef.current?.getState().isWithinMaintainScrollAtEndThreshold === true
       report(new Set(openCardKeys.filter((_, index) => workCardOut(cards[index], view, settlingAtEnd))))
     })
-  }, [chatId, headerFloor, openCardKeys])
+  }, [chatId, headerFloor, openCardKeys, openCardRows])
   useEffect(() => {
     // After the list has laid the new rows out.
     const frame = requestAnimationFrame(() => measureWorkCards(true))
@@ -951,6 +960,30 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     current.on === next.on && current.dots === next.dots && current.asked === next.asked && sameDmStatus(current.status, next.status) ? current : next
   )), [])
   const dmFace = useFaceState(dmWork.asked, undefined, dmWork.on)
+
+  const topInset = headerFloor + spacing.lg
+  // An opened stack starts at its first card. The list lets go of its end until that
+  // scroll is over, or it would keep the end in place and push the cards above the screen.
+  const [openingStack, setOpeningStack] = useState<string | null>(null)
+  const openStack = useCallback((key: string, open: boolean) => {
+    openList(key, open)
+    setOpeningStack(open ? key : null)
+    if (!open) return
+    draggedAwayRef.current = true
+    followTimersRef.current.forEach(clearTimeout)
+  }, [openList])
+  useEffect(() => {
+    if (openingStack === null) return undefined
+    const scroll = async () => {
+      const index = listRef.current?.getState().indexByKey(openingStack)
+      if (index !== undefined) await listRef.current?.scrollToIndex({ animated: !still, index, viewOffset: topInset, viewPosition: 0 })
+      setOpeningStack((current) => current === openingStack ? null : current)
+    }
+    // After the opened cards are laid out.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => void scroll()) })
+    return () => cancelAnimationFrame(frame)
+  }, [openingStack, still, topInset])
+
   if (chatId === undefined) return null
 
   /**
@@ -1004,7 +1037,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         ? composerModelOf(dmAgent, dmOverride)
         : undefined
   const subtitle = pairTitle === undefined ? (connection === null ? lead : `${lead}, ${connection}`) : (connection ?? 'Between agents')
-  const topInset = headerFloor + spacing.lg
 
   const connected = status === 'live'
 
@@ -1057,6 +1089,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         onLoadOlder={loadOlder}
         openLists={openLists}
         onOpenList={openList}
+        onOpenStack={openStack}
+        holdsEnd={openingStack === null}
+        fronts={fronts}
+        onFront={bringToFront}
         connected={connected}
         covered={transcriptCovered}
         links={replyLinks}
@@ -1539,9 +1575,15 @@ interface LiveTranscriptProps {
   /** The project thread's Session lists that show every row. The screen holds them, because a reveal opens one. */
   openLists: ReadonlySet<string>
   onOpenList: (key: string) => void
+  onOpenStack: (key: string, open: boolean) => void
+  /** The card in front of each closed stack, which a reveal moves too. */
+  fronts: ReadonlyMap<string, StackFront>
+  onFront: (key: string, front: StackFront) => void
   connected: boolean
   /** Under a subagent's screen the list stays where it was left. */
   covered: boolean
+  /** Whether the list keeps to its end. Not while a card stack opens. */
+  holdsEnd: boolean
   links: MarkdownLinks | undefined
   draftActions: DraftActions
   repoFiles: string[] | undefined
@@ -1583,7 +1625,7 @@ interface TranscriptArrival {
  * the text.
  */
 function LiveTranscript({
-  chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openLists, onOpenList, connected, covered, links, draftActions,
+  chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openLists, onOpenList, onOpenStack, fronts, onFront, connected, covered, holdsEnd, links, draftActions,
   repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onScrollBeginDrag, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
   onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
@@ -1780,8 +1822,8 @@ function LiveTranscript({
    * on. Everything in it holds still through a streamed frame.
    */
   const rowContext = useMemo(
-    () => ({ openLists, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills }),
-    [openLists, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills],
+    () => ({ openLists, fronts, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills }),
+    [openLists, fronts, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills],
   )
 
   const renderRow = (item: Row) => (
@@ -1807,6 +1849,7 @@ function LiveTranscript({
       repoFiles={repoFiles}
       row={item}
       {...(item.kind === 'session_list' ? { listOpen: openLists.has(item.key), onOpenList } : {})}
+      {...(item.kind === 'card_stack' ? { listOpen: openLists.has(item.key), onOpenStack, front: fronts.get(item.key), onFront } : {})}
       dateLabel={around.places.get(item.key)?.dateLabel}
       switched={around.places.get(item.key)?.switched}
       waitingOnAgentId={item.kind === 'turn' ? around.waitingOnByTurn.get(item.turnId) : undefined}
@@ -1853,7 +1896,7 @@ function LiveTranscript({
       keyboardLiftBehavior="always"
       keyboardOffset={keyboardSink}
       keyExtractor={listKeyOf}
-      maintainScrollAtEnd={covered ? false : { animated: false, on: { dataChange: true, footerLayout: true, itemLayout: true, layout: true } }}
+      maintainScrollAtEnd={covered || !holdsEnd ? false : { animated: false, on: { dataChange: true, footerLayout: true, itemLayout: true, layout: true } }}
       maintainScrollAtEndThreshold={0.15}
       maintainVisibleContentPosition
       onStartReached={onLoadOlder}
@@ -2003,9 +2046,13 @@ interface TranscriptRowProps {
   isolatedBranch?: string
   /** In a project thread: the DM agent who wrote this brief, so it reads as her bubble. */
   briefAgent?: AgentConfig | undefined
-  /** A project thread's Session list: whether it shows the finished rows it folds away, and how it opens. */
+  /** A project thread's Session list or card stack: whether it shows everything it folds away, and how it opens. */
   listOpen?: boolean
   onOpenList?: (key: string) => void
+  onOpenStack?: (key: string, open: boolean) => void
+  /** A card stack: the card in front, and how browsing moves it. */
+  front?: StackFront | undefined
+  onFront?: (key: string, front: StackFront) => void
 }
 
 const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
@@ -2049,6 +2096,9 @@ const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
     briefAgent,
     listOpen = false,
     onOpenList,
+    onOpenStack,
+    front,
+    onFront,
   } = props
   // A user message draws the same wherever it sits: a row of its own, or inline in the turn it steered.
   const renderUserEvent = (eventRow: Extract<Row, { kind: 'event' }>) => {
@@ -2130,17 +2180,10 @@ const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
       </View>
     )
   }
-  const content = (() => {
-  if (row.kind === 'pending') {
-    return <Bubble agents={agents} dim dm={bubbleReplies} quoteAuthors={quoteAuthors} skills={skills} files={row.files} {...(row.documents === undefined ? {} : { documents: row.documents })} images={row.images} text={row.text} {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })} {...(row.quotes === undefined ? {} : { quotes: row.quotes })} {...(row.sessions === undefined ? {} : { sessions: row.sessions, onOpenSession: onOpenAgentRelay })} onOpenQuoteSource={onOpenQuoteSource} />
-  }
-  if (row.kind === 'session_list') {
-    return <SessionList row={row} open={listOpen} onShowAll={() => onOpenList?.(row.key)} onOpenChat={onOpenAgentRelay} />
-  }
-  if (row.kind === 'work_handoff') {
-    const card = (
+  const renderCard = (card: WorkHandoffRow) => {
+    const drawn = (
       <WorkHandoffCard
-        row={row}
+        row={card}
         agents={agents}
         onReject={onRejectWork}
         onReveal={onReveal}
@@ -2148,16 +2191,27 @@ const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
       />
     )
     // A card a running Session proposed names that Session above it, like a forward's "Sent to".
-    const from = proposedFromSession(row)
-    return from === undefined ? card : (
+    const from = proposedFromSession(card)
+    return from === undefined ? drawn : (
       <View style={styles.hinted}>
         <View style={styles.fromSession}>
           <Text style={styles.forwardText}>From</Text>
           <SessionChip link={from} onOpen={onOpenAgentRelay} />
         </View>
-        {card}
+        {drawn}
       </View>
     )
+  }
+  const content = (() => {
+  if (row.kind === 'pending') {
+    return <Bubble agents={agents} dim dm={bubbleReplies} quoteAuthors={quoteAuthors} skills={skills} files={row.files} {...(row.documents === undefined ? {} : { documents: row.documents })} images={row.images} text={row.text} {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })} {...(row.quotes === undefined ? {} : { quotes: row.quotes })} {...(row.sessions === undefined ? {} : { sessions: row.sessions, onOpenSession: onOpenAgentRelay })} onOpenQuoteSource={onOpenQuoteSource} />
+  }
+  if (row.kind === 'session_list') {
+    return <SessionList row={row} open={listOpen} onShowAll={() => onOpenList?.(row.key)} onOpenChat={onOpenAgentRelay} />
+  }
+  if (row.kind === 'work_handoff') return renderCard(row)
+  if (row.kind === 'card_stack') {
+    return <CardStack row={row} open={listOpen} front={front} onOpen={(open) => onOpenStack?.(row.key, open)} onFront={(next) => onFront?.(row.key, next)} renderCard={renderCard} />
   }
   if (row.kind === 'event') {
     if (row.event.type === 'user_message') return renderUserEvent(row)

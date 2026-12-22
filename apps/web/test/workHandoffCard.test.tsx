@@ -457,17 +457,19 @@ describe('the rhythm of a project thread', () => {
   const turn = rowsOf({ ...emptyThread, events })
   const cards = ['a', 'b'].map((key): Row => ({ ...card('Working'), key, handoffId: key }))
   const rows = [turn[0]!, ...cards, turn[1]!]
-  const render = (props: { threadProject?: Project; variant?: 'panel' }) =>
+  const render = (props: { threadProject?: Project }) =>
     renderToStaticMarkup(<Transcript rows={rows} agents={[]} skills={[]} hasSnapshot showSpeakers={false} {...props} />)
   const rowClass = (markup: string, key: string) => markup.match(new RegExp(`data-transcript-row="${key}" class="([^"]*)"`))?.[1]
 
-  it('stacks cards that follow each other and sets the user and the row under a reply lower', () => {
+  it('draws cards that follow each other as one stack, and sets the user and the row under a reply lower', () => {
     const markup = render({ threadProject })
-    expect(rowClass(markup, 'a')).toContain(' mt-4')
-    expect(rowClass(markup, 'b')).toContain('-mt-6')
+    const stack = `cards:${turn[0]!.key}`
+    expect(rowClass(markup, stack)).toContain(' mt-4')
     expect(rowClass(markup, 'u1')).toContain(' mt-4')
-    expect(rowClass(render({ threadProject, variant: 'panel' }), 'b')).toContain('-mt-4')
-    // Everywhere else the feed keeps its one gap.
+    expect(markup).toContain('data-stacked-cards="a b"')
+    expect(markup).toContain('data-stack-card="a"')
+    expect(markup).not.toContain('data-stack-card="b"')
+    // Everywhere else every card is a row of its own, at the feed's one gap.
     expect(rowClass(render({}), 'b')).not.toMatch(/mt-/)
     expect(rowClass(render({}), 'u1')).not.toMatch(/mt-/)
   })
