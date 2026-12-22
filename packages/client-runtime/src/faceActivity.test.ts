@@ -1,6 +1,6 @@
 import type { ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { FACE_HOLD_MS, FACE_LOOK, FACE_MOMENT_MS, listFace, endFace, eyeAt, settleFace, towardStops, turnFace, type FaceState } from './faceActivity'
+import { FACE_HOLD_MS, FACE_LOOK, FACE_MOMENT_MS, listFace, endFace, eyeAt, firstBlinkIn, settleFace, towardStops, turnFace, type FaceState } from './faceActivity'
 import { workAction } from './busyFace'
 import { GESTURES, type Gesture } from './faceGesture'
 import type { TurnRow } from './state'
@@ -150,5 +150,15 @@ describe('the looks and the added eye move', () => {
   it('turns the pair to the reader and holds it there, and reads back where an eye is', () => {
     expect(towardStops(3).map((stop) => [stop.x, stop.y])).toEqual([[3, 0], [3, 0]])
     expect(eyeAt([{ offset: 0, x: 0, y: 0, ease: 'linear' }, { offset: 1, x: 4, y: -8, ease: 'linear' }], 0.25)).toEqual({ x: 1, y: -2 })
+  })
+})
+
+describe('firstBlinkIn', () => {
+  it('keeps the beat of the library blink, which closes at 97.2% of its period', () => {
+    expect(firstBlinkIn(5000, 0)).toBeCloseTo(4860)
+    // A face that starts 1000ms into its period, as the library's negative delay puts it.
+    expect(firstBlinkIn(5000, -1000)).toBeCloseTo(3860)
+    // Already past the close: the next one comes a period later.
+    expect(firstBlinkIn(5000, -4900)).toBeCloseTo(4960)
   })
 })

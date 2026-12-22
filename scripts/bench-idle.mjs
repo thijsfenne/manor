@@ -18,22 +18,25 @@
 // ships. The window is kept on top while it is meant to be visible, so another window
 // over it cannot change the numbers.
 //
-// Two views idle in turn: an agent's empty DM, which shows the new-chat stage and its
-// animated backdrop, and the same DM after one exchange. Each is measured for --phase-s
-// seconds in three phases:
+// Three views idle in turn: an agent's empty DM, which shows the new-chat stage and its
+// animated backdrop, the same DM after one exchange, and a project thread. Each is
+// measured for --phase-s seconds in three phases:
 //   focused  the window shown and focused (focus is emulated, so the bench steals none)
 //   visible  shown, the keyboard elsewhere: Manor beside the app you work in
 //   hidden   the window hidden, as after Cmd+H
 // Then a running turn (`dm-working`), which must still move, and a closed tab, whose
-// renderer must exit.
-// Per phase: CPU per process role in percent of one core (from `ps`), resident memory
-// per role, renderer count with what each renderer is, the main window's style, layout
-// and task time per second from its Chromium performance counters, running animations,
-// who asks for animation frames, and how many resting-face blinks start in 8 seconds.
+// renderer must exit. `--switches 400` first opens that many rooms, one after the other,
+// and samples memory after a garbage collection every tenth of the way (`growth`): a day
+// of use in minutes, which shows whether anything creeps up.
+// Per phase: CPU per process role in percent of one core (from `ps`), resident memory and
+// physical footprint per role, renderer count with what each renderer is, the main
+// window's style, layout and task time per second from its Chromium performance counters,
+// running animations, who asks for animation frames, and how many resting-face blinks
+// start in 8 seconds.
 
 import { execFileSync, spawn } from 'node:child_process'
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -55,6 +58,7 @@ const { values: args } = parseArgs({
     'settle-s': { type: 'string', default: '8' },
     sessions: { type: 'string', default: '6' },
     tabs: { type: 'string', default: '3' },
+    switches: { type: 'string', default: '0' },
   },
 })
 
@@ -85,6 +89,7 @@ const PHASE_MS = count('phase-s', 4) * 1000
 const SETTLE_MS = count('settle-s', 0) * 1000
 const SESSIONS = count('sessions')
 const TABS = count('tabs', 0)
+const SWITCHES = count('switches', 0)
 
 const requireDesktop = createRequire(join(REPO, 'apps/desktop/package.json'))
 const ELECTRON = requireDesktop('electron')
@@ -184,6 +189,24 @@ function sample(electronPid, serverPid, mainRendererPid) {
     ...treeOf(table, serverPid).map((row) => ({ row, role: row.pid === serverPid ? 'server' : 'server-child' })),
   ]
   return { at: performance.now(), rows }
+}
+
+/** Physical footprint in MB per pid, the number that says what a process really costs. */
+function footprints(pids) {
+  const file = join(BENCH, 'footprint.json')
+  // It exits non-zero when one process went away meanwhile, and still writes the others.
+  try { execFileSync('/usr/bin/footprint', ['-f', 'bytes', '-j', file, ...pids.flatMap((pid) => ['-p', String(pid)])], { stdio: 'ignore', timeout: 30_000 }) } catch {}
+  const { processes } = JSON.parse(readFileSync(file, 'utf8'))
+  rmSync(file)
+  return new Map(processes.map((each) => [each.pid, (each.footprint ?? each.auxiliary?.phys_footprint ?? 0) / 1048576]))
+}
+
+function footprintByRole(rows) {
+  const byPid = footprints(rows.map(({ row }) => row.pid))
+  const byRole = {}
+  for (const { row, role } of rows) byRole[role] = (byRole[role] ?? 0) + (byPid.get(row.pid) ?? 0)
+  byRole.total = Object.values(byRole).reduce((sum, value) => sum + value, 0)
+  return Object.fromEntries(Object.entries(byRole).map(([role, value]) => [role, Number(value.toFixed(1))]))
 }
 
 function summarize(first, last) {
@@ -364,6 +387,7 @@ async function run() {
     await driver.waitFor(() => driver.state.directory, 10_000, 'the first directory')
     const project = driver.state.directory.projects.find((candidate) => candidate.name === 'Manor') ?? driver.state.directory.projects[0]
     if (project === undefined) throw new Error('the fixture has no project')
+    const threadButton = `Open project thread ${project.name}`
     const chatIds = []
     for (let index = 0; index < SESSIONS; index += 1) {
       const known = new Set(driver.state.directory.chats.map((chat) => chat.id))
@@ -385,6 +409,10 @@ async function run() {
       driver.send({ type: 'send_message', chatId: dm.id, text: 'Morning, anything on today?' })
       await driver.waitFor(() => driver.state.turnEnds.includes(dm.id), 60_000, 'the DM reply')
     } else log('the fixture has no DM')
+    // The project's own thread, with the turn that greets it.
+    driver.send({ type: 'create_project_thread', projectId: project.id })
+    const thread = await driver.waitFor(() => driver.state.directory.chats.find((chat) => chat.projectId === project.id && chat.title === project.name), 10_000, 'the project thread')
+    await driver.waitFor(() => driver.state.turnEnds.includes(thread.id), 60_000, 'the first thread turn')
     await sleep(2000)
 
     for (const port of [CDP_PORT, INSPECT_PORT]) if (portListening(port)) throw new Error(`port ${port} is taken`)
@@ -468,6 +496,7 @@ async function run() {
       }))
       phases[name] = {
         ...summarize(first, last),
+        footprintMb: footprintByRole(last.rows),
         window: { styleMsPerS: perSecond('RecalcStyleDuration'), layoutMsPerS: perSecond('LayoutDuration'), scriptMsPerS: perSecond('ScriptDuration'), taskMsPerS: perSecond('TaskDuration'), stylesPerS: perSecond('RecalcStyleCount'), layoutsPerS: perSecond('LayoutCount'), jsHeapMb: Number((after.JSHeapUsedSize / 1048576).toFixed(1)), domNodes: after.Nodes },
         renderers,
       }
@@ -522,6 +551,24 @@ async function run() {
       await runPhase(`${view}-hidden`, () => shell('BrowserWindow.getAllWindows()[0].hide()'))
       await shell('BrowserWindow.getAllWindows()[0].showInactive()')
     }
+    const growth = []
+    if (SWITCHES > 0) {
+      const { mainPid } = await contents()
+      const rooms = [...titles.map((title) => `Open ${title}`), threadButton]
+      await rail.getByRole('button', { name: /^Sessions/ }).click()
+      const step = Math.max(1, Math.round(SWITCHES / 10))
+      for (let index = 0; index <= SWITCHES; index += 1) {
+        await page.getByRole('button', { name: rooms[index % rooms.length], exact: true }).first().click()
+        await sleep(250)
+        if (index % step !== 0) continue
+        await sleep(3000)
+        await cdp.send('HeapProfiler.collectGarbage')
+        const { JSHeapUsedSize, Nodes } = await readMetrics(cdp)
+        growth.push({ switches: index, jsHeapMb: Number((JSHeapUsedSize / 1048576).toFixed(1)), domNodes: Nodes, footprintMb: footprintByRole(sample(desktop.pid, server.pid, mainPid).rows) })
+        log(`growth: ${JSON.stringify(growth.at(-1))}`)
+      }
+      await rail.getByRole('button', { name: /^Agents/ }).click()
+    }
     // The empty DM opens on the new-chat stage and its animated backdrop.
     await idleIn('stage')
     // One exchange turns it into an ordinary DM: the faces stay, the stage goes.
@@ -533,8 +580,16 @@ async function run() {
     await sleep(6000)
     await page.screenshot({ path: join(BENCH, 'dm.png') })
     await idleIn('dm')
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await rail.getByRole('button', { name: /^Sessions/ }).click()
+    await page.getByRole('button', { name: threadButton, exact: true }).click()
+    await sleep(2000)
+    await page.screenshot({ path: join(BENCH, 'thread.png') })
+    await idleIn('thread')
     // A running turn must still move: the face works and the thought dots play.
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await rail.getByRole('button', { name: /^Agents/ }).click()
+    await sleep(1000)
     await page.locator('[data-composer-editor]').click()
     await page.keyboard.type('slow turn, please')
     await page.keyboard.press('Enter')
@@ -556,7 +611,7 @@ async function run() {
       log(`tab close: ${JSON.stringify(tabClose)}`)
     }
     driver.socket.close()
-    return { label: args.label, at: new Date().toISOString(), sessions: SESSIONS, tabs: TABS, phaseSeconds: PHASE_MS / 1000, phases, tabClose }
+    return { label: args.label, at: new Date().toISOString(), sessions: SESSIONS, tabs: TABS, phaseSeconds: PHASE_MS / 1000, phases, growth, tabClose }
   } finally {
     if (browser !== undefined) await browser.close().catch(() => {})
     await stopGroups()
@@ -580,6 +635,7 @@ async function main() {
     stylesPerS: value.window.stylesPerS,
     renderers: (value.processes.window ?? 0) + (value.processes.renderer ?? 0),
     totalRssMb: value.totalRssMb,
+    totalFootprintMb: value.footprintMb.total,
   }))
   console.table(rows)
   if (args.out !== undefined) {

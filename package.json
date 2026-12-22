@@ -62,7 +62,8 @@
       "ws@>=8.0.0 <8.23.0": "^8.23.0"
     },
     "patchedDependencies": {
-      "node-gyp@12.4.0": "patches/node-gyp@12.4.0.patch"
+      "node-gyp@12.4.0": "patches/node-gyp@12.4.0.patch",
+      "motion-dom@13.0.0": "patches/motion-dom@13.0.0.patch"
     }
   }
 }

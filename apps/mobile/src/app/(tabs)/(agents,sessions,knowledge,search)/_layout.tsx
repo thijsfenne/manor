@@ -2,6 +2,7 @@ import { Stack, useIsFocused } from 'expo-router'
 import { useState } from 'react'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
+import { ScreenInFront } from '@/components/Seen'
 import { colors, fonts } from '@/theme'
 
 /** Each tab's own first screen; everything else in this folder is shared by the four stacks. */
@@ -34,6 +35,7 @@ export default function TabStack({ segment }: { segment: string }) {
     <SafeAreaProvider>
       <Stack
         initialRouteName={ROOTS[segment]}
+        screenLayout={({ children }) => <ScreenInFront>{children}</ScreenInFront>}
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.background },

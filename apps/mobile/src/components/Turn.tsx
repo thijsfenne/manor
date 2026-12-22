@@ -119,7 +119,7 @@ export function Turn({
   agents: AgentConfig[]
   /** In a DM: the memory writes this turn's reply shows, its own or handed to it by a turn without one. */
   memoryChanges?: TurnRow['memoryChanges']
-  /** This is the latest reply in the transcript, the one face that moves fully; the rest blink. */
+  /** This is the latest reply in the transcript, the one face that shows its state; the rest only blink. */
   latest?: boolean
   /** Every path the files sheet can place, when this is a project chat. */
   repoFiles?: string[]

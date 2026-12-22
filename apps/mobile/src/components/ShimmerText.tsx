@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type TextStyle } from 'react-native'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 
+import { useSeen } from '@/components/Seen'
 import { Text } from '@/components/Text'
 import { shimmerTones, useScheme } from '@/theme'
 
@@ -36,19 +37,20 @@ interface ShimmerTextProps {
 export function ShimmerText({ text, numberOfLines = 1, style, maxFontSizeMultiplier }: ShimmerTextProps) {
   const size = maxFontSizeMultiplier === undefined ? {} : { maxFontSizeMultiplier }
   const still = useReducedMotion()
+  const seen = useSeen()
   const tone = shimmerTones[useScheme()]
   const [width, setWidth] = useState(0)
   const shift = useSharedValue(0)
 
   useEffect(() => {
-    if (still || width === 0) return undefined
+    if (still || !seen || width === 0) return undefined
     shift.value = 0
     shift.value = withRepeat(withTiming(1, { duration: SWEEP, easing: Easing.linear }), -1, false)
     return () => {
       cancelAnimation(shift)
       shift.value = 0
     }
-  }, [shift, still, width])
+  }, [seen, shift, still, width])
 
   // The band is as wide as the label and starts one label-width off its left edge, so
   // the bright centre enters and leaves past both ends instead of blinking on at them.

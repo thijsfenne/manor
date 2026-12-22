@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- The phone app does far less work while you only look at it. Most resting screens went from about 13 to 17% of a processor core to about 1 to 3%, because faces, dots and shimmers behind another tab or screen now stand still and a blink only costs something while it happens. In a Session with several agents the face at the latest reply now only blinks at rest, like every other face, instead of breathing. On the Mac, switching between chats no longer makes the window's memory grow bit by bit. The phone needs a new build of the app.
 - Manor takes far less disk space. The nightly backup is now a copy that shares its unchanged data with the live database, so it only costs what changed since, plus one full copy a week. The work folder of a Session is emptied once the Session has been settled for a week. Files a message names, pictures in the trace and Git work that was not pushed stay, and files delivered in a chat always open. Set the period under Settings → Storage → Keep work files; Keep all turns this off.
 - Screenshots of a Session result that a newer result replaced are no longer stored. The current result keeps its own.
 

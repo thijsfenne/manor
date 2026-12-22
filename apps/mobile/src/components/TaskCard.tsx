@@ -13,6 +13,7 @@ import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig, LinearTransit
 
 import { DisclosureChevron } from '@/components/DisclosureChevron'
 import { PlanRing } from '@/components/PlanRing'
+import { useSeen } from '@/components/Seen'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -119,11 +120,14 @@ function Mark({ status }: { status: TaskLine['status'] }) {
 
 /** The in-progress mark every phone card shares: one turn of the loader every 1.5s. */
 export function Spinner({ size = 15 }: { size?: number }) {
+  const seen = useSeen()
   const turn = useSharedValue(0)
   useEffect(() => {
+    if (!seen) return undefined
+    turn.value = 0
     turn.value = withRepeat(withTiming(1, { duration: 1500, easing: Easing.linear, reduceMotion: ReduceMotion.System }), -1)
     return () => cancelAnimation(turn)
-  }, [turn])
+  }, [seen, turn])
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }] }))
   return (
     <Animated.View style={spin}>

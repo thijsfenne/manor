@@ -1,0 +1,24 @@
+diff --git a/dist/es/projection/node/create-projection-node.mjs b/dist/es/projection/node/create-projection-node.mjs
+index 93311cec310ea9aa9a356762846e8aacd13bd335..b5606a8f7927efdeeddd28bc8c40d067b8d9df13 100644
+--- a/dist/es/projection/node/create-projection-node.mjs
++++ b/dist/es/projection/node/create-projection-node.mjs
+@@ -523,7 +523,8 @@ function createProjectionNode({ attachResizeListener, defaultParent, measureScro
+         }
+         clearAllSnapshots() {
+             this.nodes.forEach(clearSnapshot);
+-            this.sharedNodes.forEach(removeLeadSnapshots);
++            // Backport of motion-dom 15: a stack whose last member unmounted only retains unmounted nodes.
++            this.sharedNodes.forEach((stack, layoutId) => stack.members.length ? stack.removeLeadSnapshot() : this.sharedNodes.delete(layoutId));
+         }
+         scheduleUpdateProjection() {
+             if (!this.projectionUpdateScheduled) {
+@@ -1638,9 +1639,6 @@ function calcProjection(node) {
+ function resetSkewAndRotation(node) {
+     node.resetSkewAndRotation();
+ }
+-function removeLeadSnapshots(stack) {
+-    stack.removeLeadSnapshot();
+-}
+ function mixAxisDeltaLinear(output, delta, p) {
+     output.translate = mixNumber(delta.translate, 0, p);
+     output.scale = mixNumber(delta.scale, 1, p);

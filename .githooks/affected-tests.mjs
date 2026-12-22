@@ -68,6 +68,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/web/test/englishUi.test.ts', watches: ['apps/web/src/', 'apps/mobile/src/', 'apps/server/src/projectThreads.ts', 'apps/server/src/pushNotifications.ts', 'packages/client-runtime/src/transcriptState.ts'] },
   { test: 'apps/web/test/inboxMotion.test.ts', watches: ['apps/web/src/styles.css'] },
   { test: 'apps/web/test/phoneCompiledComponents.test.ts', watches: ['apps/mobile/src/'] },
+  { test: 'apps/web/test/phoneEndlessMotion.test.ts', watches: ['apps/mobile/src/'] },
   { test: 'apps/web/test/phoneIconImports.test.ts', watches: ['apps/mobile/src/', 'packages/client-runtime/src/'] },
   { test: 'apps/web/test/phoneSidewaysScroll.test.ts', watches: ['apps/mobile/src/components/Markdown.tsx', 'apps/mobile/src/components/FoldedBody.tsx'] },
   { test: 'apps/web/test/reactCompiledFiles.test.ts', watches: ['apps/web/src/', 'apps/web/reactCompiler.ts'] },

@@ -1,7 +1,7 @@
 import { accentHue } from '@manor/client-runtime/accent-hue'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '@manor/client-runtime/blob-shapes'
 import { DOT, DOTS_RATE, WAKE, posedEye, workAction, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type WorkAction } from '@manor/client-runtime/busy-face'
-import { EYE_MOVE_MS, FACE_LOOK, towardStops, type FaceLook, type FaceState } from '@manor/client-runtime/face-activity'
+import { BLINK_SPAN, EYE_MOVE_MS, FACE_LOOK, firstBlinkIn, towardStops, type FaceLook, type FaceState } from '@manor/client-runtime/face-activity'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
 import { CLAY, FUR, PILE, clayTones, furPlan, furTones, palette, pileOpacity, sheenInk, traits as seedTraits, type FurTones, type Glow, type Tones } from '@manor/blobatar'
 import { happy, sad, sleepy, unsure } from '@manor/blobatar/expression'
@@ -25,6 +25,7 @@ import Animated, {
   useDerivedValue,
   useReducedMotion,
   useSharedValue,
+  withSequence,
   withTiming,
   type CSSAnimationKeyframes,
   type CSSAnimationTimingFunction,
@@ -33,12 +34,11 @@ import Animated, {
 } from 'react-native-reanimated'
 import Svg, { Circle, ClipPath, Defs, G, Image as SvgImage, Path, RadialGradient, Rect, Stop } from 'react-native-svg'
 
-import { useRowInView } from '@/components/RowInView'
+import { useSeen } from '@/components/Seen'
 import { keyOffsets } from '@/lib/busyFrames'
 import { footOf, lowestOf, soleOf, standing, within, type Foot } from '@/lib/faceFoot'
 import { eyeFrames, gestureFrames, type Layer } from '@/lib/faceFrames'
 import { drawnAt, eyeBoxAt, held, meltAt, meltPlan, morphStep, placeAt, rigOf, stepKeys, topAt, walkTo, type Keys, type Melted, type Rig } from '@/lib/loopFrames'
-import { useAppActive } from '@/lib/useAppActive'
 import { createWorkPlayer, type Play, type WorkStage } from '@/lib/workPlayer'
 import { colors } from '@/theme'
 
@@ -88,16 +88,14 @@ interface BlobatarProps {
   /**
    * How much of her moves, and what that costs.
    *
-   * `true` is the full live face: breathe, bob, glance, blink and a pose per eye,
-   * which is ten native views and about seven animations. At work it is the loop
-   * instead: seven views, with the body and each eye placed on the UI thread every
-   * frame. `'blink'` is the cheap living face for a resting persona: three views and
-   * one animation. `false` is one still SVG and nothing else.
+   * `true` is the face that shows her turn: the loop at work, seven views with the body
+   * and each eye placed on the UI thread every frame, and a pose per eye for a moment.
+   * At rest she only blinks. `'blink'` is the cheap living face for a resting persona:
+   * three views and one animation. `false` is one still SVG and nothing else.
    *
    * Off by default. A list where every face moves fully is a list that stutters, so
-   * only the face behind the latest reply earns `true` while at rest; every other
-   * face in a list takes `'blink'`, the idle motion that reads at avatar size. A row
-   * whose turn runs earns `true` for as long as it does.
+   * only the face behind the latest reply, or a row whose turn runs, earns `true`;
+   * every other face in a list takes `'blink'`.
    */
   animate?: boolean | 'blink'
   /**
@@ -119,10 +117,9 @@ interface BlobatarProps {
  * A persona's face, drawn from the same generator the web uses and moving the way
  * the web's stylesheet moves it. The library's string API is static markup, so the
  * face is taken apart at its seams: the body is one SVG, each eye is its own layer,
- * and the breathe, bob, blink and glance of `blobatar/motion.css` are restated as
- * Reanimated CSS animations with the library's own seeded timings. Those run on the
- * native side without a worklet per frame, which is what lets a transcript full of
- * faces scroll at speed. Only a face at work costs more; see `WorkFace`.
+ * and the blink of `blobatar/motion.css` keeps the library's own seeded beat. At rest
+ * nothing runs between two blinks, on any face. Only a face at work costs more; see
+ * `WorkFace`.
  */
 export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, animate = false, face: state, foot }: BlobatarProps) {
   const still = useReducedMotion()
@@ -333,15 +330,9 @@ interface Face {
   /** Whether the eyes wear clay's sheen: dark ink on a clay face past its small size. A fluffy eye is plain ink. */
   sheen: boolean
   pose: Pose
-  /** Seeded timings, in milliseconds and box units, straight from the library. */
-  breathePhase: number
-  bobPhase: number
+  /** The seeded beat of the blink, in milliseconds, straight from the library. */
   blink: number
   blinkPhase: number
-  saccade: number
-  saccadePhase: number
-  lookX: number
-  lookY: number
 }
 
 const EYE = /<g class="mo-eye" style="([^"]*)">(.*?)<\/g>/g
@@ -427,14 +418,8 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
       edy2: num('--mo-edy2', IDLE.edy2),
       lock: num('--mo-lock', IDLE.lock),
     },
-    breathePhase: num('--mo-phase', 0),
-    bobPhase: num('--mo-bob-phase', 0),
     blink: num('--mo-blink', 4800),
     blinkPhase: num('--mo-blink-phase', 0),
-    saccade: num('--mo-saccade', 5600),
-    saccadePhase: num('--mo-saccade-phase', 0),
-    lookX: num('--mo-look-x', 1.4),
-    lookY: num('--mo-look-y', 1.1),
   }
 }
 
@@ -450,152 +435,27 @@ function eyeStance(eye: Eye, pose: Pose) {
   }
 }
 
-/** The squash and stretch of `mo-breathe`, at a multiple of the library's own amplitude. */
-function breatheKeyframes(amp: number): CSSAnimationKeyframes<ViewStyle> {
-  return {
-    from: { transform: [{ scaleX: 1 }, { scaleY: 1 }] },
-    to: { transform: [{ scaleX: 1 + 0.022 * amp }, { scaleY: 1 - 0.018 * amp }] },
-  }
-}
-
-/**
- * How much louder the face has to breathe and float than the library asks.
- *
- * The library states its idle motion as a fraction of the face, which is right for a
- * portrait and invisible on an avatar: at 32pt the bob travels 0.35pt, about one
- * device pixel over three and a half seconds, and the breath changes the width by
- * 0.7pt. That is why the breathing was never there. So the live face states the two
- * in points instead: the bob clears two points of travel, and the breath is capped
- * at two and a half times the authored one, past which a blob stops breathing and
- * starts pulsing. Both are clamped to a share of her own height, so a 16pt face
- * floats rather than hops.
- *
- * A deliberate divergence from the Mac at avatar size; see the idea note for why the
- * Mac cannot follow through the library's public knobs.
- */
-const BOB_FLOOR = 2
-const BOB_CEILING = 0.07
-const BREATHE_CAP = 2.5
-
-function bodyAmp(size: number, unit: number) {
-  const authored = 1.1 * unit
-  const travel = Math.min(Math.max(authored, BOB_FLOOR), size * BOB_CEILING)
-  return Math.max(1, travel / authored)
-}
-
-/**
- * Where the pair rests, as fractions of the period, and the box-unit offset it holds
- * there. Movement between consecutive stops is linear, which is what makes a glance a
- * dart rather than a drift.
- *
- * Two glances per period, not the library's six, and over a period three times as
- * long. The stylesheet's rhythm is written for motion you half-notice at a fraction
- * of a point; at the amplitude this file gives it, six darts a cycle is a face that
- * never settles. Two of the library's own stops are kept, one to each side, with the
- * eyes returning to centre in between and resting there for most of the period. So a
- * face mostly blinks, and now and then looks somewhere.
- */
-const GLANCE_STRETCH = 3
-
-const GLANCE: readonly [number, number, number][] = [
-  [0, 0, 0],
-  [22, 0, 0],
-  [23.5, -0.8, -0.9],
-  [34, -0.8, -0.9],
-  [35.5, 0, 0],
-  [64, 0, 0],
-  [65.5, 0.75, -0.8],
-  [76, 0.75, -0.8],
-  [77.5, 0, 0],
-  [100, 0, 0],
-]
-
-/**
- * The furthest the eyes travel in a glance, in points, for the same reason the bob
- * has a floor: the library's 1.4 box units land at 0.45pt on a 32pt face, which is a
- * dart nobody sees. Above the size where the authored amplitude already clears this,
- * the multiplier is 1 and the face glances exactly as the Mac's does.
- */
-const GLANCE_FLOOR = 1.4
-
-/** And never more than this share of the face, for the same reason the bob is capped. */
-const GLANCE_CEILING = 0.05
-
 /** The web's `ease-in-out`, by its CSS curve. */
 const easeInOut = cubicBezier(0.42, 0, 0.58, 1)
 
+/**
+ * The face behind the latest reply while nothing runs: she holds still and blinks, like
+ * every other resting face. Each eye keeps its own layer, so she eases into a pose and
+ * out of it. Breathing, floating and glancing are for no resting face: they never end,
+ * and on the phone they cost about a tenth of a core for as long as the chat is open.
+ */
 function LiveFace({ face, size }: { face: Face; size: number }) {
   const still = useReducedMotion()
-  const unit = size / BOX
-  const square = { width: size, height: size }
-
-  const amp = bodyAmp(size, unit)
-  const breathe = breatheMotion(face.breathePhase, still, Math.min(amp, BREATHE_CAP))
-  const bob = bobMotion(face.bobPhase, unit, still, amp)
-  const gaze = useMemo<Motion | null>(() => {
-    if (still) return null
-    const reach = Math.abs(face.lookX) * unit
-    const travel = Math.min(Math.max(reach, GLANCE_FLOOR), size * GLANCE_CEILING)
-    const amp = reach === 0 ? 1 : Math.max(1, travel / reach)
-    const keyframes: CSSAnimationKeyframes<ViewStyle> = {}
-    for (const [at, dx, dy] of GLANCE) {
-      keyframes[`${at}%`] = {
-        transform: [{ translateX: dx * face.lookX * unit * amp }, { translateY: dy * face.lookY * unit * amp }],
-      }
-    }
-    return {
-      animationName: keyframes,
-      animationDuration: face.saccade * GLANCE_STRETCH,
-      animationDelay: face.saccadePhase * GLANCE_STRETCH,
-      animationIterationCount: 'infinite' as const,
-      animationTimingFunction: 'linear' as const,
-    }
-  }, [face.lookX, face.lookY, face.saccade, face.saccadePhase, size, still, unit])
-
   return (
-    <View style={square}>
-      <Animated.View style={[square, breathe]}>
-        <Animated.View style={[square, bob]}>
-          <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
-            <Body face={face} />
-          </Svg>
-          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, gaze]}>
-            {face.eyes.map((eye) => (
-              <EyeLayer eye={eye} face={face} key={eye.wrap} size={size} still={still} />
-            ))}
-          </Animated.View>
-        </Animated.View>
-      </Animated.View>
+    <View style={{ width: size, height: size }}>
+      <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
+        <Body face={face} />
+      </Svg>
+      {face.eyes.map((eye) => (
+        <EyeLayer eye={eye} face={face} key={eye.wrap} size={size} still={still} />
+      ))}
     </View>
   )
-}
-
-/** The breath of `mo-breathe`, on this face's own seeded phase so a roster never pulses in step. */
-function breatheMotion(phase: number, still: boolean, amp = 1): Motion | null {
-  return still
-    ? null
-    : {
-        animationName: breatheKeyframes(amp),
-        animationDuration: 2800,
-        animationDelay: phase,
-        animationIterationCount: 'infinite',
-        animationDirection: 'alternate',
-        animationTimingFunction: easeInOut,
-      }
-}
-
-/** The float of `mo-bob`, stated in box units so it travels with the size of the face. */
-function bobMotion(phase: number, unit: number, still: boolean, amp = 1): Motion | null {
-  return still
-    ? null
-    : {
-        animationName: { from: { transform: [{ translateY: 0 }] }, to: { transform: [{ translateY: -1.1 * unit * amp }] } },
-        animationDuration: 3400,
-        animationDelay: phase,
-        animationIterationCount: 'infinite',
-        animationDirection: 'alternate',
-        animationTimingFunction: easeInOut,
-      }
 }
 
 /**
@@ -607,33 +467,18 @@ function bobMotion(phase: number, unit: number, still: boolean, amp = 1): Motion
  * travel; an eye closing to a twelfth of its height is unmissable at any size, and
  * it is what makes a face read as a face rather than as an icon.
  *
- * The cost is a body SVG, one wrapper and an eye SVG: three views and one animation,
- * against the live face's ten and seven. Both eyes ride that one wrapper, which
- * closes them along a single horizontal line through their centres rather than each
- * across its own lean. On a leaned eye that shears by a fraction of a point for the
- * 140ms of a blink; the live face still does it properly, per eye.
+ * The cost is a body SVG, one wrapper and an eye SVG: three views that move for the length
+ * of a blink and not in between.
+ * Both eyes ride that one wrapper, which closes them along a single horizontal line
+ * through their centres rather than each across its own lean. On a leaned eye that shears
+ * by a fraction of a point for the 140ms of a blink; the live face still does it properly,
+ * per eye.
  */
 function BlinkFace({ face, size }: { face: Face; size: number }) {
   const still = useReducedMotion()
   // Both eyes close toward the line through their centres. A scaleY needs only the
   // vertical origin, which is why one wrapper can carry a pair.
   const line = face.eyes.reduce((sum, eye) => sum + eye.cy, 0) / Math.max(face.eyes.length, 1)
-  const blink = useMemo<Motion | null>(() => {
-    if (still) return null
-    const keyframes: CSSAnimationKeyframes<ViewStyle> = {
-      '0%': { transform: [{ scaleY: 1 }] },
-      '97.2%': { transform: [{ scaleY: 1 }], animationTimingFunction: 'ease-in' },
-      '98.6%': { transform: [{ scaleY: 0.08 }], animationTimingFunction: 'ease-out' },
-      '100%': { transform: [{ scaleY: 1 }] },
-    }
-    return {
-      animationName: keyframes,
-      animationDuration: face.blink,
-      animationDelay: face.blinkPhase,
-      animationIterationCount: 'infinite',
-      animationTimingFunction: 'linear',
-    }
-  }, [face.blink, face.blinkPhase, still])
 
   if (still) return <StillFace face={face} size={size} />
 
@@ -642,17 +487,58 @@ function BlinkFace({ face, size }: { face: Face; size: number }) {
       <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
         <Body face={face} />
       </Svg>
-      <Animated.View
-        pointerEvents="none"
-        // The array form: RN reads the string form's decimals as a third, z component.
-        style={[StyleSheet.absoluteFill, { transformOrigin: ['50%', `${line}%`, 0] as (string | number)[] }, blink]}
-      >
+      <Blink at={[50, line]} face={face}>
         <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
           <Eyes face={face} />
         </Svg>
-      </Animated.View>
+      </Blink>
     </>
   )
+}
+
+/** How far a blink closes the eye; a scale of nothing would leave the layer no inverse. */
+const SHUT = 0.08
+const closing = Easing.bezier(0.42, 0, 1, 1)
+const opening = Easing.bezier(0, 0, 0.58, 1)
+
+/**
+ * What a blink closes, about `at` in hundredths of the face and across the eye's own
+ * `lean`. Each blink is one short animation that a timer starts on the face's seeded
+ * beat, as on the Mac. As an endless animation it held still for 97% of its period, yet
+ * Reanimated commits the whole screen on every frame an animation runs, so a list at
+ * rest kept the phone busy. Between blinks nothing runs, and nobody blinks unseen.
+ */
+function Blink({ face, at, lean = 0, children }: { face: Face; at: [number, number]; lean?: number; children: ReactNode }) {
+  const still = useReducedMotion()
+  const seen = useSeen()
+  const lid = useSharedValue(1)
+  const { blink: period, blinkPhase: phase } = face
+  useEffect(() => {
+    if (still || !seen) return undefined
+    const half = (period * BLINK_SPAN) / 2
+    const blink = () => {
+      lid.set(withSequence(withTiming(SHUT, { duration: half, easing: closing }), withTiming(1, { duration: half, easing: opening })))
+      timer = setTimeout(blink, period)
+    }
+    let timer = setTimeout(blink, firstBlinkIn(period, phase))
+    return () => {
+      clearTimeout(timer)
+      cancelAnimation(lid)
+      lid.set(1)
+    }
+  }, [lid, period, phase, seen, still])
+  const shut = useAnimatedStyle(() => ({ transform: [{ rotate: `${lean}deg` }, { scaleY: lid.get() }, { rotate: `${-lean}deg` }] }))
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, about(at), shut]}>{children}</Animated.View>
+}
+
+/** Holds declared keyframes where they are while nobody sees them. */
+const HELD: Motion = { animationPlayState: 'paused' }
+
+/** `HELD` while this face is out of sight, and nothing under Reduce Motion, which has no keyframes to hold. */
+function useHeld(): Motion | undefined {
+  const still = useReducedMotion()
+  const seen = useSeen()
+  return seen || still ? undefined : HELD
 }
 
 /** The face at rest, body and eyes in one SVG: nothing moves, nothing costs. */
@@ -1007,32 +893,13 @@ function EyeLayer({ eye, face, size, still }: { eye: Eye; face: Face; size: numb
     transitionTimingFunction: poseEase,
   }
 
-  const blink = useMemo<Motion | null>(() => {
-    if (still) return null
-    const open: ViewStyle['transform'] = [{ rotate: `${eye.lean}deg` }, { scaleY: 1 }, { rotate: `${-eye.lean}deg` }]
-    const shut: ViewStyle['transform'] = [{ rotate: `${eye.lean}deg` }, { scaleY: 0.08 }, { rotate: `${-eye.lean}deg` }]
-    const keyframes: CSSAnimationKeyframes<ViewStyle> = {
-      '0%': { transform: open },
-      '97.2%': { transform: open, animationTimingFunction: 'ease-in' },
-      '98.6%': { transform: shut, animationTimingFunction: 'ease-out' },
-      '100%': { transform: open },
-    }
-    return {
-      animationName: keyframes,
-      animationDuration: face.blink,
-      animationDelay: face.blinkPhase,
-      animationIterationCount: 'infinite' as const,
-      animationTimingFunction: 'linear' as const,
-    }
-  }, [eye.lean, still, face.blink, face.blinkPhase])
-
   return (
     <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: origin }, posed]}>
-      <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: origin }, blink]}>
+      <Blink at={[eye.cx, eye.cy]} face={face} lean={eye.lean}>
         <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
           <EyeInk d={d} face={face} fill={face.eyeFill} />
         </Svg>
-      </Animated.View>
+      </Blink>
     </Animated.View>
   )
 }
@@ -1187,9 +1054,6 @@ function stageOn(keys: SharedValue<Keys>, clock: SharedValue<number>, rig: Rig):
   }
 }
 
-/** Keeps the dots where they are while nobody sees them. */
-const DOTS_HELD: Motion = { animationPlayState: 'paused' }
-
 /**
  * Her face at work: the shared loop (see the client runtime's `busyFace`), and the dots
  * she writes behind.
@@ -1210,8 +1074,8 @@ const DOTS_HELD: Motion = { animationPlayState: 'paused' }
  * for one pass home from where the plan says they are by then (see `meltAt`), and only
  * when that is over does the loop go on, or the face say it is home.
  *
- * She does not breathe, bob, glance or blink here; the loop is all of it. While the app
- * is not in front, or her row is off screen, the loop and the dots stand still.
+ * She does not breathe, bob, glance or blink here; the loop is all of it. While
+ * nobody can see her (see `useSeen`), the loop and the dots stand still.
  */
 function WorkFace({ face, rig, size, play, action, foot, onHome }: {
   face: Face
@@ -1245,9 +1109,7 @@ function WorkFace({ face, rig, size, play, action, foot, onHome }: {
     return { transform: [{ translateX: place.x }, { translateY: y }, { rotate: `${place.lean.toFixed(3)}deg` }, { scale: place.scale }] }
   })
 
-  const inView = useRowInView()
-  const inFront = useAppActive()
-  const live = inView && inFront
+  const live = useSeen()
   const [player] = useState(() => createWorkPlayer(stageOn(stage, clock, rig)))
   const home = useEffectEvent(onHome)
   useEffect(() => player.direct({ play, action, live, onHome: () => home() }), [action, live, play, player])
@@ -1276,7 +1138,7 @@ function WorkFace({ face, rig, size, play, action, foot, onHome }: {
     [melt, rig, unit],
   )
   // The dots stand still unseen; their way out does not, being one short pass the loop waits for.
-  const dotsHeld = melt === 'on' && !live ? DOTS_HELD : undefined
+  const dotsHeld = melt === 'on' && !live ? HELD : undefined
 
   useEffect(() => {
     if (melt === undefined) return undefined
@@ -1381,6 +1243,9 @@ const about = ([x, y]: readonly [number, number]) => ({ transformOrigin: [`${x}%
 function GestureLayers({ face, size, gesture, passes, foot, children }: { face: Face; size: number; gesture: GestureId; passes?: number; foot: Foot | undefined; children: ReactNode }) {
   const unit = size / BOX
   const arrived = useArrived()
+  // A gesture that ends by itself plays out unseen, so it does not greet whoever comes back.
+  const hold = useHeld()
+  const held = passes === undefined ? hold : undefined
   const layers = useMemo(() => {
     const frame = frameOfFace(face)
     const planned = plan(gesture, frame)
@@ -1391,9 +1256,9 @@ function GestureLayers({ face, size, gesture, passes, foot, children }: { face: 
   const turn = layerMotion(layers.body.turn, arrived)
   return (
     <Animated.View style={[StyleSheet.absoluteFill, about(layers.foot), fig.rest]}>
-      <Animated.View style={[StyleSheet.absoluteFill, about(layers.foot), fig.loop]}>
+      <Animated.View style={[StyleSheet.absoluteFill, about(layers.foot), fig.loop, held]}>
         <Animated.View style={[StyleSheet.absoluteFill, about(layers.middle), turn.rest]}>
-          <Animated.View style={[StyleSheet.absoluteFill, about(layers.middle), turn.loop]}>
+          <Animated.View style={[StyleSheet.absoluteFill, about(layers.middle), turn.loop, held]}>
             {children}
           </Animated.View>
         </Animated.View>
@@ -1410,6 +1275,7 @@ function GestureLayers({ face, size, gesture, passes, foot, children }: { face: 
 function StateFace({ face, size, look }: { face: Face; size: number; look: FaceLook }) {
   const unit = size / BOX
   const arrived = useArrived()
+  const held = useHeld()
   const move = look.eyes
   const eyes = useMemo(() => {
     // From the middle of the pair, where the resting gaze leaves it, to the middle of the face.
@@ -1426,7 +1292,7 @@ function StateFace({ face, size, look }: { face: Face; size: number; look: FaceL
         const added = layerMotion(eyes.get(eye.wrap), arrived)
         return (
           <Animated.View key={eye.wrap} pointerEvents="none" style={[StyleSheet.absoluteFill, added.rest]}>
-            <Animated.View style={[StyleSheet.absoluteFill, added.loop]}>
+            <Animated.View style={[StyleSheet.absoluteFill, added.loop, held]}>
               <EyeLayer eye={eye} face={face} size={size} still={false} />
             </Animated.View>
           </Animated.View>
@@ -1462,6 +1328,7 @@ function driftKeyframes(face: number): CSSAnimationKeyframes<ViewStyle> {
 
 function Dot({ color, delay, face, side }: { color: ColorValue; delay: number; face: number; side: number }) {
   const still = useReducedMotion()
+  const held = useHeld()
   const rise = useMemo<Motion | null>(
     () =>
       still
@@ -1476,7 +1343,7 @@ function Dot({ color, delay, face, side }: { color: ColorValue; delay: number; f
     [delay, face, still],
   )
 
-  return <Animated.View style={[{ width: side, height: side, borderRadius: side, backgroundColor: color }, rise]} />
+  return <Animated.View style={[{ width: side, height: side, borderRadius: side, backgroundColor: color }, rise, held]} />
 }
 
 const styles = StyleSheet.create({

@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native'
 import Animated, { cancelAnimation, Easing, FadeOut, Keyframe, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 
 import { ONE_LINE, SENT_BUBBLE_PAD } from '@/components/bubbleShape'
+import { useSeen } from '@/components/Seen'
 import { ShimmerText } from '@/components/ShimmerText'
 import { ARRIVAL_SPRING } from '@/lib/arrival'
 import { useDmStatusLabel } from '@/lib/useDmStatusLabel'
@@ -110,9 +111,10 @@ export function DmTypingDots({ name, continuing }: { name: string; continuing: b
 /** One dot of the wave. Under Reduce Motion the three stand still. */
 function TypingDot({ index }: { index: number }) {
   const still = useReducedMotion()
+  const seen = useSeen()
   const beat = useSharedValue(0)
   useEffect(() => {
-    if (still) return undefined
+    if (still || !seen) return undefined
     const rise = withTiming(1, { duration: DOT_BEAT_MS, easing: swapEase })
     const fall = withTiming(0, { duration: DOT_BEAT_MS, easing: swapEase })
     // The rest is as long for every dot, so the wave keeps its shape round after round.
@@ -121,7 +123,7 @@ function TypingDot({ index }: { index: number }) {
       cancelAnimation(beat)
       beat.set(0)
     }
-  }, [beat, index, still])
+  }, [beat, index, seen, still])
   const dot = useAnimatedStyle(() => ({ opacity: 0.4 + 0.6 * beat.get(), transform: [{ translateY: -3 * beat.get() }] }))
   return <Animated.View style={[styles.dot, dot]} />
 }

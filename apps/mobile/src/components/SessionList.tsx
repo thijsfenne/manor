@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue } fro
 import Animated, { Easing, FadeIn, LayoutAnimationConfig, ReduceMotion, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import Svg, { Path } from 'react-native-svg'
 
+import { useSeen } from '@/components/Seen'
 import { Text } from '@/components/Text'
 import { colors, fonts } from '@/theme'
 
@@ -104,13 +105,14 @@ function SessionRow({ session, height, place, onOpen }: { session: SessionListEn
 /** The ring that leaves the dot while a Session works. Still under Reduce Motion. */
 function Pulse() {
   const still = useReducedMotion()
+  const seen = useSeen()
   const travel = useSharedValue(0)
   useEffect(() => {
-    if (still) return undefined
+    if (still || !seen) return undefined
     travel.set(0)
     travel.set(withRepeat(withTiming(1, { duration: PULSE_MS, easing: Easing.out(Easing.ease) }), -1, false))
     return () => cancelAnimation(travel)
-  }, [still, travel])
+  }, [seen, still, travel])
   const style = useAnimatedStyle(() => ({ opacity: 0.55 * (1 - travel.get()), transform: [{ scale: 1 + 1.3 * travel.get() }] }))
   return still ? null : <Animated.View style={[styles.pulse, style]} />
 }

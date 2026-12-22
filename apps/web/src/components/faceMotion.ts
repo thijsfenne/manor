@@ -1,4 +1,4 @@
-import { EYE_MOVE_MS, eyeAt, towardStops, type FaceLook } from '@manor/client-runtime/face-activity'
+import { BLINK_SPAN, EYE_MOVE_MS, eyeAt, firstBlinkIn, towardStops, type FaceLook } from '@manor/client-runtime/face-activity'
 import { posedEye } from '@manor/client-runtime/busy-face'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
 import type { Expression } from '@manor/blobatar/expression'
@@ -146,19 +146,6 @@ export function useFacePose(slot: RefObject<HTMLElement | null>, pose: Expressio
       }
     }
   }, [slot, pose, face])
-}
-
-/** Where the library's blink closes within its period, and how much of it the blink takes. */
-const BLINK_AT = 0.972
-const BLINK_SPAN = 0.028
-
-/**
- * How long until the first blink, for a face that starts `phase` into its period the
- * way the library's negative delay does: the beat each face already had.
- */
-export function firstBlinkIn(period: number, phase: number): number {
-  const into = ((-phase % period) + period) % period
-  return (((BLINK_AT * period - into) % period) + period) % period
 }
 
 /**

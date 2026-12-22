@@ -15,6 +15,9 @@ overrides:
 packageExtensionsChecksum: sha256-976Eql6gd1PXyn5FUb2MtdLf7IVMaKICXNIdAXnX13s=
 
 patchedDependencies:
+  motion-dom@13.0.0:
+    hash: 8d8b9e5306e1402e6a7a69938b224db69429a75d0a23e81f89e4f837f92f7ed6
+    path: patches/motion-dom@13.0.0.patch
   node-gyp@12.4.0:
     hash: 394915af2b063df6a96708b892586a8e3bb9da4ffa49879d31e0a5156f17fcd5
     path: patches/node-gyp@12.4.0.patch
@@ -12261,7 +12264,7 @@ snapshots:
 
   framer-motion@13.1.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
     dependencies:
-      motion-dom: 13.0.0
+      motion-dom: 13.0.0(patch_hash=8d8b9e5306e1402e6a7a69938b224db69429a75d0a23e81f89e4f837f92f7ed6)
       motion-utils: 13.0.0
       tslib: 2.8.1
     optionalDependencies:
@@ -13807,7 +13810,7 @@ snapshots:
 
   mkdirp@1.0.4: {}
 
-  motion-dom@13.0.0:
+  motion-dom@13.0.0(patch_hash=8d8b9e5306e1402e6a7a69938b224db69429a75d0a23e81f89e4f837f92f7ed6):
     dependencies:
       motion-utils: 13.0.0
 
