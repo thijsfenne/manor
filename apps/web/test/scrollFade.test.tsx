@@ -26,6 +26,11 @@ describe('edgeMask', () => {
     expect(edges(edgeMask(300, 300))).toEqual([0, 0])
   })
 
+  it('runs down the list on the vertical axis', () => {
+    expect(edgeMask(0, 300, 'y')).toContain('to bottom')
+    expect(edges(edgeMask(0, 300, 'y'))).toEqual([100, 0])
+  })
+
   it('ramps up with the distance scrolled', () => {
     expect(edges(edgeMask(7, 300))).toEqual([75, 0])
     expect(edges(edgeMask(14, 300))).toEqual([50, 0])

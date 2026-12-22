@@ -1,12 +1,12 @@
 import MaskedView from '@react-native-masked-view/masked-view'
 import { LinearGradient } from 'expo-linear-gradient'
-import { useRef } from 'react'
+import { useRef, type Ref } from 'react'
 import { ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 
 import { scrims } from '@/theme'
 
-/** How deep the fade reaches into the list from an edge with more to scroll. */
+/** How deep the fade reaches into the list from an edge with more to scroll, unless `fade` says otherwise, or `foot` for the bottom edge alone. */
 const FADE = 28
 /** The last few points count as the end, so a list resting a hair short of it shows no fade. */
 const SLACK = 2
@@ -19,7 +19,7 @@ const EDGE_TIMING = { duration: 160, reduceMotion: ReduceMotion.System }
  * `containerStyle` sizes the wrapper (a flex child that must shrink passes
  * `flexShrink: 1`); everything else goes to the ScrollView.
  */
-export function FadingScrollView({ containerStyle, onScroll, onLayout, onContentSizeChange, children, ...props }: ScrollViewProps & { containerStyle?: StyleProp<ViewStyle> }) {
+export function FadingScrollView({ containerStyle, fade = FADE, foot = fade, onScroll, onLayout, onContentSizeChange, children, ...props }: ScrollViewProps & { containerStyle?: StyleProp<ViewStyle>; fade?: number; foot?: number; ref?: Ref<ScrollView> }) {
   // The frame lives in a ref and the edge flags in shared values, so scrolling never
   // re-renders the list; the mask animates on the UI thread when an edge flips.
   // `above`/`below` are the flags last written: a shared value set from JS lands
@@ -62,12 +62,12 @@ export function FadingScrollView({ containerStyle, onScroll, onLayout, onContent
       style={containerStyle}
       maskElement={
         <View style={StyleSheet.absoluteFill}>
-          <View style={styles.edge}>
+          <View style={{ height: fade }}>
             <LinearGradient colors={[maskClear, mask]} style={StyleSheet.absoluteFill} />
             <Animated.View style={[styles.solid, topStyle]} />
           </View>
           <View style={styles.solid} />
-          <View style={styles.edge}>
+          <View style={{ height: foot }}>
             <LinearGradient colors={[mask, maskClear]} style={StyleSheet.absoluteFill} />
             <Animated.View style={[styles.solid, bottomStyle]} />
           </View>
@@ -94,6 +94,5 @@ export function FadingScrollView({ containerStyle, onScroll, onLayout, onContent
 }
 
 const styles = StyleSheet.create({
-  edge: { height: FADE },
   solid: { flex: 1, backgroundColor: scrims.light.mask },
 })

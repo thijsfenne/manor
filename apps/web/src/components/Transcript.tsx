@@ -308,7 +308,7 @@ interface TranscriptProps {
   repinRef?: MutableRefObject<(() => void) | null>
   /**
    * Hears which open Session cards show in the visible part of the thread, by row key,
-   * whenever that changes. The bar above the composer leaves those out.
+   * whenever that changes. The pill above the composer goes while all are.
    */
   onWorkCardsInView?: (keys: ReadonlySet<string>) => void
 }
@@ -564,7 +564,7 @@ export function Transcript({
 
   // Which open Session cards show, measured against the part of the thread the header,
   // the composer and the bar above it leave visible. Rows rendered above the page are
-  // not in the DOM and so count as out of view, which is what the bar should say.
+  // not in the DOM and so count as out of view, which is what brings up the pill.
   const cardsInViewRef = useRef<ReadonlySet<string> | null>(null)
   const cardsFrameRef = useRef<number | null>(null)
   const measureWorkCards = useStableCallback(() => {
@@ -603,7 +603,7 @@ export function Transcript({
       measureWorkCards()
     })
   }
-  // Before paint, so a thread opening on a card never flashes its row in the bar.
+  // Before paint, so a thread opening on a card never flashes the pill.
   useLayoutEffect(measureWorkCards, [pageRows, measureWorkCards])
   useEffect(() => () => {
     if (cardsFrameRef.current !== null) cancelAnimationFrame(cardsFrameRef.current)

@@ -308,8 +308,8 @@ export function ChatPane({
   const findRef = useRef<TranscriptFind | null>(null)
   /** The open find bar; `summon` counts ⌘F presses so a repeat refocuses its field. */
   const [find, setFind] = useState<{ summon: number } | null>(null)
-  // The open Session cards the thread shows right now, which the bar leaves out. Null
-  // until this chat's transcript has measured, so the bar never flashes rows it will drop.
+  // The open Session cards the thread shows right now, so the pill of waiting ones goes while
+  // all are. Null until this chat's transcript has measured, so the pill never flashes.
   const [cardsInView, setCardsInView] = useState<{ chatId: string; keys: ReadonlySet<string> } | null>(null)
   const chatId = chat.id
   const onWorkCardsInView = (keys: ReadonlySet<string>) => setCardsInView({ chatId, keys })
@@ -331,8 +331,9 @@ export function ChatPane({
     const stage = stageRef.current
     const footer = footerRef.current
     if (stage === null || footer === null) return
-    // The Session bar floats above the footer rather than in it, so its rows coming and
-    // going never move the thread; it goes out as `--work-dock` for what sits above it.
+    // The Session pill floats above the footer rather than in it, so its coming and going
+    // never moves the thread; it goes out as `--work-dock` for what sits above it. Its open
+    // list hangs over the thread and is not part of that height.
     const workDock = workDockRef.current
     /** Writes a height the stage does not have yet; true when it did. */
     const setPx = (name: string, px: number) => {
@@ -345,6 +346,8 @@ export function ChatPane({
       composerDockByShape[composerShape] = footer.offsetHeight
       const dockMoved = setPx('--composer-dock', footer.offsetHeight)
       const workMoved = setPx('--work-dock', workDock?.offsetHeight ?? 0)
+      // What the open list above the composer measures its room by; it moves nothing in the thread.
+      setPx('--stage-height', stage.offsetHeight)
       return dockMoved || workMoved
     }
     // The transcript pinned to the bottom in its own layout effect, which ran before this
@@ -353,6 +356,7 @@ export function ChatPane({
     if (write()) repinRef.current?.()
     const observer = new ResizeObserver(write)
     observer.observe(footer)
+    observer.observe(stage)
     if (workDock !== null) observer.observe(workDock)
     return () => observer.disconnect()
   }, [chatId, composerShape, focusMode])
@@ -799,6 +803,8 @@ export function ChatPane({
                 <WorkDecisionDock
                   rows={dockRows}
                   inView={workCardsInView}
+                  direct={sessionReady !== undefined}
+                  footerRef={footerRef}
                   agents={workspace.agents}
                   onAcceptProposal={onAcceptWork}
                   onRejectProposal={onRejectWork}

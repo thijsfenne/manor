@@ -1448,6 +1448,33 @@ snapshots['chat-thread-webshop'] = [
   { id: 'ws-u3', ts: now - 2 * 60_000, type: 'user_message', text: 'Prima, ik kijk er straks naar.', mentions: [] },
 ]
 
+// Fourteen cards that wait above enough talk to scroll them away, so the pill over the
+// composer counts two ready results and twelve proposals and its list outgrows its box.
+projects.push({ id: 'project-wachtrij', name: 'Wachtrij', icon: 'book', color: '#6FA8C9', repoPaths: [], threadChatId: 'chat-thread-wachtrij' })
+directory.chats.push({ ...chat({ id: 'chat-thread-wachtrij', projectId: 'project-wachtrij', title: 'Wachtrij', preview: 'Alles staat klaar.', minutesAgo: 1 }), mode: 'single' })
+const queueCards = [
+  'Exportknop toevoegen', 'Lege staat voor Taken', 'Zoeken in notities', 'Sneltoets voor een nieuwe Session', 'Datums in het Nederlands', 'Kleuren van de grafiek',
+  'Rapport als bijlage versturen', 'Agenda naast de chat', 'Meldingen bundelen per project', 'Foto’s kleiner opslaan', 'Volgorde van de tabs onthouden', 'Handleiding bijwerken',
+  'Inlogscherm opgeschoond', 'Bestelformulier controleert postcodes',
+].map((title, index) => {
+  const ready = index >= 12
+  const session = notesSession(`queue-${index}`, title, 40 - index, {
+    sourceChatId: 'chat-thread-wachtrij', projectId: 'project-wachtrij', projectName: 'Wachtrij',
+    ...(ready
+      ? { goalReachedAt: now - (20 - index) * 60_000, goalReport: { result: `${title}.` }, goalCompletion: { status: 'ready', operation: 'commit', repos: [] } }
+      : { workChatId: null, acceptedAt: null }),
+  })
+  if (ready) directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-wachtrij', title, preview: session.task, minutesAgo: 5 }), mode: 'single' })
+  return session
+})
+directory.workHandoffs.push(...queueCards)
+snapshots['chat-thread-wachtrij'] = [
+  { id: 'wr-u1', ts: now - 41 * 60_000, type: 'user_message', text: 'Zet alles klaar.', mentions: [] },
+  ...queueCards.map((session, index) => note(`wr-c${index}`, 40 - index, 'Session proposed.', { workHandoffId: session.id, workHandoffVersion: 1, workHandoffPhase: 'created' })),
+  { id: 'wr-u2', ts: now - 10 * 60_000, type: 'user_message', text: 'Wat staat er open?', mentions: [] },
+  ...chatter('wr-t', '__single__', 9, 6),
+]
+
 // A group chat, so a send and its reply can be proven in every room kind.
 directory.chats.push(chat({ id: 'chat-group-huis', projectId: null, kind: 'group', title: 'Huishouden', preview: 'Sage: Dat regel ik.', minutesAgo: 6, memberIds: ['agent-marlow', 'agent-sage'] }))
 snapshots['chat-group-huis'] = [
@@ -2888,7 +2915,7 @@ server.on('connection', (socket, request) => {
       return
     }
     const proposed = message.type === 'accept_work_handoff'
-      ? [...proposals, ...notesSessions, ...stilteSessions, ...webshopProposals, ...liveProposals].find((record) => record.id === message.handoffId && record.acceptedAt === null)
+      ? [...proposals, ...notesSessions, ...stilteSessions, ...webshopProposals, ...queueCards, ...liveProposals].find((record) => record.id === message.handoffId && record.acceptedAt === null)
       : undefined
     if (proposed !== undefined) {
       const workChatId = `chat-${proposed.id}`

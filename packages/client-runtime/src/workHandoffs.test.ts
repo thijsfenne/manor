@@ -1,7 +1,7 @@
 import type { AgentConfig, Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { ClientMessageSchema } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { evidenceVisibleCount, firstSentence, goalReportEventId, messageBrief, rowsOf, threadCardWaits, workByline, openWorkDecisions, projectWorkHandoffs, sessionReadyRow, workCardInView, workCardLine, workBlockedReason, workCardStatus, workConfirmTitle, pickWorkChoice, workChangesAsked, workChoicePicked, workConfirmWait, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type Row, type WorkHandoffRow } from './transcriptState'
+import { evidenceVisibleCount, firstSentence, goalReportEventId, messageBrief, rowsOf, threadCardWaits, workByline, openWorkDecisions, workDecisionCounts, workDecisionsShown, projectWorkHandoffs, sessionReadyRow, workCardInView, workCardLine, workBlockedReason, workCardStatus, workConfirmTitle, pickWorkChoice, workChangesAsked, workChoicePicked, workConfirmWait, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type Row, type WorkHandoffRow } from './transcriptState'
 import { emptyThread } from './threadState'
 import { acceptWorkProposal, updateWorkProposal, workProposalDraft, workProposalOptions, workProposalRuntimeName, workProposalSingleOnly, workProposalStart } from './workProposals'
 import { createWorkspaceCommands } from './commands'
@@ -331,7 +331,27 @@ describe('the shared Work handoff projection', () => {
       record.id === 'reported' ? { ...record, goalConfirmedAt: 5 } : record))).toEqual([])
   })
 
-  it('leaves cards shown in the thread out of the bar, and a replaced proposal out entirely', () => {
+  it('lists results before proposals, newest first in each, and counts them in words', () => {
+    const note = (id: string, phase?: 'created'): Row => ({
+      kind: 'event', key: `note:${id}`, event: {
+        id: `note:${id}`, ts: 1, type: 'system_note', kind: 'info', text: 'Work.',
+        workHandoffId: id, workHandoffVersion: 1, ...(phase === undefined ? {} : { workHandoffPhase: phase }),
+      },
+    })
+    const session = (id: string): Chat => ({ ...target, id: `work:${id}`, title: id })
+    const proposal = (id: string): WorkHandoff => ({ ...handoff, id, workChatId: null, title: id })
+    const result = (id: string): WorkHandoff => ({ ...handoff, id, workChatId: `work:${id}`, acceptedAt: 2, goalReachedAt: 2, goalReport: { result: 'Done.' } })
+    const records = [result('r1'), proposal('p1'), result('r2'), proposal('p2')]
+    const transcript = records.map((record) => note(record.id, record.goalReport === undefined ? 'created' : undefined))
+    const open = openWorkDecisions(projectWorkHandoffs(transcript, records, [session('r1'), session('r2')], [project], [lead]))
+    expect(open.map((decision) => decision.row.handoffId)).toEqual(['r2', 'r1', 'p2', 'p1'])
+    expect(workDecisionCounts(open)).toEqual(['2 ready', '2 proposals'])
+    expect(workDecisionCounts(open.slice(1, 3))).toEqual(['1 ready', '1 proposal'])
+    expect(workDecisionCounts(open.slice(2))).toEqual(['2 proposals'])
+    expect(workDecisionCounts(open.slice(0, 1))).toEqual(['1 ready'])
+  })
+
+  it('leaves a replaced proposal out, and shows the pill until every waiting card is in view', () => {
     const created = (id: string): Row => ({
       kind: 'event', key: `note:${id}`, event: {
         id: `note:${id}`, ts: 1, type: 'system_note', kind: 'info', text: 'Proposed.',
@@ -354,10 +374,16 @@ describe('the shared Work handoff projection', () => {
       ['v3', 3, undefined],
       ['other', undefined, undefined],
     ])
-    const bar = (inView?: Set<string>) => openWorkDecisions(projected, inView).map((decision) => decision.row.handoffId)
-    expect(bar()).toEqual(['other', 'v3'])
-    expect(bar(new Set(['work:v3']))).toEqual(['other'])
-    expect(bar(new Set(['work:v3', 'work:other']))).toEqual([])
+    const open = openWorkDecisions(projected)
+    expect(open.map((decision) => decision.row.handoffId)).toEqual(['other', 'v3'])
+    // Unmeasured, it waits; the counts cover every card while one of them is out of view.
+    expect(workDecisionsShown(open, null, false)).toBe(false)
+    expect(workDecisionsShown(open, new Set(), false)).toBe(true)
+    expect(workDecisionsShown(open, new Set(['work:v3']), false)).toBe(true)
+    expect(workDecisionsShown(open, new Set(['work:v3', 'work:other']), false)).toBe(false)
+    // Scrolling never takes an open list away; the last decision does.
+    expect(workDecisionsShown(open, new Set(['work:v3', 'work:other']), true)).toBe(true)
+    expect(workDecisionsShown([], new Set(), true)).toBe(false)
   })
 
   it('cuts a done card’s line at the first real sentence, abbreviations included', () => {

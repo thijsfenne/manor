@@ -25,8 +25,6 @@
 @theme {
 
   /* Draft chrome stays visible; only the message body consumes this budget. */
-  /* The bar of Session cards waiting above the composer: three rows and the top of a fourth. */
-  --spacing-work-dock-max: 8.75rem;
 
   /* Plugins and Scheduled tasks pages: 920px of content inside their 32px gutters (`max-w-page`). */
   --container-page: 984px;
@@ -1536,6 +1534,89 @@ input:focus-visible + .checkbox-box {
   --color-muted: var(--color-busy);
   background-color: color-mix(in srgb, var(--color-busy) 18%, transparent);
   color: var(--color-busy);
+}
+
+/*
+ * The pill above the composer that grows into the list of waiting Session cards. One box
+ * for both, so it opens where it stands: the fold inside gives the height, this the width,
+ * on the fold's own timing. `max-content` can only travel to a percentage through
+ * `interpolate-size`; without it the width jumps and nothing else changes.
+ */
+.decision-dock {
+  /* The open box's corner less the pill's distance to its edge, 4px of padding and the
+     border, so the two curves share a centre. A plain arc, without the squircle's factor:
+     that one is taller than half the pill, and cut back to it the corner reads square.
+     The closed pill keeps the same corner inside its border. */
+  --pill-radius: calc(var(--radius-2xl) / var(--corner-scale) - 5px);
+  --pill-strip: 38px;
+  display: grid;
+  width: max-content;
+  border-radius: calc(var(--pill-radius) + 1px);
+  corner-shape: round;
+}
+
+.decision-dock[data-open='true'] {
+  width: 100%;
+  border-radius: var(--radius-2xl);
+  corner-shape: squircle;
+}
+
+/* One cell for both: the open list runs on behind the pill, down to the box's own edge. */
+.decision-dock > * {
+  grid-area: 1 / 1;
+}
+
+/* The pill keeps its place in the corner and moves in with the box, on the box's own timing. */
+.decision-dock[data-open='true'] > .decision-pill {
+  transform: translate(4px, -4px);
+}
+
+/* The closed box is as wide as the pill alone: the rows, laid out at the open width, do not count. */
+.decision-dock > .fold {
+  width: 0;
+  min-width: 100%;
+}
+
+/* The rows keep the open width and hang from the foot, so the growing box uncovers them in
+   place instead of squeezing or pushing them. The two pixels are the box's own border. */
+.decision-dock > .fold > * {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.decision-list {
+  flex-shrink: 0;
+  width: calc(100cqw - 2px);
+}
+
+/* Ten rows stand clear of the pill, so the next title rests right behind it. A low pane gives
+   what it has under its header, with the composer and the pill taken off. */
+.decision-list > * {
+  max-height: calc(min(24.5625rem, max(5rem, var(--stage-height, 100vh) - var(--composer-dock, 0px) - 7.5rem)) + var(--pill-strip));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .decision-dock {
+    interpolate-size: allow-keywords;
+    transition: width 160ms var(--ease-leave), border-radius 160ms var(--ease-leave);
+  }
+
+  .decision-pill {
+    transition: transform 160ms var(--ease-leave);
+  }
+
+  .decision-pill > button {
+    transition: background-color 160ms var(--ease-leave);
+  }
+
+  .decision-dock[data-open='true'] {
+    transition: width 220ms var(--ease-arrive), border-radius 220ms var(--ease-arrive);
+  }
+
+  .decision-dock[data-open='true'] > .decision-pill {
+    transition: transform 220ms var(--ease-arrive);
+  }
 }
 
 /*

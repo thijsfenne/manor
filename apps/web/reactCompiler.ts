@@ -89,7 +89,7 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
       'runtimeStartedAgentIds', 'sessionLiveOf', 'sessionReadyRow', 'sessionThreadOf',
       'sitsSettled', 'sessionBranches', 'stackFront', 'stackedConsultationMarkers', 'streamedMessages',
       'threadOf', 'threadQuestionAdvice', 'threadSpacing', 'threadUpdates', 'withSessionTitle',
-      'workCardInView', 'workConfirmTitle', 'workResultActionLabels',
+      'workCardInView', 'workConfirmTitle', 'workDecisionCounts', 'workDecisionsShown', 'workResultActionLabels',
     ],
   },
   mentions: {

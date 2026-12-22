@@ -55,7 +55,7 @@ The fixture answers `?view=1` with the server's own wrapper (`htmlViewPage` from
 
 ## Gotchas
 
-- Marlow's DM has two proposals waiting, so the Session bar with two rows stands above the composer. The bar sits in the chat's footer, whose height the transcript's bottom inset counts, so it should shorten the room above the chart rather than cover it. The heading and reply of the newest turn may be above the fold. Confirm on the screenshot.
+- Marlow's DM has two proposals waiting, so once their cards are out of view the pill `2 proposals` stands above the composer. The pill sits in the chat's footer, whose height the transcript's bottom inset counts, so it should shorten the room above the chart rather than cover it. The heading and reply of the newest turn may be above the fold. Confirm on the screenshot.
 - The `Notities` thread ends on a running turn, so the delivery is the last finished turn, not the last turn.
 - A page in the `Delivered pages` session other than the newest needs a `swipe` step (`swipe: { start: "50%,30%", end: "50%,78%", duration: 700 }` goes up about half a screen). Both mockups share one file name, so tap the second by point.
 - A page answers as immutable and the app keeps it across launches, so each seeded page's path ends in a segment that changes with every fixture start (`<run>`). Without it an edit to a document or to the server's prelude stays hidden behind the copy an earlier run left.

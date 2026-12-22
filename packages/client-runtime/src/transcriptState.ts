@@ -2213,30 +2213,49 @@ export const workProposalOpen = (row: WorkHandoffRow): boolean => row.acceptedAt
 export const workDecisionOpen = (row: WorkHandoffRow): boolean => row.report?.decision === 'open' || workProposalOpen(row)
 
 /**
- * The cards this thread waits on the user for, newest first, which is what the bar above
- * the composer lists. An accepted, rejected, replaced or settled card drops out on its
- * own, because the directory update that closes it also re-projects the rows. Cards in
- * `inView` show in the thread right now, so the bar leaves them out.
+ * The cards this thread waits on the user for, as the list above the composer shows
+ * them: results ready to confirm first, then proposals, newest first within each group.
+ * An accepted, rejected, replaced or settled card drops out on its own, because the
+ * directory update that closes it also re-projects the rows.
  */
-export function openWorkDecisions(rows: readonly Row[], inView: ReadonlySet<string> = NONE_IN_VIEW): OpenWorkDecision[] {
-  const open: OpenWorkDecision[] = []
+export function openWorkDecisions(rows: readonly Row[]): OpenWorkDecision[] {
+  const results: OpenWorkDecision[] = []
+  const proposals: OpenWorkDecision[] = []
   for (const row of rows) {
-    if (row.kind !== 'work_handoff' || inView.has(row.key)) continue
-    if (workResultWaits(row)) open.unshift({ kind: 'result', row })
-    else if (workProposalOpen(row)) open.unshift({ kind: 'proposal', row })
+    if (row.kind !== 'work_handoff') continue
+    if (workResultWaits(row)) results.unshift({ kind: 'result', row })
+    else if (workProposalOpen(row)) proposals.unshift({ kind: 'proposal', row })
   }
-  return open
+  return [...results, ...proposals]
 }
 
-const NONE_IN_VIEW: ReadonlySet<string> = new Set()
+/** What waits, in words: "1 ready", "3 proposals". A count of zero is left out, and the first one leads. */
+export function workDecisionCounts(open: readonly OpenWorkDecision[]): string[] {
+  const ready = open.filter((decision) => decision.kind === 'result').length
+  const proposals = open.length - ready
+  return [
+    ...(ready === 0 ? [] : [`${ready} ready`]),
+    ...(proposals === 0 ? [] : [`${proposals} ${proposals === 1 ? 'proposal' : 'proposals'}`]),
+  ]
+}
+
+/**
+ * Whether the pill above the composer shows. It goes once every waiting card is in view,
+ * and waits until the thread has said which ones are (`inView` null). An open list stays,
+ * so scrolling never takes it away from under the pointer.
+ */
+export function workDecisionsShown(open: readonly OpenWorkDecision[], inView: ReadonlySet<string> | null, expanded: boolean): boolean {
+  if (open.length === 0) return false
+  return expanded || (inView !== null && open.some((decision) => !inView.has(decision.row.key)))
+}
 
 /** A vertical stretch on screen, in one coordinate space. */
 export interface ScreenSpan { top: number; bottom: number }
 
 /**
  * Whether a card counts as shown in the visible part of the thread: at least half of
- * it, or for a card taller than that part, at least half of the part. The bar above
- * the composer hides a card's row while this holds.
+ * it, or for a card taller than that part, at least half of the part. The pill above
+ * the composer goes while this holds for every waiting card.
  */
 export function workCardInView(card: ScreenSpan, view: ScreenSpan): boolean {
   const shown = Math.min(card.bottom, view.bottom) - Math.max(card.top, view.top)

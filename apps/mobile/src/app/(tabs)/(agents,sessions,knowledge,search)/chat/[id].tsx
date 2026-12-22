@@ -120,6 +120,8 @@ function OnlyItsChat({ chatId, children }: { chatId: string; children: ReactNode
   return children
 }
 
+/** How far a finger may drift and still be a tap. */
+const TAP_SLOP = 10
 /** The round "Jump to latest" button. */
 const JUMP_SIZE = 36
 
@@ -746,8 +748,16 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     }
   }, [chatId]))
 
-  // The open Session cards measured out of view, which the bar lists. Null until this
-  // chat has measured, so the bar never shows rows it will drop. Measured against the
+  // The list of waiting Session cards above the composer, by the chat it was opened in: any
+  // other chat starts with the pill closed. A tap in the thread closes it, a scroll does not:
+  // a scroll takes the touch over, and then no touch end arrives.
+  const [decisionsOpenIn, setDecisionsOpenIn] = useState<string>()
+  const decisionsOpen = chatId !== undefined && decisionsOpenIn === chatId
+  const expandDecisions = useCallback((open: boolean) => setDecisionsOpenIn(open ? chatId : undefined), [chatId])
+  const threadTouch = useRef<{ x: number; y: number } | null>(null)
+
+  // The open Session cards measured out of view, which bring the pill up. Null until this
+  // chat has measured, so the pill never shows only to go again. Measured against the
   // part of the screen between the header and the bar or composer, both of which float
   // over the list; rows the list has not rendered count as out of view.
   const [cardsOut, setCardsOut] = useState<{ chatId: string | undefined; keys: ReadonlySet<string> } | null>(null)
@@ -1077,7 +1087,18 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     <View ref={screenRef} style={styles.screen}>
       <LandedMessageContext.Provider value={landedMessage}>
       {/* Out of reach for a screen reader while her overview covers it; the header stays. */}
-      <View accessibilityElementsHidden={agentOpen} importantForAccessibility={agentOpen ? 'no-hide-descendants' : 'auto'} style={styles.fill}>
+      <View accessibilityElementsHidden={agentOpen} importantForAccessibility={agentOpen ? 'no-hide-descendants' : 'auto'} style={styles.fill}
+        {...(decisionsOpen ? {
+          onTouchStart: ({ nativeEvent }) => {
+            threadTouch.current = { x: nativeEvent.pageX, y: nativeEvent.pageY }
+          },
+          onTouchEnd: ({ nativeEvent }) => {
+            const from = threadTouch.current
+            threadTouch.current = null
+            if (from !== null && Math.hypot(nativeEvent.pageX - from.x, nativeEvent.pageY - from.y) < TAP_SLOP) expandDecisions(false)
+          },
+        } : {})}
+      >
       <ThreadSwipeArea>
       <LiveTranscript
         onDmWork={onDmWork}
@@ -1212,14 +1233,14 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
             the chat has written anything, so it belongs in the footer's own height, where the
             list's bottom inset accounts for it. The jump floats centred over that row, because
             it comes and goes with the scroll and nothing should shift under a thumb when it
-            does; card actions sit at the right, so the centre keeps it off Accept. */}
+            does. An open list of waiting cards takes its place. */}
         <View pointerEvents="box-none">
           {showAggregateChanges && dockedRow === undefined ? (
             <Animated.View entering={glassRise} exiting={glassSink} style={styles.pill}>
               <EditsPill files={chatChanges} onPress={() => setAllEditsOpen(true)} />
             </Animated.View>
           ) : null}
-          {showJump && dockedRow === undefined ? (
+          {showJump && dockedRow === undefined && !decisionsOpen ? (
             <Animated.View entering={glassRise} exiting={glassSink} pointerEvents="box-none" style={styles.jump}>
               <GlassIconButton
                 accessibilityLabel="Jump to latest"
@@ -1230,8 +1251,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
             </Animated.View>
           ) : null}
         </View>
-        {/* The Session bar stands in the footer (2026-10-12), so the list's bottom
-            inset counts it and no message ever sits behind Accept or Confirm. */}
+        {/* The pill of waiting Session cards stands in the footer, so the list's bottom inset
+            counts it; the list it opens into hangs over the thread and counts for nothing. */}
         <View
           ref={workDockRef}
           onLayout={(event) => {
@@ -1247,7 +1268,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           {isPair || sessionDmAgent !== undefined || dockedRow !== undefined ? null : (
             <WorkDecisionDock
               rows={sessionReady === undefined ? rows : [sessionReady]}
+              key={chatId}
               inView={workCardsInView}
+              direct={sessionReady !== undefined}
+              expanded={decisionsOpen}
+              room={windowHeight - keyboardHeight - footerHeight - headerFloor - spacing.sm}
+              onExpand={expandDecisions}
               agents={workspace.agents}
               onReject={rejectWork}
               onReveal={(rowKey) => {
