@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A Session proposal you reject in a project thread no longer disappears. It stays in that thread's list of Sessions as a quiet row, struck through and marked Rejected, on the Mac and the phone.
 - Scrolling back through a long chat with code, tables and pictures no longer hitches on the Mac and the web: older messages now come in a few at a time, well before you reach them. The end of a project thread also no longer jumps when the pill of waiting cards above the composer goes away.
 - In a project thread, cards that wait on you now stand as one stack when there are several. Browse them with the arrows, or open them all with Show all. The Sessions a thread started show as one quiet list, a row each with a dot for where it stands; several get the title Sessions and one line that ties them together. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 - The phone app does far less work while you only look at it. Most resting screens went from about 13 to 17% of a processor core to about 1 to 3%, because faces, dots and shimmers behind another tab or screen now stand still and a blink only costs something while it happens. In a Session with several agents the face at the latest reply now only blinks at rest, like every other face, instead of breathing. On the Mac, switching between chats no longer makes the window's memory grow bit by bit. The phone needs a new build of the app.

@@ -1,6 +1,6 @@
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, type SessionListEntry, type SessionListRow, type SessionMark } from '@manor/client-runtime/state'
+import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, sessionEntryKey, type SessionListEntry, type SessionListRow, type SessionMark } from '@manor/client-runtime/state'
 import { sessionRuntimeLabel, subscribeOffModels, type SessionRuntime } from '@manor/client-runtime/runtime-choices'
 import { useEffect, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native'
@@ -19,6 +19,7 @@ const DOT: Record<SessionMark, ColorValue> = {
   failed: colors.danger,
   stopped: colors.dim,
   done: colors.ok,
+  rejected: colors.dim,
 }
 
 /** The Mac's reorder: a row whose Session moved up or down the list travels there. */
@@ -38,6 +39,7 @@ const PULSE_MS = 1800
  * The Sessions of one stretch of a project thread, the phone twin of the Mac's list: the
  * Sessions mark with a dot for where it stands, the title, and under it what the Session runs on.
  * It has no frame, time or chevron, so it never reads as a subagent's card. A tap opens the Session.
+ * A proposal the user rejected stands there too, struck through and muted, with nothing to press.
  * Several stand under the title "Sessions", tied to it by one branching line.
  * Above three rows the oldest finished ones wait behind a quiet line that opens them.
  */
@@ -50,7 +52,7 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
 }) {
   const folded = foldedSessions(row.sessions)
   const shown = open ? row.sessions : folded.shown
-  const more = open ? 0 : folded.more
+  const more = open ? null : folded.more
   const several = row.sessions.length > 1
   // The user's own text size can need more than the face's room.
   const { fontScale } = useWindowDimensions()
@@ -62,18 +64,18 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
     <View style={[styles.list, several && styles.branched]}>
       {several ? (
         <Svg pointerEvents="none" fill="none" height={shown.length * step + moreHeight} style={styles.line} width={BRANCH_ROOM}>
-          <Path d={sessionBranches([...shown.map((_, index) => index * step + height / 2), ...(more === 0 ? [] : [shown.length * step + moreHeight / 2])])} opacity={0.6} stroke={colors.dim} strokeWidth={1.25} />
+          <Path d={sessionBranches([...shown.map((_, index) => index * step + height / 2), ...(more === null ? [] : [shown.length * step + moreHeight / 2])])} opacity={0.6} stroke={colors.dim} strokeWidth={1.25} />
         </Svg>
       ) : null}
       <View style={[styles.rows, { height: shown.length * step }]}>
         {/* The rows the list draws with are simply there; only one that joins later fades in. */}
         <LayoutAnimationConfig skipEntering>
-          {shown.map((session, index) => <SessionRow key={session.chatId} height={height} place={index * step} session={session} onOpen={() => onOpenChat(session.chatId)} />)}
+          {shown.map((session, index) => <SessionRow key={sessionEntryKey(session)} height={height} place={index * step} session={session} onOpenChat={onOpenChat} />)}
         </LayoutAnimationConfig>
       </View>
-      {more === 0 ? null : (
+      {more === null ? null : (
         <Pressable accessibilityRole="button" hitSlop={{ top: 4, bottom: 12, left: 8, right: 24 }} onPress={onShowAll} style={({ pressed }) => [styles.more, { height: moreHeight }, pressed && styles.pressed]}>
-          <Text style={styles.moreText}>{more} more done</Text>
+          <Text style={styles.moreText}>{more}</Text>
         </Pressable>
       )}
     </View>
@@ -91,8 +93,9 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
  * measure the row on screen instead, and keep it off by however far the transcript moved
  * around it.
  */
-function SessionRow({ session, height, place, onOpen }: { session: SessionListEntry; height: number; place: number; onOpen: () => void }) {
-  const { mark, title, runtime } = session
+function SessionRow({ session, height, place, onOpenChat }: { session: SessionListEntry; height: number; place: number; onOpenChat: (chatId: string) => void }) {
+  const { chatId, mark, title, runtime } = session
+  const rejected = mark === 'rejected'
   const label = useRuntimeLabel(runtime)
   const top = useSharedValue(place)
   useEffect(() => {
@@ -100,39 +103,51 @@ function SessionRow({ session, height, place, onOpen }: { session: SessionListEn
   }, [place, top])
   const travel = useAnimatedStyle(() => ({ transform: [{ translateY: top.get() }] }))
   const glyph = SESSION_MARK_GLYPH[mark]
-  return (
-    <Animated.View entering={JOIN} style={[styles.item, travel]}>
-      <Pressable
-        accessibilityLabel={`${title}, ${SESSION_MARK_TEXT[mark]}`}
-        accessibilityRole="button"
-        {...(label === undefined ? {} : { accessibilityValue: { text: label } })}
-        // The rows sit close, so the reach grows sideways and only to the next row's edge.
-        hitSlop={{ top: ROW_GAP / 2, bottom: ROW_GAP / 2, left: 8, right: 24 }}
-        onPress={onOpen}
-        style={({ pressed }) => [styles.row, { height }, pressed && styles.pressed]}
-      >
-        <View style={styles.face}>
-          <HugeiconsIcon color={colors.muted} icon={CellsIcon} size={15} strokeWidth={1.7} />
-          <View style={[styles.dot, { backgroundColor: DOT[mark] }]}>
-            {mark === 'working' ? <Pulse /> : null}
-            {mark === 'started' ? <View style={styles.ring} /> : null}
-            {glyph === undefined ? null : (
-              <Svg fill="none" height={10} viewBox="0 0 8 8" width={10}>
-                <Path d={glyph} stroke={colors.background} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.3} />
-              </Svg>
-            )}
-          </View>
-        </View>
-        <View style={styles.text}>
-          <Text numberOfLines={1} style={styles.title}>{title}</Text>
-          {runtime === undefined ? null : (
-            <View style={styles.runtime}>
-              <ProviderMark driver={runtime.driver} size={12} />
-              <Text numberOfLines={1} style={styles.runtimeText}>{label}</Text>
-            </View>
+  const spoken = `${title}, ${SESSION_MARK_TEXT[mark]}`
+  const content = (
+    <>
+      <View style={[styles.face, rejected && styles.faceRejected]}>
+        <HugeiconsIcon color={rejected ? colors.dim : colors.muted} icon={CellsIcon} size={15} strokeWidth={1.7} />
+        <View style={[styles.dot, { backgroundColor: DOT[mark] }]}>
+          {mark === 'working' ? <Pulse /> : null}
+          {mark === 'started' ? <View style={styles.ring} /> : null}
+          {glyph === undefined ? null : (
+            <Svg fill="none" height={10} viewBox="0 0 8 8" width={10}>
+              <Path d={glyph} stroke={colors.background} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.3} />
+            </Svg>
           )}
         </View>
-      </Pressable>
+      </View>
+      <View style={styles.text}>
+        <Text numberOfLines={1} style={[styles.title, rejected && styles.titleRejected]}>{title}</Text>
+        {rejected ? <Text numberOfLines={1} style={styles.runtimeText}>{SESSION_MARK_TEXT[mark]}</Text> : null}
+        {runtime === undefined ? null : (
+          <View style={styles.runtime}>
+            <ProviderMark driver={runtime.driver} size={12} />
+            <Text numberOfLines={1} style={styles.runtimeText}>{label}</Text>
+          </View>
+        )}
+      </View>
+    </>
+  )
+  return (
+    <Animated.View entering={JOIN} style={[styles.item, travel]}>
+      {chatId === null ? (
+        // No Session came of it, so there is nothing to press.
+        <View accessible accessibilityLabel={spoken} style={[styles.row, { height }]}>{content}</View>
+      ) : (
+        <Pressable
+          accessibilityLabel={spoken}
+          accessibilityRole="button"
+          {...(label === undefined ? {} : { accessibilityValue: { text: label } })}
+          // The rows sit close, so the reach grows sideways and only to the next row's edge.
+          hitSlop={{ top: ROW_GAP / 2, bottom: ROW_GAP / 2, left: 8, right: 24 }}
+          onPress={() => onOpenChat(chatId)}
+          style={({ pressed }) => [styles.row, { height }, pressed && styles.pressed]}
+        >
+          {content}
+        </Pressable>
+      )}
     </Animated.View>
   )
 }
@@ -169,11 +184,13 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   pressed: { opacity: 0.6 },
   face: { width: 26, height: 26, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 13, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2 },
+  faceRejected: { backgroundColor: 'transparent' },
   dot: { position: 'absolute', right: -4, bottom: -3, width: 14, height: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: 2, borderColor: colors.background },
   ring: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, borderWidth: 1.5, borderColor: colors.muted },
   pulse: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, backgroundColor: colors.busy },
   text: { flexShrink: 1, minWidth: 0, gap: LINE_GAP },
   title: { color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', lineHeight: TITLE_LINE },
+  titleRejected: { color: colors.muted, fontWeight: '400', textDecorationLine: 'line-through', textDecorationColor: colors.dim },
   runtime: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   runtimeText: { flexShrink: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 12, lineHeight: RUNTIME_LINE },
   more: { justifyContent: 'center' },

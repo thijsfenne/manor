@@ -87,7 +87,7 @@ export const PURE_MODULES: Readonly<Record<string, { file: string; functions: re
       'openWorkDecisions', 'participantIds', 'personaOf', 'projectThreadFeed',
       'projectWorkHandoffs', 'railPins', 'reactionTargetOf', 'relayExchanges', 'relayMarkerAction', 'repoListingKey', 'rowHasQuoteSource', 'rowsOf',
       'runtimeStartedAgentIds', 'sessionLiveOf', 'sessionReadyRow', 'sessionThreadOf',
-      'sitsSettled', 'sessionBranches', 'stackFront', 'stackedConsultationMarkers', 'streamedMessages',
+      'sitsSettled', 'sessionBranches', 'sessionEntryKey', 'stackFront', 'stackedConsultationMarkers', 'streamedMessages',
       'threadOf', 'threadQuestionAdvice', 'threadSpacing', 'threadUpdates', 'withSessionTitle',
       'workCardInView', 'workConfirmTitle', 'workDecisionCounts', 'workDecisionsShown', 'workResultActionLabels',
     ],

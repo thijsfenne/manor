@@ -89,4 +89,20 @@ describe('the Sessions of a stretch', () => {
     act(() => applyListedModels('grok', [{ value: model, label: 'Muse Wonder', efforts: ['high'], contextTokens: 400_000 }]))
     expect(described()).toBe('Muse Wonder, High')
   })
+
+  const rejected = (id: string): SessionListEntry =>
+    ({ chatId: null, title: id, mark: 'rejected', at: 1, cardKeys: [`work:${id}`] })
+
+  it('strike a rejected proposal through, say so in words, and fold it without calling it done', () => {
+    const alone = markup(rejected('a'))
+    expect(alone).toContain('>Rejected</span>')
+    expect(alone).toContain('line-through')
+    expect(markup(entry('a'))).not.toContain('line-through')
+    expect(markup(entry('a'), entry('b'), entry('c'), rejected('d'))).toContain('>1 more rejected</button>')
+  })
+
+  it('leave a rejected proposal with nothing to press', () => {
+    expect(markup(entry('a'))).toContain('<button')
+    expect(markup(rejected('a'))).not.toContain('<button')
+  })
 })

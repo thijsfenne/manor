@@ -1,6 +1,6 @@
 import type { Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { feedPlaceOf, fileWriteGroups, foldedSessions, foldsCard, followUpLine, forwardedLine, orderedSessions, projectThreadFeed, threadQuestionAdvice, threadUpdates, projectWorkHandoffs, rowsOf, sessionBranches, stackFront, threadCardWaits, threadSpacing, workCardStatus, type Row, type SessionListEntry, type SessionMark, type WorkHandoffRow } from './transcriptState'
+import { feedPlaceOf, fileWriteGroups, foldedSessions, foldsCard, followUpLine, forwardedLine, orderedSessions, sessionEntryKey, projectThreadFeed, threadQuestionAdvice, threadUpdates, projectWorkHandoffs, rowsOf, sessionBranches, stackFront, threadCardWaits, threadSpacing, workCardStatus, type Row, type SessionListEntry, type SessionMark, type WorkHandoffRow } from './transcriptState'
 import { sessionRuntimeLabel } from './runtimeChoices'
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
@@ -803,11 +803,50 @@ describe('the Session list in a project thread', () => {
     ]])
   })
 
-  it('stands beside a result that waits on Confirm, and not beside a proposal that never started', () => {
-    const feed = feedOf([mine('u1', 1), card('c1', 'h_open', 2), card('c2', 'h_ready', 3), card('c3', 'h_rejected', 4)])
+  it('stands beside a result that waits on Confirm, and not beside a proposal that still waits', () => {
+    const feed = feedOf([mine('u1', 1), card('c1', 'h_open', 2), card('c2', 'h_ready', 3)])
     expect(feed.map((row) => row.key)).toEqual(['u1', 'cards:u1', 'sessions:u1'])
     expect(stacks(feed)).toEqual([['work:h_open', 'work:h_ready']])
     expect(marks(feed)).toEqual([['ready waiting']])
+  })
+
+  it('keeps a rejected proposal as a row in its own stretch, after the Sessions', () => {
+    const events = [mine('u1', 1), card('c1', 'h_no', 2), card('c2', 'h_runs', 3), card('c3', 'h_quiet', 4), mine('u2', 5)]
+    const wait = handoff('h_no', { title: 'Weekly export', acceptedAt: null })
+    const withCard = (held: WorkHandoff) => rowsWith(events, { ...state, workHandoffs: [...state.workHandoffs, held] })
+    const before = projectThreadFeed(withCard(wait))
+    expect(before.map((row) => row.key)).toEqual(['u1', 'cards:u1', 'sessions:u1', 'u2'])
+    const rows = withCard({ ...wait, state: 'settled', resultAt: 9 })
+    const feed = projectThreadFeed(rows)
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'sessions:u1', 'u2'])
+    expect(lists(feed)[0]!.sessions.map(({ mark }) => mark)).toEqual(['working', 'done', 'rejected'])
+    expect(lists(feed)[0]!.sessions[2]).toEqual({
+      chatId: null, title: 'Weekly export', mark: 'rejected', at: 9, cardKeys: ['work:h_no'],
+    })
+    // It waits on nothing, and a jump to its card lands on the list.
+    expect(rows.filter((row) => row.kind === 'work_handoff' && threadCardWaits(row))).toEqual([])
+    expect(feedPlaceOf(feed, rows, (row) => row.key === 'work:h_no')).toBe(1)
+  })
+
+  it('lists every rejected proposal, a follow-up included, and none that was replaced or deleted', () => {
+    const settled = { acceptedAt: null, state: 'settled' as const, resultAt: 5 }
+    const events = [mine('u1', 1), ...['h_v1', 'h_v2', 'h_lost', 'h_gone', 'h_later', 'h_first'].map((id, index) => card(`c_${id}`, id, 2 + index))]
+    const feed = projectThreadFeed(rowsWith(events, { ...state, workHandoffs: [
+      handoff('h_v1', { ...settled, supersededById: 'h_v2' }), handoff('h_v2', { ...settled, revision: 2 }),
+      // Its newer version is out of the directory, as while that one starts.
+      handoff('h_lost', { ...settled, supersededById: 'h_starting' }),
+      handoff('h_gone', { ...settled, state: 'deleted' }),
+      handoff('h_later', { ...settled, resultAt: 8, followUp: { sessionChatId: 'runs', title: 'runs' } }),
+      handoff('h_first', { ...settled, resultAt: 3 }),
+    ] }))
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'sessions:u1'])
+    expect(lists(feed)[0]!.sessions.map(sessionEntryKey)).toEqual(['work:h_later', 'work:h_v2', 'work:h_first'])
+  })
+
+  it('counts a rejected proposal nowhere', () => {
+    const rejected = workspace([handoff('h_no', { acceptedAt: null, state: 'settled', resultAt: 5 })])
+    const { waiting, working, background, settled, archived } = projectSessionOverview(rejected, 'thread')
+    expect([waiting, working, background, settled, archived]).toEqual([[], [], [], [], []])
   })
 
   it('stacks cards that follow each other, and keeps the stack when one joins or is decided', () => {
@@ -887,13 +926,20 @@ describe('the Session list in a project thread', () => {
   }
 
   it('folds the oldest finished rows above three, and never one that is not finished', () => {
-    expect(folded(entry('a', 'done', 1), entry('b', 'done', 3), entry('c', 'done', 2))).toEqual([['b', 'c', 'a'], 0])
-    expect(folded(entry('a', 'done', 1), entry('b', 'done', 3), entry('c', 'done', 2), entry('d', 'working'), entry('e', 'started'))).toEqual([['d', 'e', 'b'], 2])
-    expect(folded(entry('a', 'done'), entry('b', 'failed'), entry('c', 'stopped'), entry('d', 'waiting'), entry('e', 'working'))).toEqual([['d', 'e', 'b', 'c'], 1])
+    expect(folded(entry('a', 'done', 1), entry('b', 'done', 3), entry('c', 'done', 2))).toEqual([['b', 'c', 'a'], null])
+    expect(folded(entry('a', 'done', 1), entry('b', 'done', 3), entry('c', 'done', 2), entry('d', 'working'), entry('e', 'started'))).toEqual([['d', 'e', 'b'], '2 more done'])
+    expect(folded(entry('a', 'done'), entry('b', 'failed'), entry('c', 'stopped'), entry('d', 'waiting'), entry('e', 'working'))).toEqual([['d', 'e', 'b', 'c'], '1 more done'])
     const row = { kind: 'session_list' as const, key: 'sessions:u', sessions: orderedSessions([1, 2, 3, 4].map((at) => entry(`s${at}`, 'done', at))) }
     expect(foldsCard(row, 'work:s1')).toBe(true)
     expect(foldsCard(row, 'work:s4')).toBe(false)
     expect(foldsCard(row, 'work:other')).toBe(false)
+  })
+
+  it('folds rejected proposals away first, and never calls them done', () => {
+    expect(folded(entry('no', 'rejected', 9), entry('a', 'done', 1), entry('b', 'working'))).toEqual([['b', 'a', 'no'], null])
+    expect(folded(entry('no', 'rejected', 9), entry('a', 'done', 1), entry('b', 'working'), entry('c', 'started'))).toEqual([['b', 'c', 'a'], '1 more rejected'])
+    expect(folded(entry('no', 'rejected'), entry('a', 'done', 1), entry('b', 'done', 2), entry('c', 'working'), entry('d', 'waiting'), entry('e', 'failed')))
+      .toEqual([['d', 'c', 'e'], '2 more done, 1 rejected'])
   })
 
   it('draws nothing for a stretch of small updates, and lists them newest first with what they carry', () => {

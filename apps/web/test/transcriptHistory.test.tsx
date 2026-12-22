@@ -82,7 +82,7 @@ describe('reading transcript history', () => {
       for (let step = 0; step < 6; step += 1) scroll()
       expect(rendered()).toContain('Message 42')
       expect(rendered()).not.toContain('Message 41')
-      act(() => view.update(render([...rows, { ...rows[99]!, key: 'new', kind: 'pending', text: 'New reply', images: [], files: [], pageContexts: [] }])))
+      act(() => view.update(render([...rows, { key: 'new', kind: 'pending', text: 'New reply', images: [], files: [], pageContexts: [] }])))
       expect(rendered()).toContain('Message 42')
       expect(rendered()).toContain('New reply')
       act(() => { view.unmount(); view = mount(rows, 'b') })

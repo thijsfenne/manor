@@ -1464,12 +1464,20 @@ snapshots['chat-thread-webshop'] = [
 projects.push({ id: 'project-alleen', name: 'Alleen', icon: 'book', color: '#C98F6F', repoPaths: [], threadChatId: 'chat-thread-alleen' })
 directory.chats.push({ ...chat({ id: 'chat-thread-alleen', projectId: 'project-alleen', title: 'Alleen', preview: 'De Session staat klaar.', minutesAgo: 3 }), mode: 'single' })
 const loneSession = notesSession('alleen-list', 'Lijst met Sessions duidelijker maken', 8, { sourceChatId: 'chat-thread-alleen', projectId: 'project-alleen', projectName: 'Alleen' })
-directory.workHandoffs.push(loneSession)
+// And after it a stretch with one proposal, which leaves one rejected row standing alone.
+const loneProposal = notesSession('alleen-export', 'Leeslijst elke week exporteren', 4, {
+  sourceChatId: 'chat-thread-alleen', projectId: 'project-alleen', projectName: 'Alleen', workChatId: null, acceptedAt: null,
+  summary: 'Elke maandag staat er een nieuw bestand met de leeslijst klaar.', task: 'Exporteer de leeslijst elke maandag.\n\nKlaar als het bestand er om 08:00 staat.',
+})
+directory.workHandoffs.push(loneSession, loneProposal)
 directory.chats.push({ ...chat({ id: loneSession.workChatId, projectId: 'project-alleen', title: loneSession.title, preview: loneSession.task, minutesAgo: 5 }), mode: 'single', ...singlePin(webshopRuntimes.colour) })
 snapshots['chat-thread-alleen'] = [
   { id: 'al-u1', ts: now - 10 * 60_000, type: 'user_message', text: 'Zet de Session klaar.', mentions: [] },
   ...spoken('al1', 8.5, 'De Session staat hieronder.'),
   note('al-c1', 8, 'Session proposed.', { workHandoffId: loneSession.id, workHandoffVersion: 1, workHandoffPhase: 'created' }),
+  { id: 'al-u2', ts: now - 5 * 60_000, type: 'user_message', text: 'Exporteer ook de leeslijst.', mentions: [] },
+  ...spoken('al2', 4.5, 'Het voorstel staat klaar.'),
+  note('al-c2', 4, 'Session proposed.', { workHandoffId: loneProposal.id, workHandoffVersion: 1, workHandoffPhase: 'created' }),
 ]
 
 // Fourteen cards that wait above enough talk to scroll them away, so the pill over the
@@ -2976,6 +2984,15 @@ server.on('connection', (socket, request) => {
       send(socket, named(directory))
       send(socket, { type: 'ack', requestId: message.requestId, workChatId })
       if (proposed.id === 'handoff-labels') workOnOpen.set(workChatId, message.mode === 'single' ? '__single__' : proposed.leadAgentId)
+      return
+    }
+    if (message.type === 'reject_work_handoff') {
+      const rejected = directory.workHandoffs.find((record) => record.id === message.handoffId && record.acceptedAt === null && record.state === 'active')
+      if (rejected !== undefined) {
+        Object.assign(rejected, { state: 'settled', result: 'Rejected before work started.', resultAt: Date.now(), version: rejected.version + 1 })
+        send(socket, named(directory))
+      }
+      if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       return
     }
     // Request changes is only acked; the log line shows what reached the Session's request.

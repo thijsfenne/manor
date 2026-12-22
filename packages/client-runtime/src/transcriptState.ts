@@ -675,16 +675,17 @@ export type Row =
   | CardStackRow
 
 /** Where a Session stands in its thread's list, told by the dot on its icon alone. */
-export type SessionMark = 'waiting' | 'working' | 'started' | 'failed' | 'stopped' | 'done'
+export type SessionMark = 'waiting' | 'working' | 'started' | 'failed' | 'stopped' | 'done' | 'rejected'
 
 /** One Session as a project thread lists it: its title, its dot, and what it runs on. */
 export interface SessionListEntry {
-  chatId: string
+  /** Null on a proposal the user rejected, which never got a Session. */
+  chatId: string | null
   title: string
   mark: SessionMark
   /** Absent when no model is known; the row is then its title alone. */
   runtime?: SessionRuntime
-  /** When its chat last moved, which orders the finished ones. */
+  /** When its chat last moved, or the user rejected it, which orders the finished ones. */
   at: number
   /** The cards it stands for, so a jump to one lands on this row. */
   cardKeys: readonly string[]
@@ -990,7 +991,7 @@ export interface WorkHandoffRow {
   followUp?: { sessionChatId: string; title: string; sent: boolean }
   /** The running Session that proposed this card (2026-12-21); its line opens that Session. */
   fromSession?: { chatId: string; title: string }
-  /** The Session its project thread lists for this card; a sent follow-up lists the one it went to. Absent when there is none to open. */
+  /** What its project thread lists for this card: its Session, the one a sent follow-up went to, or the proposal the user rejected. Absent when there is nothing to list. */
   listed?: Omit<SessionListEntry, 'cardKeys'>
 }
 
@@ -1005,7 +1006,8 @@ const threadViews = new WeakMap<readonly Row[], ProjectThreadView>()
 
 /**
  * What a project thread shows (2026-12-21): the user's own messages, the thread's replies to
- * the user, what waits on the user, and at the end of each stretch one row per Session in it.
+ * the user, what waits on the user, and at the end of each stretch one row per Session in it
+ * and per proposal the user rejected there.
  * Cards that follow each other stand as one stack.
  * A new message from the user starts the next stretch, so earlier lists stay where they were.
  *
@@ -1145,34 +1147,46 @@ const threadUpdateNote = (event: ThreadEvent): event is Extract<ThreadEvent, { t
     event.projectFileWrite !== undefined || event.sessionAnswer !== undefined || event.sessionQuestion !== undefined ||
     event.projectReport !== undefined || event.threadPending !== undefined || PLAIN_THREAD_UPDATE.test(event.text))
 
-/** Needs you first, then what runs, then what ended without finishing; finished ones stand last. */
-const MARK_ORDER: Record<SessionMark, number> = { waiting: 0, working: 1, started: 2, failed: 3, stopped: 3, done: 4 }
+/** Needs you first, then what runs, then what ended without finishing, then finished ones; rejected proposals stand last. */
+const MARK_ORDER: Record<SessionMark, number> = { waiting: 0, working: 1, started: 2, failed: 3, stopped: 3, done: 4, rejected: 5 }
+
+/** Nothing is left to happen on these, so they are the rows a long list folds away. */
+const isFinished = (mark: SessionMark): boolean => mark === 'done' || mark === 'rejected'
 
 /** The words a screen reader hears for the dot. */
 export const SESSION_MARK_TEXT: Record<SessionMark, string> = {
-  waiting: 'Needs you', working: 'Working', started: 'Started', failed: 'Failed', stopped: 'Stopped', done: 'Done',
+  waiting: 'Needs you', working: 'Working', started: 'Started', failed: 'Failed', stopped: 'Stopped', done: 'Done', rejected: 'Rejected',
 }
 
 /** What the dot draws in its 8 by 8 box, the same on the Mac and the phone. Working pulses and started is an open ring, so they draw none. */
 export const SESSION_MARK_GLYPH: Partial<Record<SessionMark, string>> = {
   waiting: 'M4 1.9v2.4M4 6v.05', failed: 'M2.6 2.6l2.8 2.8M5.4 2.6L2.6 5.4', stopped: 'M2.6 4h2.8', done: 'M2 4.2l1.4 1.3L6 2.7',
+  rejected: 'M2.9 2.9l2.2 2.2M5.1 2.9L2.9 5.1',
 }
 
 /** The list's order: by what asks most of the user, finished ones newest first, else as they arrived. */
 export const orderedSessions = (sessions: readonly SessionListEntry[]): SessionListEntry[] =>
-  [...sessions].sort((a, b) => MARK_ORDER[a.mark] - MARK_ORDER[b.mark] || (a.mark === 'done' ? b.at - a.at : 0))
+  [...sessions].sort((a, b) => MARK_ORDER[a.mark] - MARK_ORDER[b.mark] || (isFinished(a.mark) ? b.at - a.at : 0))
 
-/** Rows a list shows before its oldest finished Sessions fold away. */
+/** What tells one row of a list from another: its Session, or the card of a proposal that has none. */
+export const sessionEntryKey = ({ chatId, cardKeys }: SessionListEntry): string => chatId ?? cardKeys[0]!
+
+/** Rows a list shows before its oldest finished ones fold away. */
 const LISTED_SESSIONS = 3
 
 /**
- * The rows a closed list draws, and how many finished Sessions its "2 more done" line
- * holds. Everything unfinished always shows, also beyond the limit.
+ * The rows a closed list draws, and the line that stands for the rest: "2 more done",
+ * "1 more rejected" or "2 more done, 1 rejected". Null when nothing folds away.
+ * Everything unfinished always shows, also beyond the limit.
  */
-export function foldedSessions(sessions: readonly SessionListEntry[]): { shown: readonly SessionListEntry[]; more: number } {
-  const unfinished = sessions.filter((session) => session.mark !== 'done').length
+export function foldedSessions(sessions: readonly SessionListEntry[]): { shown: readonly SessionListEntry[]; more: string | null } {
+  const unfinished = sessions.filter(({ mark }) => !isFinished(mark)).length
   const shown = sessions.slice(0, Math.max(LISTED_SESSIONS, unfinished))
-  return { shown, more: sessions.length - shown.length }
+  const hidden = sessions.slice(shown.length)
+  const rejected = hidden.filter(({ mark }) => mark === 'rejected').length
+  const done = hidden.length - rejected
+  if (hidden.length === 0) return { shown, more: null }
+  return { shown, more: done === 0 ? `${rejected} more rejected` : `${done} more done${rejected === 0 ? '' : `, ${rejected} rejected`}` }
 }
 
 /** Where the line that ties a list of several Sessions together runs, and how far its branches reach. */
@@ -1189,13 +1203,14 @@ export function sessionBranches(rows: readonly number[]): string {
   return [`M${x} 0V${end - radius}`, ...rows.map((y) => `M${x} ${y - radius}q0 ${radius} ${radius} ${radius}H${x + reach}`)].join('')
 }
 
-/** One entry per Session: a follow-up sent to one that already has a card here adds no second row. */
+/** One entry per Session or rejected proposal: a follow-up sent to a Session that already has a card here adds no second row. */
 function sessionEntries(cards: readonly WorkHandoffRow[]): SessionListEntry[] {
   const entries = new Map<string, SessionListEntry>()
   for (const { key, listed } of cards) {
     if (listed === undefined) continue
-    const held = entries.get(listed.chatId)
-    entries.set(listed.chatId, { ...listed, cardKeys: [...held?.cardKeys ?? [], key] })
+    const id = listed.chatId ?? key
+    const held = entries.get(id)
+    entries.set(id, { ...listed, cardKeys: [...held?.cardKeys ?? [], key] })
   }
   return orderedSessions([...entries.values()])
 }
@@ -1764,13 +1779,16 @@ function workHandoffRow(
   }
 }
 
-/** The Session a project thread lists for a card, with its dot; nothing for one that never started or was deleted. */
+/** What a project thread lists for a card, with its dot; nothing for one that waits, was replaced or was deleted. */
 function listedSession(
   handoff: WorkHandoff,
   chatById: ReadonlyMap<string, Chat>,
   byId: ReadonlyMap<string, WorkHandoff>,
   live: (chatId: string) => SessionLive,
 ): Pick<WorkHandoffRow, 'listed'> {
+  if (isRejectedProposal(handoff)) {
+    return { listed: { chatId: null, title: handoff.title, mark: 'rejected', at: handoff.resultAt ?? handoff.createdAt } }
+  }
   const chatId = listedChatId(handoff)
   const chat = chatId === null ? undefined : chatById.get(chatId)
   const own = handoff.workChatId === chatId ? handoff : [...byId.values()].find((candidate) => candidate.workChatId === chatId)
@@ -1781,6 +1799,14 @@ function listedSession(
     ...(runtime === undefined ? {} : { runtime }),
   } }
 }
+
+/**
+ * A proposal the user rejected, told from one a newer version replaced: both are settled
+ * without a Session. Read off the handoff itself, because the newer version leaves the
+ * directory while it starts, and its card then has no `replacedBy` either.
+ */
+const isRejectedProposal = (handoff: WorkHandoff): boolean =>
+  handoff.state === 'settled' && handoff.acceptedAt === null && handoff.workChatId === null && handoff.supersededById === undefined
 
 /** The Session a card is about in its thread: its own, or the one its follow-up was sent to. */
 const listedChatId = (handoff: WorkHandoff): string | null =>
