@@ -9,6 +9,7 @@ import { ConnectGate } from '@/components/ConnectGate'
 import { FileLibrary } from '@/components/FileLibrary'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { leaveEventReveal } from '@/lib/threadReveal'
+import { useBenchScreen } from '@/lib/bench'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 
 export default function DmFilesScreen() {
@@ -29,6 +30,7 @@ function DmFiles() {
   const agentId = workspace.chats.find((chat) => chat.id === chatId)?.memberIds[0]
   const name = workspace.agents.find((agent) => agent.id === agentId)?.name ?? 'this agent'
   const live = status === 'live'
+  useBenchScreen('files', workspace.dmFiles[chatId] !== undefined)
   useFocusEffect(useCallback(() => {
     if (live) getDmFiles(chatId)
   }, [live, getDmFiles, chatId]))

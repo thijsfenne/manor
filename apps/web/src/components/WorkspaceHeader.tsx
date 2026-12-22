@@ -224,7 +224,7 @@ function PaneHeader(props: WorkspaceHeaderProps) {
       {trailing === undefined ? null : <div className="flex-none">{trailing}</div>}
 
       {status === 'live' ? null : (
-        <span className="flex-none text-meta font-medium text-dim">
+        <span className={`flex-none text-meta font-medium text-dim ${status === 'connecting' ? 'late-note' : ''}`}>
           {status === 'connecting' ? 'Connecting…' : 'Offline'}
         </span>
       )}

@@ -221,7 +221,7 @@ export function RoutinesView({
       </div>
 
       {!loaded ? (
-        <p className="mx-auto mt-8 mb-0 w-full max-w-page px-8 text-[13px] text-dim">Loading scheduled work…</p>
+        <p className="late-note mx-auto mt-8 mb-0 w-full max-w-page px-8 text-[13px] text-dim">Loading scheduled work…</p>
       ) : selected === undefined ? (
         <div id={`scheduled-page-${kind}`} role="tabpanel" aria-labelledby={`scheduled-page-tab-${kind}`} className="mx-auto flex min-h-0 w-full max-w-page flex-1 flex-col px-8 max-[720px]:px-5">
           <EmptyState

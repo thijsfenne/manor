@@ -2,7 +2,8 @@
 /**
  * Reopen benchmark for the phone app: how long a release build takes to paint the chat
  * list and a thread on a cold launch, and to show a reply that landed while it was away
- * on a warm return, including a return over a socket the network silently dropped.
+ * on a warm return, including a return over a socket the network silently dropped. The
+ * `screens` scenario opens every other screen twice and times each one from the press.
  *
  * Runs on its own simulator (`Manor Bench`, made once by hand), never one the user
  * booted, against the verify fixture's large house on 43184 behind a delay proxy on
@@ -11,7 +12,7 @@
  * fixture; `--hold` only serves the fixture and the proxy, for driving the app by hand.
  *
  *   node apps/mobile/scripts/bench-reopen.mjs --app <Manor.app> [--install] [--pair]
- *     [--runs 7] [--scenarios cold,thread,warm,halfopen,quick] [--delay 20] [--out file.json]
+ *     [--runs 7] [--scenarios cold,thread,screens,warm,halfopen,quick] [--delay 20] [--out file.json]
  */
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -40,7 +41,7 @@ const option = (name, fallback) => {
 }
 const RUNS = Number(option('runs', '7'))
 const DELAY_MS = Number(option('delay', '20'))
-const SCENARIOS = option('scenarios', 'cold,thread,warm,halfopen,quick').split(',')
+const SCENARIOS = option('scenarios', 'cold,thread,screens,warm,halfopen,quick').split(',')
 const APP = option('app', null)
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -183,13 +184,16 @@ async function pair(udid) {
   simctl('openurl', udid, `manor://pair#server=${encodeURIComponent(ORIGIN)}&code=${'F'.repeat(43)}`)
   await sleep(1_500)
   const flow = join(tmpdir(), 'manor-bench-pair.yaml')
-  // The system asks before it hands the app a link.
-  writeFileSync(flow, `appId: ${BUNDLE_ID}\n---\n- tapOn:\n    text: "Open"\n    optional: true\n- tapOn: "Connect"\n- extendedWaitUntil:\n    visible: "Agents"\n    timeout: 20000\n`)
+  // The system asks before it hands the app a link, and the paired app asks for notifications.
+  writeFileSync(flow, `appId: ${BUNDLE_ID}\n---\n- tapOn:\n    text: "Open"\n    optional: true\n- tapOn: "Connect"\n- tapOn:\n    text: "Allow"\n    optional: true\n- extendedWaitUntil:\n    visible: "Agents"\n    timeout: 20000\n`)
   const maestro = existsSync(join(process.env.HOME, '.maestro/bin/maestro')) ? join(process.env.HOME, '.maestro/bin/maestro') : 'maestro'
-  execFileSync(maestro, ['--device', udid, 'test', flow], {
+  // Not the blocking kind: the app pairs through the proxy, which lives in this process.
+  const flowRun = spawn(maestro, ['--device', udid, 'test', flow], {
     stdio: 'inherit',
     env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME ?? '/opt/homebrew/opt/openjdk@21' },
   })
+  const code = await new Promise((done) => flowRun.on('exit', done))
+  if (code !== 0) throw new Error('Pairing failed')
 }
 
 const median = (values) => {
@@ -230,6 +234,32 @@ async function coldThread(udid) {
   const app = await appStart()
   await sleep(500)
   return { restored: await restoredCount(), thread: since(thread, start), live: since(liveMark, start), threadFromApp: since(thread, app), liveFromApp: since(liveMark, app), ...(await trace(app)) }
+}
+
+/**
+ * Every screen outside the chats, opened twice by the app itself (`benchTour`). Per press:
+ * `frame`, its first render committed; `ready`, its content drawn; `loading`, how long a
+ * loading state stood there first. A tab stays mounted, so its second press has only `frame`.
+ */
+async function screens(udid) {
+  await close(udid)
+  await sleep(1_500)
+  await clearMarks()
+  simctl('launch', udid, BUNDLE_ID, '-benchTour', '1')
+  if (await waitMark((mark) => mark.name === 'toured', 120_000) === null) throw new Error('The screen tour never ended')
+  const all = await marks()
+  const presses = all.filter((mark) => mark.name === 'press').sort((a, b) => a.at - b.at)
+  return Object.fromEntries(presses.flatMap((press, index) => {
+    const until = presses[index + 1]?.at ?? Infinity
+    const own = (name) => all.find((mark) => mark.name === name && mark.screen === press.screen && mark.at >= press.at && mark.at < until) ?? null
+    const ready = own('screen')
+    const shown = own('shown')
+    return Object.entries({
+      frame: press.painted - press.at,
+      ready: since(ready, press.at),
+      loading: ready === null || shown === null ? null : ready.painted - shown.painted,
+    }).map(([key, value]) => [`${press.screen}.${press.pass}.${key}`, value])
+  }))
 }
 
 async function openThread(udid) {
@@ -295,6 +325,10 @@ async function main() {
     if (SCENARIOS.includes('thread')) {
       results.thread = []
       for (let run = 0; run < RUNS; run += 1) results.thread.push(await coldThread(udid))
+    }
+    if (SCENARIOS.includes('screens')) {
+      results.screens = []
+      for (let run = 0; run < RUNS; run += 1) results.screens.push(await screens(udid))
     }
     const warmScenarios = [
       ['warm', 15_000, false],

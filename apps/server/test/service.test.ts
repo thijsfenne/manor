@@ -28,6 +28,7 @@ import { welcomePrompt } from '../src/projectThreads.js'
 import type { Store } from '../src/store.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { framedPng } from './pngFixture.js'
+import type { RateSnapshot } from '../src/usageRates.js'
 import { openVault, type Vault } from '../src/vault.js'
 import { WorkModule } from '../src/workModule.js'
 import {
@@ -938,6 +939,25 @@ describe('ManorService', () => {
     ])
     // Nobody else's tab redraws because this one opened a view.
     expect(broadcast).toEqual([])
+  })
+
+  it('sends the usage report again once the prices it was answered from are refreshed', async () => {
+    const store = createMemoryStore({ agents: roster })
+    let settle: (rates: RateSnapshot) => void = () => {}
+    const refreshed = new Promise<RateSnapshot>((done) => { settle = done })
+    const manor = new ManorService({
+      store, agents: () => roster, setAgents: () => {}, mcpServers: () => [], setMcpServers: () => {},
+      resolveDriver: () => createMockDriver({ deltaDelayMs: 0 }), ensureScratchDir: scratchFor,
+      broadcast: () => {}, usageRates: async () => ({ table: new Map(), status: 'current', refreshed }),
+    })
+    const prices: string[] = []
+    const reply = (message: ServerMessage) => { if (message.type === 'usage_report') prices.push(message.report.prices) }
+
+    await manor.handle({ type: 'get_usage_report', windowDays: 7, timeZone: 'UTC' }, reply)
+    expect(prices).toEqual(['current'])
+    settle({ table: new Map(), status: 'stale' })
+    await refreshed
+    expect(prices).toEqual(['current', 'stale'])
   })
 
   it('carries the turn a chat is running in its snapshot, so a reconnect sees it', async () => {

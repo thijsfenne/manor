@@ -108,7 +108,7 @@ export function AgentFiles({ chatId, name, files, revision, status, agents, user
   }
 
   if (files === undefined) {
-    return <p className="m-0 px-5 py-4 text-[14px] text-dim">{status === 'live' ? 'Loading files…' : 'Files load once Manor is connected.'}</p>
+    return <p className="late-note m-0 px-5 py-4 text-[14px] text-dim">{status === 'live' ? 'Loading files…' : 'Files load once Manor is connected.'}</p>
   }
   if (files.length === 0) {
     return (

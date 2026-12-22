@@ -37,7 +37,7 @@ const resetMoment = (at: number) =>
 export function UsageLimits({ providerUsage, now, settled }: { providerUsage: readonly ProviderUsage[]; now: number; settled: boolean }) {
   if (providerUsage.length === 0) {
     // The first reading may still be on its way, so "none" waits until it had its moment.
-    if (!settled) return <p className="m-0 text-[14px] text-muted">Reading limits…</p>
+    if (!settled) return <p className="late-note m-0 text-[14px] text-muted">Reading limits…</p>
     return (
       <EmptyState
         icon={DashboardSpeed02Icon}

@@ -2344,6 +2344,10 @@ function applyLargeData() {
   directory.chats.push({ ...chat({ id: 'chat-long-session', projectId: 'project-manor', title: 'Lange sessie', preview: 'Klaar. De tests draaien groen.', minutesAgo: 3 }), mode: 'single' })
   snapshots['chat-long-session'] = turns('lss', '__single__', 190, now - 190 * 600_000 - 300_000)
 
+  // A month of recurring and finished one-time work, as a house in daily use holds.
+  const [routine] = routines.routines
+  routines.routines.push(...Array.from({ length: 40 }, (_, index) => ({ ...routine, id: `routine-large-${index}`, name: prose(index, 28) })))
+
   // The directory: settled Sessions spread over the three projects, 560 of them with a full result card.
   const projectsByIndex = [['project-manor', 'Manor', 'chat-thread-manor'], ['project-notes', 'Notities', 'chat-thread-notes'], ['project-stilte', 'Stilte', 'chat-thread-stilte']]
   for (let index = 0; index < 1_300; index += 1) {
@@ -2644,6 +2648,14 @@ const VAULT_NOTES = {
   'people/robin-example.md': '---\ntype: person\n---\n\n# Robin Example\n\nLikes beans. Works on the [[garden-plan|garden plan]].',
   'Daily/2026-11-16.md': '# 2026-11-16\n\n- Tab bar spike on the simulator\n- Inbox cleanup after lunch',
 }
+/** The large house's vault lists as many notes as a real one; none of them has a body. */
+const largeVault = DATA_VARIANT === 'large'
+  ? Array.from({ length: 900 }, (_, index) => `${['Areas', 'Archive', 'Daily', 'Meetings', 'Projects'][index % 5]}/${2024 + (index % 3)}/note-${index}.md`)
+  : []
+const mymindObjects = Array.from({ length: 30 }, (_, index) => ({
+  id: `mymind-${index}`, title: `Saved item ${index + 1}`, kind: index % 2 === 0 ? 'article' : 'note', summary: 'A short excerpt of what was saved.',
+  tags: [], spaces: [], created: '2026-11-01T08:00:00.000Z', bumped: '2026-11-01T08:00:00.000Z',
+}))
 /** Pictures in the fixture vault, by vault path, as the Mac lists them with a signed link. */
 const VAULT_IMAGES = { 'Attachments/icon.png': '/media/vault/fixture/Attachments/icon.png' }
 const vaultImageBytes = new Map([['/media/vault/fixture/Attachments/icon.png', appImage('icon')]])
@@ -2716,7 +2728,7 @@ server.on('connection', (socket, request) => {
       return
     }
     if (message.type === 'list_vault') {
-      send(socket, { type: 'vault_files', files: Object.keys(VAULT_NOTES), truncated: false, images: VAULT_IMAGES, attachmentFolder: 'Attachments' })
+      send(socket, { type: 'vault_files', files: [...Object.keys(VAULT_NOTES), ...largeVault], truncated: false, images: VAULT_IMAGES, attachmentFolder: 'Attachments' })
       return
     }
     if (message.type === 'read_vault_file') {
@@ -2730,12 +2742,16 @@ server.on('connection', (socket, request) => {
       broadcast(providerUsage)
       return
     }
+    if (message.type === 'list_mymind_objects') {
+      send(socket, { type: 'mymind_objects', requestId: message.requestId, query: message.query, append: false, result: { status: 'ready', objects: mymindObjects, spaces: [], hasMore: false } })
+      return
+    }
     if (message.type === 'list_workflow_suggestions') {
       send(socket, plugins.suggestions)
       return
     }
     if (message.type === 'get_dm_files') {
-      send(socket, { type: 'dm_files', chatId: message.chatId, files: message.chatId === 'chat-dm-marlow' ? dmFiles : [], requestId: message.requestId })
+      send(socket, { type: 'dm_files', chatId: message.chatId, files: message.chatId === 'chat-dm-marlow' || (DATA_VARIANT === 'large' && message.chatId === 'chat-dm-smith') ? dmFiles : [], requestId: message.requestId })
       return
     }
     if (message.type === 'list_dirs') {

@@ -418,7 +418,7 @@ export function ChatStage({
               action={{ label: 'New session', disabled: !canStartChat, onClick: () => nav.startChat() }}
             />
           ) : (
-            <p className="mx-5 mt-14 mb-0 self-start text-dim">
+            <p className="late-note mx-5 mt-14 mb-0 self-start text-dim">
               {workspace.hasDirectory ? 'Opening a chat…' : 'Connecting to the workspace…'}
             </p>
           )}

@@ -50,7 +50,7 @@ export function StoragePage({ settings, archivedAt, notice, requestEvents, onSav
   if (settings === null) {
     return (
       <SettingsPage title="Storage">
-        <p className="m-0 text-label text-dim">Reading the settings…</p>
+        <p className="late-note m-0 text-label text-dim">Reading the settings…</p>
       </SettingsPage>
     )
   }

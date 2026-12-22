@@ -195,7 +195,7 @@ export function InboxView({
   )
 
   if (!hasDirectory) {
-    return <p className="m-0 px-2.5 py-2 text-[12px] text-dim">Loading the workspace…</p>
+    return <p className="late-note m-0 px-2.5 py-2 text-[12px] text-dim">Loading the workspace…</p>
   }
 
   const archived = inbox.archived.filter((entry) => {

@@ -301,7 +301,7 @@ export function ArtifactsView({
               </button>
             </div>
           ) : loading && objects.length === 0 ? (
-            <div className="grid h-full place-items-center text-label text-dim">Opening your artifacts…</div>
+            <div className="late-note grid h-full place-items-center text-label text-dim">Opening your artifacts…</div>
           ) : (
             <>
               {visible.length === 0 ? (

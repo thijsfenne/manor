@@ -56,6 +56,7 @@ import { ProviderMark } from '@/components/ProviderMark'
 import { RuntimeSheet, SingleRuntimeSheet } from '@/components/RuntimeSheet'
 import { ScrimFrame } from '@/components/SectionScaffold'
 import { SegmentedControl } from '@/components/SegmentedControl'
+import { useBenchScreen } from '@/lib/bench'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
@@ -76,6 +77,7 @@ export default function NewChatScreen() {
 }
 
 function NewChatFlow() {
+  useBenchScreen('new-chat', true)
   const hostAuto = useHostAuto()
   const {
     workspace,

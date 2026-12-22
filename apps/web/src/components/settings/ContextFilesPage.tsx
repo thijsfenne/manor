@@ -161,7 +161,7 @@ export function ContextFilesPage({ files, notice, requestEvents, onRequest, onSa
       {...(files?.root ? { onSaveShortcut: saveOpen } : {})}
     >
       {files === null ? (
-        <p className="m-0 text-label text-dim">Reading the files…</p>
+        <p className="late-note m-0 text-label text-dim">Reading the files…</p>
       ) : files.root === null ? (
         // The settings column is as tall as its content, so the state gets its own room to centre in.
         <div className="grid min-h-[50vh]">

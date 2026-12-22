@@ -64,7 +64,7 @@ export function SubagentsPage({ policy, notice, onRequest, onSave, onDismissNoti
   if (draft === null) {
     return (
       <SettingsPage title="Subagents">
-        <p className="m-0 text-label text-dim">Reading the subagent settings…</p>
+        <p className="late-note m-0 text-label text-dim">Reading the subagent settings…</p>
       </SettingsPage>
     )
   }

@@ -27,6 +27,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { byName, ConnectorRow, PluginRow, SkillRow } from '@/components/PluginRows'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { SegmentedControl } from '@/components/SegmentedControl'
+import { useBenchScreen } from '@/lib/bench'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing } from '@/theme'
@@ -57,6 +58,7 @@ const INTRO: Partial<Record<PluginSection, string>> = {
 function PluginsRoom() {
   const [section, setSection] = useState<PluginSection>('connectors')
   const { workspace } = useWorkspace()
+  useBenchScreen('plugins', workspace.hasDirectory)
   return (
     <ScrimScrollView contentContainerStyle={styles.page}>
       <View style={styles.head}>

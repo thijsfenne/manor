@@ -131,6 +131,8 @@ interface NavRailProps {
   /** Inside the phone drawer, where the doors need touch-sized targets. */
   mobile?: boolean
   onSelect: (destination: NavDestination) => void
+  /** The pointer reached a door: what its screen shows first can be under way before the click. */
+  onApproach?: (destination: NavDestination) => void
   /** The Usage page, from the rings' pop-up and from the account popover. */
   onOpenUsage: () => void
   /** The rings' pop-up came on screen. */
@@ -167,6 +169,7 @@ function NavRailDoors({
   theme,
   mobile = false,
   onSelect,
+  onApproach,
   onOpenUsage,
   onUsageOpened,
   onOpenSettings,
@@ -254,7 +257,10 @@ function NavRailDoors({
               title={index < 9 ? `${door.label} (⌘${index + 1})` : door.label}
               aria-label={label}
               aria-current={current ? 'page' : undefined}
-              onPointerEnter={() => preloadDestination(door.id)}
+              onPointerEnter={() => {
+                preloadDestination(door.id)
+                onApproach?.(door.id)
+              }}
               onClick={() => onSelect(door.id)}
             >
               {current ? <SelectionMarker layoutId={SIDEBAR_NAV_MARKER} className="rounded-xl" /> : null}

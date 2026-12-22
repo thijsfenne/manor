@@ -108,11 +108,11 @@ export function App() {
     : { sessionKey: state.status === 'paired' ? state.deviceId : state.status, getToken: auth.getToken, onRejected: auth.refresh }
 
   if (state.status === 'unknown' || state.status === 'pairing') {
-    return <main className="grid h-full place-items-center p-6 text-[13px] text-dim">{state.status === 'pairing' ? 'Pairing this browser…' : 'Opening the workspace…'}</main>
+    return <main className="late-note grid h-full place-items-center p-6 text-[13px] text-dim">{state.status === 'pairing' ? 'Pairing this browser…' : 'Opening the workspace…'}</main>
   }
   if (state.status === 'unpaired') {
     return (
-      <ViewBoundary resetKey="connect" loading={<main className="grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
+      <ViewBoundary resetKey="connect" loading={<main className="late-note grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
         <ConnectScreen error={state.error} />
       </ViewBoundary>
     )
@@ -803,7 +803,7 @@ function Workspace({
   // flashing them at a house that simply has not answered yet.
   if (emptyHouse) {
     return (
-      <ViewBoundary resetKey="onboarding" loading={<main className="grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
+      <ViewBoundary resetKey="onboarding" loading={<main className="late-note grid h-full place-items-center p-6 text-[13px] text-dim">Opening…</main>}>
         <Onboarding
           profile={workspace.profile}
           connections={workspace.providerConnections}
@@ -1014,7 +1014,7 @@ function Workspace({
 
       {/* A failed view fails here, beside a working sidebar; moving to another view or chat clears it. */}
       <TopBarSlotContext.Provider value={stageSlot}>
-      <ViewBoundary resetKey={`${activeView}:${open?.id ?? ''}`} loading={<div className="min-h-0 min-w-0 p-5 text-dim">Loading view…</div>}>
+      <ViewBoundary resetKey={`${activeView}:${open?.id ?? ''}`} loading={<div className="late-note min-h-0 min-w-0 p-5 text-dim">Loading view…</div>}>
       {isDestinationView(activeView) ? (
         <DestinationView
           view={activeView}

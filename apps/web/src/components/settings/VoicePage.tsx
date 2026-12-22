@@ -143,7 +143,7 @@ export function VoicePage({ settings, onSave }: {
   if (settings === null) {
     return (
       <SettingsPage title="Voice" description={DESCRIPTION}>
-        <p className="m-0 text-label text-dim">Reading the settings…</p>
+        <p className="late-note m-0 text-label text-dim">Reading the settings…</p>
       </SettingsPage>
     )
   }

@@ -355,7 +355,7 @@ export function NoteRail({
         }}
       >
         {files === null ? (
-          <RailMessage>Reading the vault…</RailMessage>
+          <RailMessage late>Reading the vault…</RailMessage>
         ) : files.length === 0 && folders.length === 0 ? (
           <EmptyState compact icon={Note01Icon} title="No notes yet" />
         ) : tree.length === 0 ? (
@@ -441,8 +441,8 @@ export function deleteQuestion(path: string, kind: 'file' | 'folder', files: rea
   return `Delete the folder “${name}” with ${holds}? It moves to ${where} with its folders kept, together with any other files inside it.`
 }
 
-function RailMessage({ children }: { children: React.ReactNode }) {
-  return <p role="status" className="m-0 px-2.5 py-2 text-[12px] leading-relaxed text-muted">{children}</p>
+function RailMessage({ children, late = false }: { children: React.ReactNode; late?: boolean }) {
+  return <p role="status" className={`m-0 px-2.5 py-2 text-[12px] leading-relaxed text-muted ${late ? 'late-note' : ''}`}>{children}</p>
 }
 
 /** The rail's own view of the vault: filtered by whole path, with every parent opened. */

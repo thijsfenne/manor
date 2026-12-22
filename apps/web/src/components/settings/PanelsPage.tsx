@@ -21,7 +21,7 @@ export function PanelsPage({ settings, simulator, connected, notice, onSave, onS
 }) {
   return (
     <SettingsPage title="Browser & Simulator">
-      {settings === null ? <p className="m-0 text-label text-dim">Reading the settings…</p> : null}
+      {settings === null ? <p className="late-note m-0 text-label text-dim">Reading the settings…</p> : null}
       <BrowserGroup settings={settings} onSave={onSave} />
       <SimulatorGroup settings={settings} simulator={simulator} connected={connected} onSave={onSave} onAction={onSimulatorAction} />
       {notice === null ? null : <RequestNotice notice={notice} onDismiss={onDismissNotice} />}

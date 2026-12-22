@@ -186,7 +186,7 @@ export function PhonePage({ access, pairingLink, agents, account, notice, reques
   if (access === null) {
     return (
       <SettingsPage title="Phone">
-        <p className="m-0 text-label text-dim">Asking the Mac…</p>
+        <p className="late-note m-0 text-label text-dim">Asking the Mac…</p>
         {forget}
       </SettingsPage>
     )

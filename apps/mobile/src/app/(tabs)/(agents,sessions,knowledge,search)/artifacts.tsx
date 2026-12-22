@@ -14,6 +14,7 @@ import { ConnectGate } from '@/components/ConnectGate'
 import { ScrimFlatList } from '@/components/EdgeScrim'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { serverMediaUri } from '@/lib/connection'
+import { useBenchScreen } from '@/lib/bench'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
@@ -41,6 +42,7 @@ function Library() {
   const [query, setQuery] = useState('')
   const live = status === 'live'
   const asked = useRef(false)
+  useBenchScreen('artifacts', artifacts.status === 'none' || (artifacts.status === 'ready' && artifacts.askingQuery === null))
 
   // A reply-only request dies with its socket. Let the new connection ask for the
   // current search again instead of keeping a spinner for an answer that cannot land.

@@ -150,7 +150,7 @@ export function TopBar({ leadWidth, railWidth, animate, split, status, covered, 
   const lineMotion = animate ? 'motion-safe:[transition:left_200ms_var(--ease-arrive)]' : ''
   const coveredProps = covered ? { inert: '' } : {}
   const connection = status === 'live' ? null : (
-    <span data-top-bar-status="" className="order-2 ml-auto flex-none pl-1 text-meta font-medium text-dim">
+    <span data-top-bar-status="" className={`order-2 ml-auto flex-none pl-1 text-meta font-medium text-dim ${status === 'connecting' ? 'late-note' : ''}`}>
       {status === 'connecting' ? 'Connecting…' : 'Offline'}
     </span>
   )

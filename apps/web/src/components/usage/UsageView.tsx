@@ -175,7 +175,7 @@ export function UsageView({
               <UsageLimits providerUsage={connectedUsage(providerUsage, connections)} now={at} settled={settled} />
             )
           ) : summary === null || report === null ? (
-            offline ? offlineState : <p className="m-0 text-[14px] text-muted">Reading usage…</p>
+            offline ? offlineState : <p className="late-note m-0 text-[14px] text-muted">Reading usage…</p>
           ) : (
             <div aria-busy={pending} className={`transition-opacity duration-200 ${pending ? 'opacity-60' : ''}`}>
               <UsageCost summary={summary} prices={report.prices} />

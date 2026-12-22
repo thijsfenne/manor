@@ -208,7 +208,7 @@ function RoutineList({ kind, routines, loaded, onOpen, onNew }: RoutineListProps
   const [earlierOpen, setEarlierOpen] = useState(false)
   // Ticks once a minute so a failure leaves Upcoming after its day even when nothing else changes.
   const now = useMinuteClock()
-  if (!loaded) return <p className="m-0 px-4 py-4 text-[13px] text-dim">Loading…</p>
+  if (!loaded) return <p className="late-note m-0 px-4 py-4 text-[13px] text-dim">Loading…</p>
 
   // The same split as the Scheduled tasks page, so a task sits in one place on both.
   const sections = scheduledSections(routines, now)

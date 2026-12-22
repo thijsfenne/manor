@@ -98,7 +98,7 @@ function ProfileGroup({ profile, requestEvents, onSave, onProblem, onDismissNoti
     }
   }
 
-  if (profile === null) return <p className="m-0 text-label text-dim">Reading your profile…</p>
+  if (profile === null) return <p className="late-note m-0 text-label text-dim">Reading your profile…</p>
   const atDefaults = profile.name === DEFAULT_USER_PROFILE.name && profile.avatar === undefined
 
   return (

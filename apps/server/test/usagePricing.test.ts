@@ -55,9 +55,40 @@ describe('rate loader', () => {
     expect(JSON.parse(await readFile(cacheFile, 'utf8'))).toMatchObject({ fetchedAt: 0, document })
     online = false
     clock = 25 * 60 * 60 * 1000
+    expect((await (await load()).refreshed)?.status).toBe('stale')
     const later = await load()
     expect(later.status).toBe('stale')
     expect(lookupRate(later.table, 'gpt-x')).not.toBeNull()
+  })
+
+  it('answers from a day-old table without waiting for its refresh, and waits past a week', async () => {
+    const cacheFile = path.join(await mkdtemp(path.join(os.tmpdir(), 'manor-rates-')), 'rates.json')
+    let clock = 0
+    let hangs = false
+    let answer = () => {}
+    const load = createRateLoader({
+      cacheFile,
+      now: () => clock,
+      fetch: async () => {
+        if (hangs) await new Promise<void>((done) => { answer = done })
+        return new Response(JSON.stringify(document))
+      },
+    })
+    await load()
+    hangs = true
+    clock = 25 * 60 * 60 * 1000
+    const early = await load()
+    expect(early.status).toBe('current')
+    answer()
+    expect((await early.refreshed)?.status).toBe('current')
+
+    clock = 9 * 24 * 60 * 60 * 1000
+    let settled = false
+    const waiting = load().then((snapshot) => { settled = true; return snapshot })
+    await new Promise((done) => setTimeout(done, 5))
+    expect(settled).toBe(false)
+    answer()
+    expect((await waiting).status).toBe('current')
   })
 
   it('reports prices unavailable with no cache and no network', async () => {

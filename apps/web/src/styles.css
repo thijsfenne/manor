@@ -1728,6 +1728,18 @@ input:focus-visible + .checkbox-box {
   }
 }
 
+/* A note that something is on its way ("Loading…", "Connecting…") shows only once the wait
+   is long enough to read it. What arrives sooner takes its place without a flash of text. */
+.late-note {
+  animation: late-note 120ms var(--ease-fade) 300ms backwards;
+}
+
+@keyframes late-note {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes reveal-word {
   from {
     opacity: 0;

@@ -17,6 +17,7 @@ import { RoutineRow } from '@/components/RoutineRow'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { Text } from '@/components/Text'
 import { agentHoldings, agentOfDm, isAgentList, type AgentList } from '@/lib/agentOverview'
+import { useBenchScreen } from '@/lib/bench'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { colors, fonts, spacing } from '@/theme'
 
@@ -39,6 +40,7 @@ function AgentListBody({ chatId, kind }: { chatId: string; kind: AgentList }) {
   const { workspace } = useWorkspace()
   // Read once: a read-only list has no countdown to keep current.
   const [at] = useState(Date.now)
+  useBenchScreen(kind, true)
   const agent = agentOfDm(workspace, chatId)
   if (agent === undefined) return <Text style={styles.note}>This agent is no longer in Manor.</Text>
   const holdings = agentHoldings(workspace, agent)

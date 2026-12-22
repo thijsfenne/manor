@@ -209,7 +209,7 @@ export function RoutineDetail({
       <section className="mt-6" aria-labelledby="routine-result-title">
         <h3 id="routine-result-title" className="m-0 mb-2 text-[14px] font-medium text-dim">Latest result</h3>
         {history === undefined ? (
-          <p className="m-0 text-[14px] text-dim">Loading…</p>
+          <p className="late-note m-0 text-[14px] text-dim">Loading…</p>
         ) : latest === undefined ? (
           <EmptyState compact icon={BubbleChatIcon} title="No result yet" className="px-0" />
         ) : (

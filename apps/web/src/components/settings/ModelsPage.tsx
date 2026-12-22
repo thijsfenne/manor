@@ -78,7 +78,7 @@ export function ModelsPage({ settings, connections, notice, onCheck, onSave, onD
   if (settings === null || draft === null) {
     return (
       <SettingsPage title="Models">
-        <p className="m-0 text-label text-dim">Reading the settings…</p>
+        <p className="late-note m-0 text-label text-dim">Reading the settings…</p>
       </SettingsPage>
     )
   }

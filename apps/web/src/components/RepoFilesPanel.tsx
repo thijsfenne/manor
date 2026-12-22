@@ -599,7 +599,7 @@ export function RepoFilesPanel({
               clip at the divider instead of truncating. */}
           <div className="flex min-h-0 min-w-0 flex-col py-1">
             {files === undefined ? (
-              <PanelMessage>Loading files…</PanelMessage>
+              <PanelMessage late>Loading files…</PanelMessage>
             ) : files.length === 0 ? (
               <EmptyState compact icon={File01Icon} title="No files yet" className="px-3" />
             ) : searching && visibleEntries.length === 0 ? (
@@ -804,7 +804,7 @@ export function matchRepoEntries(entries: ReturnType<typeof repoTreeEntries>, qu
 }
 
 function FilePreview({ path, result }: { path: string; result: RepoFileResult | null }) {
-  if (result === null) return <PanelMessage>Loading file…</PanelMessage>
+  if (result === null) return <PanelMessage late>Loading file…</PanelMessage>
 
   switch (result.status) {
     case 'ready':
@@ -837,8 +837,8 @@ function MarkdownReadView({ text }: { text: string }) {
   )
 }
 
-function PanelMessage({ children }: { children: React.ReactNode }) {
-  return <p className="m-0 px-5 py-4 text-[12px] leading-relaxed text-dim">{children}</p>
+function PanelMessage({ children, late = false }: { children: React.ReactNode; late?: boolean }) {
+  return <p className={`m-0 px-5 py-4 text-[12px] leading-relaxed text-dim ${late ? 'late-note' : ''}`}>{children}</p>
 }
 
 const isMarkdown = (path: string) => /\.(?:md|mdx|markdown)$/i.test(path)

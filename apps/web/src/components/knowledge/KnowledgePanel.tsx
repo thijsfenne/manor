@@ -1120,7 +1120,7 @@ export function KnowledgePanel({
 /** `yieldsNarrow`: the page's own tree takes the whole width below 760px, so this steps aside. */
 function EmptyStage({ listed, docked, yieldsNarrow, canCreate, onCreate }: { listed: boolean; docked: boolean; yieldsNarrow: boolean; canCreate: boolean; onCreate: () => void }) {
   return (
-    <div role={docked ? 'region' : 'main'} aria-label="Knowledge" className={`grid min-h-0 ${yieldsNarrow ? 'max-[760px]:hidden' : ''}`}>
+    <div role={docked ? 'region' : 'main'} aria-label="Knowledge" className={`grid min-h-0 ${listed ? '' : 'late-note'} ${yieldsNarrow ? 'max-[760px]:hidden' : ''}`}>
       <EmptyState
         icon={BookOpen01Icon}
         title={listed ? 'No note open' : 'Reading the vault…'}

@@ -109,6 +109,8 @@ export function WorkspaceNavRail({
       theme={theme}
       mobile={phone}
       onSelect={railSelect}
+      // The host walks the whole vault for its listing, so the first visit asks as the pointer arrives.
+      onApproach={(door) => { if (door === 'knowledge' && workspace.vault.files === null) manor.listVault() }}
       onOpenUsage={railOpenUsage}
       onUsageOpened={() => manor.refreshProviderUsage(true)}
       onOpenSettings={doors.openSettings}

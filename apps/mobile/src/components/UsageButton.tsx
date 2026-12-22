@@ -28,6 +28,7 @@ import { ProviderMark } from '@/components/ProviderMark'
 import { ScrimScrollView } from '@/components/EdgeScrim'
 import { Sheet } from '@/components/Sheet'
 import { Text } from '@/components/Text'
+import { useBenchPress, useBenchScreen } from '@/lib/bench'
 import { useWorkspaceActions, useWorkspaceSelector, useWorkspaceStatus } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -72,6 +73,7 @@ export function UsageButton() {
     usageOpened()
     setOpen(true)
   }
+  useBenchPress('usage', (press) => (press ? show() : setOpen(false)))
   const reading = [
     ...rings.map((ring) => `${PROVIDER_NAME[ring.provider]} ${String(ring.left)}% left`),
     ...(more > 0 ? [`${String(more)} more`] : []),
@@ -169,6 +171,7 @@ function UsageList() {
     () => connectedUsage(providerUsage, providerConnections).sort(byCardOrder),
     [providerUsage, providerConnections],
   )
+  useBenchScreen('usage', providers.length > 0)
   // The reset labels, pace marks and the note on an old reading read the clock, so the
   // clock ticks on state rather than in render. Thirty seconds: the labels are
   // minute-grained, and a probe broadcast re-renders the sheet long before a reading

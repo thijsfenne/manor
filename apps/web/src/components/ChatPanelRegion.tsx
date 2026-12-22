@@ -865,7 +865,7 @@ export function ChatPanelRegion({
           >
             <ViewBoundary
               resetKey={`${open.id}:${cell.id}`}
-              loading={<div className="min-h-0 min-w-0 p-5 text-dim">Loading panel…</div>}
+              loading={<div className="late-note min-h-0 min-w-0 p-5 text-dim">Loading panel…</div>}
             >
               {renderPanel(cell.id, cell.width)}
             </ViewBoundary>

@@ -26,7 +26,7 @@ function useSystemInfo(onRequest: () => void) {
   useEffect(() => onRequest(), [onRequest])
 }
 
-const Reading = () => <p className="m-0 text-label text-dim">Asking the Mac…</p>
+const Reading = () => <p className="late-note m-0 text-label text-dim">Asking the Mac…</p>
 
 const Path = ({ value }: { value: string }) => (
   <code className="block max-w-[340px] truncate font-mono text-label text-muted" title={value}>{value}</code>

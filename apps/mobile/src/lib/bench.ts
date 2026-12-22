@@ -1,3 +1,4 @@
+import { router, type Href } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { Settings } from 'react-native'
 
@@ -23,10 +24,14 @@ export function benchMark(name: string, detail: Record<string, string | number> 
 /**
  * Marks `screen` once the frame that first shows `ready` content is drawn, with `born`, the
  * time of the screen's first render, so the script reads how long the screen took to fill.
+ * A screen that is not ready at once also marks `shown`, the frame its loading state is drawn in.
  */
 export function useBenchScreen(screen: string, ready: boolean): void {
   const [born] = useState(Date.now)
   const marked = useRef(false)
+  useEffect(() => {
+    if (ENABLED) benchMark('shown', { screen, born })
+  }, [born, screen])
   useEffect(() => {
     if (!ENABLED || !ready || marked.current) return
     marked.current = true
@@ -52,6 +57,57 @@ export function benchLaunchChat(): string | null {
   if (!ENABLED) return null
   const chatId: unknown = Settings.get('benchOpen')
   return typeof chatId === 'string' && chatId !== '' ? chatId : null
+}
+
+const pressable = new Map<string, (open: boolean) => void>()
+
+/** Registers what opens a view that is no route, such as a sheet, so the tour can press it; the first one keeps the name. */
+export function useBenchPress(name: string, press: (open: boolean) => void): void {
+  useEffect(() => {
+    if (ENABLED && !pressable.has(name)) pressable.set(name, press)
+  }, [name, press])
+}
+
+const TOUR_CHAT = 'chat-dm-smith'
+const TABS: Record<string, Href> = { sessions: '/sessions', knowledge: '/knowledge', search: '/search' }
+const ROOMS: Record<string, Href> = {
+  routines: '/routines',
+  plugins: '/plugins',
+  artifacts: '/artifacts',
+  'new-chat': '/new-chat',
+  agent: { pathname: '/agent/[chatId]', params: { chatId: TOUR_CHAT } },
+  tasks: { pathname: '/agent/[chatId]/[list]', params: { chatId: TOUR_CHAT, list: 'tasks' } },
+  files: { pathname: '/files/[chatId]', params: { chatId: TOUR_CHAT } },
+}
+
+/**
+ * Opens every screen twice from the agents list, for `simctl launch … -benchTour 1`, and marks
+ * each `press`. `painted` of a press is the second frame after it: the screen's first render is
+ * then committed, also for a tab that stays mounted and so never marks itself again.
+ */
+export async function benchTour(): Promise<void> {
+  if (!ENABLED || String(Settings.get('benchTour')) !== '1') return
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  await wait(4_000)
+  for (const pass of ['first', 'again']) {
+    for (const screen of [...Object.keys(TABS), ...Object.keys(ROOMS), ...pressable.keys()]) {
+      const at = Date.now()
+      const tab = TABS[screen]
+      const room = ROOMS[screen]
+      if (tab !== undefined) router.navigate(tab)
+      else if (room !== undefined) router.push(room)
+      else pressable.get(screen)?.(true)
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        post(JSON.stringify({ name: 'press', screen, pass, at, painted: Date.now() }))
+      }))
+      await wait(1_500)
+      if (tab !== undefined) router.navigate('/')
+      else if (room !== undefined) router.back()
+      else pressable.get(screen)?.(false)
+      await wait(900)
+    }
+  }
+  benchMark('toured')
 }
 
 interface StartupTiming {

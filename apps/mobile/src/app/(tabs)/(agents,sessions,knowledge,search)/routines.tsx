@@ -13,6 +13,7 @@ import { DisclosureChevron } from '@/components/DisclosureChevron'
 import { useScrimScroll } from '@/components/EdgeScrim'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { SegmentedControl } from '@/components/SegmentedControl'
+import { useBenchScreen } from '@/lib/bench'
 import { useWorkspace } from '@/providers/WorkspaceProvider'
 import { AnimatedText, Text } from '@/components/Text'
 import { colors, fonts, radius, spacing } from '@/theme'
@@ -45,6 +46,7 @@ function RoutinesList() {
   const [pickedKind, setPickedKind] = useState<ScheduleKind | null>(null)
   const kind = pickedKind ?? DEFAULT_KIND
   const scroll = useScrimScroll(styles.list)
+  useBenchScreen('routines', workspace.hasRoutines)
   // Once a minute, so a failure leaves Upcoming after its day and Today rolls over
   // without waiting for some other update.
   const [clock, setClock] = useState(now)

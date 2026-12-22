@@ -12,12 +12,16 @@ export const LITELLM_RATES_URL =
 
 /** Rates move rarely; a day-old table keeps the page working offline. */
 const TTL_MS = 24 * 60 * 60 * 1000
+/** Up to this age a table answers at once while its refresh runs; an older one waits for it. */
+const ANSWERS_UNTIL_MS = 7 * TTL_MS
 /** A first fetch that hangs must not hold the Usage view hostage. */
 const FETCH_TIMEOUT_MS = 8_000
 
 export interface RateSnapshot {
   table: RateTable
   status: 'current' | 'stale' | 'unavailable'
+  /** Set when an older table answered: what the refresh it started ends with. Never rejects. */
+  refreshed?: Promise<RateSnapshot>
 }
 
 interface Options {
@@ -33,6 +37,7 @@ interface Options {
 export function createRateLoader({ cacheFile, fetch: fetchImpl = fetch, now = Date.now }: Options) {
   let held: { table: RateTable; fetchedAt: number } | undefined
   let loadedFromDisk = false
+  let refreshFailed = false
   let inFlight: Promise<RateSnapshot> | undefined
 
   const readDisk = async () => {
@@ -54,13 +59,18 @@ export function createRateLoader({ cacheFile, fetch: fetchImpl = fetch, now = Da
       const document: unknown = await response.json()
       const table = parseRateTable(document)
       if (table.size === 0) throw new Error('empty rate table')
-      held = { table, fetchedAt: now() }
+      const fetchedAt = now()
       await mkdir(path.dirname(cacheFile), { recursive: true })
       const temporary = `${cacheFile}.tmp`
-      await writeFile(temporary, JSON.stringify({ fetchedAt: held.fetchedAt, document }))
+      await writeFile(temporary, JSON.stringify({ fetchedAt, document }))
       await rename(temporary, cacheFile)
+      // Last, with no wait after it: a reader that finds the new table never answers before
+      // the readers this refresh still owes one.
+      held = { table, fetchedAt }
+      refreshFailed = false
       return { table, status: 'current' }
     } catch (error) {
+      refreshFailed = true
       console.warn('[manor] model prices could not be refreshed', error instanceof Error ? error.message : error)
       return held === undefined ? { table: new Map(), status: 'unavailable' } : { table: held.table, status: 'stale' }
     }
@@ -68,10 +78,15 @@ export function createRateLoader({ cacheFile, fetch: fetchImpl = fetch, now = Da
 
   return async (): Promise<RateSnapshot> => {
     await readDisk()
-    if (held !== undefined && now() - held.fetchedAt < TTL_MS) return { table: held.table, status: 'current' }
+    const age = held === undefined ? Infinity : now() - held.fetchedAt
+    if (held !== undefined && age < TTL_MS) return { table: held.table, status: 'current' }
     inFlight ??= refresh().finally(() => {
       inFlight = undefined
     })
+    // The page never waits on the network for a price that is days old; `refreshed` brings the new one.
+    if (held !== undefined && age < ANSWERS_UNTIL_MS) {
+      return { table: held.table, status: refreshFailed ? 'stale' : 'current', refreshed: inFlight }
+    }
     return inFlight
   }
 }

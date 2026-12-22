@@ -1528,16 +1528,21 @@ export class ManorService {
         // Reply-only, and never pushed. It is the whole house's history in one
         // document, so broadcasting it after every turn would send a report to tabs
         // that are looking at a chat, and the view that wants it asks when it opens.
-        const rates = await this.options.usageRates?.() ?? { table: new Map(), status: 'unavailable' as const }
-        reply({
+        const rates: RateSnapshot = await this.options.usageRates?.() ?? { table: new Map(), status: 'unavailable' }
+        const runs = await store.usageRuns()
+        const send = (priced: RateSnapshot) => reply({
           type: 'usage_report',
-          report: usageReportFromRuns(await store.usageRuns(), {
+          report: usageReportFromRuns(runs, {
             windowDays: message.windowDays,
             timeZone: usableTimeZone(message.timeZone),
             now: Date.now(),
-            rates,
+            rates: priced,
           }),
         })
+        send(rates)
+        // Answered from an older price table: the same report follows with the refreshed one. It
+        // reads nothing first, so it cannot land after the answer to a later request.
+        void rates.refreshed?.then(send)
         return
       }
       case 'get_auto_rules': {

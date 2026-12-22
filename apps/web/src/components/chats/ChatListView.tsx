@@ -147,7 +147,7 @@ export function ChatListView({
   return (
     <div className="pt-1">
       {!hasDirectory ? (
-        <p className="m-0 px-2.5 py-2 text-[12px] text-dim">Loading the workspace…</p>
+        <p className="late-note m-0 px-2.5 py-2 text-[12px] text-dim">Loading the workspace…</p>
       ) : shown.length === 0 ? (
         <EmptyState
           compact

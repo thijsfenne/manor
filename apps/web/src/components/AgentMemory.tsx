@@ -159,7 +159,7 @@ export function AgentMemoryView({ chatId, name, memory, notes, tab, status, requ
       >
         {view === 'notes' ? <StandingNotes name={name} memory={memory} notes={notes} onOpenAccess={onOpenAccess} /> : (
           <>
-            {state.kind === 'loading' ? <p role="status" className="m-0 px-5 py-4 text-dim">Loading agent memory…</p> : null}
+            {state.kind === 'loading' ? <p role="status" className="late-note m-0 px-5 py-4 text-dim">Loading agent memory…</p> : null}
             {state.kind === 'error' ? (
               <div role="alert" className="px-5 py-4">
                 <p>{state.message}</p>
@@ -181,7 +181,7 @@ function StandingNotes({ name, memory, notes, onOpenAccess }: { name: string; me
   if (!memory) {
     return <EmptyState icon={Brain02Icon} title="Memory is off" description={`${name} keeps no notes. Turn memory on under Access, or put lasting rules in the instructions.`} action={{ label: 'Open Access', onClick: onOpenAccess }} />
   }
-  if (notes.kind === 'loading') return <p role="status" className="m-0 px-5 py-4 text-dim">Loading notes…</p>
+  if (notes.kind === 'loading') return <p role="status" className="late-note m-0 px-5 py-4 text-dim">Loading notes…</p>
   if (notes.kind === 'error') return <p role="alert" className="m-0 px-5 py-4 text-danger">{notes.message}</p>
   if (notes.notes === undefined || notes.notes.content.trim() === '') {
     return <EmptyState icon={Brain02Icon} title="No notes yet" description={`When you tell ${name} how you want it to work, it writes that here.`} />

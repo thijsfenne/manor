@@ -7,9 +7,9 @@ import { useFonts } from 'expo-font'
 import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, useNavigationContainerRef } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { useCallback, useEffect, useRef } from 'react'
-import { useColorScheme } from 'react-native'
+import { AppState, TextInput, useColorScheme } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { KeyboardProvider } from 'react-native-keyboard-controller'
+import { KeyboardController, KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 
 import { ConnectionProvider } from '@/providers/ConnectionProvider'
@@ -21,15 +21,33 @@ import { notificationOpen } from '@/lib/notificationRoute'
 import { NoticeStack } from '@/components/NoticeStack'
 import { NotificationFaces } from '@/components/NotificationFaces'
 import { colors } from '@/theme'
-import { benchLaunchChat, benchMark, benchStartup } from '@/lib/bench'
+import { benchLaunchChat, benchMark, benchStartup, benchTour } from '@/lib/bench'
 
 benchMark('js', benchStartup())
+
+// The first use of AppState asks iOS a question that waits for its main thread. Asked here
+// it answers at once; asked by the first screen, while iOS mounts that screen, it held the
+// chat list back by about 0.1 s.
+void AppState.currentState
+
+/** How long after the first render iOS prepares its keyboard. */
+const KEYBOARD_PRELOAD_MS = 1500
 
 export default function RootLayout() {
   const scheme = useColorScheme()
   // The app declares every orientation so a full-screen viewer may turn with the phone
   // (see `useTurnsWithPhone`); everything else is held upright from here.
   useEffect(lockPortrait, [])
+  // Preparing the keyboard keeps the first tap in a composer quick, but holds the main thread
+  // for about 0.3 s. The provider does it during the start, in front of the chat list, so it
+  // waits here until that list stands. It borrows the focus, so an input that already has it
+  // keeps it: that keyboard is up or on its way and needs no preparing.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!KeyboardController.isVisible() && TextInput.State.currentlyFocusedInput() === null) KeyboardController.preload()
+    }, KEYBOARD_PRELOAD_MS)
+    return () => clearTimeout(timer)
+  }, [])
   // The four cuts of the UI face, from the app bundle rather than the network. Nothing
   // renders until they are registered: an unknown family falls back to the system font
   // silently, which would show as one frame of the wrong typeface on every cold start.
@@ -50,7 +68,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       {/* The chat composer sticks to the keyboard through the keyboard controller,
           which tracks the keyboard natively from this provider down. */}
-      <KeyboardProvider>
+      <KeyboardProvider preload={false}>
       <SafeAreaProvider>
       <WindowInsetsProvider>
         <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
@@ -91,6 +109,7 @@ function NotificationNavigation() {
   const openNotified = useOpenNotified()
   const handled = useRef<string | null>(null)
 
+  useEffect(() => void benchTour(), [])
   useEffect(() => {
     const chatId = benchLaunchChat()
     if (chatId !== null) openNotified(chatId)
