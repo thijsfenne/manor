@@ -780,13 +780,14 @@ export const THUMBNAILS_SHOWN = 2
 
 /**
  * The pictures a run of steps read or wrote, once each, in order. Only a finished call
- * counts: a running one may not have written its picture yet, and a failed one read none. The server links no picture the user attached to their own
- * message: they already see it in their bubble.
+ * counts: a running one may not have written its picture yet, and a failed one read none.
+ * A turn that delivered a drawn page shows none. The server links no picture the user
+ * attached to their own message: they already see it in their bubble.
  */
 export function stepImages(steps: readonly TurnStep[]): StepImage[] {
   const seen = new Map<string, StepImage>()
   for (const step of steps) {
-    if (!isToolStep(step) || step.status !== 'done') continue
+    if (!isToolStep(step) || step.status !== 'done' || step.imagesHidden === true) continue
     for (const image of step.images ?? []) {
       if (!seen.has(image.target)) seen.set(image.target, { key: image.target, src: image.src, name: image.target.slice(image.target.lastIndexOf('/') + 1) })
     }

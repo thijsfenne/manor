@@ -47,6 +47,7 @@ import { plainDraftText, plainPreview } from './plainPreview'
 import { clockOf } from './usage'
 import { projectLettersField } from './projectLetters'
 import { reuseRows } from './rowReuse'
+import { isDeliveredPage } from './deliveredPage'
 import { sessionRuntime, type SessionRuntime } from './runtimeChoices'
 
 export type { PlanStanding, TaskLine } from './confirmTasks'
@@ -67,6 +68,8 @@ export interface ToolStep {
   targets?: string[]
   /** Signed links to the pictures among `targets`, which the trace shows as thumbnails. */
   images?: { target: string; src: string }[]
+  /** The turn delivered a page the chat draws, so the trace shows none of these `images`. */
+  imagesHidden?: true
   command?: string
   edits?: FileEdit[]
   /** The subagent call this step ran inside. Such steps stay out of the turn's own trace. */
@@ -2868,6 +2871,8 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   const unattached = new Map<string, Extract<Row, { kind: 'event' }>[]>()
   /** In a DM, each steered turn's part shown before its last steer, which stands above that steer. */
   const shownBefore = new Map<TurnRow, TurnRow>()
+  /** Turns that delivered an HTML page the chat draws. */
+  const pageTurns = new Set<string>()
 
   /** Who spoke since the newest turn began. The user outranks a wake folded into their turn. */
   let asker: 'user' | 'wake' | undefined
@@ -3095,6 +3100,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         const turn = turnFor(event.turnId, event.agentId, event.ts)
         turn.files = [...turn.files ?? [], event.file]
         turn.timeline.push({ kind: 'files', key: event.id, files: [event.file] })
+        if (isDeliveredPage(event.file)) pageTurns.add(turnIdentity(event.turnId, event.agentId))
         break
       }
       case 'canvas_design_change': {
@@ -3326,6 +3332,11 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   }
   for (const turn of groups) {
     if (sentRelays.has(`${turn.turnId}\0${turn.agentId}`)) turn.hasSentRelay = true
+    // The page is the result; the pictures the agent checked it with only repeat it. By
+    // identity, so a DM turn cut at a steer hides them in both of its rows.
+    if (pageTurns.has(turnIdentity(turn.turnId, turn.agentId))) {
+      for (const step of turn.activities) if (step.kind === 'tool' && step.images !== undefined) step.imagesHidden = true
+    }
   }
   const unfinished = new Map<string, TurnRow>()
   for (const [identity, turn] of open) {

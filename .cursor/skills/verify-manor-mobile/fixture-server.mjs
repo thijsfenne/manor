@@ -1029,6 +1029,13 @@ const snapshots = {
       ] },
       { id: 'ti-n5', ts: ts - 29_000, type: 'agent_message', turnId: 'turn-ti3', agentId, messageId: 'ti-m5', text: 'Gezien.' },
       { id: 'ti-e3', ts: ts - 28_999, type: 'turn_result', turnId: 'turn-ti3', agentId },
+      // Four reads of its own pictures, then the page: the page stands alone, without thumbnails.
+      { id: 'ti-u4', ts: ts - 20_000, type: 'user_message', text: 'Maak er een pagina van.', mentions: [] },
+      ...shoot('ti-c4', ts - 19_000, 'turn-ti4'),
+      ...[2, 3, 4, 5].flatMap((index) => read(`ti-p${index}`, ts - 18_000 + index * 2, 'turn-ti4', picture(index))),
+      { id: 'ti-n6', ts: ts - 17_000, type: 'agent_message', turnId: 'turn-ti4', agentId, messageId: 'ti-m6', text: 'Hier is de pagina.' },
+      { id: 'ti-f4', ts: ts - 16_000, type: 'file_delivery', turnId: 'turn-ti4', agentId, file: deliveredPage(9, 'week-overview.html') },
+      { id: 'ti-e4', ts: ts - 15_999, type: 'turn_result', turnId: 'turn-ti4', agentId },
     ]
   })(),
   // Three mail cards in three turns: an open draft with a Cc line, Sent with the

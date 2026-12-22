@@ -9,6 +9,7 @@ import {
   thumbnailStrip,
   groupLabel,
   stepDetail,
+  stepLabel,
   traceRows,
   activityBlocks,
   backgroundWaitLabel,
@@ -36,6 +37,7 @@ import {
   LIVE_COMPACT_NOTE,
   turnSummary,
 } from './turnTrace'
+import type { ThreadShape } from './quietState'
 import { emptyWorkspace, reduce, type TurnRow, type TurnSegment } from './state'
 
 describe('activity bundles shared by desktop and mobile', () => {
@@ -694,5 +696,59 @@ describe('trace thumbnails', () => {
     expect(strip.shown.map((image) => image.key)).toEqual(['/x/1.png', '/x/2.png'])
     expect(strip.more).toBe(2)
     expect(thumbnailStrip(images.slice(0, 1))).toEqual({ shown: images.slice(0, 1), more: 0 })
+  })
+
+  const base = { turnId: 't', agentId: 'sage' }
+  const shot = (key: string, ts: number): ThreadEvent[] => [
+    { ...base, id: key, ts, type: 'tool_use', toolCallId: key, tool: 'Read', targets: [`/x/${key}.png`], images: [{ target: `/x/${key}.png`, src: `/media/${key}` }] },
+    { ...base, id: `${key}-r`, ts, type: 'tool_result', toolCallId: key, outcome: 'success' },
+  ]
+  const deliver = (name: string, mime: string, src?: string): ThreadEvent[] => [
+    { ...base, id: 'd', ts: 5, type: 'tool_use', toolCallId: 'd', tool: 'mcp__manor__deliver_file', detail: `/x/${name}` },
+    { ...base, id: 'f', ts: 5, type: 'file_delivery', file: { id: 'f', name, mime, size: 9, ...(src === undefined ? {} : { src }) } },
+    { ...base, id: 'd-r', ts: 5, type: 'tool_result', toolCallId: 'd', outcome: 'success' },
+  ]
+  const ended: ThreadEvent = { ...base, id: 'e', ts: 9, type: 'turn_result' }
+  const live = [{ turnId: 't', agentId: 'sage', messages: [], state: 'running' as const, startedAt: 1 }]
+  const pictures = (events: ThreadEvent[], extra: Partial<ThreadShape> = {}, kind?: 'dm') =>
+    rowsOf({ ...emptyThread, events, ...extra }, kind).flatMap((row) => row.kind === 'turn' ? [stepImages(row.activities).length] : [])
+
+  it('shows none in a turn that delivered a page, live and settled, on either side of the delivery', () => {
+    const before = [...shot('a', 1), ...shot('b', 2), ...shot('c', 3)]
+    const page = [...before, ...deliver('page.html', 'text/html', '/media/f')]
+    expect(pictures(before, { liveTurns: live })).toEqual([3])
+    expect(pictures(page, { liveTurns: live })).toEqual([0])
+    expect(pictures([...page, ...shot('g', 6), ended])).toEqual([0])
+  })
+
+  it('keeps the steps themselves in the record', () => {
+    const [turn] = rowsOf({ ...emptyThread, events: [...shot('a', 1), ...deliver('page.html', 'text/html', '/media/f'), ended] })
+    const step = turn?.kind === 'turn' ? turn.activities[0] : undefined
+    expect(step?.kind === 'tool' ? stepLabel(step, false) : '').toBe('Read a.png')
+  })
+
+  it('keeps them without a page, after a failed delivery, for another file type and for a page whose bytes are gone', () => {
+    const failed: ThreadEvent[] = [
+      { ...base, id: 'd', ts: 5, type: 'tool_use', toolCallId: 'd', tool: 'mcp__manor__deliver_file', detail: '/x/page.html' },
+      { ...base, id: 'd-r', ts: 5, type: 'tool_result', toolCallId: 'd', outcome: 'error', error: 'No such file' },
+    ]
+    for (const rest of [[], failed, deliver('plan.pdf', 'application/pdf', '/media/f'), deliver('page.html', 'text/html')]) {
+      expect(pictures([...shot('a', 1), ...rest, ended])).toEqual([1])
+    }
+  })
+
+  it('leaves another turn alone, and covers both rows of a DM turn cut at a steer', () => {
+    const page = deliver('page.html', 'text/html', '/media/f')
+    const other: ThreadEvent[] = shot('o', 0).map((event) => ({ ...event, turnId: 'earlier' }) as ThreadEvent)
+    expect(pictures([...other, { ...ended, id: 'oe', ts: 0, turnId: 'earlier' } as ThreadEvent, ...shot('a', 1), ...page, ended])).toEqual([1, 0])
+    const steered: ThreadEvent[] = [
+      ...shot('a', 1),
+      { ...base, id: 'm', ts: 2, type: 'agent_message', messageId: 'm', text: 'First look.' },
+      { id: 'u', ts: 3, type: 'user_message', text: 'Go on.', mentions: [], steersTurnId: 't' },
+      ...shot('b', 4),
+      ...page,
+      ended,
+    ]
+    expect(pictures(steered, {}, 'dm')).toEqual([0, 0])
   })
 })

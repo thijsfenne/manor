@@ -986,8 +986,9 @@ function WorkRun({ steps, edits, breaks, activeTool, accent }: { steps: TurnStep
   const shown = hidden > 0 ? trace.slice(-TRACE_VISIBLE) : trace
   const currentIsInRows = current !== undefined && steps.some((step) => step.key === current.key)
   const images = stepImages(steps)
-  // The strip takes width from the label, which must not wrap into a taller line for it.
-  const lines = images.length === 0 ? 2 : 1
+  // The strip takes width from the label, which must not wrap into a taller line for it,
+  // nor grow into one when a delivered page takes the strip away.
+  const lines = images.length > 0 || steps.some((step) => step.kind === 'tool' && step.status === 'done' && step.imagesHidden === true) ? 1 : 2
 
   return (
     <View>

@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- When an agent hands you an HTML page, its reply shows only the page. The small pictures of the screenshots it checked along the way no longer stand beside its activity lines, on the Mac and the phone. The phone needs a new build of the app.
 - A Session proposal you reject in a project thread no longer disappears. It stays in that thread's list of Sessions as a quiet row, struck through and marked Rejected, on the Mac and the phone.
 - Scrolling back through a long chat with code, tables and pictures no longer hitches on the Mac and the web: older messages now come in a few at a time, well before you reach them. The end of a project thread also no longer jumps when the pill of waiting cards above the composer goes away.
 - In a project thread, cards that wait on you now stand as one stack when there are several. Browse them with the arrows, or open them all with Show all. The Sessions a thread started show as one quiet list, a row each with a dot for where it stands; several get the title Sessions and one line that ties them together. This is on the Mac, the web and the phone; the phone needs a new build of the app.
