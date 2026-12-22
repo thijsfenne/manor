@@ -20,11 +20,15 @@
  * scroll while a reply streams, and typing while a reply streams. It reports late frames,
  * the longest main thread block, input delay and jumps of the reading position.
  *
+ * `--parts search` (not in the default set) measures the four searches with as much data as a
+ * busy Mac holds: from the last key to the drawn results in the palette, find in thread,
+ * the Knowledge filter and Mail, with the longest main thread block of each.
+ *
  * Runs completely isolated under /tmp (never touching ~/.manor or port 43179).
  *
  * Usage:
  *   node scripts/bench-open.mjs [--runs 5] [--load quiet|cpu16|cpu32|real-jobs|mem-pressure]
- *     [--parts chats,screens,restart,start,motion] [--skip-build] [--out result.json] [--capture-dir /tmp/manor-open-frames]
+ *     [--parts chats,screens,restart,start,motion,search] [--skip-build] [--out result.json] [--capture-dir /tmp/manor-open-frames]
  */
 
 import { execFileSync, spawn } from 'node:child_process'
@@ -65,8 +69,8 @@ if (!VALID_LOADS.has(args.load)) {
 }
 const PARTS = new Set(args.parts.split(','))
 for (const part of PARTS) {
-  if (!['chats', 'screens', 'restart', 'start', 'motion'].includes(part)) {
-    console.error(`--parts knows chats, screens, restart, start and motion, not ${part}`)
+  if (!['chats', 'screens', 'restart', 'start', 'motion', 'search'].includes(part)) {
+    console.error(`--parts knows chats, screens, restart, start, motion and search, not ${part}`)
     process.exit(1)
   }
 }
@@ -827,6 +831,9 @@ store.close()
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
   })
+  // The other events only make the file larger; bench-perf --search has them.
+  if (PARTS.has('search')) rmSync(join(vaultDir, 'Archive'), { recursive: true, force: true })
+  if (PARTS.has('search')) execFileSync(tsxBin, [join(REPO, 'apps/server/scripts/seed-bench-search.ts'), dbPath, vaultDir, '--events', '0'], { cwd: REPO, stdio: 'inherit' })
   return { ...JSON.parse(out.trim().split('\n').at(-1)), dbPath, vaultDir, repoDir }
 }
 
@@ -1588,6 +1595,109 @@ async function measureStarts(runDir) {
   return starts
 }
 
+/** The mock mailbox holds a handful of mails; a real Inbox fills the 200 the list shows. */
+const FULL_MAILBOX = `(() => {
+  const Native = window.WebSocket;
+  window.WebSocket = class extends Native {
+    constructor(...args) {
+      super(...args);
+      super.addEventListener('message', (event) => {
+        if (typeof event.data !== 'string' || !event.data.includes('"cards"')) return;
+        const message = JSON.parse(event.data);
+        const cards = message.cards ?? message.mail?.cards;
+        if (!Array.isArray(cards) || cards.length === 0 || cards[0].threadId === undefined) return;
+        while (cards.length < 200) cards.push({ ...cards[cards.length % 5], threadId: 'bench-' + cards.length });
+        Object.defineProperty(event, 'data', { value: JSON.stringify(message) });
+      });
+    }
+  };
+})()`
+
+/**
+ * Types `query` key by key into the focused field, 60 ms apart, and measures from the last
+ * key to the frame in which `done` holds, and the longest main thread block on the way.
+ */
+async function measureSearch(pageCdp, query, done) {
+  await evalPage(pageCdp, `
+    const probe = window.__search = { keyAt: 0, block: 0, on: true };
+    let last = performance.now();
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { const now = performance.now(); probe.block = Math.max(probe.block, now - last); last = now; if (probe.on) channel.port2.postMessage(0); };
+    channel.port2.postMessage(0);
+    document.addEventListener('keydown', () => { probe.keyAt = performance.now(); probe.doneAt = undefined; }, { capture: true });
+    const look = () => {
+      if (probe.keyAt > 0 && probe.doneAt === undefined && document.activeElement?.value === ${JSON.stringify(query)} && (${done})) {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => { probe.doneAt ??= performance.now(); };
+        channel.port2.postMessage(0);
+      }
+      if (probe.on) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  `)
+  for (const key of query) {
+    await pageCdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key })
+    await pageCdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key })
+    await sleep(60)
+  }
+  await waitForPage(pageCdp, 'window.__search.doneAt !== undefined', 10_000, `results for ${query}`)
+  await sleep(100)
+  return evalPage(pageCdp, `const probe = window.__search; probe.on = false; return { ms: probe.doneAt - probe.keyAt, blockMs: probe.block }`)
+}
+
+async function searchCases(pageCdp, fixture, findSessionBtn, captureDir) {
+  const cases = {}
+  const capture = async (name) => {
+    if (captureDir === null) return
+    mkdirSync(captureDir, { recursive: true })
+    const { data } = await pageCdp.send('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(join(captureDir, `${name}.png`), Buffer.from(data, 'base64'))
+  }
+  const chord = (key) => pageCdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers: 4 })
+  const escape = async () => {
+    await pageCdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+    await sleep(300)
+  }
+  const clear = (selector) => evalPage(pageCdp, `document.querySelector(${JSON.stringify(selector)}).select()`)
+  await openDestination(pageCdp, 'Sessions')
+  await waitForPage(pageCdp, `(() => { ${findSessionBtn(fixture.atlasThread.name)} })()`, 10_000, 'Atlas in the list')
+  await evalPage(pageCdp, `(() => { ${findSessionBtn(fixture.atlasThread.name)} })().click()`)
+  await waitForPage(pageCdp, `document.querySelector('.stage-canvas')?.innerText.includes(${JSON.stringify(fixture.atlasThread.marker)})`, 10_000, 'Atlas')
+  await sleep(2500)
+
+  const list = `document.querySelector('[role="listbox"][aria-label="Search results"]')`
+  for (const [name, query] of [['palette_first', 'session'], ['palette_letter', 's'], ['palette_word', 'session'], ['palette_phrase', 'session project']]) {
+    await chord('k')
+    await waitForPage(pageCdp, list, 5_000, 'the palette')
+    cases[name] = await measureSearch(pageCdp, query, `${list}.getAttribute('aria-busy') === 'false' && ${list}.querySelector('mark')`)
+    await capture(name)
+    await escape()
+  }
+  await chord('f')
+  await waitForPage(pageCdp, `document.querySelector('[aria-label="Find in thread"]')`, 5_000, 'the find bar')
+  await sleep(200)
+  cases.find_in_thread = await measureSearch(pageCdp, 'message', `/\\d+ of \\d+/.test(document.activeElement.closest('[role="search"]')?.textContent ?? '')`)
+  await capture('find_in_thread')
+  await escape()
+
+  await openDestination(pageCdp, 'Knowledge')
+  await waitForPage(pageCdp, `document.querySelector('[aria-label="Filter notes"]')`, 10_000, 'the note filter')
+  await sleep(1000)
+  for (const [name, query] of [['knowledge_letter', 'e'], ['knowledge_word', 'session']]) {
+    await evalPage(pageCdp, `document.querySelector('[aria-label="Filter notes"]').focus()`)
+    await clear('[aria-label="Filter notes"]')
+    cases[name] = await measureSearch(pageCdp, query, 'true')
+  }
+
+  await openDestination(pageCdp, 'Mail')
+  await waitForPage(pageCdp, `document.querySelectorAll('[aria-label="Mail threads"] li').length > 0`, 10_000, 'the mail list')
+  await sleep(500)
+  await evalPage(pageCdp, `document.querySelector('[aria-label="Search mail"]').focus()`)
+  cases.mail_letter = await measureSearch(pageCdp, 'e', 'true')
+  cases.mail_letter.rows = await evalPage(pageCdp, `return document.querySelectorAll('[aria-label="Mail threads"] li').length`)
+  return cases
+}
+
 async function runSingleRound(roundIdx, fixture, runDir) {
   const roundLoad = loadavg().map((n) => Number(n.toFixed(2)))
   log(`round ${roundIdx + 1}/${RUNS} (load=${args.load}, os loadavg=${roundLoad.join(' ')})`)
@@ -1601,11 +1711,17 @@ async function runSingleRound(roundIdx, fixture, runDir) {
     results.serverBootMs = Date.now() - bootAt
     serverRpc = await connectInspector(SERVER_INSPECT)
     if (PARTS.has('start')) results.starts = await measureStarts(runDir)
-    if (!PARTS.has('chats') && !PARTS.has('screens') && !PARTS.has('restart') && !PARTS.has('motion')) return results
+    if (!PARTS.has('chats') && !PARTS.has('screens') && !PARTS.has('restart') && !PARTS.has('motion') && !PARTS.has('search')) return results
     desktop = startDesktop(runDir)
     mainRpc = await connectInspector(MAIN_INSPECT)
     pageCdp = await connectInspector(CDP_PORT, isManorPage)
     await configureWindow(pageCdp, mainRpc)
+    if (PARTS.has('search')) {
+      await pageCdp.send('Page.enable')
+      await pageCdp.send('Page.addScriptToEvaluateOnNewDocument', { source: FULL_MAILBOX })
+      await pageCdp.send('Page.reload')
+      await sleep(1000)
+    }
     await waitForPage(pageCdp, `document.querySelector('nav[aria-label="Destinations"]')`, 30_000, 'Destinations nav')
     await sleep(1200)
 
@@ -1627,6 +1743,8 @@ async function runSingleRound(roundIdx, fixture, runDir) {
       const nav = document.querySelector('nav[aria-label="Destinations"]');
       return [...(nav?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase().startsWith(${JSON.stringify(name.toLowerCase())}));
     `
+
+    if (PARTS.has('search')) results.search = await searchCases(pageCdp, fixture, findSessionBtn, captureBase)
 
     if (PARTS.has('motion')) {
       const open = async (door, find, chat) => {
@@ -2010,6 +2128,13 @@ async function main() {
       Object.keys(rounds[0].motion[name]).map((key) => [key, statsOf(rounds.map((r) => r.motion[name][key])).median]))]))
     console.log(`\n=== MOTION, medians of ${RUNS} (load=${args.load}) ===`)
     console.table(summary.motion)
+  }
+
+  if (PARTS.has('search')) {
+    summary.search = Object.fromEntries(Object.keys(rounds[0].search).map((name) => [name, Object.fromEntries(
+      Object.keys(rounds[0].search[name]).map((key) => [key, statsOf(rounds.map((r) => r.search[name][key])).median]))]))
+    console.log(`\n=== SEARCH, last key to results, medians of ${RUNS} (load=${args.load}) ===`)
+    console.table(summary.search)
   }
 
   const tableRows = []

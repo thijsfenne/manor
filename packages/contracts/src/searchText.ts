@@ -20,7 +20,8 @@ export function foldForSearch(text: string): { folded: string; map: number[] } {
   const map: number[] = []
   let index = 0
   for (const char of text) {
-    const plain = char.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    // Plain letters need no decomposing, and are nearly all of a text.
+    const plain = char < '\x80' ? char.toLowerCase() : char.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     for (let at = 0; at < plain.length; at += 1) map.push(index)
     folded += plain
     index += char.length
@@ -29,9 +30,18 @@ export function foldForSearch(text: string): { folded: string; map: number[] } {
   return { folded, map }
 }
 
+/**
+ * The same folding as `foldForSearch` without the way back to the original, for matching
+ * alone. It folds the text in one go, about a hundred times faster on a long one.
+ */
+export function foldedText(text: string): string {
+  // Lowercasing a whole word ends a Greek one in another sigma than letter by letter does.
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replaceAll('Σ', 'σ').toLowerCase()
+}
+
 /** The query's words, folded, at most `SEARCH_WORD_LIMIT`. Empty means nothing to search. */
 export function searchWords(query: string): string[] {
-  return (foldForSearch(query.normalize('NFKC')).folded.match(WORD) ?? []).slice(0, SEARCH_WORD_LIMIT)
+  return (foldedText(query.normalize('NFKC')).match(WORD) ?? []).slice(0, SEARCH_WORD_LIMIT)
 }
 
 const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -62,12 +72,17 @@ export function searchMatches(text: string, words: readonly string[]): Array<[nu
 export type SearchMatchKind = 'exact' | 'prefix' | 'phrase' | 'words'
 
 export function searchMatchKind(text: string, words: readonly string[]): SearchMatchKind | null {
+  return foldedMatchKind(foldedText(text), words)
+}
+
+/** `searchMatchKind` for a text the caller keeps folded with `foldedText`. */
+export function foldedMatchKind(folded: string, words: readonly string[]): SearchMatchKind | null {
   if (words.length === 0) return null
-  const folded = foldForSearch(text).folded
+  // Most texts miss a word altogether, which a plain look tells far sooner than a pattern.
+  if (!words.every((word) => folded.includes(word))) return null
   if (!words.every((word) => new RegExp(wordStart(word), 'u').test(folded))) return null
-  const textWords = folded.match(WORD) ?? []
-  if (textWords.length === words.length && textWords.every((word, index) => word === words[index])) return 'exact'
   const phrase = words.map(escape).join(`${NOT_WORD}+`)
+  if (new RegExp(`^${NOT_WORD}*${phrase}${NOT_WORD}*$`, 'u').test(folded)) return 'exact'
   if (new RegExp(`^${NOT_WORD}*${phrase}`, 'u').test(folded)) return 'prefix'
   if (new RegExp(`(?<![\\p{L}\\p{N}])${phrase}`, 'u').test(folded)) return 'phrase'
   return 'words'

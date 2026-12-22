@@ -6,16 +6,21 @@
  * Usage:
  *   pnpm bench:perf          # print median timings and memory bounds
  *   pnpm bench:perf:check    # also enforce regression ceilings (exit 1 on breach)
+ *   pnpm bench:perf --search <file.db> <vault>   # only search, on what seed-bench-search.ts made
  */
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { ServerMessage } from '@manor/contracts'
 import { createSqliteStore } from '../apps/server/src/stores/sqliteStore.ts'
 import { ChatModule } from '../apps/server/src/chatModule.ts'
+import { SearchModule } from '../apps/server/src/searchModule.ts'
+import { openVault } from '../apps/server/src/vault.ts'
 import { captureTurnTree } from '../apps/server/src/turnFileSnapshots.ts'
+import { rankSearchResults } from '../packages/client-runtime/src/searchRanking.ts'
 import { parseServerMessage, withMediaOrigin } from '../packages/client-runtime/src/connection.ts'
 import { createWorkspaceStore } from '../packages/client-runtime/src/quietState.ts'
 import {
@@ -94,7 +99,74 @@ function createTempGitRepo(root: string): string {
   return repo
 }
 
+/** From one letter to a phrase, common to absent: what a search sees while a query is typed. */
+const SEARCH_QUERIES = ['s', 'se', 'session', 'cafe', 'session project', 'memory design notes', 'the de and', 'quarterly', 'zeppelin quarterly', 'nothingmatchesthis']
+
+/**
+ * Global search and find in thread on the server, plus the palette's ranking. `block` is the
+ * longest stretch the event loop stood still, `same` a hash of the results, to compare builds.
+ */
+async function searchBench(file: string, vaultDir: string) {
+  // Links resolved: opening a store can write to it, so it is never a live one, nor a real vault.
+  for (const target of [file, vaultDir]) {
+    if (!realpathSync(target).startsWith(`${realpathSync('/tmp')}/`)) throw new Error('The database and the vault must be under /tmp')
+  }
+  const store = createSqliteStore({ filename: file })
+  const opened = await openVault(vaultDir)
+  if (!opened.ok) throw new Error(opened.message)
+  const chats = await store.listChats()
+  const chatIds = chats.filter((chat) => chat.kind !== 'side' && chat.kind !== 'subagent').map((chat) => chat.id)
+  const listed = chats.map((chat) => ({ chatId: chat.id, title: chat.title, projectName: 'Archive', lastMessageAt: chat.lastMessageAt }))
+  const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 10)
+  const timed = async (run: () => unknown) => {
+    let last = performance.now()
+    let block = 0
+    let on = true
+    const beat = () => { const now = performance.now(); block = Math.max(block, now - last); last = now; if (on) setImmediate(beat) }
+    setImmediate(beat)
+    await new Promise((done) => setImmediate(done))
+    const start = performance.now()
+    const value = await run()
+    const ms = performance.now() - start
+    await new Promise((done) => setImmediate(done))
+    on = false
+    return { value, ms, block }
+  }
+  const search = async (module: SearchModule, query: string) => {
+    let answer: Extract<ServerMessage, { type: 'search_results' }> | undefined
+    await module.handle({ type: 'search', requestId: 'r', query }, (message) => { if (message.type === 'search_results') answer = message })
+    return answer!
+  }
+  const ms = (values: number[]) => Number(median(values).toFixed(1))
+  const longest = `search_chat_0`
+  const module = new SearchModule({ store, vault: opened.vault })
+  const cold = await timed(() => search(module, 'session'))
+  console.log(JSON.stringify({ firstSearchMs: ms([cold.ms]), block: ms([cold.block]), chats: chats.length, searchedChats: chatIds.length }))
+  const list = await Promise.all([1, 2, 3].map(() => timed(() => store.listChats())))
+  console.log(JSON.stringify({ listChatsMs: ms(list.map((run) => run.ms)) }))
+  const rows = []
+  for (const query of SEARCH_QUERIES) {
+    const all = []; const messages = []; const find = []; const rank = []
+    for (let run = 0; run < 5; run += 1) {
+      all.push(await timed(() => search(module, query)))
+      messages.push(await timed(() => store.searchMessages(query, { chatIds, perChat: 2, limit: 40 })))
+      find.push(await timed(() => store.findInChat(longest, query, 1000)))
+      const answer = all[0]!.value as Awaited<ReturnType<typeof search>>
+      rank.push(await timed(() => rankSearchResults(query, { chats: listed, messages: answer.messages, notes: answer.notes, reminders: [], lists: [] })))
+    }
+    rows.push({
+      query, search: ms(all.map((run) => run.ms)), block: ms(all.map((run) => run.block)), messages: ms(messages.map((run) => run.ms)),
+      findInChat: ms(find.map((run) => run.ms)), rank: ms(rank.map((run) => run.ms)),
+      same: hash([all[0]!.value, find[0]!.value, rank[0]!.value]),
+    })
+  }
+  console.table(rows)
+  store.close()
+}
+
 async function main() {
+  const at = process.argv.indexOf('--search')
+  if (at !== -1) return searchBench(process.argv[at + 1]!, process.argv[at + 2]!)
   const dir = mkdtempSync(path.join(tmpdir(), 'manor-perf-bench-'))
   const dbPath = path.join(dir, 'bench.sqlite')
   try {

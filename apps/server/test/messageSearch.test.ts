@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { ServerMessage } from '@manor/contracts'
+import { foldForSearch, foldedText, searchExcerpt, searchMatchKind, searchWords, type ServerMessage } from '@manor/contracts'
 import { SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { messageSearchExpressions } from '../src/stores/sqliteTranscript.js'
-import { SearchModule } from '../src/searchModule.js'
+import { noteTitle, readableNote, SearchModule } from '../src/searchModule.js'
 import { openVault } from '../src/vault.js'
 import { sage } from './helpers.js'
 
@@ -114,6 +114,110 @@ describe('message search', () => {
     } finally {
       reopened.close()
     }
+  })
+})
+
+/** A house of made-up words, common ones often, so queries match many messages, few or none. */
+const LEXICON = ['plan', 'planning', 'Café', 'cafes', 'release', 'notes', 'note', 'the', 'garden', 'ΟΔΟΣ', 'straße', 'rarest']
+function lexiconText(random: () => number, words: number): string {
+  return Array.from({ length: words }, () => LEXICON[Math.floor(LEXICON.length * random() ** 2)]).join(' ')
+}
+const seeded = () => {
+  let state = 7
+  return () => ((state = (state * 1103515245 + 12345) % 2147483648) / 2147483648)
+}
+const QUERIES = ['p', 'plan', 'cafe', 'the plan', 'plan the', 'release notes', 'note release plan', 'οδος', 'rarest', 'rarest garden', 'nowhere', 'n']
+
+describe('the same answers as reading every hit', () => {
+  it('gives the message hits, order and excerpts that ranking all matches gives', async () => {
+    const random = seeded()
+    const store = createSqliteStore({ filename: ':memory:', seed: true, agents: [sage] })
+    const projectId = (await store.listProjects())[0]!.id
+    const chats = []
+    for (let index = 0; index < 30; index += 1) chats.push(await store.createChat({ kind: 'project', projectId, title: `Chat ${index}` }))
+    for (let index = 0; index < 1_500; index += 1) {
+      const text = lexiconText(random, 1 + Math.floor(random() * 30))
+      // Some chats hold most of the messages.
+      await store.appendEvent(chats[Math.floor(chats.length * random() ** 3)]!.id, index % 3 === 0 ? say(text) : reply(text))
+    }
+    const most = chats.slice(2).map((chat) => chat.id)
+    // Every match ranked in SQL, as the store did before it stopped at the cut.
+    const ranked = store.db.prepare(`
+      WITH hits AS (
+        SELECT rowid AS seq, chat_id, rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH :phrase) AS phrase
+        FROM message_search WHERE message_search MATCH :match AND chat_id IN (SELECT value FROM json_each(:chats))
+      ), ranked AS (
+        SELECT seq, chat_id, phrase, row_number() OVER (PARTITION BY chat_id ORDER BY phrase DESC, seq DESC) AS nth FROM hits
+      )
+      SELECT events.event_id, ranked.chat_id, ranked.phrase, events.seq FROM ranked JOIN events ON events.seq = ranked.seq
+      WHERE ranked.nth <= :perChat ORDER BY ranked.phrase DESC, ranked.seq DESC LIMIT :limit`)
+    const excerpt = store.db.prepare("SELECT snippet(message_search, 1, '', '', '…', 16) AS text FROM message_search WHERE message_search MATCH ? AND rowid = CAST(? AS INTEGER)")
+    const inChat = store.db.prepare(`SELECT events.event_id FROM message_search JOIN events ON events.seq = message_search.rowid
+      WHERE message_search MATCH ? AND message_search.chat_id = ? ORDER BY events.seq DESC LIMIT 100`)
+    let found = 0
+    for (const query of QUERIES) for (const [listed, limit] of [[most, 5], [most, 40], [most.slice(0, 3), 40]] as const) {
+      const { match, phrase } = messageSearchExpressions(query)!
+      const expected = ranked.all({ match, phrase: phrase ?? match, chats: JSON.stringify(listed), perChat: 2, limit }).map((row) => ({
+        eventId: row.event_id, chatId: row.chat_id, phrase: row.phrase === 1, snippet: String(excerpt.get(match, Number(row.seq))!.text),
+      }))
+      const hits = await store.searchMessages(query, options([...listed], limit))
+      expect(hits.map(({ eventId, chatId, phrase, snippet }) => ({ eventId, chatId, phrase, snippet })), query).toEqual(expected)
+      expect(await store.findInChat(chats[0]!.id, query, 100), query).toEqual(inChat.all(match, chats[0]!.id).map((row) => row.event_id).reverse())
+      found += hits.length
+    }
+    expect(found).toBeGreaterThan(200)
+    // A search that stopped early holds nothing open: the next message is found at once.
+    const latest = await store.appendEvent(chats[3]!.id, say('plan of today'))
+    expect((await store.searchMessages('plan', options(most)))[0]?.eventId).toBe(latest.id)
+  })
+
+  it('gives the note hits, order and excerpts that reading every matching note gives', async () => {
+    const random = seeded()
+    const { store } = await storeWithChats(1)
+    const root = tempDir('manor-vault-')
+    const files: Array<{ file: string; body: string; modifiedAt: number }> = []
+    for (let index = 0; index < 120; index += 1) {
+      const file = `${lexiconText(random, 1 + Math.floor(random() * 2))} ${index}.md`
+      const body = `---\ntags: [${lexiconText(random, 1)}]\n---\n# ${lexiconText(random, 2)}\n- [ ] ${lexiconText(random, 1 + Math.floor(random() * 60))}`
+      writeFileSync(path.join(root, file), body)
+      utimesSync(path.join(root, file), 1_700_000_000 + index * 60, 1_700_000_000 + index * 60)
+      files.push({ file, body, modifiedAt: (1_700_000_000 + index * 60) * 1000 })
+    }
+    const opened = await openVault(root)
+    if (!opened.ok) throw new Error(opened.message)
+    const module = new SearchModule({ store, vault: opened.vault })
+    for (const query of QUERIES) {
+      const words = searchWords(query)
+      const expected = files.flatMap(({ file, body: text, modifiedAt }) => {
+        const title = searchMatchKind(noteTitle(file), words)
+        const body = searchMatchKind(text, words)
+        if (title === null && body === null) return []
+        const snippet = body === null ? undefined : searchExcerpt(readableNote(text), words)
+        const phrase = body !== null && body !== 'words'
+        return [{ rank: title === 'exact' ? 0 : title === 'prefix' ? 1 : title !== null ? 2 : phrase ? 3 : 4,
+          hit: { path: file, title: noteTitle(file), ...(snippet === undefined ? {} : { snippet }), phrase, modifiedAt } }]
+      }).sort((a, b) => a.rank - b.rank || b.hit.modifiedAt - a.hit.modifiedAt).slice(0, 20).map(({ hit }) => hit)
+      let notes: unknown
+      await module.handle({ type: 'search', requestId: 'r', query }, (message) => { if (message.type === 'search_results') notes = message.notes })
+      expect(notes, query).toEqual(expected)
+    }
+  })
+
+  it('folds a whole text as it folds each letter', () => {
+    const letters: string[] = []
+    for (let code = 1; code < 0x11000; code += 1) if (code < 0xd800 || code > 0xdfff) letters.push(String.fromCodePoint(code))
+    for (const separator of ['', ' ', 'a']) {
+      const text = letters.join(separator)
+      expect(foldedText(text) === foldForSearch(text).folded).toBe(true)
+    }
+    expect(foldedText('ΟΔΟΣ Café İstanbul')).toBe('οδοσ cafe istanbul')
+  })
+
+  it.each([
+    ['Release notes!', 'release notes', 'exact'], ['  release — NOTES', 'release notes', 'exact'], ['Release notes 2', 'release notes', 'prefix'],
+    ['release notesbook', 'release notes', 'prefix'], ['the release notes', 'release notes', 'phrase'], ['notes, release', 'release notes', 'words'], ['prerelease notes', 'release notes', null],
+  ])('reads %j for %j as %s', (text, query, kind) => {
+    expect(searchMatchKind(text, searchWords(query))).toBe(kind)
   })
 })
 

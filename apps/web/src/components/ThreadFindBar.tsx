@@ -4,7 +4,8 @@ import type { RequestEvents } from '../useRequest'
 import type { TranscriptFind } from './Transcript'
 import { FindBar } from './FindBar'
 
-const FIND_DEBOUNCE_MS = 120
+/** The same short wait as the palette's. */
+const FIND_DEBOUNCE_MS = 50
 
 /** What the server found for one query: event ids newest first, so "1 of 12" is the latest. */
 type Found = { query: string; matches: string[]; failed?: true }

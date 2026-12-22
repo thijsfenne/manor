@@ -2,10 +2,12 @@ import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import {
   FIND_IN_CHAT_LIMIT,
+  foldedMatchKind,
+  foldedText,
   searchExcerpt,
-  searchMatchKind,
   searchWords,
   type ClientMessage,
+  type SearchMatchKind,
   type SearchNoteHit,
   type ServerMessage,
 } from '@manor/contracts'
@@ -33,7 +35,9 @@ const NOTE_CORPUS_TTL_MS = 15_000
 /** Release cached vault note bodies once search has gone quiet, freeing server RAM. */
 const BODY_CACHE_IDLE_MS = 60_000
 
-interface Note { path: string; title: string; body: string; modifiedAt: number }
+/** `folded` is the body as matching reads it, kept so a keystroke folds no note again. */
+interface NoteBody { modifiedAt: number; body: string; folded: string }
+interface Note extends NoteBody { path: string; title: string; foldedTitle: string }
 
 /**
  * The ⌘K palette's server half. Messages come from the store's full-text index;
@@ -43,7 +47,7 @@ interface Note { path: string; title: string; body: string; modifiedAt: number }
 export class SearchModule {
   private notes: { loadedAt: number; notes: Promise<Note[]> } | null = null
   /** Bodies by path, reread only when the file's modification time moves. */
-  private bodies = new Map<string, { modifiedAt: number; body: string }>()
+  private bodies = new Map<string, NoteBody>()
   private bodyEvictTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private options: { store: Pick<Store, 'listChats' | 'searchMessages' | 'findInChat'>; vault?: Vault; now?: () => number; bodyIdleMs?: number }) {}
@@ -87,25 +91,27 @@ export class SearchModule {
   private async searchNotes(query: string): Promise<SearchNoteHit[]> {
     const words = searchWords(query)
     if (words.length === 0 || this.options.vault === undefined) return []
-    const hits: Array<SearchNoteHit & { rank: number }> = []
+    const hits: Array<{ note: Note; body: SearchMatchKind | null; rank: number }> = []
     for (const note of await this.corpus(this.options.vault)) {
-      const title = searchMatchKind(note.title, words)
-      const body = searchMatchKind(note.body, words)
+      const title = foldedMatchKind(note.foldedTitle, words)
+      const body = foldedMatchKind(note.folded, words)
       if (title === null && body === null) continue
-      const snippet = body === null ? undefined : searchExcerpt(readableNote(note.body), words)
-      hits.push({
-        path: note.path,
-        title: note.title,
-        ...(snippet === undefined ? {} : { snippet }),
-        phrase: body === 'exact' || body === 'prefix' || body === 'phrase',
-        modifiedAt: note.modifiedAt,
-        rank: title === 'exact' ? 0 : title === 'prefix' ? 1 : title !== null ? 2 : body === 'words' ? 4 : 3,
-      })
+      hits.push({ note, body, rank: title === 'exact' ? 0 : title === 'prefix' ? 1 : title !== null ? 2 : body === 'words' ? 4 : 3 })
     }
     return hits
-      .sort((a, b) => a.rank - b.rank || b.modifiedAt - a.modifiedAt)
+      .sort((a, b) => a.rank - b.rank || b.note.modifiedAt - a.note.modifiedAt)
       .slice(0, NOTE_HIT_LIMIT)
-      .map(({ rank: _rank, ...hit }) => hit)
+      // An excerpt reads its whole note, so only the notes that are sent get one.
+      .map(({ note, body }) => {
+        const snippet = body === null ? undefined : searchExcerpt(readableNote(note.body), words)
+        return {
+          path: note.path,
+          title: note.title,
+          ...(snippet === undefined ? {} : { snippet }),
+          phrase: body === 'exact' || body === 'prefix' || body === 'phrase',
+          modifiedAt: note.modifiedAt,
+        }
+      })
   }
 
   private corpus(vault: Vault): Promise<Note[]> {
@@ -131,14 +137,15 @@ export class SearchModule {
         seen.add(file)
         const modifiedAt = await stat(path.join(vault.root, file)).then((info) => info.mtimeMs, () => null)
         if (modifiedAt === null) continue
-        let body = this.bodies.get(file)?.modifiedAt === modifiedAt ? this.bodies.get(file)?.body : undefined
-        if (body === undefined) {
+        let held = this.bodies.get(file)
+        if (held?.modifiedAt !== modifiedAt) {
           const read = await readVaultFile(vault, file)
           if (read.status !== 'ready') continue
-          body = read.content
-          this.bodies.set(file, { modifiedAt, body })
+          held = { modifiedAt, body: read.content, folded: foldedText(read.content) }
+          this.bodies.set(file, held)
         }
-        notes.push({ path: file, title: noteTitle(file), body, modifiedAt })
+        const title = noteTitle(file)
+        notes.push({ path: file, title, foldedTitle: foldedText(title), ...held })
       }
     }))
     for (const file of this.bodies.keys()) if (!seen.has(file)) this.bodies.delete(file)

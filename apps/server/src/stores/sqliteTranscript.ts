@@ -87,9 +87,9 @@ export class SqliteTranscript {
   private stmtChatsAfter: StatementSync
   private stmtInsert: StatementSync
   private stmtReplace: StatementSync
-  private stmtSearchSingle: StatementSync
-  private stmtSearchPhrase: StatementSync
-  private stmtSearchExcerpt: StatementSync
+  private stmtSearchHits: StatementSync
+  private stmtSearchEvent: StatementSync
+  private stmtSearchExcerpts: StatementSync
   private stmtFindInChat: StatementSync
   private stmtSaveDoc: StatementSync
   private stmtLoadDoc: StatementSync
@@ -143,44 +143,16 @@ export class SqliteTranscript {
     this.stmtChatsAfter = db.prepare('SELECT DISTINCT chat_id FROM events WHERE seq > ?')
     this.stmtInsert = db.prepare('INSERT INTO events(chat_id, event_id, payload) VALUES (?, ?, ?)')
     this.stmtReplace = db.prepare('UPDATE events SET payload = ? WHERE chat_id = ? AND event_id = ?')
-    this.stmtSearchSingle = db.prepare(`
-      WITH hits AS (
-        SELECT rowid AS seq, chat_id, 1 AS phrase
-        FROM message_search
-        WHERE message_search MATCH :match AND chat_id IN (SELECT value FROM json_each(:chats))
-      ), ranked AS (
-        SELECT seq, chat_id, phrase, row_number() OVER (PARTITION BY chat_id ORDER BY phrase DESC, seq DESC) AS nth FROM hits
-      )
-      SELECT ranked.seq, ranked.chat_id, ranked.phrase, events.event_id,
-        json_extract(events.payload, '$.ts') AS ts, json_extract(events.payload, '$.agentId') AS agent_id
-      FROM ranked JOIN events ON events.seq = ranked.seq
-      WHERE ranked.nth <= :perChat
-      ORDER BY ranked.phrase DESC, ranked.seq DESC
-      LIMIT :limit
-    `)
-    this.stmtSearchPhrase = db.prepare(`
-      WITH hits AS (
-        SELECT rowid AS seq, chat_id,
-          rowid IN (SELECT rowid FROM message_search WHERE message_search MATCH :phrase) AS phrase
-        FROM message_search
-        WHERE message_search MATCH :match AND chat_id IN (SELECT value FROM json_each(:chats))
-      ), ranked AS (
-        SELECT seq, chat_id, phrase, row_number() OVER (PARTITION BY chat_id ORDER BY phrase DESC, seq DESC) AS nth FROM hits
-      )
-      SELECT ranked.seq, ranked.chat_id, ranked.phrase, events.event_id,
-        json_extract(events.payload, '$.ts') AS ts, json_extract(events.payload, '$.agentId') AS agent_id
-      FROM ranked JOIN events ON events.seq = ranked.seq
-      WHERE ranked.nth <= :perChat
-      ORDER BY ranked.phrase DESC, ranked.seq DESC
-      LIMIT :limit
-    `)
-    this.stmtSearchExcerpt = db.prepare(`SELECT snippet(message_search, 1, '', '', '…', 16) AS text
-      FROM message_search WHERE message_search MATCH ? AND rowid = CAST(? AS INTEGER)`)
+    this.stmtSearchHits = db.prepare('SELECT rowid AS seq, chat_id FROM message_search WHERE message_search MATCH ? ORDER BY rowid DESC')
+    this.stmtSearchEvent = db.prepare("SELECT event_id, json_extract(payload, '$.ts') AS ts, json_extract(payload, '$.agentId') AS agent_id FROM events WHERE seq = ?")
+    // One pass over the matches. The plus keeps SQLite from starting the match again for every row.
+    this.stmtSearchExcerpts = db.prepare(`SELECT rowid AS seq, snippet(message_search, 1, '', '', '…', 16) AS text
+      FROM message_search WHERE message_search MATCH ? AND rowid >= CAST(? AS INTEGER) AND +rowid IN (SELECT value FROM json_each(?))`)
     this.stmtFindInChat = db.prepare(`
       SELECT event_id FROM (
-        SELECT events.seq, events.event_id FROM message_search JOIN events ON events.seq = message_search.rowid
-        WHERE message_search MATCH :match AND message_search.chat_id = :chat
-        ORDER BY events.seq DESC LIMIT :limit
+        SELECT seq, event_id FROM events
+        WHERE chat_id = :chat AND seq IN (SELECT rowid FROM message_search WHERE message_search MATCH :match)
+        ORDER BY seq DESC LIMIT :limit
       ) ORDER BY seq
     `)
     this.stmtSaveDoc = db.prepare('INSERT OR REPLACE INTO documents(chat_id, document_id, bytes) VALUES (?, ?, ?)')
@@ -748,30 +720,42 @@ export class SqliteTranscript {
   searchMessages(query: string, options: { chatIds: readonly string[]; perChat: number; limit: number }): SearchMessageHit[] {
     const expressions = messageSearchExpressions(query)
     if (expressions === null || options.chatIds.length === 0) return []
-    const rows = expressions.phrase === null
-      ? this.stmtSearchSingle.all({
-          match: expressions.match,
-          chats: JSON.stringify(options.chatIds),
-          perChat: options.perChat,
-          limit: options.limit,
-        })
-      : this.stmtSearchPhrase.all({
-          match: expressions.match,
-          phrase: expressions.phrase,
-          chats: JSON.stringify(options.chatIds),
-          perChat: options.perChat,
-          limit: options.limit,
-        })
-    return rows.map((row) => {
+    const chats = new Set(options.chatIds)
+    const perChat = new Map<string, number>()
+    const hits = new Map<number, { chatId: string; phrase: boolean }>()
+    // Newest first and only until the cut or every chat is full: a common word matches tens of
+    // thousands of messages, and reading the chat of each is what a search costs.
+    const most = Math.min(options.limit, chats.size * options.perChat)
+    const walk = (match: string, phrase: boolean) => {
+      if (hits.size >= most) return
+      for (const row of this.stmtSearchHits.iterate(match)) {
+        const seq = Number(row.seq)
+        const chatId = String(row.chat_id)
+        const held = perChat.get(chatId) ?? 0
+        if (held >= options.perChat || hits.has(seq) || !chats.has(chatId)) continue
+        perChat.set(chatId, held + 1)
+        hits.set(seq, { chatId, phrase })
+        if (hits.size >= most) return
+      }
+    }
+    // One word is its own phrase.
+    walk(expressions.phrase ?? expressions.match, true)
+    if (expressions.phrase !== null) walk(expressions.match, false)
+    if (hits.size === 0) return []
+    const excerpts = new Map(this.stmtSearchExcerpts.all(expressions.match, Math.min(...hits.keys()), JSON.stringify([...hits.keys()]))
+      .map((row) => [Number(row.seq), String(row.text ?? '')]))
+    return [...hits].flatMap(([seq, { chatId, phrase }]) => {
+      const row = this.stmtSearchEvent.get(seq)
+      if (row === undefined) return []
       const agentId = row.agent_id
-      return {
-        chatId: String(row.chat_id),
+      return [{
+        chatId,
         eventId: String(row.event_id),
         ...(typeof agentId === 'string' ? { agentId } : {}),
         ts: Number(row.ts),
-        snippet: String(this.stmtSearchExcerpt.get(expressions.match, Number(row.seq))?.text ?? '').replace(/\s+/g, ' ').trim(),
-        phrase: Number(row.phrase) === 1,
-      }
+        snippet: (excerpts.get(seq) ?? '').replace(/\s+/g, ' ').trim(),
+        phrase,
+      }]
     })
   }
   /** One chat's matching event ids, oldest first: the newest `limit` of them, put back in order. */

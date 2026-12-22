@@ -27,8 +27,8 @@ const RECENT_LIMIT = 9
 
 const SEARCH_FAILED = 'Messages and notes could not be searched. Type again to retry.'
 
-/** Typing is a burst; one server search per pause, not per key. */
-const SEARCH_DEBOUNCE_MS = 120
+/** Keys in quick succession ask once. Short, because the wait is most of what a search takes. */
+const SEARCH_DEBOUNCE_MS = 50
 
 interface SearchDialogProps {
   /** The same three lists the sidebar shows, flattened here so one field finds them all. */
