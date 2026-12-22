@@ -43,7 +43,8 @@ const FIXTURE_ORIGIN = FIXTURE_WS.replace(/^ws/, 'http').replace(/\/ws$/, '')
 const FIXTURE_PAIRING_LINK = `${FIXTURE_ORIGIN}/pair#code=${'F'.repeat(43)}`
 const METRO_PORT = 8088
 // The run's own device, created when missing. A device the user booted is never adopted.
-const SIMULATOR_NAME = process.env.MANOR_MOBILE_VERIFY_SIMULATOR || 'Manor Verify'
+const DEDICATED_NAME = 'Manor Verify'
+const SIMULATOR_NAME = process.env.MANOR_MOBILE_VERIFY_SIMULATOR || DEDICATED_NAME
 const SIMULATOR_DEVICES = join(homedir(), 'Library/Developer/CoreSimulator/Devices')
 // A cold Metro cache bundles in about 35s on this Mac; the budget leaves room for a slow disk.
 const BUNDLE_TIMEOUT_MS = Number(process.env.MANOR_MOBILE_VERIFY_BUNDLE_TIMEOUT_MS ?? 240_000)
@@ -770,11 +771,22 @@ function dedicatedSimulator() {
   return udid
 }
 
+/**
+ * Makes this run the one that shuts `Manor Verify` down, booted or not yet. Only verify runs boot
+ * that device, so one found booted was left behind by a run that is gone. Called once the lease
+ * and the ports are ours, before anything slow, so a launch that fails or is killed on the way
+ * leaves no booted device without an owner. A device named by MANOR_MOBILE_VERIFY_SIMULATOR may
+ * be the user's own, so that one is claimed only by the run that boots it.
+ */
+function claimDedicatedSimulator(udid) {
+  if (SIMULATOR_NAME === DEDICATED_NAME) saveState({ ...loadState(), simulatorUdid: udid, claimedSimulator: true })
+}
+
 /** Boots this run's own device headlessly beside whatever else is booted, which it leaves alone. */
 async function bootSimulator(udid = dedicatedSimulator()) {
   const state = loadState()
   if (bootedUdid({ only: udid })) {
-    // A second `launch` finds the simulator this run booted; it stays ours to shut down.
+    // Ours to shut down when `launch` claimed it (see claimDedicatedSimulator) or this run booted it.
     const ours = Boolean(state.claimedSimulator) && state.simulatorUdid === udid
     saveState({ ...state, simulatorUdid: udid, claimedSimulator: ours })
     return udid
@@ -1144,10 +1156,11 @@ async function cmdLaunch() {
   if (!pidAlive(ours.fixturePid)) await waitForPort(FIXTURE_PORT, 'Fixture', runId)
   if (!pidAlive(ours.metroPid)) await waitForPort(METRO_PORT, 'Metro', runId)
   stage('ports')
+  const udid = dedicatedSimulator()
+  claimDedicatedSimulator(udid)
   requireMaestro()
   ensureDependencies()
   stage('install')
-  const udid = dedicatedSimulator()
   const run = runIdentity()
   // Build headlessly while the simulator is still shut down so Xcode and CoreSimulator do not fight for RAM and CPU.
   const prepared = prepareDevClient(udid, run, { forceRebuild: FORCE_REBUILD })
