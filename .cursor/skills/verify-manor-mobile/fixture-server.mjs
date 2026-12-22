@@ -81,6 +81,7 @@ function chat({ id, projectId, title, preview, minutesAgo, settledMinutesAgo = n
     settledAt: settledMinutesAgo === null ? null : now - settledMinutesAgo * 60_000,
     archivedAt: null,
     agentIds: memberIds,
+    lastTurnEnding: 'finished',
     checkout: { mode: 'current', branch: 'verify' },
   }
 }
@@ -669,9 +670,8 @@ const replaced = {
 }
 directory.workHandoffs.push(...proposals, replaced)
 
-// The Notities thread started six Sessions, one per card shape: a proposal, a line that
-// says Working (a build left running) or Needs you, a Ready result that keeps the full
-// card, and finished ones folded to Done or Confirmed (never the branch it merged into).
+// The Notities thread started six Sessions: a proposal and a Ready result, which keep their
+// cards, and working and finished ones, which stand as rows in the thread's Session list.
 const notesSession = (id, title, minutesAgo, extra = {}) => ({
   id, sourceChatId: 'chat-thread-notes', sourceTurnId: `turn-${id}`, workChatId: `chat-${id}`,
   projectId: 'project-notes', projectName: 'Notities', title, task: `${title}.`,
@@ -707,7 +707,7 @@ for (const session of notesSessions) {
 // Two Working Sessions: the test run published a tasks card (2 of 7 done), the packaging turn has none yet.
 directory.chats.find((entry) => entry.id === 'chat-notes-tests').planProgress = { done: 2, total: 7 }
 // The build's shell keeps running after its turn, so the overview files it under Waiting
-// with the shell's title, and its line in the thread says Waiting.
+// with the shell's title, and its row in the thread reads Working.
 directory.backgroundChatIds = [...(directory.backgroundChatIds ?? []), 'chat-notes-build']
 directory.backgroundWork = { ...directory.backgroundWork, 'chat-notes-build': [{ title: 'Build the nightly release', kind: 'command' }] }
 
@@ -1368,7 +1368,7 @@ snapshots['chat-thread-stilte'] = [
   note('sx-q1', 12, 'Exportknop toevoegen asks Stilte: Ronde of vierkante hoeken?', {
     sessionQuestion: { sessionChatId: 'chat-stilte-export', requestId: 'request-stilte-1', agentId: 'agent-wren', title: 'Exportknop toevoegen', questions: [{ id: 'corners', question: 'Ronde of vierkante hoeken?', options: [{ label: 'Rond' }, { label: 'Vierkant' }] }] },
   }),
-  // Its advice stands under the question's line in the bundle, not as a reply of its own.
+  // Its advice stands with the question's answer in Updates, not as a reply of its own.
   { ...quiet('sx-w1', 12, '[Manor] The session is waiting on a question.'), threadDelivered: ['sx-q1'] },
   ...spoken('sx2', 12 - 1 / 60, 'Ik zou kiezen voor “Rond”: dat past bij de voorkeur voor ronde hoeken.'),
   note('sx-a1', 11, 'Answered: Rond', {
@@ -1383,7 +1383,7 @@ snapshots['chat-thread-stilte'] = [
   note('sx-p3', 7, 'Session proposed.', { workHandoffId: 'stilte-tidy', workHandoffVersion: 1, workHandoffPhase: 'created' }),
   note('sx-c1', 5, 'De exportknop werkt.', { workHandoffId: 'stilte-export', workHandoffVersion: 2 }),
   note('sx-c2', 4.5, 'De kleurkiezer werkt.', { workHandoffId: 'stilte-colour', workHandoffVersion: 2 }),
-  // A note in the same bundle, long enough that opening it wraps to a second line.
+  // A small update beside them, long enough that its line wraps in Updates.
   note('sx-n1', 4, 'Stilte saved 1 line to notes.md: Export ships as Markdown first, PDF follows once the fonts embed.', {
     projectFileWrite: { action: 'add', file: 'notes.md', line: 'Export ships as Markdown first, PDF follows once the fonts embed.', by: 'Project thread' },
   }),
@@ -1403,6 +1403,44 @@ directory.workHandoffs.push(notesSession('punt-proef', 'Stipproef', 3, {
 snapshots['chat-thread-punt'] = [
   { id: 'pt-u1', ts: now - 4 * 60_000, type: 'user_message', text: 'Houd de stipproef in de gaten.', mentions: [] },
   ...spoken('pt1', 4 - 1 / 60, 'Ik kijk mee.'),
+]
+
+// A thread whose Session list shows every status, a long title and more finished Sessions
+// than it lists, and after it a stretch with nothing but small updates. `kill -WINCH` below
+// moves `Laadtijd van de startpagina` on, so its row changes place.
+projects.push({ id: 'project-webshop', name: 'Webshop', icon: 'book', color: '#8FB573', repoPaths: [], threadChatId: 'chat-thread-webshop' })
+directory.chats.push({ ...chat({ id: 'chat-thread-webshop', projectId: 'project-webshop', title: 'Webshop', preview: 'Ik zet ze klaar.', minutesAgo: 1 }), mode: 'single' })
+const webshopSessions = [
+  ['colour', 'Knop op de productpagina kiezen', 'finished'], ['speed', 'Laadtijd van de startpagina', 'finished'], ['queue', 'Voorraad per filiaal tonen', undefined],
+  ['copy', 'Foutmeldingen in gewone taal', 'failed'], ['quote', 'Offerte als pdf versturen', 'stopped'],
+  ['sort', 'Facturen sorteren op datum en op klantnaam in het overzicht van de administratie', 'finished'],
+  ['dark', 'Donkere modus voor de instellingen', 'finished'], ['search', 'Zoekveld onthoudt de laatste zoekterm', 'finished'],
+].map(([id, title, lastTurnEnding], index) => {
+  const session = notesSession(`webshop-${id}`, title, 20 - index, { sourceChatId: 'chat-thread-webshop', projectId: 'project-webshop', projectName: 'Webshop' })
+  directory.workHandoffs.push(session)
+  directory.chats.push({ ...chat({ id: session.workChatId, projectId: 'project-webshop', title, preview: session.task, minutesAgo: 10 - index }), mode: 'single', lastTurnEnding })
+  snapshots[session.workChatId] = [{ id: `${session.id}-u`, ts: now - 12 * 60_000, type: 'user_message', source: 'work_handoff', text: session.task, mentions: [] }]
+  return session
+})
+directory.awaitingInput['chat-webshop-colour'] = ['request-webshop-1']
+directory.backgroundChatIds.push('chat-webshop-speed')
+directory.backgroundWork['chat-webshop-speed'] = [{ title: 'Build the shop', kind: 'command' }]
+snapshots['chat-thread-webshop'] = [
+  { id: 'ws-u1', ts: now - 22 * 60_000, type: 'user_message', text: 'Zet alles voor de webshop klaar.', mentions: [] },
+  ...spoken('ws1', 21, 'Ik zet ze klaar.'),
+  ...webshopSessions.map((session, index) => note(`ws-c${index}`, 20 - index, 'Session proposed.', { workHandoffId: session.id, workHandoffVersion: 1, workHandoffPhase: 'created' })),
+  { id: 'ws-u2', ts: now - 5 * 60_000, type: 'user_message', text: 'Mooi. Hoeken zijn overal rond.', mentions: [] },
+  ...spoken('ws2', 5 - 1 / 60, 'Dat houd ik aan.'),
+  note('ws-q1', 4, 'Donkere modus voor de instellingen asks Webshop: Ronde of vierkante hoeken?', {
+    sessionQuestion: { sessionChatId: 'chat-webshop-dark', requestId: 'request-webshop-2', agentId: '__single__', title: 'Donkere modus voor de instellingen', questions: [{ id: 'corners', question: 'Ronde of vierkante hoeken?', options: [{ label: 'Rond' }, { label: 'Vierkant' }] }] },
+  }),
+  note('ws-a1', 3.9, 'Answered from preferences.md: Rond', {
+    sessionAnswer: { sessionChatId: 'chat-webshop-dark', requestId: 'request-webshop-2', answers: { corners: 'Rond' }, by: 'thread', preference: 'Hoeken zijn altijd rond' },
+  }),
+  note('ws-n1', 3, 'Webshop saved 1 line to preferences.md: Knoppen krijgen geen iconen.', {
+    projectFileWrite: { action: 'add', file: 'preferences.md', line: 'Knoppen krijgen geen iconen.', by: 'Project thread', writeId: 'ws-write-1' },
+  }),
+  { id: 'ws-u3', ts: now - 2 * 60_000, type: 'user_message', text: 'Prima, ik kijk er straks naar.', mentions: [] },
 ]
 
 // A group chat, so a send and its reply can be proven in every room kind.
@@ -2942,6 +2980,17 @@ process.on('SIGUSR1', () => {
   broadcast(puntTurn === null ? { ...base, state: 'running', startedAt: Date.now() } : { ...base, state: 'done' })
   console.log(`Stipproef turn ${puntTurn === null ? 'running' : 'done'}`)
   puntTurn = puntTurn === null ? turnId : null
+})
+// The Webshop thread's `Laadtijd van de startpagina`: each `kill -WINCH $(lsof -tiTCP:43182 -sTCP:LISTEN)`
+// ends its background work or starts it again, so its row moves down among the finished ones and back up.
+process.on('SIGWINCH', () => {
+  const id = 'chat-webshop-speed'
+  const working = directory.backgroundChatIds.includes(id)
+  directory.backgroundChatIds = working ? directory.backgroundChatIds.filter((entry) => entry !== id) : [...directory.backgroundChatIds, id]
+  if (working) delete directory.backgroundWork[id]
+  else directory.backgroundWork[id] = [{ title: 'Build the shop', kind: 'command' }]
+  broadcast(directory)
+  console.log(`Laadtijd van de startpagina ${working ? 'done' : 'working'}`)
 })
 process.on('SIGINT', shutdown)
 process.on('SIGTERM', shutdown)

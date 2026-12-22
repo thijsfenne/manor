@@ -12,7 +12,7 @@ const phone = path.resolve(import.meta.dirname, '../../mobile/src')
  * This test sits with the web tests because the phone package has no Babel of its own.
  */
 const HOT: Record<string, readonly string[]> = {
-  'app/(tabs)/(agents,sessions,knowledge,search)/chat/[id].tsx': ['ChatContent', 'ChatComposer', 'LiveTranscript', 'useTranscriptRows', 'TranscriptRowBody'],
+  'app/(tabs)/(agents,sessions,knowledge,search)/chat/[id].tsx': ['ChatContent', 'ChatComposer', 'LiveTranscript', 'useTranscriptRows', 'TranscriptRow'],
   'components/SubagentConversation.tsx': ['ChildConversation'],
   'components/Composer.tsx': ['Composer'],
   'components/ArrivalMotion.tsx': ['ArrivalRow'],

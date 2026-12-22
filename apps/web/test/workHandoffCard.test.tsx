@@ -400,7 +400,7 @@ describe('a Session card in its project thread', () => {
       onAcceptWork={() => {}} onRejectWork={() => {}} onOpenAgentRelay={() => {}} threadProject={threadProject} />,
   )
 
-  it('keeps a proposal whole without the project badge, then folds an accepted one to a line with the overview’s word', () => {
+  it('keeps a proposal whole without the project badge, then lists an accepted one by its title and dot', () => {
     const proposal = render({ ...card('Working'), task: 'Keep the tabs a DM opened.' })
     expect(proposal).toContain('>Accept<')
     expect(proposal).toContain('>Keep the tabs a DM opened.<')
@@ -408,19 +408,25 @@ describe('a Session card in its project thread', () => {
     expect(proposal).not.toContain('led by')
     expect(proposal).not.toContain('>Manor<')
     const accepted = { ...card('Working'), workChatId: 'work_1', acceptedAt: 2, worktreeBranch: 'manor/tabs' }
-    const waiting = render({ ...accepted, session: 'waiting' })
-    expect(waiting).toContain('aria-label="Open Session Keep DM browser tabs, Needs you"')
-    expect(waiting).not.toContain('>Accept<')
-    expect(waiting).not.toContain('manor/tabs')
-    // Quiet without a result: Done, as the overview's Settled fold has it (2026-11-24).
-    const quiet = render({ ...accepted, session: 'done' })
-    expect(quiet).toContain('Done')
-    expect(quiet).not.toContain('Needs you')
-    expect(render({ ...accepted, session: 'working' })).toContain('Open Session Keep DM browser tabs, Working')
-    // A Session running directly in the shared checkout stays visibly flagged even in a project thread.
-    const shared = render({ ...card('Working'), workChatId: 'work_2', acceptedAt: 2, worktreeBranch: null, sharedCheckoutBranch: 'main', session: 'working' })
-    expect(shared).toContain('Shared checkout')
-    expect(shared).toContain('text-warn')
+    const listed = render({ ...accepted, session: 'working', listed: { chatId: 'work_1', title: 'Keep DM browser tabs', mark: 'working', at: 2 } })
+    expect(listed).toContain('aria-label="Keep DM browser tabs, Working"')
+    expect(listed).toContain(`data-session-cards="${accepted.key}"`)
+    // Nothing but the title reads as text: no status word, branch or card.
+    expect(listed).not.toMatch(/>Working<|>Accept<|manor\/tabs/)
+  })
+
+  it('folds the oldest finished Sessions behind one line and shows nothing for a stretch of small updates', () => {
+    const session = (id: string, mark: 'working' | 'done', at: number): WorkHandoffRow =>
+      ({ ...card('Working'), key: id, handoffId: id, workChatId: id, acceptedAt: at, session: mark, listed: { chatId: id, title: id, mark, at } })
+    const markup = renderToStaticMarkup(
+      <Transcript rows={[session('a', 'done', 1), session('b', 'done', 2), session('c', 'done', 3), session('d', 'working', 4)]} agents={[]} skills={[]} hasSnapshot showSpeakers={false} threadProject={threadProject} />)
+    expect([...markup.matchAll(/aria-label="([^"]*), (Working|Done)"/g)].map((match) => match[1])).toEqual(['d', 'c', 'b'])
+    expect(markup).toContain('1 more done')
+    const quiet = renderToStaticMarkup(
+      <Transcript rows={rowsOf({ ...emptyThread, events: [{ id: 'w1', ts: 1, type: 'system_note', kind: 'info', text: 'Saved.', projectFileWrite: { file: 'notes.md', action: 'add', by: 'Project thread', line: 'Export shipped' } }] })}
+        agents={[]} skills={[]} hasSnapshot showSpeakers={false} threadProject={threadProject} />)
+    expect(quiet).not.toContain('Export shipped')
+    expect(quiet).not.toContain('data-transcript-row')
   })
 })
 
@@ -449,7 +455,7 @@ describe('the rhythm of a project thread', () => {
     { id: 'u1', ts: 3, type: 'user_message', text: 'Top, bedankt', mentions: [] },
   ]
   const turn = rowsOf({ ...emptyThread, events })
-  const cards = ['a', 'b'].map((key): Row => ({ ...card('Working'), key, handoffId: key, workChatId: key, acceptedAt: 2 }))
+  const cards = ['a', 'b'].map((key): Row => ({ ...card('Working'), key, handoffId: key }))
   const rows = [turn[0]!, ...cards, turn[1]!]
   const render = (props: { threadProject?: Project; variant?: 'panel' }) =>
     renderToStaticMarkup(<Transcript rows={rows} agents={[]} skills={[]} hasSnapshot showSpeakers={false} {...props} />)

@@ -8,9 +8,6 @@ export const colors = {
   surface: adaptive('#ffffff', '#0f1011'),
   surface2: adaptive('#eef0f3', '#191a1b'),
   raised: adaptive('#ffffff', '#191a1b'),
-  // The Mac's sidebar step and the fill drawn on it, for the thread bundle card that shares it.
-  sidebar: adaptive('#f3f4f6', '#121314'),
-  sidebarFill: adaptive('#e8eaee', '#191a1b'),
   // A native page sheet needs its own depth ladder: in dark mode the page has to
   // remain visible over the room behind it, and its inset groups need one more step.
   sheet: adaptive('#f7f8fa', '#0f1011'),

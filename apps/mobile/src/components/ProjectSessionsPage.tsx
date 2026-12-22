@@ -4,7 +4,7 @@
  */
 import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
 import type { AgentConfig } from '@manor/contracts'
-import type { SessionOverview } from '@manor/client-runtime/state'
+import type { SessionOverview, ThreadUpdate } from '@manor/client-runtime/state'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -16,15 +16,19 @@ import { Text } from '@/components/Text'
 import { colors, fonts, spacing } from '@/theme'
 
 /** A project thread's Sessions, the page `ThreadPager` slides in to the right of the thread. */
-export function ProjectSessionsPage({ threadId, projectName, overview, agents, onBack, onOpen, onRevealProposal }: {
+export function ProjectSessionsPage({ threadId, projectName, overview, agents, updates, changeable, onBack, onOpen, onRevealProposal, onChangeAnswer }: {
   threadId: string
   /** Names the page's project in its title, cut with an ellipsis when long. */
   projectName?: string
   overview: SessionOverview
   agents: AgentConfig[]
+  /** The thread's small updates, newest first, and the answers among them the user may still replace. */
+  updates: readonly ThreadUpdate[]
+  changeable: ReadonlyMap<string, unknown>
   onBack: () => void
   onOpen: (chatId: string) => void
   onRevealProposal: (rowKey: string) => void
+  onChangeAnswer: (noteId: string) => void
 }) {
   // Inside a tab stack the bottom inset is the tab bar plus the home indicator.
   const insets = useSafeAreaInsets()
@@ -33,11 +37,14 @@ export function ProjectSessionsPage({ threadId, projectName, overview, agents, o
     <View style={styles.screen}>
       <SessionOverviewList
         agents={agents}
+        changeable={changeable}
         inset={{ top: insets.top + CHAT_HEADER_HEIGHT + spacing.sm, bottom: insets.bottom + spacing.sm }}
+        onChangeAnswer={onChangeAnswer}
         onOpen={onOpen}
         onRevealProposal={onRevealProposal}
         overview={overview}
         threadId={threadId}
+        updates={updates}
       />
       <EdgeScrim edge="bottom" height={insets.bottom + SCRIM_REACH} />
       {/* Drawn over the list, as the thread's own header, so rows scroll up softly behind it. */}

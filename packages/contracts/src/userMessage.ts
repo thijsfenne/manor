@@ -74,3 +74,18 @@ export function saidByUser(event: { type: string; source?: unknown }): boolean |
   if (event.type === 'agent_message') return false
   return event.type === 'user_message' && event.source === undefined ? true : undefined
 }
+
+/** How a chat's last turn ended: `ChatSchema.lastTurnEnding`. */
+export type TurnEnding = 'finished' | 'failed' | 'stopped'
+
+/**
+ * What an event says about how the chat's last turn ended: `failed` or `stopped` for the
+ * note that closes such a turn, `finished` for a reply or a result, undefined for an event
+ * that says nothing about it. The half sentence a stop cut off is no reply.
+ */
+export function turnEnding(event: { type: string; kind?: unknown; turnId?: unknown; trace?: unknown; interrupted?: unknown }): TurnEnding | undefined {
+  if (event.type === 'turn_result') return 'finished'
+  if (event.type === 'agent_message') return event.interrupted === true ? undefined : 'finished'
+  if (event.type !== 'system_note' || event.turnId === undefined || event.trace === true) return undefined
+  return event.kind === 'error' ? 'failed' : event.kind === 'aborted' ? 'stopped' : undefined
+}

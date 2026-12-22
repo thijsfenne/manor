@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { planProgress, saidByUser, searchWords, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent, type Usage } from '@manor/contracts'
+import { planProgress, saidByUser, searchWords, turnEnding, type ConfirmRequest, type EventSync, type PlanProgress, type SearchMessageHit, type ThreadEvent, type TurnEnding, type Usage } from '@manor/contracts'
 import type { SkillBundleFile, TurnSweepMark, UnresolvedOutboundSubmission } from '../store.js'
 import { setLru } from '../setLru.js'
 import { previewLine } from './previewLine.js'
@@ -17,6 +17,7 @@ import { SqliteRecords } from './sqliteDatabase.js'
 type Metadata = {
   preview: string | null
   fromUser?: boolean
+  ended?: TurnEnding
   participants: Record<string, number>
   plan?: PlanProgress
   confirm?: { eventId: string; request: ConfirmRequest }
@@ -591,6 +592,8 @@ export class SqliteTranscript {
       if (fromUser === undefined) delete meta.fromUser
       else meta.fromUser = fromUser
     }
+    const ending = turnEnding(event)
+    if (ending !== undefined) meta.ended = ending
     // A card with no lines draws nothing, so it leaves no count either.
     // A blank plan draws no card, so Confirm's stays the newest one that shows.
     if (event.type === 'todo_update') {
@@ -724,11 +727,12 @@ export class SqliteTranscript {
     return Object.entries(this.metadata.get(chatId)?.participants ?? {}).sort(([, a], [, b]) => b - a).map(([id]) => id)
   }
   /** What a chat's listing row says about its transcript, from one metadata read. */
-  summary(chatId: string): { preview: string | null; fromUser?: boolean; plan?: PlanProgress; confirm?: { eventId: string; request: ConfirmRequest } } {
+  summary(chatId: string): { preview: string | null; fromUser?: boolean; ended?: TurnEnding; plan?: PlanProgress; confirm?: { eventId: string; request: ConfirmRequest } } {
     const meta = this.metadata.get(chatId)
     return {
       preview: meta?.preview ?? null,
       ...(meta?.fromUser === undefined ? {} : { fromUser: meta.fromUser }),
+      ...(meta?.ended === undefined ? {} : { ended: meta.ended }),
       ...(meta?.plan === undefined ? {} : { plan: meta.plan }),
       ...(meta?.confirm === undefined ? {} : { confirm: meta.confirm }),
     }

@@ -1,6 +1,6 @@
 import type { Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { NO_OPEN_THREAD_BUNDLES, feedIndexOf, openThreadBundleAt, threadBundleOpenItems, threadBundleView, fileWriteGroups, followUpLine, forwardedLine, projectThreadFeed, setThreadBundleOpen, threadBundleOpen, threadStretch, threadQuestionAdvice, projectWorkHandoffs, rowsOf, threadSpacing, threadWorkCard, workCardStatus, type Row, type WorkHandoffRow } from './transcriptState'
+import { feedPlaceOf, fileWriteGroups, foldedSessions, foldsCard, followUpLine, forwardedLine, orderedSessions, projectThreadFeed, threadQuestionAdvice, threadUpdates, projectWorkHandoffs, rowsOf, threadCardWaits, threadSpacing, workCardStatus, type Row, type SessionListEntry, type SessionMark, type WorkHandoffRow } from './transcriptState'
 import { emptyThread } from './threadState'
 import { clearRunningTurns, withChatArchived, withChatSettled } from './workspaceActions'
 import { emptyWorkspace, reduce, type WorkspaceState } from './workspaceState'
@@ -438,11 +438,11 @@ describe('one status per Session, read by its card, its overview row and its pro
     expect(projectThreads(asking)[0]).toMatchObject({ running: 0, waiting: true })
 
     // Stopped, or a turn that ended without a result, reads Done (2026-11-24): its card and
-    // its thread line; the overview keeps it under Working until it is settled (2026-11-28),
+    // its row in the thread; the overview keeps it under Working until it is settled (2026-11-28),
     // and nothing counts it as the user's move or as running.
     const stopped = reduce(running, { type: 'turn_state', chatId: 'session', turnId: 'turn_1', agentId: 'wren', state: 'done' } as ServerMessage)
     expect(workCardStatus(card(stopped, 'h1'))?.text).toBe('Done')
-    expect(threadWorkCard(card(stopped, 'h1'))).toMatchObject({ shape: 'done', status: { text: 'Done' } })
+    expect(threadCardWaits(card(stopped, 'h1'))).toBe(false)
     expect(forwardedLine({ ...card(stopped, 'h1'), forwarded: { threadChatId: 'thread', phase: 'working' } })).toBe('Done in project thread Manor')
     expect(standing(stopped, 'session')).toEqual({ group: 'working', status: 'done', running: false, waiting: false })
     expect(projectThreads(stopped)[0]).toMatchObject({ running: 0, waiting: false })
@@ -456,7 +456,7 @@ describe('one status per Session, read by its card, its overview row and its pro
     const left = { ...accepted, goalUnpublished: 'stopped' as const }
     const unpublished = reduce(stopped, { type: 'directory', projects: [project], chats: stopped.chats, workHandoffs: [left] })
     expect(card(unpublished, 'h1')).toMatchObject({ unpublished: 'stopped' })
-    expect(threadWorkCard(card(unpublished, 'h1'))).toEqual({ shape: 'full' })
+    expect(threadCardWaits(card(unpublished, 'h1'))).toBe(true)
     expect(standing(unpublished, 'session')).toEqual({ group: 'waiting', status: 'waiting', running: false, waiting: true })
     for (const busy of [running, asking]) {
       const state = reduce(busy, { type: 'directory', projects: [project], chats: busy.chats, workHandoffs: [left], runningTurns: busy === running ? { session: ['turn_1'] } : {}, awaitingInput: busy === asking ? { session: ['request_1'] } : {} })
@@ -527,7 +527,7 @@ describe('one status per Session, read by its card, its overview row and its pro
     expect(standing(waiting, 'session')).toEqual({ group: 'background', status: 'background', running: false, waiting: false })
     expect(projectSessionOverview(waiting, 'thread').background[0]?.line).toBe('Retry the phone launch')
     expect(workCardStatus(card(waiting, 'h1'))).toEqual({ tone: 'ready', text: 'Waiting' })
-    expect(threadWorkCard(card(waiting, 'h1'))).toEqual({ shape: 'line', status: { tone: 'ready', text: 'Waiting' } })
+    expect(card(waiting, 'h1').listed?.mark).toBe('working')
     expect(projectThreads(waiting)[0]).toMatchObject({ running: 0, waiting: false })
     expect(sessionsDot(projectSessionOverview(waiting, 'thread'))).toBeNull()
 
@@ -582,43 +582,34 @@ describe('a Session card in its project thread', () => {
       workHandoffId: 'h1', workHandoffVersion: 1, workHandoffPhase: 'created',
     },
   }
-  const view = (one: WorkHandoff, extra: Partial<Extract<ServerMessage, { type: 'directory' }>> = {}, settle = false) => {
-    let state = workspace([one], extra)
-    if (settle) state = withChatSettled(state, 'session', true, 5)
-    const row = projectWorkHandoffs([note], state.workHandoffs, state.chats, state.projects, state.agents, state.checkoutStatus, sessionLiveOf(state))[0] as WorkHandoffRow
-    return threadWorkCard(row)
-  }
+  const row = (state: ReturnType<typeof workspace>) =>
+    projectWorkHandoffs([note], state.workHandoffs, state.chats, state.projects, state.agents, state.checkoutStatus, sessionLiveOf(state))[0] as WorkHandoffRow
+  const settled = (one: WorkHandoff) => threadCardWaits(row(withChatSettled(workspace([one]), 'session', true, 5)))
+  const stands = (one: WorkHandoff) => threadCardWaits(row(workspace([one])))
+  const confirmed = { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Export works.' }, goalConfirmedAt: 4 }
 
-  it('changes shape from proposal to one line to done, and its word is the overview’s', () => {
-    expect(view(handoff('h1', { acceptedAt: null }))).toEqual({ shape: 'proposal' })
-    // Accepted and quiet without a result: Done on its card; the overview lists it under Working (2026-11-28).
-    expect(view(handoff('h1', { workChatId: 'session' }))).toEqual({ shape: 'done', summary: '', status: { tone: 'dim', text: 'Done' } })
-    // Reopened after Confirm and quiet again: never Needs you; its line keeps the confirmed result's word.
-    expect(view(handoff('h1', { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Done.' }, goalConfirmedAt: 4, unsettledAt: 5 }))).toMatchObject({ shape: 'done', status: { text: 'Confirmed' } })
-    const busy = reduce(workspace([handoff('h1', { workChatId: 'session' })]), { type: 'turn_state', chatId: 'session', turnId: 't1', agentId: 'wren', state: 'running', startedAt: 1 })
-    const busyRow = projectWorkHandoffs([note], busy.workHandoffs, busy.chats, busy.projects, busy.agents, busy.checkoutStatus, sessionLiveOf(busy))[0] as WorkHandoffRow
-    expect(threadWorkCard(busyRow)).toEqual({ shape: 'line', status: { tone: 'busy', text: 'Working' } })
-    // A result to confirm keeps the full card: The user acts on it there.
-    expect(view(handoff('h1', { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Done.' } })).shape).toBe('full')
-    expect(view(handoff('h1', { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Export works.\nDetails.' }, goalConfirmedAt: 4 })))
-      .toEqual({ shape: 'done', summary: 'Export works.', status: { tone: 'ok', text: 'Confirmed' } })
-    expect(view(handoff('h1', { workChatId: 'session', result: 'Notes written. More.' }), {}, true))
-      .toEqual({ shape: 'done', summary: 'Notes written.', status: { tone: 'dim', text: 'Done' } })
-    // A merge Git shows landed folds to what landed (2026-10-19): Merged into main, and how many files.
-    expect(view(handoff('h1', { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Export works.' }, goalConfirmedAt: 4, goalCompletion: { status: 'complete', operation: 'merge', repos: [{ path: '/repo', files: ['a.ts'], before: 'a', branch: 'manor/x', tree: 't', mergeInto: 'main' }] } })))
-      .toEqual({ shape: 'done', summary: '1 file', status: { tone: 'ok', text: 'Merged into main' } })
+  it('stands while the user can act on it: a proposal to accept and a result to confirm', () => {
+    expect(stands(handoff('h1', { acceptedAt: null }))).toBe(true)
+    expect(stands(handoff('h1', { workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Export works.' } }))).toBe(true)
   })
 
-  it('keeps a commit that did not land as the full card, and a pending one as a line', () => {
-    const confirmed = (status: 'pending' | 'blocked') => handoff('h1', {
-      workChatId: 'session', goalReachedAt: 3, goalReport: { result: 'Done.' }, goalConfirmedAt: 4,
-      goalCompletion: { status, operation: 'commit', repos: [] },
-    })
-    expect(view(confirmed('pending'))).toEqual({ shape: 'line', status: { tone: 'busy', text: 'Committing…' } })
-    expect(view(confirmed('blocked')).shape).toBe('full')
-    // Stopped before Git showed the commit: neutral Done, never a green Confirmed.
-    expect(view({ ...confirmed('pending'), state: 'settled' }, {}, true))
-      .toEqual({ shape: 'done', summary: 'Done.', status: { tone: 'dim', text: 'Done' } })
+  it('leaves the row to say it once nothing is asked', () => {
+    // Accepted and quiet without a result.
+    expect(stands(handoff('h1', { workChatId: 'session' }))).toBe(false)
+    const busy = reduce(workspace([handoff('h1', { workChatId: 'session' })]), { type: 'turn_state', chatId: 'session', turnId: 't1', agentId: 'wren', state: 'running', startedAt: 1 })
+    expect(threadCardWaits(row(busy))).toBe(false)
+    expect(stands(handoff('h1', confirmed))).toBe(false)
+    // Reopened after Confirm and quiet again: never Needs you.
+    expect(stands(handoff('h1', { ...confirmed, unsettledAt: 5 }))).toBe(false)
+    expect(settled(handoff('h1', { workChatId: 'session', result: 'Notes written.' }))).toBe(false)
+  })
+
+  it('stands for a commit that did not land, not for one on its way', () => {
+    const landing = (status: 'pending' | 'blocked') => handoff('h1', { ...confirmed, goalCompletion: { status, operation: 'commit', repos: [] } })
+    expect(stands(landing('pending'))).toBe(false)
+    expect(stands(landing('blocked'))).toBe(true)
+    // Stopped before Git showed the commit.
+    expect(settled({ ...landing('pending'), state: 'settled' })).toBe(false)
   })
 })
 
@@ -703,21 +694,13 @@ describe('the project thread feed', () => {
   ]
   const rows = rowsOf({ ...emptyThread, events })
 
-  it('keeps the user, his replies, errors, a DM brief and a persona\'s own notice, and bundles the rest of his stretch', () => {
-    const feed = projectThreadFeed(rows)
-    expect(feed.map((row) => row.key)).toEqual(['e1', 'turn:t1:__single__', 'e9', 'bundle:e1', 'e10', 'e11', 'e13'])
-    // The answered question, the thread's turn for it and the answer; the wake labels never draw.
-    const bundle = feed[3]
-    expect(bundle?.kind === 'thread_bundle' ? bundle.items.map((row) => row.key) : []).toEqual(['e4', 'turn:t2:__single__', 'e8'])
-    expect(bundle?.kind === 'thread_bundle' ? bundle.summary : '').toBe('1 answer, 1 update')
-    // Its chips count the same way: the answered question stands as a card, not as a chip.
-    const chips = bundle?.kind === 'thread_bundle' ? threadBundleView(bundle.items).chips : []
-    expect(chips.map((chip) => `${chip.count} ${chip.label}`)).toEqual(['1 answer', '1 update'])
-    // A question opens to all it asked, with who asked it; answered here, it has no chip and stands right before its answer.
-    const entries = bundle?.kind === 'thread_bundle' ? threadBundleView(bundle.items).entries : []
-    expect(entries.map((entry) => entry.key)).toEqual(['e4', 'e8', 'turn:t2:__single__'])
-    const question = entries[0]
-    expect(question?.kind === 'note' ? question.text : '').toBe('Export asks: Ronde hoeken?')
+  it('keeps the user, the replies to them, errors, a DM brief and a persona\'s own notice, and lists the rest as updates', () => {
+    expect(projectThreadFeed(rows).map((row) => row.key)).toEqual(['e1', 'turn:t1:__single__', 'e9', 'e10', 'e11', 'e13'])
+    // Newest first; the question reads with its answer, and the wake labels are no update.
+    expect(threadUpdates(rows)).toEqual([
+      { key: 'e8', tag: 'Answer', text: 'Answered: Rond', at: 8, noteId: 'e8', question: 'Export asks: Ronde hoeken?' },
+      { key: 'turn:t2:__single__', tag: 'Update', text: 'Beantwoord.', at: 7 },
+    ])
     // The transcript itself is untouched: the context and the memory writer read the same events.
     expect(rows.map((row) => row.key)).toContain('e4')
   })
@@ -735,13 +718,13 @@ describe('the project thread feed', () => {
     // While it waits, the card above the composer carries the advice and the thread shows only the user.
     expect(threadQuestionAdvice(pending).get('r1')).toBe('Ik zou kiezen voor Rond: past bij de rest.')
     expect(projectThreadFeed(pending).map((row) => row.key)).toEqual(['u1'])
-    // Answered, the question's line in the bundle opens to it.
+    expect(threadUpdates(pending)).toEqual([])
+    // Answered, the update carries both the question and the advice.
     const answer: ThreadEvent = { id: 'a1', ts: 6, type: 'system_note', kind: 'info', text: 'Answered: Rond', sessionAnswer: { sessionChatId: 's', requestId: 'r1', answers: {}, by: 'user' } }
-    const [, bundle] = projectThreadFeed(rowsOf({ ...emptyThread, events: [...asked, answer] }))
-    expect(bundle?.kind === 'thread_bundle' ? [bundle.items.map((row) => row.key), bundle.summary] : []).toEqual([['q1', 'a1'], '1 answer'])
-    const entries = bundle?.kind === 'thread_bundle' ? threadBundleView(bundle.items, bundle.advice).entries : []
-    expect(entries.map((entry) => entry.kind === 'note' ? [entry.key, entry.advice] : entry.key)).toEqual([['q1', 'Ik zou kiezen voor Rond: past bij de rest.'], ['a1', undefined]])
-    // A wake that carried more than questions, or a turn that wrote, is no advice: it stays a line of its own.
+    const answered = rowsOf({ ...emptyThread, events: [...asked, answer] })
+    expect(projectThreadFeed(answered).map((row) => row.key)).toEqual(['u1'])
+    expect(threadUpdates(answered)).toMatchObject([{ key: 'a1', question: 'Export asks: Ronde hoeken?', advice: 'Ik zou kiezen voor Rond: past bij de rest.' }])
+    // A wake that carried more than questions, or a turn that wrote, is no advice: it stays a reply of its own.
     const mixed = asked.map((event) => event.id === 'w1' ? { ...event, threadDelivered: ['q1', 'l1'] } : event)
     const learning: ThreadEvent = { id: 'l1', ts: 2, type: 'system_note', kind: 'info', text: 'Learned.', threadPending: '- note: "x"' }
     const mixedRows = rowsOf({ ...emptyThread, events: [...mixed.slice(0, 2), learning, ...mixed.slice(2)] })
@@ -755,34 +738,18 @@ describe('the project thread feed', () => {
     expect(threadQuestionAdvice(rowsOf({ ...emptyThread, events: [...asked.slice(0, 3), report, ...asked.slice(3)] })).size).toBe(0)
     const itself: ThreadEvent = { ...answer, sessionAnswer: { sessionChatId: 's', requestId: 'r1', answers: {}, by: 'thread' } }
     expect(threadQuestionAdvice(rowsOf({ ...emptyThread, events: [...asked, itself] })).size).toBe(0)
-    // The user wrote before they answered: the question stands alone in its stretch and still opens to the advice.
-    const later: ThreadEvent = { id: 'u2', ts: 5.5, type: 'user_message', text: 'Even kijken.', mentions: [] }
-    const alone = projectThreadFeed(rowsOf({ ...emptyThread, events: [...asked, later, answer] }))
-    expect(alone.map((row) => row.key)).toEqual(['u1', 'bundle:u1', 'u2', 'a1'])
-    expect(alone[1]?.kind === 'thread_bundle' ? threadBundleView(alone[1].items, alone[1].advice).entries.map((entry) => entry.kind === 'note' ? entry.advice : '') : [])
-      .toEqual(['Ik zou kiezen voor Rond: past bij de rest.'])
-  })
-
-  it('stands each answered question right before its own answer', () => {
-    const question = (id: string, requestId: string, ts: number): ThreadEvent => ({ id, ts, type: 'system_note', kind: 'info', text: `asks ${requestId}`,
-      sessionQuestion: { sessionChatId: 's', requestId, agentId: 'wren', title: 'Export', questions: [] } })
-    const answer = (id: string, requestId: string, ts: number): ThreadEvent => ({ id, ts, type: 'system_note', kind: 'info', text: `Answered ${requestId}`,
-      sessionAnswer: { sessionChatId: 's', requestId, answers: {}, by: 'user' } })
-    const [, bundle] = projectThreadFeed(rowsOf({ ...emptyThread, events: [
-      { id: 'u1', ts: 1, type: 'user_message', text: 'Start', mentions: [] },
-      question('q1', 'r1', 2), question('q2', 'r2', 3), answer('a1', 'r1', 4), answer('a2', 'r2', 5),
-    ] }))
-    expect(bundle?.kind === 'thread_bundle' ? threadBundleView(bundle.items).entries.map((entry) => entry.key) : []).toEqual(['q1', 'a1', 'q2', 'a2'])
   })
 
   it('stacks cards, and spaces the user and the row under a reply', () => {
     const card = { kind: 'work_handoff' } as Row
-    const [mine, turn, , , brief, thanks] = projectThreadFeed(rows)
+    const [mine, turn, error, brief, thanks] = projectThreadFeed(rows)
     expect(threadSpacing(card, card)).toBe('group')
     expect(threadSpacing(mine!, undefined)).toBeUndefined()
     expect(threadSpacing(thanks!, brief!)).toBeUndefined()
-    expect(threadSpacing(brief!, projectThreadFeed(rows)[3])).toBe('beat')
-    expect(threadSpacing(projectThreadFeed(rows)[3]!, card)).toBe('group')
+    const list: Row = { kind: 'session_list', key: 'sessions:e1', sessions: [] }
+    expect(threadSpacing(brief!, list)).toBe('beat')
+    expect(threadSpacing(list, card)).toBe('group')
+    expect(threadSpacing(error!, turn!)).toBe('beat')
     expect(threadSpacing(card, turn!)).toBe('beat')
     expect(threadSpacing(turn!, mine!)).toBeUndefined()
     expect(threadSpacing(turn!, turn!)).toBeUndefined()
@@ -790,229 +757,165 @@ describe('the project thread feed', () => {
   })
 })
 
-describe('the project thread bundle', () => {
+describe('the Session list in a project thread', () => {
   const card = (id: string, handoffId: string, ts: number): ThreadEvent => ({
     id, ts, type: 'system_note', kind: 'info', text: 'Proposed.', workHandoffId: handoffId, workHandoffVersion: 1, workHandoffPhase: 'created',
   })
-  const note = (id: string, ts: number, file: string, line: string, action: 'add' | 'create' = 'add'): ThreadEvent => ({
+  const note = (id: string, ts: number, file: string, line: string, action: 'add' | 'remove' = 'add'): ThreadEvent => ({
     id, ts, type: 'system_note', kind: 'info', text: line, projectFileWrite: { file, action, line, by: 'Export' },
   })
   const mine = (id: string, ts: number): ThreadEvent => ({ id, ts, type: 'user_message', text: 'Hoe staat het?', mentions: [] })
-  const reply = (turnId: string, ts: number): ThreadEvent[] => [
-    { id: `m_${turnId}`, ts, type: 'agent_message', turnId, agentId: '__single__', messageId: `m_${turnId}`, text: 'Klaar.' },
+  const reply = (turnId: string, ts: number, text = 'Klaar.'): ThreadEvent[] => [
+    { id: `m_${turnId}`, ts, type: 'agent_message', turnId, agentId: '__single__', messageId: `m_${turnId}`, text },
     { id: `r_${turnId}`, ts: ts + 1, type: 'turn_result', turnId, agentId: '__single__' } as ThreadEvent,
   ]
   const wake = (id: string, ts: number): ThreadEvent => ({ id, ts, type: 'user_message', source: 'project_thread', threadReason: 'report', text: 'wake', mentions: [] })
-  const state = workspace([
-    // Confirmed: settled in the overview, Done in the thread.
-    handoff('h1', { workChatId: 'loose', goalReachedAt: 2, goalReport: { result: 'Export works.' }, goalConfirmedAt: 3 }),
-    // Accepted and asking: Needs you in both.
-    handoff('h2', { workChatId: 'session' }),
-    // A result to confirm and a proposal to accept: The user acts on both.
-    handoff('h3', { workChatId: 'quiet', goalReachedAt: 2, goalReport: { result: 'Ready.' } }),
-    handoff('h4', { acceptedAt: null }),
-  ], { awaitingInput: { session: ['request_1'] } })
-  const feedOf = (events: ThreadEvent[]) => projectThreadFeed(projectWorkHandoffs(
-    rowsOf({ ...emptyThread, events }), state.workHandoffs, state.chats, state.projects, state.agents, state.checkoutStatus, sessionLiveOf(state)))
-  const bundles = (feed: Row[]) => feed.flatMap((row) => row.kind === 'thread_bundle' ? [row] : [])
+  const session = (id: string, extra: Partial<Chat> = {}): Chat => chat(id, { mode: 'single', lastTurnEnding: 'finished', ...extra })
+  const sessions = [
+    session('asks'), session('runs'), chat('fresh', { mode: 'single' }), session('broke', { lastTurnEnding: 'failed' }),
+    session('halted', { lastTurnEnding: 'stopped' }), session('quiet'), session('confirmed', { settledAt: 9 }), session('ready'),
+  ]
+  const runs = (from: WorkspaceState, chatId: string): WorkspaceState =>
+    ({ ...from, activity: { ...from.activity, [chatId]: { ...(from.activity[chatId] ?? { awaitingInput: [] }), runningTurns: ['t'] } as WorkspaceState['activity'][string] } })
+  const state = runs(workspace([
+    ...['asks', 'runs', 'fresh', 'broke', 'halted', 'quiet'].map((id) => handoff(`h_${id}`, { workChatId: id })),
+    handoff('h_confirmed', { workChatId: 'confirmed', goalReachedAt: 2, goalReport: { result: 'Export works.' }, goalConfirmedAt: 3 }),
+    handoff('h_ready', { workChatId: 'ready', goalReachedAt: 2, goalReport: { result: 'Ready.' } }),
+    handoff('h_open', { acceptedAt: null }),
+    handoff('h_rejected', { acceptedAt: null, state: 'settled' }),
+    handoff('h_follow', { acceptedAt: 4, followUp: { sessionChatId: 'runs', title: 'runs', sentAt: 4 } }),
+  ], {
+    chats: [chat('thread', { mode: 'single' }), ...sessions],
+    awaitingInput: { asks: ['request_1'] },
+  }), 'runs')
+  const rowsWith = (events: ThreadEvent[], from: WorkspaceState = state) => projectWorkHandoffs(
+    rowsOf({ ...emptyThread, events }), from.workHandoffs, from.chats, from.projects, from.agents, from.checkoutStatus, sessionLiveOf(from))
+  const feedOf = (events: ThreadEvent[]) => projectThreadFeed(rowsWith(events))
+  const lists = (feed: Row[]) => feed.flatMap((row) => row.kind === 'session_list' ? [row] : [])
+  const marks = (feed: Row[]) => lists(feed).map((row) => row.sessions.map(({ chatId, mark }) => `${chatId} ${mark}`))
 
-  it('folds Session notices and file writes into one line, and leaves the cards the user acts on standing', () => {
+  it('gives every status its dot, needs you first and done last', () => {
+    const ids = ['confirmed', 'quiet', 'broke', 'fresh', 'runs', 'halted', 'asks']
+    expect(marks(feedOf([mine('u1', 1), ...ids.map((id, index) => card(`c_${id}`, `h_${id}`, 2 + index))]))).toEqual([[
+      'asks waiting', 'runs working', 'fresh started', 'broke failed', 'halted stopped', 'confirmed done', 'quiet done',
+    ]])
+  })
+
+  it('stands beside a result that waits on Confirm, and not beside a proposal that never started', () => {
+    const feed = feedOf([mine('u1', 1), card('c1', 'h_open', 2), card('c2', 'h_ready', 3), card('c3', 'h_rejected', 4)])
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'work:h_open', 'work:h_ready', 'sessions:u1'])
+    expect(marks(feed)).toEqual([['ready waiting']])
+  })
+
+  it('lists a Session once per stretch, a follow-up to it included, and again after the user writes', () => {
+    const feed = feedOf([mine('u1', 1), card('c1', 'h_runs', 2), card('c2', 'h_follow', 3), mine('u2', 4), card('c3', 'h_quiet', 5)])
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'sessions:u1', 'u2', 'sessions:u2'])
+    expect(marks(feed)).toEqual([['runs working'], ['quiet done']])
+    expect(lists(feed)[0]?.sessions[0]?.cardKeys).toEqual(['work:h_runs', 'work:h_follow'])
+  })
+
+  it('moves a row when its Session changes, in the same list', () => {
+    const events = [mine('u1', 1), card('c1', 'h_runs', 2), card('c2', 'h_fresh', 3)]
+    const before = projectThreadFeed(rowsWith(events))
+    const later = runs({ ...state, activity: {} }, 'fresh')
+    const after = projectThreadFeed(rowsWith(events, later))
+    expect(marks(before)).toEqual([['runs working', 'fresh started']])
+    expect(marks(after)).toEqual([['fresh working', 'runs done']])
+    expect(after.map((row) => row.key)).toEqual(before.map((row) => row.key))
+    // Nothing changed: the same row object, so a streamed delta draws no list again.
+    expect(lists(projectThreadFeed([...rowsWith(events, later)]))[0]).toBe(lists(after)[0])
+  })
+
+  const entry = (chatId: string, mark: SessionMark, at = 1): SessionListEntry => ({ chatId, title: chatId, mark, at, cardKeys: [`work:${chatId}`] })
+  const folded = (...entries: SessionListEntry[]) => {
+    const { shown, more } = foldedSessions(orderedSessions(entries))
+    return [shown.map(({ chatId }) => chatId), more]
+  }
+
+  it('folds the oldest finished rows above three, and never one that is not finished', () => {
+    expect(folded(entry('a', 'done', 1), entry('b', 'done', 3), entry('c', 'done', 2))).toEqual([['b', 'c', 'a'], 0])
+    expect(folded(entry('a', 'done', 1), entry('b', 'done', 3), entry('c', 'done', 2), entry('d', 'working'), entry('e', 'started'))).toEqual([['d', 'e', 'b'], 2])
+    expect(folded(entry('a', 'done'), entry('b', 'failed'), entry('c', 'stopped'), entry('d', 'waiting'), entry('e', 'working'))).toEqual([['d', 'e', 'b', 'c'], 1])
+    const row = { kind: 'session_list' as const, key: 'sessions:u', sessions: orderedSessions([1, 2, 3, 4].map((at) => entry(`s${at}`, 'done', at))) }
+    expect(foldsCard(row, 'work:s1')).toBe(true)
+    expect(foldsCard(row, 'work:s4')).toBe(false)
+    expect(foldsCard(row, 'work:other')).toBe(false)
+  })
+
+  it('draws nothing for a stretch of small updates, and lists them newest first with what they carry', () => {
+    const rows = rowsWith([
+      mine('u1', 1), note('n1', 2, 'notes.md', '[ ] Import started'), note('n2', 3, 'preferences.md', 'Square corners', 'remove'),
+      { id: 'l1', ts: 4, type: 'system_note', kind: 'info', text: 'Export reached its goal with one learning.', threadPending: '- preference: "x"' },
+      { id: 'p1', ts: 5, type: 'system_note', kind: 'info', text: 'Reported.', projectReport: { from: 'Export', kind: 'note', text: 'Half way.' } },
+      { id: 'b1', ts: 6, type: 'system_note', kind: 'info', text: 'The previous 2 questions from “Export” were answered from preferences.md without asking you.' },
+      ...reply('t0', 6), wake('k1', 7), ...reply('t1', 8, 'Vastgelegd.'),
+      { id: 'w1', ts: 10, type: 'system_note', kind: 'info', text: 'w', projectFileWrite: { file: 'notes.md', action: 'add', line: 'Export shipped', by: 'Project thread', turnId: 't1' } },
+    ])
+    expect(projectThreadFeed(rows).map((row) => row.key)).toEqual(['u1', 'turn:t0:__single__'])
+    const updates = threadUpdates(rows)
+    expect(updates.map(({ key, text, tag }) => [key, text, tag])).toEqual([
+      ['turn:t1:__single__#0', 'Export shipped', 'notes.md'],
+      ['turn:t1:__single__', 'Vastgelegd.', 'Update'],
+      ['b1', 'The previous 2 questions from “Export” were answered from preferences.md without asking you.', 'Update'],
+      ['p1', 'Half way.', 'Report'],
+      ['l1', 'Export reached its goal with one learning.', 'Learning'],
+      ['n2', expect.any(String), 'Removed, preferences.md'],
+      ['n1', 'Import started', 'notes.md'],
+    ])
+    expect(updates.filter((update) => update.write !== undefined).map((update) => update.write?.line)).toEqual(['Export shipped', 'Square corners', '[ ] Import started'])
+  })
+
+  it('keeps what fails, and what answers the user, in the thread', () => {
     const feed = feedOf([
-      mine('u1', 1), ...reply('t1', 2),
-      card('c1', 'h1', 4), card('c4', 'h4', 5), note('n1', 6, 'notes.md', 'Export shipped'), card('c2', 'h2', 7),
-      note('n2', 8, 'notes.md', 'Import started'), card('c3', 'h3', 9), note('n3', 10, 'preferences.md', 'Round corners'),
-      { id: 'l1', ts: 11, type: 'system_note', kind: 'info', text: 'Export reached its goal with one learning.', threadPending: '- preference: "x"' },
+      mine('u1', 1), { id: 'x1', ts: 2, type: 'system_note', kind: 'error', text: 'The Session could not start.' },
+      { id: 'x2', ts: 3, type: 'system_note', kind: 'info', text: 'Context cleared.' },
     ])
-    expect(feed.map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__', 'work:h4', 'work:h3', 'bundle:u1'])
-    const [bundle] = bundles(feed)
-    expect(bundle?.items.map((row) => row.key)).toEqual(['work:h1', 'n1', 'work:h2', 'n2', 'n3', 'l1'])
-    expect(bundle?.summary).toBe('1 Session done, 1 needs you, 2 lines in notes.md, 1 line in preferences.md, learnings from 1 Session')
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'x1', 'x2'])
   })
 
-  it('shows one chip per kind of thing that happened, and one tile per item, kind by kind in the chips\' order', () => {
-    const feed = feedOf([
-      mine('u1', 1), card('c1', 'h1', 4), note('n1', 6, 'notes.md', '**Export** shipped'), card('c2', 'h2', 7),
-      note('n2', 8, 'notes.md', '[ ] Import started'), note('n3', 10, 'preferences.md', 'Round corners'),
-      { id: 'l1', ts: 11, type: 'system_note', kind: 'info', text: 'Export reached its goal with one learning.', threadPending: '- preference: "x"' },
-    ])
-    const view = threadBundleView(bundles(feed)[0]!.items)
-    // Every Session on one chip, coloured by the one that waits on the user; a file by what writing to it did.
-    expect(view.chips.map((chip) => `${chip.count} ${chip.label}`)).toEqual(['2 Sessions', '2 written notes', '1 saved preference', '1 learning'])
-    expect(view.chips.map((chip) => chip.tone)).toEqual(['warn', 'busy', 'busy', 'warn'])
-    // Sessions first, then notes, then learnings; within a kind the order they came in.
-    expect(view.entries.map((entry) => entry.key)).toEqual(['work:h1', 'work:h2', 'n1', 'n2', 'n3', 'l1'])
-    expect(view.entries.map((entry) => entry.kind)).toEqual(['item', 'item', 'note', 'note', 'note', 'note'])
-    // A note reads as one plain line and opens to all of it as written, a notes.md line without its checkbox.
-    expect(view.entries.flatMap((entry) => entry.kind === 'note' ? [[entry.title, entry.text, entry.tag]] : [])).toEqual([
-      ['Export shipped', '**Export** shipped', 'notes.md'],
-      ['Import started', 'Import started', 'notes.md'],
-      ['Round corners', 'Round corners', 'preferences.md'],
-      ['Export reached its goal with one learning.', 'Export reached its goal with one learning.', expect.any(String)],
-    ])
-    // Only finished Sessions: the chip says they are done.
-    expect(threadBundleView(bundles(feed)[0]!.items.slice(0, 2)).chips[0]).toMatchObject({ label: 'Session done', tone: 'ok' })
-    // A card write reads as a card line, a new card as a created card, each beside its file.
-    const cards = threadBundleView(bundles(feedOf([
-      mine('u1', 1), note('k1', 2, 'project_client_print.md', 'Print keeps square corners', 'create'), note('k2', 3, 'project_client_print.md', 'Bleed is 3 mm'),
-      note('k3', 4, 'project_client_ink.md', 'Ink is matte'),
-    ]))[0]!.items)
-    expect(cards.chips.map((chip) => `${chip.count} ${chip.label}`)).toEqual(['1 created card', '2 saved card lines'])
-    expect(cards.entries.flatMap((entry) => entry.kind === 'note' ? [entry.tag] : [])).toEqual(['project_client_print.md', 'project_client_print.md', 'project_client_ink.md'])
-    // A learning that came first still stands after a later report.
-    const learned = feedOf([
-      mine('u1', 1), card('c1', 'h1', 4),
-      { id: 'l1', ts: 5, type: 'system_note', kind: 'info', text: 'Learned.', threadPending: '- preference: "x"' },
-      { id: 'r1', ts: 6, type: 'system_note', kind: 'info', text: 'Reported.', projectReport: { from: 'Export', kind: 'note', text: 'Reported.' } },
-    ])
-    expect(threadBundleView(bundles(learned)[0]!.items).entries.map((entry) => entry.key)).toEqual(['work:h1', 'r1', 'l1'])
-  })
-
-  it('counts every write of a turn on the chips, and draws its reply and each write as a line', () => {
-    const write = (id: string, ts: number, file: 'notes.md' | 'preferences.md', action: 'add' | 'remove' = 'add'): ThreadEvent => ({
-      id, ts, type: 'system_note', kind: 'info', text: 'w', projectFileWrite: { file, action, line: id, by: 'Project thread', turnId: 't2' },
-    })
-    const feed = feedOf([mine('u1', 1), ...reply('t1', 2), wake('k2', 10), ...reply('t2', 11), write('w1', 12, 'notes.md'), write('w2', 12, 'notes.md'), write('w3', 12, 'preferences.md'), write('w4', 12, 'preferences.md', 'remove'), note('n1', 13, 'notes.md', 'Status')])
-    const view = threadBundleView(bundles(feed)[0]!.items)
-    // A removal says so; it never counts as a save.
-    expect(view.chips.map((chip) => `${chip.count} ${chip.label}`)).toEqual(['3 written notes', '1 saved preference', '1 removed preference'])
-    // Its reply keeps the turn's key and stands with its first write; each write is a line of its own.
-    expect(view.entries.map((entry) => entry.kind === 'note' ? [entry.key, entry.glyph, entry.title, entry.tag] : entry.key)).toEqual([
-      ['turn:t2:__single__', 'update', 'Klaar.', expect.any(String)],
-      ['turn:t2:__single__#0', 'file', 'w1', 'notes.md'],
-      ['turn:t2:__single__#1', 'file', 'w2', 'notes.md'],
-      ['n1', 'file', 'Status', 'notes.md'],
-      ['turn:t2:__single__#2', 'file', 'w3', 'preferences.md'],
-      ['turn:t2:__single__#3', 'file', expect.any(String), 'Removed, preferences.md'],
-    ])
-    // A turn that only wrote: its first write takes the turn's key, so a jump to the turn opens a line.
-    const silent = feedOf([mine('u1', 1), ...reply('t1', 2), wake('k2', 10), { id: 'm_t2', ts: 11, type: 'agent_message', turnId: 't2', agentId: '__single__', messageId: 'm_t2', text: '' },
-      { id: 'r_t2', ts: 12, type: 'turn_result', turnId: 't2', agentId: '__single__' } as ThreadEvent, write('w1', 12, 'notes.md'), note('n1', 13, 'notes.md', 'Status')])
-    expect(threadBundleView(bundles(silent)[0]!.items).entries.map((entry) => entry.key)).toEqual(['turn:t2:__single__', 'n1'])
-  })
-
-  it('opens a bundle and the line a jump lands on, and only once', () => {
-    const feed = feedOf([mine('u1', 1), note('n1', 2, 'notes.md', 'One'), note('n2', 3, 'notes.md', 'Two')])
-    const bundle = bundles(feed)[0]!
-    const stretch = threadStretch(feed)
-    const opened = openThreadBundleAt(NO_OPEN_THREAD_BUNDLES, stretch, bundle, (item) => item.key === 'n2')
-    expect(threadBundleOpen(opened, stretch, bundle.key)).toBe(true)
-    expect([...threadBundleOpenItems(opened, stretch, bundle)]).toEqual(['n2'])
-    expect(openThreadBundleAt(opened, stretch, bundle, (item) => item.key === 'n2')).toBe(opened)
-    const later = feedOf([mine('u1', 1), note('n1', 2, 'notes.md', 'One'), note('n2', 3, 'notes.md', 'Two'), mine('u2', 4)])
-    expect(threadBundleOpenItems(opened, threadStretch(later), bundle).size).toBe(0)
-  })
-
-  it('counts every Session in the group the overview lists it under', () => {
-    const [bundle] = bundles(feedOf([card('c1', 'h1', 1), card('c2', 'h2', 2)]))
-    const overview = projectSessionOverview(state, 'thread')
-    expect(overview.settled.map((row) => row.key)).toEqual(['loose'])
-    expect(overview.waiting.map((row) => row.key)).toContain('session')
-    expect(bundle?.summary).toBe('1 Session done, 1 needs you')
-  })
-
-  it('starts a new bundle at each message from the user and leaves the earlier one where it was', () => {
-    const feed = feedOf([note('n0', 0, 'notes.md', 'Zero'), note('n1', 1, 'notes.md', 'One'), mine('u1', 2), ...reply('t1', 3), note('n2', 5, 'notes.md', 'Two'), note('n3', 6, 'notes.md', 'Three'), mine('u2', 7)])
-    expect(feed.map((row) => row.key)).toEqual(['bundle:start', 'u1', 'turn:t1:__single__', 'bundle:u1', 'u2'])
-    expect(bundles(feed).map((row) => row.summary)).toEqual(['2 lines in notes.md', '2 lines in notes.md'])
-  })
-
-  it('leaves a lone item on its own line instead of folding it', () => {
-    const feed = feedOf([mine('u1', 1), card('c2', 'h2', 2)])
-    expect(feed.map((row) => row.key)).toEqual(['u1', 'work:h2'])
-    expect(bundles(feed)).toEqual([])
-  })
-
-  it('bundles the thread’s turn for a Session report with its writes, but never a turn the user started', () => {
-    const write = (id: string, ts: number, turnId: string): ThreadEvent => ({
-      id, ts, type: 'system_note', kind: 'info', text: 'w', projectFileWrite: { file: 'preferences.md', action: 'add', line: 'Round', by: 'Project thread', turnId },
-    })
-    // A report wake, then the user writes and the queue rides along with their turn.
-    const feed = feedOf([
-      mine('u1', 1), wake('k1', 2), ...reply('t1', 3), write('w1', 4, 't1'),
-      wake('k2', 10), ...reply('t2', 11), write('w2', 12, 't2'), note('n1', 13, 'preferences.md', 'Square'),
-    ])
-    expect(feed.map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__', 'bundle:u1'])
-    expect(bundles(feed)[0]?.items.map((row) => row.key)).toEqual(['turn:t2:__single__', 'n1'])
-    expect(bundles(feed)[0]?.summary).toBe('2 lines in preferences.md')
-  })
-
-  it('starts a new bundle at a turn the user steered, which stands on its own', () => {
-    const feed = feedOf([
-      mine('u1', 1), ...reply('t1', 2), note('n1', 4, 'notes.md', 'Before'), note('n1b', 4, 'notes.md', 'Also before'),
-      wake('k1', 5),
+  it('leaves out the thread’s turn for a Session report, but never a turn the user started or steered', () => {
+    expect(feedOf([mine('u1', 1), wake('k1', 2), ...reply('t1', 3), wake('k2', 10), ...reply('t2', 11)]).map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__'])
+    const steered = feedOf([
+      mine('u1', 1), ...reply('t1', 2), card('c1', 'h_runs', 4), wake('k1', 5),
       { id: 'm_t2', ts: 6, type: 'agent_message', turnId: 't2', agentId: '__single__', messageId: 'm_t2', text: 'Bezig' },
       { id: 's1', ts: 7, type: 'user_message', text: 'Nee, rond.', mentions: [], steersTurnId: 't2' } as ThreadEvent,
       { id: 'r_t2', ts: 8, type: 'turn_result', turnId: 't2', agentId: '__single__' } as ThreadEvent,
-      note('n2', 9, 'notes.md', 'After'), note('n2b', 10, 'notes.md', 'Also after'),
+      card('c2', 'h_quiet', 9),
     ])
-    expect(feed.map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__', 'bundle:u1', 'turn:t2:__single__', 'bundle:s1'])
-    expect(threadStretch(feed)).toBe('s1')
-    // A second steer in the same turn is a new message too, so opened bundles fold again.
-    const twice = feedOf([
-      mine('u1', 1), wake('k1', 5),
-      { id: 'm_t2', ts: 6, type: 'agent_message', turnId: 't2', agentId: '__single__', messageId: 'm_t2', text: 'Bezig' },
-      { id: 's1', ts: 7, type: 'user_message', text: 'Nee, rond.', mentions: [], steersTurnId: 't2' } as ThreadEvent,
-      { id: 's2', ts: 8, type: 'user_message', text: 'En groen.', mentions: [], steersTurnId: 't2' } as ThreadEvent,
-    ])
-    expect(threadStretch(twice)).toBe('s2')
+    expect(steered.map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__', 'sessions:u1', 'turn:t2:__single__', 'sessions:s1'])
   })
 
-  it('names a question whose answer came after the user wrote again', () => {
-    const feed = feedOf([
-      { id: 'q1', ts: 1, type: 'system_note', kind: 'info', text: 'Corners?',
-        sessionQuestion: { sessionChatId: 'session', requestId: 'r1', agentId: 'wren', title: 'Corners', questions: [] } },
-      note('n1', 1, 'notes.md', 'One'),
-      mine('u1', 2),
-      { id: 'a1', ts: 3, type: 'system_note', kind: 'info', text: 'Answered: Round', sessionAnswer: { sessionChatId: 'session', requestId: 'r1', answers: {}, by: 'user' } },
-      note('n2', 4, 'notes.md', 'Two'),
-    ])
-    expect(bundles(feed).map((row) => row.summary)).toEqual(['1 line in notes.md, 1 question', '1 line in notes.md, 1 answer'])
-  })
-
-  it('finds a row folded into a bundle by its bundle', () => {
-    const feed = feedOf([mine('u1', 1), note('n1', 2, 'notes.md', 'One'), note('n2', 3, 'notes.md', 'Two')])
-    expect(feedIndexOf(feed, 'n1')).toBe(feed.findIndex((row) => row.key === 'bundle:u1'))
-    expect(feedIndexOf(feed, 'u1')).toBe(0)
-  })
-
-  it('folds every opened bundle again once the user writes', () => {
-    const before = feedOf([mine('u1', 1), note('n1', 2, 'notes.md', 'One')])
-    const opened = setThreadBundleOpen(NO_OPEN_THREAD_BUNDLES, threadStretch(before), 'bundle:u1', true)
-    expect(threadBundleOpen(opened, threadStretch(before), 'bundle:u1')).toBe(true)
-    const after = feedOf([mine('u1', 1), note('n1', 2, 'notes.md', 'One'), mine('u2', 3)])
-    expect(threadBundleOpen(opened, threadStretch(after), 'bundle:u1')).toBe(false)
-  })
-
-  it('keeps a wake turn standing while it runs or asks the user something', () => {
-    const running = projectThreadFeed(rowsOf({
+  it('shows a wake turn once it asks the user something, never while it only runs', () => {
+    const running = rowsOf({
       ...emptyThread,
       events: [wake('k1', 1), { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: '__single__', messageId: 'm1', text: 'Bezig' }],
       liveTurns: [{ turnId: 't1', agentId: '__single__', state: 'running', startedAt: 2, messages: [] } as never],
-    }))
-    expect(running.map((row) => row.kind)).toEqual(['turn'])
+    })
+    expect(projectThreadFeed(running)).toEqual([])
+    expect(threadUpdates(running)).toEqual([])
     const asking = projectThreadFeed(rowsOf({ ...emptyThread, events: [
       wake('k1', 1),
       { id: 'q1', ts: 2, type: 'user_input_request', turnId: 't1', agentId: '__single__', requestId: 'r1', questions: [{ id: 'a', question: 'Welke?', options: [{ label: 'A' }, { label: 'B' }] }] } as never,
       { id: 'r_t1', ts: 3, type: 'turn_result', turnId: 't1', agentId: '__single__' } as ThreadEvent,
     ] }))
     expect(asking.map((row) => row.kind)).toEqual(['turn'])
-    const reply = (text: string) => projectThreadFeed(rowsOf({ ...emptyThread, events: [
-      wake('k1', 1),
-      { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: '__single__', messageId: 'm1', text },
-      { id: 'r_t1', ts: 3, type: 'turn_result', turnId: 't1', agentId: '__single__' } as ThreadEvent,
-      { id: 'n1', ts: 4, type: 'system_note', kind: 'info', text: 'Answered.' },
-    ] }))
-    // A reply that asks in words waits on the user; one that only reports folds.
-    expect(reply('De vraag blijft op jou wachten: kloppen de labels of niet?').map((row) => row.kind)).toEqual(['turn', 'event'])
-    for (const text of ['**Kloppen de labels?**', '“Kloppen de labels?”', '(Kloppen de labels?)']) expect(reply(text).map((row) => row.kind)).toEqual(['turn', 'event'])
-    expect(reply('Vastgelegd in de notities.').map((row) => row.kind)).toEqual(['thread_bundle'])
+    for (const text of ['De vraag blijft op jou wachten: kloppen de labels of niet?', '**Kloppen de labels?**', '“Kloppen de labels?”', '(Kloppen de labels?)']) {
+      expect(feedOf([wake('k1', 1), ...reply('t1', 2, text)]).map((row) => row.kind)).toEqual(['turn'])
+    }
+    expect(feedOf([wake('k1', 1), ...reply('t1', 2, 'Vastgelegd in de notities.')])).toEqual([])
   })
-})
 
-describe('a Session before it has a title', () => {
-  it('reads New Session, while a DM and a written title keep their own', () => {
-    expect(withSessionTitle(chat('a', { title: 'New chat' })).title).toBe('New Session')
-    expect(withSessionTitle(chat('b', { title: 'New chat', kind: 'dm' })).title).toBe('New chat')
-    expect(withSessionTitle(chat('c', { title: 'Exportknop' })).title).toBe('Exportknop')
+  it('lands a jump on the row itself, on the list of its Session, or on the moment an update belongs to', () => {
+    const rows = rowsWith([note('n0', 0, 'notes.md', 'Zero'), mine('u1', 1), ...reply('t1', 2), note('n1', 4, 'notes.md', 'One'), card('c1', 'h_runs', 5), note('n2', 6, 'notes.md', 'Two')])
+    const feed = projectThreadFeed(rows)
+    const land = (key: string) => feed[feedPlaceOf(feed, rows, (row) => row.key === key)]?.key
+    expect(feed.map((row) => row.key)).toEqual(['u1', 'turn:t1:__single__', 'sessions:u1'])
+    expect(land('u1')).toBe('u1')
+    expect(land('work:h_runs')).toBe('sessions:u1')
+    expect(land('n1')).toBe('turn:t1:__single__')
+    expect(land('n2')).toBe('sessions:u1')
+    // Nothing drawn before it: the first row after it.
+    expect(land('n0')).toBe('u1')
+    expect(land('gone')).toBeUndefined()
   })
 })

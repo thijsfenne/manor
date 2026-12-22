@@ -2,7 +2,7 @@ import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, realpathSync }
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import type { DatabaseSync as SqliteDatabase, StatementSync } from 'node:sqlite'
-import { isCursorModel, moveCursorRuntime, movedCursorEffort, movedCursorModel, normalizeReviewers, saidByUser, splitUserMessage, type ThreadEvent } from '@manor/contracts'
+import { isCursorModel, moveCursorRuntime, movedCursorEffort, movedCursorModel, normalizeReviewers, saidByUser, splitUserMessage, turnEnding, type ThreadEvent } from '@manor/contracts'
 import { foldUsageEvent, usageRunKey, type UsageRun } from '../usageReport.js'
 import { snapshotBeforeMigration } from '../backupSqlite.js'
 import { senderFromInstruction } from '../deviceScope.js'
@@ -51,6 +51,7 @@ const MIGRATIONS: readonly Migration[] = [
   { file: '026_grok_build.sql', after: moveCursorToGrok },
   { file: '027_shared_dm.sql' },
   { file: '028_work_handoffs_index.sql' },
+  { file: '029_turn_ending.sql', after: recordTurnEndings },
 ]
 
 /** The `user_version` the last migration sets. */
@@ -323,6 +324,26 @@ function recordPreviewSpeakers(db: SqliteDatabase): void {
       const fromUser = saidByUser(event)
       const meta = JSON.parse(String(row.value)) as Record<string, unknown>
       if (fromUser !== undefined) save.run(JSON.stringify({ ...meta, fromUser }), String(row.key))
+      break
+    }
+  }
+}
+
+/**
+ * Records how each chat's last turn ended, which metadata written before `ended` existed
+ * lacks. The newest event that says how a turn ended decides, so the
+ * scan walks back from the end and stops there.
+ */
+function recordTurnEndings(db: SqliteDatabase): void {
+  const rows = db.prepare("SELECT key, value FROM records WHERE collection = 'transcriptMetadata'").all()
+  const events = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY seq DESC')
+  const save = db.prepare("UPDATE records SET value = ? WHERE collection = 'transcriptMetadata' AND key = ?")
+  for (const row of rows) {
+    for (const stored of events.iterate(String(row.key))) {
+      const ended = turnEnding(JSON.parse(String(stored.payload)) as ThreadEvent)
+      if (ended === undefined) continue
+      const meta = JSON.parse(String(row.value)) as Record<string, unknown>
+      save.run(JSON.stringify({ ...meta, ended }), String(row.key))
       break
     }
   }

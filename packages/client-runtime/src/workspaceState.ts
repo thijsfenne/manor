@@ -39,7 +39,7 @@ import type {
   WorkHandoff,
   ContextFiles,
 } from '@manor/contracts'
-import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, withQuoteExcerpts, withSessionTitles, type CanvasDesign, type CanvasDesignSummary, type CanvasFolder, type CanvasOverviewDesign, type DmFile, type SessionRepo } from '@manor/contracts'
+import { DEFAULT_PROJECT_COLOR, DEFAULT_PROJECT_ICON, HOME_PROJECT_ID, MAX_SESSION_DIFF_FILES, isModelOnlyMessage, planProgress, saidByUser, splitUserMessage, turnEnding, withQuoteExcerpts, withSessionTitles, type CanvasDesign, type CanvasDesignSummary, type CanvasFolder, type CanvasOverviewDesign, type DmFile, type SessionRepo } from '@manor/contracts'
 import { confirmTasks } from './confirmTasks'
 import { plainPreview } from './plainPreview'
 import { NO_REMINDERS_YET, reduceReminders, type RemindersState } from './reminders'
@@ -875,7 +875,9 @@ const withLiveChat = (chats: Chat[], chatId: string, event: ThreadEvent): Chat[]
       : event.type === 'user_message' && event.confirmRequest !== undefined ? planProgress(confirmTasks(event.confirmRequest, 'pending'))
       : chat.planProgress
     const planMoved = progress !== chat.planProgress && (progress?.done !== chat.planProgress?.done || progress?.total !== chat.planProgress?.total)
+    const lastTurnEnding = (event.ts < chat.lastMessageAt ? undefined : turnEnding(event)) ?? chat.lastTurnEnding
     if (
+      lastTurnEnding === chat.lastTurnEnding &&
       lastMessageAt === chat.lastMessageAt &&
       agentIds === chat.agentIds &&
       lastMessagePreview === chat.lastMessagePreview &&
@@ -886,7 +888,7 @@ const withLiveChat = (chats: Chat[], chatId: string, event: ThreadEvent): Chat[]
     }
     changed = true
     const { lastMessageFromUser: _replaced, ...rest } = chat
-    return { ...rest, lastMessageAt, agentIds, lastMessagePreview, ...(lastMessageFromUser === undefined ? {} : { lastMessageFromUser }), ...(planMoved ? { planProgress: progress } : {}) }
+    return { ...rest, lastMessageAt, agentIds, lastMessagePreview, ...(lastMessageFromUser === undefined ? {} : { lastMessageFromUser }), ...(lastTurnEnding === undefined ? {} : { lastTurnEnding }), ...(planMoved ? { planProgress: progress } : {}) }
   })
   return changed ? next : chats
 }

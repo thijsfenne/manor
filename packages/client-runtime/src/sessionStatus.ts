@@ -1,4 +1,5 @@
 import type { BackgroundWork, Chat, WorkHandoff } from '@manor/contracts'
+import type { SessionMark } from './transcriptState'
 
 /**
  * What is live in a session's chat right now. The workspace fills it once per chat
@@ -89,6 +90,34 @@ export function sessionGroup(status: SessionStatus) {
       return 'settled'
     case 'closed':
       return null
+  }
+}
+
+/**
+ * The dot a Session wears in its thread's list. It reads `sessionStatus` and adds what
+ * that leaves out: a Session whose last turn failed or was stopped says so instead of
+ * Done, and one nobody has worked in yet reads as started. Waiting on work it began
+ * itself owes the user nothing and is still under way, so it reads as working.
+ */
+export function sessionMark(handoff: WorkHandoff, chat: Chat, live: SessionLive): SessionMark {
+  const cutShort = chat.lastTurnEnding === 'finished' ? undefined : chat.lastTurnEnding
+  switch (sessionStatus(handoff, chat, live)) {
+    case 'working':
+    case 'background':
+      return 'working'
+    case 'proposed':
+    case 'ready':
+    case 'blocked':
+      return 'waiting'
+    case 'waiting':
+      // Changed files without a result wait on the user too, but how the turn ended says more.
+      return live.asking ? 'waiting' : cutShort ?? 'waiting'
+    case 'done':
+      return chat.lastTurnEnding === undefined ? 'started' : cutShort ?? 'done'
+    case 'confirmed':
+    case 'settled':
+    case 'closed':
+      return 'done'
   }
 }
 

@@ -40,7 +40,7 @@ import type {
 } from '@manor/contracts'
 import type { PendingDocument } from './threadState'
 import { streamedMessages, type LiveTurnShape, type ThreadShape } from './quietState'
-import { QUIET_SESSION, sessionGroup, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
+import { QUIET_SESSION, sessionGroup, sessionMark, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
 import { isCompacting } from './compacting'
 import { completionFor, confirmRequestOf, confirmTasks, confirmTitle, confirmWork, planTasks, type ConfirmProgress, type TaskLine } from './confirmTasks'
 import { plainDraftText, plainPreview } from './plainPreview'
@@ -670,28 +670,36 @@ export type Row =
       sessions?: SessionMention[]
     }
   | TurnRow
-  | ThreadBundleRow
+  | SessionListRow
+
+/** Where a Session stands in its thread's list, told by the dot on its icon alone. */
+export type SessionMark = 'waiting' | 'working' | 'started' | 'failed' | 'stopped' | 'done'
+
+/** One Session as a project thread lists it: its title and its dot, nothing else. */
+export interface SessionListEntry {
+  chatId: string
+  title: string
+  mark: SessionMark
+  /** When its chat last moved, which orders the finished ones. */
+  at: number
+  /** The cards it stands for, so a jump to one lands on this row. */
+  cardKeys: readonly string[]
+}
 
 /**
- * In a project thread: everything Sessions and the thread posted since the user's last
- * message that needs nothing from the user, as one summary line that opens to the items
- * (2026-10-17). Built by `projectThreadFeed`; no other room has one.
+ * In a project thread: the Sessions of one stretch, everything since the user's last
+ * message, one row each (2026-12-21). Built by `projectThreadFeed`; no other room has one.
  */
-export interface ThreadBundleRow {
-  kind: 'thread_bundle'
+export interface SessionListRow {
+  kind: 'session_list'
   key: string
-  /** In the order they arrived, each drawn as it would stand on its own. */
-  items: Row[]
-  /** "2 Sessions done, 1 needs you, 3 lines in notes.md". */
-  summary: string
-  /** The thread's advice on a question in this bundle, by its requestId (`threadQuestionAdvice`). */
-  advice?: Readonly<Record<string, string>>
+  /** In the order they draw (`orderedSessions`). */
+  sessions: SessionListEntry[]
 }
 
 /** Finds the visual row that owns a quote's durable source event. */
 export const rowHasQuoteSource = (row: Row, eventId: string): boolean => row.kind === 'event'
   ? row.event.id === eventId
-  : row.kind === 'thread_bundle' ? row.items.some((item) => rowHasQuoteSource(item, eventId))
   : row.kind === 'turn' && row.timeline.some((item) =>
       item.kind === 'user' ? item.row.event.id === eventId
         : item.kind === 'say' && item.quoteSources.some((source) => source.eventId === eventId),
@@ -967,57 +975,59 @@ export interface WorkHandoffRow {
   followUp?: { sessionChatId: string; title: string; sent: boolean }
   /** The running Session that proposed this card (2026-12-21); its line opens that Session. */
   fromSession?: { chatId: string; title: string }
+  /** The Session its project thread lists for this card; a sent follow-up lists the one it went to. Absent when there is none to open. */
+  listed?: Omit<SessionListEntry, 'cardKeys'>
 }
 
-const threadFeedCache = new WeakMap<readonly Row[], Row[]>()
+interface ProjectThreadView {
+  feed: Row[]
+  /** What the feed leaves out, in the order it arrived (`threadUpdates`). */
+  quiet: Row[]
+  advice: ReadonlyMap<string, string>
+}
+
+const threadViews = new WeakMap<readonly Row[], ProjectThreadView>()
 
 /**
- * What a project thread shows (2026-10-17): The user's own messages, the thread's replies to
- * the user, and what waits on the user, each on its own; everything else since the user's last message as
- * one `ThreadBundleRow` at the end of that stretch, or the item itself when it is alone. A new message from the user starts the
- * next bundle, so earlier ones stay where they were, collapsed.
+ * What a project thread shows (2026-12-21): the user's own messages, the thread's replies to
+ * the user, what waits on the user, and at the end of each stretch one row per Session in it.
+ * A new message from the user starts the next stretch, so earlier lists stay where they were.
  *
- * Standing alone: the user's messages and a brief handed over from a DM, the thread's turns the user
- * started, a proposal to accept, a result to confirm or a commit that did not land, an
- * error note, and the notice a persona's turn writes about itself (the wake limit, a
- * stop), the only word that stalled work will not resume until the user writes again.
+ * Standing alone: the user's messages and a brief handed over from a DM, the thread's turns
+ * the user started, a proposal to accept, a result to confirm or a commit that did not land,
+ * an error note, the notice a persona's turn writes about itself (the wake limit, a stop),
+ * and Manor's answer to something the user did, such as `/clear`.
  *
- * Bundled: a Session's card once it waits on nothing, info notes (file writes, learnings,
- * reports, answers) and the thread's own turns for a Session's report, result or question,
- * once they finished without asking or handing the user anything.
+ * Listed in the project sidebar instead (`threadUpdates`): file writes, learnings, reports,
+ * answers and the thread's own turns for a Session's report, result or question, once they
+ * asked the user nothing and handed over nothing. Such a turn does not draw while it runs
+ * either, or its words would show and then vanish.
  *
- * Never drawn: the wake labels and a background helper's wake line, which the turn after
- * them already explains, and a relayed Session question until it is answered: the
- * question card above the composer is where it waits. The thread's advice on that
- * question is not drawn as a turn either: it stands on the card, and later under the
- * question's line in its bundle (`threadQuestionAdvice`). The transcript itself keeps all of
- * it for the thread's context and the memory writer.
+ * Never drawn: the wake labels and a background helper's wake line, and a relayed Session
+ * question until it is answered: the question card above the composer is where it waits.
+ * The thread's advice on that question stands on the card, and later with its answer
+ * (`threadQuestionAdvice`). The transcript itself keeps all of it for the thread's context
+ * and the memory writer.
  */
-export function projectThreadFeed(rows: readonly Row[]): Row[] {
-  const cached = threadFeedCache.get(rows)
+export const projectThreadFeed = (rows: readonly Row[]): Row[] => projectThreadView(rows).feed
+
+function projectThreadView(rows: readonly Row[]): ProjectThreadView {
+  const cached = threadViews.get(rows)
   if (cached !== undefined) return cached
   const answered = new Set(rows.flatMap((row) =>
     row.kind === 'event' && row.event.type === 'system_note' && row.event.sessionAnswer !== undefined ? [row.event.sessionAnswer.requestId] : []))
   const feed: Row[] = []
+  const quiet: Row[] = []
   let start = 'start'
-  let items: Row[] = []
+  let cards: WorkHandoffRow[] = []
   // Who the next turn answers: a wake for a Session, unless the user wrote since the last turn.
   let woken = false
   let mine = false
-  // One item needs no fold: it stands on its own line, and a second one turns it into a bundle.
   const adviceKeys = adviceTurns(rows)
   const advice = threadQuestionAdvice(rows, adviceKeys)
   const close = () => {
-    const held = Object.fromEntries(items.flatMap((item) => {
-      const requestId = item.kind === 'event' && item.event.type === 'system_note' ? item.event.sessionQuestion?.requestId : undefined
-      const text = requestId === undefined ? undefined : advice.get(requestId)
-      return requestId === undefined || text === undefined ? [] : [[requestId, text]]
-    }))
-    const advised = Object.keys(held).length > 0
-    // A question alone in its stretch still folds when it carries advice: its row is where the advice opens.
-    if (items.length === 1 && !advised) feed.push(items[0]!)
-    else if (items.length > 0) feed.push(reusedBundle(`bundle:${start}`, items, advised ? held : undefined))
-    items = []
+    if (cards.length > 0) feed.push(reusedSessionList(`sessions:${start}`, cards))
+    cards = []
   }
   for (const row of rows) {
     const boundary = stretchKeyOf(row)
@@ -1034,13 +1044,14 @@ export function projectThreadFeed(rows: readonly Row[]): Row[] {
       const housekeeping = woken && !mine && quietWakeTurn(row)
       woken = false
       mine = false
-      // Its advice stands with the question it answers, on the card and on that question's line.
+      // Its advice stands with the question it answers, on the card and with that answer.
       if (adviceKeys.has(row.key)) continue
-      ;(housekeeping ? items : feed).push(row)
+      ;(housekeeping ? quiet : feed).push(row)
       continue
     }
     if (row.kind === 'work_handoff') {
-      ;(threadCardWaits(row) ? feed : items).push(row)
+      if (threadCardWaits(row)) feed.push(row)
+      if (row.listed !== undefined) cards.push(row)
       continue
     }
     if (row.kind !== 'event') {
@@ -1053,37 +1064,143 @@ export function projectThreadFeed(rows: readonly Row[]): Row[] {
       else if (event.source !== 'project_thread' && event.source !== 'background_wake') feed.push(row)
       continue
     }
-    if (event.type !== 'system_note' || event.kind !== 'info' || event.agentId !== undefined) {
+    if (!threadUpdateNote(event)) {
       feed.push(row)
       continue
     }
     if (event.sessionQuestion !== undefined && !answered.has(event.sessionQuestion.requestId)) continue
-    items.push(row)
+    quiet.push(row)
   }
   close()
-  threadFeedCache.set(rows, feed)
-  return feed
+  const view = { feed, quiet, advice }
+  threadViews.set(rows, view)
+  return view
+}
+
+/** The two updates the thread's own module writes as words alone, without a field that says what they are. */
+const PLAIN_THREAD_UPDATE = /^The previous \d+ questions from “|'s follow-up “.*”, approved by the user in a DM, went to “/s
+
+/** A note that only keeps the user posted. One Manor wrote about the user's own act, or about a failure, is not. */
+const threadUpdateNote = (event: ThreadEvent): event is Extract<ThreadEvent, { type: 'system_note' }> =>
+  event.type === 'system_note' && event.kind === 'info' && event.agentId === undefined && (
+    event.projectFileWrite !== undefined || event.sessionAnswer !== undefined || event.sessionQuestion !== undefined ||
+    event.projectReport !== undefined || event.threadPending !== undefined || PLAIN_THREAD_UPDATE.test(event.text))
+
+/** Needs you first, then what runs, then what ended without finishing; finished ones stand last. */
+const MARK_ORDER: Record<SessionMark, number> = { waiting: 0, working: 1, started: 2, failed: 3, stopped: 3, done: 4 }
+
+/** The words a screen reader hears for the dot. */
+export const SESSION_MARK_TEXT: Record<SessionMark, string> = {
+  waiting: 'Needs you', working: 'Working', started: 'Started', failed: 'Failed', stopped: 'Stopped', done: 'Done',
+}
+
+/** What the dot draws in its 8 by 8 box, the same on the Mac and the phone. Working pulses and started is an open ring, so they draw none. */
+export const SESSION_MARK_GLYPH: Partial<Record<SessionMark, string>> = {
+  waiting: 'M4 1.9v2.4M4 6v.05', failed: 'M2.6 2.6l2.8 2.8M5.4 2.6L2.6 5.4', stopped: 'M2.6 4h2.8', done: 'M2 4.2l1.4 1.3L6 2.7',
+}
+
+/** The list's order: by what asks most of the user, finished ones newest first, else as they arrived. */
+export const orderedSessions = (sessions: readonly SessionListEntry[]): SessionListEntry[] =>
+  [...sessions].sort((a, b) => MARK_ORDER[a.mark] - MARK_ORDER[b.mark] || (a.mark === 'done' ? b.at - a.at : 0))
+
+/** Rows a list shows before its oldest finished Sessions fold away. */
+const LISTED_SESSIONS = 3
+
+/**
+ * The rows a closed list draws, and how many finished Sessions its "2 more done" line
+ * holds. Everything unfinished always shows, also beyond the limit.
+ */
+export function foldedSessions(sessions: readonly SessionListEntry[]): { shown: readonly SessionListEntry[]; more: number } {
+  const unfinished = sessions.filter((session) => session.mark !== 'done').length
+  const shown = sessions.slice(0, Math.max(LISTED_SESSIONS, unfinished))
+  return { shown, more: sessions.length - shown.length }
+}
+
+/** One entry per Session: a follow-up sent to one that already has a card here adds no second row. */
+function sessionEntries(cards: readonly WorkHandoffRow[]): SessionListEntry[] {
+  const entries = new Map<string, SessionListEntry>()
+  for (const { key, listed } of cards) {
+    if (listed === undefined) continue
+    const held = entries.get(listed.chatId)
+    entries.set(listed.chatId, { ...listed, cardKeys: [...held?.cardKeys ?? [], key] })
+  }
+  return orderedSessions([...entries.values()])
 }
 
 /**
- * A stretch whose rows are the same objects as last time keeps its bundle, so a streamed
- * delta neither recounts every earlier stretch nor redraws its fold. Keyed by the first
- * row, which a rebuilt row list carries over unchanged (`reuseRows`).
+ * A stretch whose cards are the same objects as last time keeps its list row, so a
+ * streamed delta redraws no earlier list. Keyed by the first card, which a rebuilt row
+ * list carries over unchanged (`reuseRows`).
  */
-const bundles = new WeakMap<Row, ThreadBundleRow>()
-function reusedBundle(key: string, items: Row[], advice: Readonly<Record<string, string>> | undefined): ThreadBundleRow {
-  const held = bundles.get(items[0]!)
-  if (held !== undefined && held.key === key && held.items.length === items.length && held.items.every((item, index) => item === items[index]) &&
-    sameAdvice(held.advice, advice)) return held
-  const bundle: ThreadBundleRow = { kind: 'thread_bundle', key, items, summary: threadBundleSummary(items), ...(advice === undefined ? {} : { advice }) }
-  bundles.set(items[0]!, bundle)
-  return bundle
+const sessionLists = new WeakMap<WorkHandoffRow, { cards: readonly WorkHandoffRow[]; row: SessionListRow }>()
+function reusedSessionList(key: string, cards: readonly WorkHandoffRow[]): SessionListRow {
+  const held = sessionLists.get(cards[0]!)
+  if (held !== undefined && held.row.key === key && held.cards.length === cards.length && held.cards.every((card, index) => card === cards[index])) return held.row
+  const row: SessionListRow = { kind: 'session_list', key, sessions: sessionEntries(cards) }
+  sessionLists.set(cards[0]!, { cards, row })
+  return row
 }
 
-function sameAdvice(a: Readonly<Record<string, string>> | undefined, b: Readonly<Record<string, string>> | undefined): boolean {
-  if (a === undefined || b === undefined) return a === b
-  const keys = Object.keys(a)
-  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key])
+/**
+ * One small update in the project sidebar: a line written to a file, an answer from
+ * preferences, a report, a learning, or a reply of the thread that asked nothing.
+ */
+export interface ThreadUpdate {
+  key: string
+  text: string
+  at: number
+  /** On an answer: the question it answered, and what the thread had advised. */
+  question?: string
+  advice?: string
+  /** What it is, in a word; on a file write the file by name. */
+  tag: string
+  /** The file write itself, which carries its Undo. */
+  write?: ProjectFileWrite
+  /** The note it came from, by which an answer offers "Other answer" (`changeableAnswers`). */
+  noteId?: string
+}
+
+/** Every small update the thread's feed leaves out, newest first. */
+export function threadUpdates(rows: readonly Row[]): ThreadUpdate[] {
+  const { quiet, advice } = projectThreadView(rows)
+  const questions = new Map(quiet.flatMap((row) =>
+    row.kind === 'event' && row.event.type === 'system_note' && row.event.sessionQuestion !== undefined ? [[row.event.sessionQuestion.requestId, row.event.text] as const] : []))
+  return quiet.flatMap((row): ThreadUpdate[] => {
+    if (row.kind === 'turn') {
+      const at = row.endedAt ?? row.startedAt ?? 0
+      const text = replyText(row)
+      return [
+        ...(text === '' ? [] : [{ key: row.key, tag: 'Update', text, at }]),
+        ...(row.fileWrites ?? []).map((write, index) => fileUpdate(`${row.key}#${index}`, write, at)),
+      ]
+    }
+    if (row.kind !== 'event' || row.event.type !== 'system_note') return []
+    const event = row.event
+    const note = (tag: string, text = event.text): ThreadUpdate => ({ key: row.key, tag, text: text.trim(), at: event.ts, noteId: event.id })
+    if (event.projectFileWrite !== undefined) return [fileUpdate(row.key, event.projectFileWrite, event.ts)]
+    if (event.sessionAnswer !== undefined) {
+      const { requestId } = event.sessionAnswer
+      const question = questions.get(requestId)
+      const said = advice.get(requestId)
+      return [{ ...note('Answer'), ...(question === undefined ? {} : { question }), ...(said === undefined ? {} : { advice: said }) }]
+    }
+    // Told by its answer.
+    if (event.sessionQuestion !== undefined) return []
+    if (event.projectReport !== undefined) return [note('Report', event.projectReport.text)]
+    return [note(event.threadPending !== undefined ? 'Learning' : 'Update')]
+  }).reverse()
+}
+
+/** A line written to a thread file: an added or updated line reads as itself, a removal or restore says so beside its file. */
+function fileUpdate(key: string, write: ProjectFileWrite, at: number): ThreadUpdate {
+  const current = write.action === 'add' || write.action === 'replace' || write.action === 'create'
+  const text = (current ? write.line : projectFileWriteDetail(write)) ?? projectFileWriteLabel(write)
+  return {
+    key, at, write,
+    // A notes.md line's task-list checkbox is how the file tracks it, not what it says.
+    text: text.trim().replace(/^\[[ xX]\]\s+/, ''),
+    tag: current ? write.file : `${write.action === 'remove' ? 'Removed' : 'Restored'}, ${write.file}`,
+  }
 }
 
 /**
@@ -1120,8 +1237,8 @@ function adviceTurns(rows: readonly Row[]): ReadonlyMap<string, readonly string[
 
 /**
  * What the thread advised on each Session question it was woken for, by requestId: its
- * reply, as plain text. The question card above the composer and the question's line in
- * a bundle show it; the turn itself does not draw.
+ * reply, as plain text. The question card above the composer shows it, and later its
+ * answer in the project sidebar; the turn itself does not draw.
  */
 export function threadQuestionAdvice(rows: readonly Row[], turns = adviceTurns(rows)): ReadonlyMap<string, string> {
   const advice = new Map<string, string>()
@@ -1162,303 +1279,23 @@ const isWake = ({ source, threadReason }: Extract<ThreadEvent, { type: 'user_mes
 const ENDS_ON_QUESTION = /\?[\s*_`"'”’)\]]*$/
 
 /**
- * A finished wake turn that asked nothing and handed nothing over, so it can sit in a
- * bundle. A reply that ends on a question asks the user in words, so it stands on its own.
+ * A wake turn that asked nothing and handed nothing over, so the thread does not draw it.
+ * A finished reply that ends on a question asks the user in words, so it stands on its own.
  */
 const quietWakeTurn = perRow((turn: TurnRow): boolean =>
-  turn.live === undefined &&
   turn.asks.length === 0 &&
-  !ENDS_ON_QUESTION.test(turn.answer.at(-1)?.text ?? '') &&
+  (turn.live !== undefined || !ENDS_ON_QUESTION.test(turn.answer.at(-1)?.text ?? '')) &&
   turn.drafts.length === 0 &&
   !deliveredFiles(turn) &&
   (turn.connects ?? []).length === 0 &&
   (turn.designs ?? []).length === 0 &&
   (turn.note === undefined || turn.note.kind === 'info'))
 
-/** A Session card the user acts on: a proposal to accept, a result to confirm, a commit that did not land. */
-const threadCardWaits = perRow((row: WorkHandoffRow): boolean => {
-  if (row.replacedBy !== undefined || closedWorkHandoff(row) !== null) return false
-  const shape = threadWorkCard(row).shape
-  return shape === 'proposal' || shape === 'full'
-})
-
-/**
- * A bundle's one line, counted from its items. A Session counts under its overview group
- * (`sessionGroup` of the same `session` status the overview reads), in the words its own
- * card uses, so the line never disagrees with either. File lines count per file.
- */
-/** A question whose answer sits in the same bundle is told by that answer, on its line and its chips. */
-const answeredHere = (items: readonly Row[]): ReadonlySet<string> => new Set(items.flatMap((item) =>
-  item.kind === 'event' && item.event.type === 'system_note' && item.event.sessionAnswer !== undefined ? [item.event.sessionAnswer.requestId] : []))
-
-export function threadBundleSummary(items: readonly Row[]): string {
-  const sessions = new Map<SessionGroup | 'closed', number>()
-  const files = new Map<string, { lines: number; restored: boolean }>()
-  let learnings = 0
-  let reports = 0
-  let answers = 0
-  let questions = 0
-  let updates = 0
-  const answered = answeredHere(items)
-  const count = <K,>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1)
-  const wrote = (write: ProjectFileWrite) => {
-    const file = files.get(write.file) ?? { lines: 0, restored: false }
-    if (write.action === 'restore') file.restored = true
-    else file.lines += 1
-    files.set(write.file, file)
-  }
-  for (const item of items) {
-    if (item.kind === 'work_handoff') count(sessions, sessionGroup(item.session) ?? 'closed')
-    else if (item.kind === 'turn') {
-      const writes = item.fileWrites ?? []
-      writes.forEach(wrote)
-      if (writes.length === 0) updates += 1
-    } else if (item.kind === 'event' && item.event.type === 'system_note') {
-      const event = item.event
-      if (event.projectFileWrite !== undefined) wrote(event.projectFileWrite)
-      else if (event.sessionAnswer !== undefined) answers += 1
-      else if (event.sessionQuestion !== undefined) questions += answered.has(event.sessionQuestion.requestId) ? 0 : 1
-      else if (event.projectReport !== undefined) reports += 1
-      else if (event.threadPending !== undefined) learnings += 1
-      else updates += 1
-    } else updates += 1
-  }
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-  const parts: string[] = []
-  for (const group of SUMMARY_GROUPS) {
-    const n = sessions.get(group)
-    if (n === undefined) continue
-    const word = group === 'closed' ? 'closed' : THREAD_SESSION_STATUS[group].text.toLowerCase()
-    parts.push(parts.length === 0 ? `${plural(n, 'Session', 'Sessions')} ${word}` : `${n} ${word}`)
-  }
-  for (const [file, { lines, restored }] of files) {
-    if (lines > 0) parts.push(`${plural(lines, 'line', 'lines')} in ${file}`)
-    if (restored) parts.push(`${file} restored`)
-  }
-  if (learnings > 0) parts.push(`learnings from ${plural(learnings, 'Session', 'Sessions')}`)
-  if (reports > 0) parts.push(plural(reports, 'report', 'reports'))
-  if (answers > 0) parts.push(plural(answers, 'answer', 'answers'))
-  if (questions > 0) parts.push(plural(questions, 'question', 'questions'))
-  if (updates > 0) parts.push(plural(updates, 'update', 'updates'))
-  return parts.join(', ')
-}
-
-/** The order a bundle's line names Sessions in: what finished first, then what still runs or waits. */
-const SUMMARY_GROUPS = ['settled', 'working', 'background', 'waiting', 'closed'] as const
-
-/** The mark a bundle chip or note wears; each client maps it to its own icon. */
-export type ThreadBundleGlyph = 'session' | 'file' | 'learning' | 'report' | 'answer' | 'question' | 'update'
-
-export type ThreadBundleTone = 'ok' | 'busy' | 'warn' | 'dim'
-
-/** One chip on a bundle's closed line: a count and what happened, "2 Sessions", "1 written note". */
-export interface ThreadBundleChip {
-  key: string
-  glyph: ThreadBundleGlyph
-  tone: ThreadBundleTone
-  count: number
-  label: string
-}
-
-/**
- * One item in an open bundle, each a filled tile (the user's Paper states, 2026-10-18). A
- * Session draws as its one-line thread line; anything else as a note: its mark, its
- * words on one line that a press opens in full, and a small tag on the right. A quiet
- * turn is a note too, its reply one and each line it wrote another (2026-10-19).
- */
-export type ThreadBundleEntry =
-  | { kind: 'item'; key: string; item: WorkHandoffRow }
-  | {
-      kind: 'note'
-      key: string
-      item: Row
-      glyph: 'file' | NoteKind
-      tone: ThreadBundleTone
-      /** The one line it reads as while closed. */
-      title: string
-      /** All of it as written, a notes.md line without its checkbox; what a press opens. */
-      text: string
-      /** The file it went to, or for a note its time. */
-      tag: string
-      /** On a Session question: what the thread advised, shown under it when open. */
-      advice?: string
-    }
-
-export interface ThreadBundleView {
-  chips: ThreadBundleChip[]
-  /** Every item, kind by kind in the chips' order (Sessions, notes, learnings), each kind in arrival order. */
-  entries: ThreadBundleEntry[]
-}
-
-/** Which Session state colours the Sessions chip: the one that asks most of the user. */
-const SESSION_URGENCY = ['waiting', 'working', 'background', 'settled', 'closed'] as const
-const SESSION_TONE = { waiting: 'warn', working: 'busy', background: 'dim', settled: 'ok', closed: 'dim' } as const
-
-/** What a write to each thread file holds, and the verb its chip says for an add or update. */
-const FILE_NOUN: Record<ProjectThreadFile, { one: string; many: string; kept: string }> = {
-  'notes.md': { one: 'note', many: 'notes', kept: 'written' },
-  'preferences.md': { one: 'preference', many: 'preferences', kept: 'saved' },
-}
-/** A memory card takes dated lines, and the thread may create one the user confirmed. */
-const CARD_NOUN = { one: 'card line', many: 'card lines', kept: 'saved' }
-
-/** A file write's chip, keyed by file and verb so a removal never reads as a save. */
-function fileChipLabel(write: ProjectFileWrite): { key: string; one: string; many: string } {
-  // Cards share one chip per verb, so two cards never show as two identical chips.
-  const kind = isProjectThreadFile(write.file) ? write.file : 'card'
-  if (write.action === 'create') return { key: `file:${kind}:created`, one: 'created card', many: 'created cards' }
-  const noun = isProjectThreadFile(write.file) ? FILE_NOUN[write.file] : CARD_NOUN
-  const verb = write.action === 'remove' ? 'removed' : write.action === 'restore' ? 'restored' : noun.kept
-  return { key: `file:${kind}:${verb}`, one: `${verb} ${noun.one}`, many: `${verb} ${noun.many}` }
-}
-
-// Chip order, which is also the open list's order: learnings come last, after every other note.
-const NOTE_KINDS = {
-  report: { tone: 'busy', one: 'report', many: 'reports' },
-  answer: { tone: 'ok', one: 'answer', many: 'answers' },
-  question: { tone: 'busy', one: 'question', many: 'questions' },
-  update: { tone: 'dim', one: 'update', many: 'updates' },
-  learning: { tone: 'warn', one: 'learning', many: 'learnings' },
-} as const satisfies Record<string, { tone: ThreadBundleTone; one: string; many: string }>
-
-type NoteKind = keyof typeof NOTE_KINDS
-
-/** A notes.md line's task-list checkbox, which is how the file tracks it, not what it says. */
-const withoutCheckbox = (line: string): string => line.replace(/^\[[ xX]\]\s+/, '')
-
-/** The first line of a reply or note as plain words, without a task list's checkbox. */
-function titleLine(text: string): string {
-  const line = text.split('\n').find((part) => part.trim().length > 0) ?? ''
-  return withoutCheckbox(plainPreview(line))
-}
-
-type NoteEntry = Extract<ThreadBundleEntry, { kind: 'note' }>
-
-/** A line written to a thread file: an added or updated line reads as itself, a removal or restore says so beside its file. */
-function writeEntry(key: string, item: Row, write: ProjectFileWrite): NoteEntry {
-  const current = write.action === 'add' || write.action === 'replace' || write.action === 'create'
-  const text = (current ? write.line : projectFileWriteDetail(write)) ?? projectFileWriteLabel(write)
-  const tag = current ? write.file : `${write.action === 'remove' ? 'Removed' : 'Restored'}, ${write.file}`
-  return { kind: 'note', key, item, glyph: 'file', tone: 'busy', title: titleLine(text), text: withoutCheckbox(text.trim()), tag }
-}
-
-const noteEntry = (item: Row, kind: NoteKind, text: string, at: number | undefined, title = text): NoteEntry =>
-  ({ kind: 'note', key: item.key, item, glyph: kind, tone: NOTE_KINDS[kind].tone, title: titleLine(title), text: text.trim(), tag: at === undefined ? '' : clockOf(at) })
-
-/**
- * A quiet turn's lines in a bundle, each with the chip it sorts under: its reply, which
- * stands with its first write, then each write under its own file. The first line keeps
- * the turn's key, so a jump to the turn opens it.
- */
-function turnEntries(turn: TurnRow): { entry: NoteEntry; chip: string }[] {
-  const writes = turn.fileWrites ?? []
-  const text = replyText(turn)
-  const reply = text === '' && writes.length > 0 ? [] : [{ entry: noteEntry(turn, 'update', text, turn.endedAt ?? turn.startedAt), chip: writes[0] === undefined ? 'update' : fileChipLabel(writes[0]).key }]
-  return [...reply, ...writes.map((write, index) => ({
-    entry: writeEntry(reply.length === 0 && index === 0 ? turn.key : `${turn.key}#${index}`, turn, write),
-    chip: fileChipLabel(write).key,
-  }))]
-}
-
-/** Every other item's line in a bundle: a Session as itself, a note as its words. */
-function bundleEntry(item: Row, advice: Readonly<Record<string, string>>): ThreadBundleEntry {
-  if (item.kind === 'work_handoff') return { kind: 'item', key: item.key, item }
-  const note = (kind: NoteKind, text: string, at: number | undefined, title = text) => noteEntry(item, kind, text, at, title)
-  if (item.kind !== 'event' || item.event.type !== 'system_note') return note('update', 'Update', undefined)
-  const event = item.event
-  if (event.projectFileWrite !== undefined) return writeEntry(item.key, item, event.projectFileWrite)
-  if (event.sessionAnswer !== undefined) return note('answer', event.text, event.ts)
-  const question = event.sessionQuestion
-  if (question !== undefined) {
-    // Its first question is the line; a press shows them all, with who asked, and the thread's advice.
-    const entry = note('question', event.text, event.ts, question.questions[0]?.question ?? event.text)
-    const said = advice[question.requestId]
-    return said === undefined ? entry : { ...entry, advice: said }
-  }
-  if (event.projectReport !== undefined) return note('report', event.projectReport.text, event.ts)
-  if (event.threadPending !== undefined) return note('learning', event.text, event.ts)
-  return note('update', event.text, event.ts)
-}
-
-/**
- * How a bundle draws: its closed line shows one chip per kind of thing that happened,
- * Sessions first, then each file in the order it was first written, then other notes,
- * learnings last; open, it lists every item in that same order, arrival order within a kind.
- */
-export function threadBundleView(items: readonly Row[], advice: Readonly<Record<string, string>> = {}): ThreadBundleView {
-  const answered = answeredHere(items)
-  const sessions = new Set<(typeof SESSION_URGENCY)[number]>()
-  const files = new Map<string, { label: ReturnType<typeof fileChipLabel>; count: number }>()
-  const notes = new Map<NoteKind, number>()
-  const wrote = (write: ProjectFileWrite) => {
-    const label = fileChipLabel(write)
-    files.set(label.key, { label, count: (files.get(label.key)?.count ?? 0) + 1 })
-  }
-  let sessionCount = 0
-  const count = (kind: NoteKind) => notes.set(kind, (notes.get(kind) ?? 0) + 1)
-  const entries: ThreadBundleEntry[] = []
-  // The chip each card belongs to, which sets where it stands in the open list.
-  const kindOf = new Map<ThreadBundleEntry, string>()
-  // A question answered in this bundle has no chip of its own: it stands right before its answer.
-  const told = new Map<string, ThreadBundleEntry>()
-  for (const item of items) {
-    if (item.kind === 'turn') {
-      // A turn's chips count every write it made, or the turn itself as an update.
-      const writes = item.fileWrites ?? []
-      if (writes.length === 0) count('update')
-      writes.forEach(wrote)
-      for (const { entry, chip } of turnEntries(item)) {
-        entries.push(entry)
-        kindOf.set(entry, chip)
-      }
-      continue
-    }
-    const entry = bundleEntry(item, advice)
-    if (item.kind === 'work_handoff') {
-      sessionCount += 1
-      sessions.add(sessionGroup(item.session) ?? 'closed')
-      kindOf.set(entry, 'sessions')
-    } else if (entry.kind === 'note' && item.kind === 'event' && item.event.type === 'system_note') {
-      const { projectFileWrite: write, sessionQuestion: question } = item.event
-      if (question !== undefined && answered.has(question.requestId)) {
-        told.set(question.requestId, entry)
-        continue
-      }
-      if (write !== undefined) wrote(write)
-      else if (entry.glyph !== 'file') count(entry.glyph)
-      kindOf.set(entry, write === undefined ? entry.glyph : fileChipLabel(write).key)
-    }
-    entries.push(entry)
-  }
-  const chip = (key: string, glyph: ThreadBundleGlyph, tone: ThreadBundleTone, count: number, one: string, many: string): ThreadBundleChip =>
-    ({ key, glyph, tone, count, label: count === 1 ? one : many })
-  const chips: ThreadBundleChip[] = []
-  const urgent = SESSION_URGENCY.find((group) => sessions.has(group))
-  // "2 Sessions done" once every one is done; while one still runs or waits, its tone says so.
-  const done = urgent === 'settled' || urgent === 'closed' ? ' done' : ''
-  if (urgent !== undefined) chips.push(chip('sessions', 'session', SESSION_TONE[urgent], sessionCount, `Session${done}`, `Sessions${done}`))
-  for (const { label, count } of files.values()) chips.push(chip(label.key, 'file', 'busy', count, label.one, label.many))
-  for (const kind of Object.keys(NOTE_KINDS) as NoteKind[]) {
-    const count = notes.get(kind)
-    if (count !== undefined) chips.push(chip(kind, kind, NOTE_KINDS[kind].tone, count, NOTE_KINDS[kind].one, NOTE_KINDS[kind].many))
-  }
-  // A note without a chip stands after the other notes, still before learnings; sort is
-  // stable, so arrival order holds within a kind.
-  const learnings = chips.findIndex((each) => each.key === 'learning')
-  const rank = (entry: ThreadBundleEntry) => {
-    const at = chips.findIndex((each) => each.key === kindOf.get(entry))
-    if (at !== -1) return at
-    return learnings === -1 ? chips.length : learnings - 0.5
-  }
-  const sorted = [...entries].sort((a, b) => rank(a) - rank(b)).flatMap((entry) => {
-    const requestId = entry.item.kind === 'event' && entry.item.event.type === 'system_note' ? entry.item.event.sessionAnswer?.requestId : undefined
-    const question = requestId === undefined ? undefined : told.get(requestId)
-    if (question === undefined) return [entry]
-    told.delete(requestId!)
-    return [question, entry]
-  })
-  return { chips, entries: sorted }
-}
+/** A Session card the user acts on: a proposal to accept, a result to confirm, changes without one, a commit that did not land. */
+export const threadCardWaits = perRow((row: WorkHandoffRow): boolean =>
+  row.replacedBy === undefined && closedWorkHandoff(row) === null &&
+  (workProposalOpen(row) || (workCardLine(row) === null &&
+    (row.report?.decision === 'open' || row.unpublished !== undefined || workCardStatus(row)?.tone === 'warn'))))
 
 /** The user's own bubble in a project thread, or the brief they handed it, as opposed to anything the house wrote. */
 const isOwnBeat = (row: Row): boolean =>
@@ -1467,7 +1304,7 @@ const isOwnBeat = (row: Row): boolean =>
     (row.event.source === undefined || (row.event.source === 'project_thread' && row.event.threadReason === 'brief')))
 
 /**
- * The message a new bundle starts at: one of the user's, or in a turn the user steered, their last
+ * The message a new stretch starts at: one of the user's, or in a turn the user steered, their last
  * steer, so every message the user sends starts the next stretch.
  */
 const stretchKeyOf = perRow((row: Row): string | undefined => {
@@ -1478,61 +1315,34 @@ const stretchKeyOf = perRow((row: Row): string | undefined => {
   return key
 })
 
-/** Where the feed draws a row: in its own place, or in the bundle it folded into. */
-export const feedIndexOf = (feed: readonly Row[], key: string): number =>
-  feed.findIndex((row) => row.key === key || (row.kind === 'thread_bundle' && row.items.some((item) => item.key === key)))
-
 /**
- * The thread bundles a reader opened. The user's next message folds them all again, so an
- * opened bundle never stays open in history; `stretch` is the feed's newest boundary.
+ * Where a project thread draws the row a jump is after: itself, the list row of its
+ * Session, or for a small update the feed leaves out, the nearest row drawn before it, so
+ * the jump lands on the moment it belongs to. -1 when `rows` do not hold it.
  */
-export interface OpenThreadBundles {
-  stretch: string
-  keys: ReadonlySet<string>
+export function feedPlaceOf(feed: readonly Row[], rows: readonly Row[], holds: (row: Row) => boolean): number {
+  const own = feed.findIndex(holds)
+  const at = own === -1 ? rows.findIndex(holds) : -1
+  if (at === -1) return own
+  const places = new Map(feed.flatMap((row, index) => [
+    [row.key, index] as const,
+    ...(row.kind === 'session_list' ? row.sessions.flatMap(({ cardKeys }) => cardKeys.map((key) => [key, index] as const)) : []),
+  ]))
+  const drawn = [...rows.slice(0, at + 1).reverse(), ...rows.slice(at + 1)].find((row) => places.has(row.key))
+  return drawn === undefined ? -1 : places.get(drawn.key)!
 }
 
-export const NO_OPEN_THREAD_BUNDLES: OpenThreadBundles = { stretch: 'start', keys: new Set() }
-
-/** The key of the feed's newest boundary, `start` before the user's first message. */
-export function threadStretch(feed: readonly Row[]): string {
-  for (let index = feed.length - 1; index >= 0; index -= 1) {
-    const key = stretchKeyOf(feed[index]!)
-    if (key !== undefined) return key
-  }
-  return 'start'
+/** Whether a jump to this card lands on a Session the closed list folds away, so the list has to open. */
+export const foldsCard = (row: SessionListRow, cardKey: string): boolean => {
+  const at = row.sessions.findIndex(({ cardKeys }) => cardKeys.includes(cardKey))
+  return at >= foldedSessions(row.sessions).shown.length
 }
 
-export const threadBundleOpen = (open: OpenThreadBundles, stretch: string, key: string): boolean =>
-  open.stretch === stretch && open.keys.has(key)
-
-export function setThreadBundleOpen(open: OpenThreadBundles, stretch: string, key: string, value: boolean): OpenThreadBundles {
-  const keys = new Set(open.stretch === stretch ? open.keys : [])
-  if (value) keys.add(key)
-  else keys.delete(key)
-  return { stretch, keys }
-}
-
-/**
- * The bundle's lines that stand open, keyed like the bundle itself. A jump to an item
- * opens both its bundle and its line, so the item it lands on is drawn.
- */
-export const threadBundleOpenItems = (open: OpenThreadBundles, stretch: string, bundle: ThreadBundleRow): ReadonlySet<string> =>
-  new Set(open.stretch === stretch
-    ? [...open.keys].filter((key) => bundle.items.some((item) => key === item.key || key.startsWith(`${item.key}#`)))
-    : [])
-
-/** Opens a bundle and the lines inside it that `holds` picks; unchanged when they already stand open. */
-export function openThreadBundleAt(open: OpenThreadBundles, stretch: string, bundle: ThreadBundleRow, holds: (item: Row) => boolean): OpenThreadBundles {
-  const wanted = [bundle.key, ...bundle.items.filter(holds).map((item) => item.key)]
-  if (wanted.every((key) => threadBundleOpen(open, stretch, key))) return open
-  return { stretch, keys: new Set([...(open.stretch === stretch ? open.keys : []), ...wanted]) }
-}
-
-const isCardRow = (row: Row): boolean => row.kind === 'work_handoff' || row.kind === 'thread_bundle'
+const isCardRow = (row: Row): boolean => row.kind === 'work_handoff' || row.kind === 'session_list'
 
 /**
  * How a project thread row sits against the row above it, beyond the feed's own gap.
- * `group` stacks cards and the bundle line that follow each other (8px apart, one group). `beat` opens 16px
+ * `group` stacks cards and the Session list that follow each other (8px apart, one group). `beat` opens 16px
  * more room above the user's own message, so it reads as a new beat, and under a reply,
  * where its copy and reply actions hang on hover and need clear room before the next
  * card or message. Web and phone map both onto the same spacing scale.
@@ -1691,7 +1501,7 @@ function cachedWorkHandoffRow(
   const byId = byIdOf(handoffs)
   // The one Session whose live state the row reads: its own, or for a forwarded brief the one its thread started.
   const sessionChatId = handoff.forwardedAt === undefined || handoff.threadHandoffId === undefined
-    ? handoff.workChatId
+    ? listedChatId(handoff)
     : byId.get(handoff.threadHandoffId)?.workChatId ?? null
   const now = sessionChatId === null ? QUIET_SESSION : live(sessionChatId)
   const held = cardRows.get(handoff)
@@ -1878,8 +1688,27 @@ function workHandoffRow(
       chatId: handoff.fromSession.chatId,
       title: chatById.get(handoff.fromSession.chatId)?.title ?? handoff.fromSession.title,
     } }),
+    ...listedSession(handoff, chatById, byId, live),
   }
 }
+
+/** The Session a project thread lists for a card, with its dot; nothing for one that never started or was deleted. */
+function listedSession(
+  handoff: WorkHandoff,
+  chatById: ReadonlyMap<string, Chat>,
+  byId: ReadonlyMap<string, WorkHandoff>,
+  live: (chatId: string) => SessionLive,
+): Pick<WorkHandoffRow, 'listed'> {
+  const chatId = listedChatId(handoff)
+  const chat = chatId === null ? undefined : chatById.get(chatId)
+  const own = handoff.workChatId === chatId ? handoff : [...byId.values()].find((candidate) => candidate.workChatId === chatId)
+  if (chat === undefined || own === undefined || own.state === 'deleted' || own.acceptedAt === null) return {}
+  return { listed: { chatId: chat.id, title: chat.title, mark: sessionMark(own, chat, live(chat.id)), at: chat.lastMessageAt } }
+}
+
+/** The Session a card is about in its thread: its own, or the one its follow-up was sent to. */
+const listedChatId = (handoff: WorkHandoff): string | null =>
+  handoff.followUp?.sentAt === undefined ? handoff.workChatId : handoff.followUp.sessionChatId
 
 /**
  * The newest revision that replaced this proposal, following v1 to v2 to v3, so an old
@@ -2300,61 +2129,6 @@ export function fileWriteGroups(writes: readonly ProjectFileWrite[]): FileWriteG
       writes: kept,
     }
   })
-}
-
-/**
- * The shape a Session's card takes in its project thread (2026-10-11): one card that
- * changes. A proposal is the full card with Accept and Reject; a result waiting for
- * Confirm, or a commit that did not land, keeps the full card because the user acts on it;
- * an accepted Session is one line with its state; a finished one is one line with its
- * outcome. The line's word is the overview group of the row's shared `session` status,
- * so the line and the overview never disagree about Working and Needs you.
- */
-export type ThreadWorkCard =
-  | { shape: 'proposal' }
-  | { shape: 'full' }
-  | { shape: 'line'; status: WorkStatus }
-  | { shape: 'done'; summary: string; status: WorkStatus }
-
-export const THREAD_SESSION_STATUS: Record<SessionGroup, WorkStatus> = {
-  working: { tone: 'busy', text: 'Working' },
-  waiting: { tone: 'warn', text: 'Needs you' },
-  background: { tone: 'ready', text: 'Waiting' },
-  // Muted until the user confirms it; Confirmed carries the green. A Session gone quiet
-  // without a result reads this too (2026-11-24).
-  settled: { tone: 'dim', text: 'Done' },
-}
-
-/**
- * A finished Session in its thread reads Done, or Confirmed once the user accepted its
- * result, never the commit detail or branch name the Session's own card carries.
- * Archived and Deleted keep their word. A Session stopped before Git showed its commit
- * keeps the neutral tone and reads Done, since Confirmed would claim the commit landed.
- */
-function threadOutcome(row: WorkHandoffRow, status: WorkStatus): WorkStatus {
-  if (row.status === 'Archived' || row.status === 'Deleted') return status
-  if (row.report?.decision !== 'accepted') return THREAD_SESSION_STATUS.settled
-  if (status.tone !== 'ok') return { tone: status.tone, text: 'Done' }
-  if (row.report.operation === 'none') return { tone: 'ok', text: 'Closed' }
-  // What Git shows landed, Merged into main or Committed, says more than the click.
-  return row.report.completion?.status === 'complete' ? status : { tone: 'ok', text: 'Confirmed' }
-}
-
-/** The overview's groups, as the thread's card reads them. Same names as `SessionOverviewGroup`. */
-export type SessionGroup = NonNullable<ReturnType<typeof sessionGroup>>
-
-export function threadWorkCard(row: WorkHandoffRow): ThreadWorkCard {
-  const group = sessionGroup(row.session) ?? undefined
-  if (workProposalOpen(row)) return { shape: 'proposal' }
-  const done = workCardLine(row)
-  if (done !== null) return { shape: 'done', summary: done.summary, status: threadOutcome(row, done.status) }
-  const own = workCardStatus(row)
-  if (row.report?.decision === 'open' || row.unpublished !== undefined || own?.tone === 'warn') return { shape: 'full' }
-  // After Confirm the card's own word follows the commit: Committing…, then done.
-  if (row.report?.decision === 'accepted' && own !== null) return { shape: 'line', status: own }
-  // Settled in the overview before this card heard of it, or gone quiet without a result, reads Done.
-  if (group === 'settled') return { shape: 'done', summary: firstSentence(splitWorkOutcome(row.result ?? '').lead), status: THREAD_SESSION_STATUS.settled }
-  return { shape: 'line', status: group === undefined ? own ?? THREAD_SESSION_STATUS.working : THREAD_SESSION_STATUS[group] }
 }
 
 /** A card in a thread that waits on the user: a proposal to accept, or a Session result to accept. */
@@ -3343,7 +3117,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         if (dmBeats && event.kind === 'info' && event.agentId !== undefined && isStallNudgeLine(event.text)) break
         // A thread's own write joins the turn that made it. One without a turn is a
         // Session's status line (or predates turn ids) and a restore is Manor undoing
-        // someone else: those keep their own row, which the thread's bundle holds.
+        // someone else: those keep their own row, which the thread's updates hold.
         const write = event.projectFileWrite
         const writer = write === undefined || write.action === 'restore' || write.turnId === undefined ? undefined
           : byTurnId.get(write.turnId)

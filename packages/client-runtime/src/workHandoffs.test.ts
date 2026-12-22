@@ -1,7 +1,7 @@
 import type { AgentConfig, Chat, Project, ServerMessage, ThreadEvent, WorkHandoff } from '@manor/contracts'
 import { ClientMessageSchema } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { evidenceVisibleCount, firstSentence, goalReportEventId, messageBrief, rowsOf, threadWorkCard, workByline, openWorkDecisions, projectWorkHandoffs, sessionReadyRow, workCardInView, workCardLine, workBlockedReason, workCardStatus, workConfirmTitle, pickWorkChoice, workChangesAsked, workChoicePicked, workConfirmWait, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type Row, type WorkHandoffRow } from './transcriptState'
+import { evidenceVisibleCount, firstSentence, goalReportEventId, messageBrief, rowsOf, threadCardWaits, workByline, openWorkDecisions, projectWorkHandoffs, sessionReadyRow, workCardInView, workCardLine, workBlockedReason, workCardStatus, workConfirmTitle, pickWorkChoice, workChangesAsked, workChoicePicked, workConfirmWait, workResultActionLabels, workResultChoiceList, workResultFiles, workResultLines, type Row, type WorkHandoffRow } from './transcriptState'
 import { emptyThread } from './threadState'
 import { acceptWorkProposal, updateWorkProposal, workProposalDraft, workProposalOptions, workProposalRuntimeName, workProposalSingleOnly, workProposalStart } from './workProposals'
 import { createWorkspaceCommands } from './commands'
@@ -609,10 +609,10 @@ describe('a result card that tells the truth (2026-10-14)', () => {
     expect(workConfirmWait(all, { choices: [...shown, { title: 'Q4', options: ['yes', 'no'], noChange: 'yes' }] })).toBeUndefined()
   })
 
-  it('reads Closed after Close on a report, on the card and in the project thread', () => {
+  it('reads Closed after Close on a report, on a card that leaves the project thread', () => {
     const closed = card({ goalReport: { result: 'HTML can look native in the chat.' }, goalCompletion: none, goalConfirmedAt: 4 })
     expect(workCardStatus(closed)).toEqual({ tone: 'ok', text: 'Closed' })
-    expect(threadWorkCard(closed)).toMatchObject({ shape: 'done', status: { text: 'Closed' } })
+    expect(threadCardWaits(closed)).toBe(false)
   })
 
   it('drops Ready from the Session bar and the card while the Session works again, and brings it back after', () => {

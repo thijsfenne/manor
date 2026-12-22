@@ -101,7 +101,8 @@ export const EASE_TRAVEL = [0.4, 0, 0.2, 1] as const
 
 /**
  * Browser tabs stepping aside for the one being dragged over them. Unhurried and on
- * the travel curve, so a neighbour visibly slides into the gap instead of jumping.
+ * the travel curve, so a neighbour visibly slides into the gap instead of jumping. A
+ * Session's row in its project thread moves to its new place the same way.
  */
 export const TAB_REORDER: Transition = { duration: 0.28, ease: EASE_TRAVEL }
 

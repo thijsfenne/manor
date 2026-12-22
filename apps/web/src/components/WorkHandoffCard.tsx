@@ -1,10 +1,10 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { useContext, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
-import { Attachment01Icon, CellsIcon, CheckmarkCircle02Icon } from '@hugeicons/core-free-icons'
+import { Attachment01Icon } from '@hugeicons/core-free-icons'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentLine, workProposalInThread, workProposalMultipleBlock, workProposalStart } from '@manor/client-runtime/work-proposals'
 import { SingleRuntimeSchema, workReopenedLine, workUnpublishedLine, type AgentConfig } from '@manor/contracts'
-import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type ThreadWorkCard, type WorkHandoffRow, type WorkStatus } from '../state'
+import { closedWorkHandoff, followUpLine, forwardedLine, workCardLine, workCardStatus, workDecisionOpen, workByline, workResultWaits, type WorkHandoffRow, type WorkStatus } from '../state'
 import { modelLabel } from '../runtimes'
 import { CARD_RESHAPE, DISCLOSURE } from '../motion'
 import { ProjectMark } from './ProjectMark'
@@ -17,10 +17,9 @@ import { SingleRuntimeControl } from './SingleRuntimeControl'
 import { Button } from './ui/Button'
 import { Checkbox } from './ui/Checkbox'
 import { SIDE_SURFACE } from './ui/dockPanel'
-import { BUNDLE_TILE, BUNDLE_TILE_HOVER, InBundle } from './bundleTile'
 import { WorkPromptDialog } from './WorkPromptDialog'
 import { RowArrivalsContext } from './rowArrivals'
-import { WORK_STATUS_TONE, WorkCardStatusLabel, WorkResultBody, WorkStatusLabel, WorkStatusMark, type WorkResultActions } from './WorkResultBody'
+import { WORK_STATUS_TONE, WorkCardStatusLabel, WorkResultBody, WorkStatusMark, type WorkResultActions } from './WorkResultBody'
 
 /** A press on one of these inside a card is that control's, not "open the Session". */
 const CONTROLS = 'button, a, input, textarea, select, label, [role="menu"], [role="listbox"], [role="dialog"]'
@@ -62,22 +61,18 @@ export function WorkHandoffCard({
   onOpenDiff?: (chatId: string) => void
   resultActions?: WorkResultActions
   /**
-   * Set in a project thread: the card changes shape as its Session moves (one line once
-   * accepted, one line once done), and the line's word is the overview's for its Session.
+   * Set in a project thread, which draws a card only while the user can act on it and
+   * lists its Sessions in `SessionList`: the title keeps one line and the project goes unnamed.
    */
   inThread?: boolean
 }) {
   const proposal = useWorkProposal(row, agents, identityAgents)
-  const tile = useContext(InBundle)
   const { mode, runtime, isolate, accepting, error } = proposal
   const start = workProposalStart(row, agents)
   const editedTask = proposal.task
   const [promptOpen, setPromptOpen] = useState(false)
-  // False until the card has shown once, so only a later change of shape fades.
-  const settledRef = useRef(false)
-  useEffect(() => { settledRef.current = true }, [])
-  // A card that turns up while the thread is open fades in where it lands, the way it
-  // fades into each next shape. One that was already there on open is simply there.
+  // A card that turns up while the thread is open fades in where it lands. One that was
+  // already there on open is simply there.
   const arrivals = useContext(RowArrivalsContext)
   const [arrived] = useState(() => arrivals !== null && arrivals.current.ready && !arrivals.current.known.has(row.key))
   const pending = row.acceptedAt === null
@@ -99,7 +94,7 @@ export function WorkHandoffCard({
         type="button"
         id={controlsId}
         onClick={() => onReveal(replacement.key)}
-        className={`${tile ? `${BUNDLE_TILE} border-0` : 'mx-auto flex w-full max-w-[620px] min-w-0 gap-2.5 rounded-lg border border-dashed border-line bg-transparent px-3.5 py-2 text-left text-[12px]'} cursor-pointer items-center text-dim [font-family:inherit] hover:text-muted`}
+        className="mx-auto flex w-full max-w-[620px] min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-dashed border-line bg-transparent px-3.5 py-2 text-left text-[12px] text-dim [font-family:inherit] hover:text-muted"
       >
         <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
         <span className="shrink-0">Replaced by v{replacement.revision}</span>
@@ -110,7 +105,7 @@ export function WorkHandoffCard({
   const closed = closedWorkHandoff(row)
   if (closed !== null) {
     return (
-      <div id={controlsId} className={`${tile ? BUNDLE_TILE : 'mx-auto flex w-full max-w-[620px] min-w-0 gap-2.5 rounded-lg border border-dashed border-line px-3.5 py-2 text-[12px]'} items-center text-dim`}>
+      <div id={controlsId} className="mx-auto flex w-full max-w-[620px] min-w-0 items-center gap-2.5 rounded-lg border border-dashed border-line px-3.5 py-2 text-[12px] text-dim">
         <span className="min-w-0 flex-1 truncate text-muted line-through decoration-dim">{row.title}</span>
         <span className="shrink-0">{closed}</span>
       </div>
@@ -157,21 +152,9 @@ export function WorkHandoffCard({
       </button>
     )
   }
-  const shape: ThreadWorkCard | null = inThread ? threadWorkCard(row) : null
-  const done = shape === null ? workCardLine(row) : shape.shape === 'done' ? shape : null
-  const content = done !== null ? (
-    <DoneLine id={controlsId} title={row.title} summary={done.summary} status={done.status} marked={shape !== null} {...(openSession === undefined ? {} : { onOpen: openSession })} />
-  ) : shape?.shape === 'line' ? (
-    <SessionLine id={controlsId} row={row} status={shape.status} {...(openSession === undefined ? {} : { onOpen: openSession })} />
-  ) : null
-  if (shape === null && content !== null) return content
-  if (shape !== null) {
-    // A new shape fades in where the old one stood; the first one is simply there.
-    return (
-      <motion.div key={shape.shape} initial={settledRef.current || arrived ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={CARD_RESHAPE}>
-        {content ?? fullCard()}
-      </motion.div>
-    )
+  const done = workCardLine(row)
+  if (done !== null) {
+    return <DoneLine id={controlsId} title={row.title} summary={done.summary} status={done.status} {...(openSession === undefined ? {} : { onOpen: openSession })} />
   }
   if (arrived) {
     return (
@@ -379,7 +362,7 @@ export function WorkHandoffCard({
  * a control over text that is already whole would lie. Clamped only while closed and
  * still, so the height can travel between the two lines and the full text.
  */
-function ExpandableSummary({ text, title }: { text: string; title?: string | undefined }) {
+export function ExpandableSummary({ text, title, lines = false }: { text: string; title?: string | undefined; /** Keeps the line breaks the text was written with. */ lines?: boolean }) {
   const reduce = useReducedMotion() ?? false
   const body = useRef<HTMLSpanElement>(null)
   const [open, setOpen] = useState(false)
@@ -408,7 +391,7 @@ function ExpandableSummary({ text, title }: { text: string; title?: string | und
         onAnimationComplete={() => setMoving(false)}
         className="mt-1 block overflow-hidden"
       >
-        <span ref={body} title={title} className={`text-[12.5px] leading-[1.45] text-muted [overflow-wrap:anywhere] ${clamped ? 'line-clamp-2' : 'block'}`}>{text}</span>
+        <span ref={body} title={title} className={`text-[12.5px] leading-[1.45] text-muted [overflow-wrap:anywhere] ${lines ? 'whitespace-pre-line ' : ''}${clamped ? 'line-clamp-2' : 'block'}`}>{text}</span>
       </motion.span>
       {closedHeight === null ? null : (
         <button
@@ -424,63 +407,25 @@ function ExpandableSummary({ text, title }: { text: string; title?: string | und
   )
 }
 
-/**
- * An accepted Session in its project thread: the Sessions mark in its state's colour, like
- * every Session line in the thread, its title and the word the overview has for it
- * (Working, Needs you). A press opens the Session.
- */
-function SessionLine({ id, row, status, onOpen }: { id: string; row: WorkHandoffRow; status: WorkStatus; onOpen?: () => void }) {
-  const tile = useContext(InBundle)
-  const frame = tile
-    ? `${BUNDLE_TILE} items-center`
-    : `mx-auto flex w-full max-w-[620px] min-w-0 items-center gap-2.5 rounded-lg ${SIDE_SURFACE} px-3.5 py-2 text-left text-[12.5px]`
+/** A done assignment: title, the first sentence of what came of it, and the outcome. A press opens the Session. */
+function DoneLine({ id, title, summary, status, onOpen }: { id: string; title: string; summary: string; status: WorkStatus; onOpen?: () => void }) {
   const content = (
     <>
-      <span className="flex w-4 flex-none"><Icon icon={CellsIcon} size={tile ? 15 : 14} className={WORK_STATUS_TONE[status.tone]} /></span>
-      <span className={`min-w-0 flex-1 truncate text-text${tile ? '' : ' font-medium'}`}>{row.title}</span>
-      {row.sharedCheckoutBranch ? <span className="shrink-0 text-[12px] text-warn">Shared checkout</span> : null}
-      <WorkStatusLabel status={status} />
-    </>
-  )
-  return onOpen === undefined
-    ? <div id={id} className={frame}>{content}</div>
-    : (
-        <button type="button" id={id} onClick={onOpen} aria-label={`Open Session ${row.title}, ${status.text}`} className={`${frame} cursor-pointer [font-family:inherit] ${tile ? BUNDLE_TILE_HOVER : 'hover:bg-raised'}`}>
-          {content}
-        </button>
-      )
-}
-
-/**
- * A done assignment: title, the first sentence of what came of it, and the outcome. In
- * a project thread it leads with the Sessions mark, the way it stands among the notes of
- * a bundle. A press opens the Session.
- */
-function DoneLine({ id, title, summary, status, marked, onOpen }: { id: string; title: string; summary: string; status: WorkStatus; marked: boolean; onOpen?: () => void }) {
-  const tile = useContext(InBundle)
-  const content = (
-    <>
-      {marked
-        ? <span className="flex w-4 flex-none"><Icon icon={CellsIcon} size={tile ? 15 : 14} className={`flex-none ${WORK_STATUS_TONE[status.tone]}`} /></span>
-        : null}
       <span className="min-w-0 flex-1 truncate text-muted">
-        <span className={tile ? 'text-text' : 'font-medium text-text'}>{title}</span>
+        <span className="font-medium text-text">{title}</span>
         {summary === '' ? null : <>, {summary}</>}
       </span>
-      <span className={`flex shrink-0 items-center ${tile ? 'gap-1.25 text-[12.5px]' : 'gap-1.5'} ${WORK_STATUS_TONE[status.tone]}`}>
-        {/* A finished Session that waits on no Confirm still gets the check, in its muted tone. */}
-        {marked && status.text === 'Done' ? <Icon icon={CheckmarkCircle02Icon} size={13} /> : <WorkStatusMark status={status} />}
+      <span className={`flex shrink-0 items-center gap-1.5 ${WORK_STATUS_TONE[status.tone]}`}>
+        <WorkStatusMark status={status} />
         {status.text}
       </span>
     </>
   )
-  const frame = tile
-    ? `${BUNDLE_TILE} items-center`
-    : `mx-auto flex w-full max-w-[620px] min-w-0 items-center gap-2.5 rounded-lg ${SIDE_SURFACE} px-3.5 py-2 text-left text-[12.5px]`
+  const frame = `mx-auto flex w-full max-w-[620px] min-w-0 items-center gap-2.5 rounded-lg ${SIDE_SURFACE} px-3.5 py-2 text-left text-[12.5px]`
   return onOpen === undefined
     ? <div id={id} className={frame}>{content}</div>
     : (
-        <button type="button" id={id} onClick={onOpen} title="Open Session" className={`${frame} cursor-pointer [font-family:inherit] ${tile ? BUNDLE_TILE_HOVER : 'hover:bg-raised'}`}>
+        <button type="button" id={id} onClick={onOpen} title="Open Session" className={`${frame} cursor-pointer [font-family:inherit] hover:bg-raised`}>
           {content}
         </button>
       )

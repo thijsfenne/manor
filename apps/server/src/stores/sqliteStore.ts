@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { openSqlite, readTransaction, SqliteRecords, transaction } from './sqliteDatabase.js'
-import { CONFIRM_REQUEST_PREFIX, HOME_PROJECT_ID, HOME_PROJECT_NAME, PERSONA_TOOLS, SINGLE_CHAT_VOICE, modelTextOf, planProgress, workUnpublishedLine } from '@manor/contracts'
+import { CONFIRM_REQUEST_PREFIX, HOME_PROJECT_ID, HOME_PROJECT_NAME, PERSONA_TOOLS, SINGLE_CHAT_VOICE, modelTextOf, planProgress, workUnpublishedLine, type TurnEnding } from '@manor/contracts'
 import { completionFor, confirmTasks } from '@manor/client-runtime/confirm-tasks'
 import { singleRuntime, singleRuntimeRequired } from '../singleChat.js'
 import { SqliteTranscript, SqliteBundles } from './sqliteTranscript.js'
@@ -342,7 +342,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   }
   const transcriptLineFromMeta = (
     chatId: string,
-    meta: { preview: string | null; fromUser?: boolean; plan?: ReturnType<typeof planProgress>; confirm?: { eventId: string; request: Parameters<typeof confirmTasks>[0] } } | undefined,
+    meta: { preview: string | null; fromUser?: boolean; ended?: TurnEnding; plan?: ReturnType<typeof planProgress>; confirm?: { eventId: string; request: Parameters<typeof confirmTasks>[0] } } | undefined,
     handoffsOf = handoffsByChat(),
   ) => {
     const preview = meta?.preview ?? null
@@ -361,6 +361,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       lastMessagePreview: preview,
       ...(fromUser === undefined ? {} : { lastMessageFromUser: fromUser }),
       ...(progress === undefined ? {} : { planProgress: progress }),
+      ...(meta?.ended === undefined ? {} : { lastTurnEnding: meta.ended }),
     }
   }
   const transcriptLine = (chatId: string) =>

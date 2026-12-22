@@ -456,7 +456,7 @@ export function StageChatPane({
   const { visibleSplit, roomUp, canSplit, roomThreadOf } = stage
   const { overviewShown, stageThreadId, sessionOverview, paneSplit, closeSessionsSide, showOverview, forgetRoom, sidebarDetail, setSidebarFull } = split
   const { pageContextsByChat, removePageContext } = kit.pageContexts
-  const { revealEvent, clearRevealEvent, reveal } = reveals
+  const { revealEvent, clearRevealEvent, reveal, answerChange, changeAnswer } = reveals
   // Methods by name: the compiler keys a call like `replies.set(…)` on `replies`, and every
   // object in the kit is new with each push, so a callback calling through it would be too.
   const { set: setReply, clear: clearReply, of: replyOf } = replies
@@ -583,6 +583,8 @@ export function StageChatPane({
     onEditPersona={editAgent}
     onUndoMemoryWrite={manor.undoMemoryWrite}
     {...(revealEvent?.chatId === chat.id ? { revealEvent, onEventRevealed: clearRevealEvent } : {})}
+    changingAnswer={answerChange?.chatId === chat.id ? answerChange.noteId : null}
+    onChangeAnswer={(noteId) => changeAnswer(chat.id, noteId)}
     onAcceptWork={manor.acceptWorkHandoff}
     onOpenProjectThread={openChat}
     onRejectWork={manor.rejectWorkHandoff}

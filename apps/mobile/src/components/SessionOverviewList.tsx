@@ -2,11 +2,12 @@ import AlertCircleIcon from '@hugeicons/core-free-icons/AlertCircleIcon'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import CircleCheckIcon from '@hugeicons/core-free-icons/CircleCheckIcon'
+import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
 import HourglassIcon from '@hugeicons/core-free-icons/HourglassIcon'
 import Progress03Icon from '@hugeicons/core-free-icons/Progress03Icon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import type { AgentConfig } from '@manor/contracts'
-import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow } from '@manor/client-runtime/state'
+import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow, ThreadUpdate } from '@manor/client-runtime/state'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
 import { Pressable, ScrollView, StyleSheet, View, type ColorValue } from 'react-native'
@@ -17,6 +18,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { PlanRing } from '@/components/PlanRing'
 import { SessionMark } from '@/components/SessionMark'
 import { Text } from '@/components/Text'
+import { ThreadUpdateRow } from '@/components/ThreadUpdateRow'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /** Project thread states use the same English labels and marks as the Mac; a fold with no rows drops to dim, and Waiting shows only with rows. */
@@ -37,16 +39,21 @@ const TRAVEL = LinearTransition.duration(360).easing(Easing.bezier(0.4, 0, 0.2, 
  * foot, and one rises from there when its first Session arrives, as on the Mac. A Session
  * gone quiet without a result stays under Working with the circle check (2026-11-28).
  */
-export function SessionOverviewList({ threadId, overview, agents, inset, onOpen, onRevealProposal }: {
+export function SessionOverviewList({ threadId, overview, agents, updates, changeable, inset, onOpen, onRevealProposal, onChangeAnswer }: {
   threadId: string
   /** Room for the header floating above the list and the tab bar below it. */
   inset: { top: number; bottom: number }
   overview: SessionOverview
   /** Resolves a Multiple session's faces, the way the home list does. */
   agents: AgentConfig[]
+  /** The thread's small updates, newest first, folded at the very foot; no fold while there are none. */
+  updates: readonly ThreadUpdate[]
+  /** The answers among them the user may still replace, by note id. */
+  changeable: ReadonlyMap<string, unknown>
   onOpen: (chatId: string) => void
   /** Goes to a proposal's card in the thread, where its Accept is. */
   onRevealProposal: (rowKey: string) => void
+  onChangeAnswer: (noteId: string) => void
 }) {
   const read = () => readSessionOverviewUI(threadId)
   // Settled folds again when the overview closes, so each visit from the thread starts on
@@ -136,6 +143,11 @@ export function SessionOverviewList({ threadId, overview, agents, inset, onOpen,
           {live.length > 0 ? null : <EmptyState icon={CellsIcon} title={none.title} body={none.description} />}
         </View>,
         ...GROUPS.filter((group) => !live.includes(group) && (SESSION_OVERVIEW_EMPTY[group.id] !== undefined || overview[group.id].length > 0)).map(section),
+        updates.length === 0 ? null : (
+          <Animated.View key="updates" layout={TRAVEL}>
+            <UpdatesFold threadId={threadId} updates={updates} changeable={changeable} onChangeAnswer={onChangeAnswer} />
+          </Animated.View>
+        ),
       ]}
     </ScrollView>
   )
@@ -146,7 +158,8 @@ function FoldHeader({ label, icon, color, count, open, onToggle }: {
   label: string
   icon: IconSvgElement
   color: ColorValue
-  count: number
+  /** Left out where the number says nothing, as on Updates. */
+  count?: number
   open: boolean
   onToggle: () => void
 }) {
@@ -176,6 +189,32 @@ function EmptyFold({ label, icon, title }: { label: string; icon: IconSvgElement
     <>
       <FoldHeader color={colors.dim} count={0} icon={icon} label={label} onToggle={() => setOpen(!open)} open={open} />
       {open ? <EmptyState compact icon={icon} title={title} /> : null}
+    </>
+  )
+}
+
+/** What the thread wrote, answered, reported and learned on its own, closed until it is asked for. */
+function UpdatesFold({ threadId, updates, changeable, onChangeAnswer }: {
+  threadId: string
+  updates: readonly ThreadUpdate[]
+  changeable: ReadonlyMap<string, unknown>
+  onChangeAnswer: (noteId: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [visible, setVisible] = useState(QUIET_PAGE_SIZE)
+  const more = updates.length - visible
+  return (
+    <>
+      <FoldHeader color={colors.dim} icon={Clock01Icon} label="Updates" onToggle={() => setOpen(!open)} open={open} />
+      {!open ? null : updates.slice(0, visible).map((update) => {
+        const { key, noteId } = update
+        return <ThreadUpdateRow key={key} threadId={threadId} update={update} {...(noteId === undefined || !changeable.has(noteId) ? {} : { onChangeAnswer: () => onChangeAnswer(noteId) })} />
+      })}
+      {!open || more <= 0 ? null : (
+        <Pressable accessibilityRole="button" onPress={() => setVisible(visible + QUIET_PAGE_SIZE)} style={({ pressed }) => [styles.item, pressed && styles.pressed]}>
+          <Text style={styles.line}>Show {Math.min(QUIET_PAGE_SIZE, more)} more</Text>
+        </Pressable>
+      )}
     </>
   )
 }

@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
 import { DEFAULT_USER_PROFILE, isFolder, type Chat } from '@manor/contracts'
 import { lastTurnSelectedMemoryPaths, projectWritesKey } from '../../messageMeta'
-import { ARCHIVE_KEEP_MS, rowsOf, sessionLiveOf, sessionReadyRow, threadOf, type SessionOverview } from '../../state'
+import { ARCHIVE_KEEP_MS, changeableAnswers, rowsOf, sessionLiveOf, sessionReadyRow, threadOf, threadUpdates, type SessionOverview } from '../../state'
 import { DEFAULT_PROFILE_PHOTO } from '../AccountPopover'
 import { AgentFiles } from '../agents/AgentFiles'
 import { ProjectSidebar } from '../inbox/ProjectSidebar'
+import { NotesActionsContext, type NotesActions } from '../NotesLine'
 import { ProjectMemoryPanel } from '../ProjectMemoryPanel'
+import { ThreadUpdates } from '../ThreadUpdates'
 import type { SessionReadiness } from '../WorkDecisionDock'
 import type { WorkResultActions } from '../WorkResultBody'
 import type { StageKit } from './ChatStage'
@@ -40,6 +42,14 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
   const backToThread = () => {
     if (split.sidebarDetail) split.showOverview()
     split.setSidebarFull(false)
+  }
+  const updates = useMemo(() => threadUpdates(rows), [rows])
+  const changeable = useMemo(() => new Set(changeableAnswers(events.events).keys()), [events.events])
+  const notesActions: NotesActions = {
+    requestEvents: manor.requestEvents,
+    connected: status === 'live',
+    undoWrite: (writeId, requestId) => manor.undoMemoryWrite(thread.id, writeId, requestId),
+    editAgent: kit.editAgent,
   }
   const { sessionRepos, chats } = workspace
   const readiness: SessionReadiness = {
@@ -104,6 +114,24 @@ export function ProjectSidebarPane({ kit, thread }: { kit: StageKit; thread: Cha
           requestEvents={manor.requestEvents}
           onLoad={manor.getProjectMemory}
           onOpenSession={nav.openChat}
+          {...(updates[0] === undefined ? {} : {
+            updates: {
+              at: updates[0].at,
+              view: (
+                <NotesActionsContext.Provider value={notesActions}>
+                  <ThreadUpdates
+                    updates={updates}
+                    changeable={changeable}
+                    onChangeAnswer={(noteId) => {
+                      // The choice opens above the thread's composer, which full screen covers.
+                      backToThread()
+                      reveals.changeAnswer(thread.id, noteId)
+                    }}
+                  />
+                </NotesActionsContext.Provider>
+              ),
+            },
+          })}
           refreshKey={memoryWrites}
           usedPaths={usedPaths}
           {...(workspace.contextFiles === null ? {} : { userFiles: workspace.contextFiles.files })}

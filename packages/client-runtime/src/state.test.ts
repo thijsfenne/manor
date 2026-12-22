@@ -934,6 +934,29 @@ describe('the sidebar preview', () => {
     expect(scheduled.chats[0]).not.toHaveProperty('lastMessageFromUser')
   })
 
+  it('keeps how a chat\'s last turn ended until the next one ends', () => {
+    const chat: Chat = {
+      id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,
+      memberIds: ['sage'], sideModel: null, sideEffort: null, title: 'Sage',
+      lastMessagePreview: 'Look into it', createdAt: 1, lastMessageAt: 1, settledAt: null,
+      archivedAt: null, agentIds: ['sage'], checkout: { mode: 'current', branch: null },
+    }
+    const after = (from: typeof emptyWorkspace, event: ThreadEvent) => reduce(from, { type: 'event', chatId: 'dm_1', event })
+    const cut = after({ ...emptyWorkspace, chats: [chat] }, { id: 'm1', ts: 2, type: 'agent_message', turnId: 't1', agentId: 'sage', messageId: 'm1', text: 'Half a sent', interrupted: true })
+    expect(cut.chats[0]).not.toHaveProperty('lastTurnEnding')
+    const stopped = after(cut, { id: 'n1', ts: 3, type: 'system_note', kind: 'aborted', turnId: 't1', text: 'Stopped.' })
+    expect(stopped.chats[0]?.lastTurnEnding).toBe('stopped')
+    // An error outside a turn, or one only a trace shows, says nothing about how the turn ended.
+    const aside = after(stopped, { id: 'n2', ts: 4, type: 'system_note', kind: 'error', text: 'Could not send.' })
+    expect(aside.chats[0]?.lastTurnEnding).toBe('stopped')
+    const again = after(aside, { id: 'u1', ts: 5, type: 'user_message', mentions: [], text: 'Go on' })
+    expect(again.chats[0]?.lastTurnEnding).toBe('stopped')
+    const replied = after(again, { id: 'm2', ts: 6, type: 'agent_message', turnId: 't2', agentId: 'sage', messageId: 'm2', text: 'There.' })
+    expect(replied.chats[0]?.lastTurnEnding).toBe('finished')
+    const failed = after(replied, { id: 'n3', ts: 7, type: 'system_note', kind: 'error', turnId: 't3', text: 'Lost.' })
+    expect(failed.chats[0]?.lastTurnEnding).toBe('failed')
+  })
+
   it('ends a line it cut with an ellipsis', () => {
     const chat: Chat = {
       id: 'dm_1', projectId: null, kind: 'dm', routineId: null, parentChatId: null,

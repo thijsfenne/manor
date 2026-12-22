@@ -1,4 +1,4 @@
-import { ArrowLeft01Icon, BubbleChatIcon, Cancel01Icon, CheckmarkSquare02Icon, File01Icon, RefreshIcon, SquareIcon } from '@hugeicons/core-free-icons'
+import { ArrowLeft01Icon, BubbleChatIcon, Cancel01Icon, CheckmarkSquare02Icon, Clock01Icon, File01Icon, RefreshIcon, SquareIcon } from '@hugeicons/core-free-icons'
 import { NOTE_MARKER, type ContextFile, type ProjectMemoryScope, type ServerMessage } from '@manor/contracts'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Fragment, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type CSSProperties, type ReactNode } from 'react'
@@ -26,6 +26,9 @@ const USER_KEY = 'user:'
 /** The project thread's own conversation summary, opened like a file but from the chat. */
 const SUMMARY_KEY = 'summary:'
 const SUMMARY_TITLE = 'Conversation summary'
+/** The small updates of a project thread, which the thread itself does not draw. */
+const UPDATES_KEY = 'updates:'
+const UPDATES_TITLE = 'Updates'
 type LoadState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; memory: Memory }
 const EMPTY_PATHS: ReadonlySet<string> = new Set()
 
@@ -75,6 +78,8 @@ interface SharedProps {
    */
   summaryChatId?: string
   onLoadSummary?: (chatId: string, requestId: string) => boolean
+  /** A project thread's small updates and when the newest came in; absent while there are none. */
+  updates?: { at: number; view: ReactNode }
   /** Opens the Session a notes.md row belongs to. */
   onOpenSession?: (chatId: string) => void
   /** Changes when the project thread writes or undoes a line, so the open panel reloads and shows it. */
@@ -115,6 +120,7 @@ export function ProjectMemoryPanel(props: Props) {
     memoryScope = 'project',
     summaryChatId,
     onLoadSummary,
+    updates,
     onOpenSession,
     refreshKey,
     overlay = false,
@@ -192,10 +198,11 @@ export function ProjectMemoryPanel(props: Props) {
   const selected = files.find((file) => file.path === selectedPath) ?? null
   // The detail stays open only while there is a summary to read in it.
   const summaryOpen = withSummary && selectedPath === SUMMARY_KEY && summary !== null
-  const title = summaryOpen ? SUMMARY_TITLE : selected === null ? null : selected.path.startsWith(USER_KEY)
+  const updatesOpen = updates !== undefined && selectedPath === UPDATES_KEY
+  const title = summaryOpen ? SUMMARY_TITLE : updatesOpen ? UPDATES_TITLE : selected === null ? null : selected.path.startsWith(USER_KEY)
     ? selected.path.slice(USER_KEY.length)
     : (titles.get(fileName(selected.path)) ?? fallbackTitle(selected.path))
-  const detailKey = summaryOpen ? SUMMARY_KEY : selected?.path ?? 'list'
+  const detailKey = summaryOpen ? SUMMARY_KEY : updatesOpen ? UPDATES_KEY : selected?.path ?? 'list'
   const selectedBody = selected === null ? '' : projectMemoryBody(selected.content)
   // The thread's notes.md reads as rows: their ages live on the server, not in the file.
   const threadFile = selected !== null && !selected.path.startsWith(USER_KEY) && THREAD_FILE_NAMES.has(fileName(selected.path))
@@ -223,7 +230,7 @@ export function ProjectMemoryPanel(props: Props) {
   }), [selected, listedByPath])
 
   const movedWithin = useMovedWithin(detailKey)
-  const inFile = selected !== null || summaryOpen
+  const inFile = selected !== null || summaryOpen || updatesOpen
   return (
     <aside
       aria-label={scopeLabel}
@@ -277,12 +284,13 @@ export function ProjectMemoryPanel(props: Props) {
       >
         {summaryOpen && summary !== null ? (
           <div className="text-label text-text"><ChatSummaryView summary={summary} /></div>
-        ) : selected === null ? (
+        ) : updatesOpen ? updates.view : selected === null ? (
           <div className="p-2.5 text-label text-text">
             {withSummary ? (
               <>
                 <h3 className="m-0 px-2.5 pt-1 pb-1.5 text-meta font-medium text-dim">Conversation</h3>
                 <SummaryRow load={summaryState} onOpen={() => setSelectedPath(SUMMARY_KEY)} />
+                {updates === undefined ? null : <ConversationRow icon={Clock01Icon} title={UPDATES_TITLE} at={updates.at} onOpen={() => setSelectedPath(UPDATES_KEY)} />}
               </>
             ) : null}
             {!knowledge && state.kind === 'loading' ? <p role="status" className="px-2 text-dim">Loading project memory…</p> : null}
@@ -384,31 +392,36 @@ export function ProjectMemoryPanel(props: Props) {
   )
 }
 
-/** The thread's one summary row: opens the summary, or says why there is none to open. */
+const CONVERSATION_ROW = 'flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left [font:inherit]'
+
+/** The thread's summary row: opens the summary, or says why there is none to open. */
 function SummaryRow({ load, onOpen }: { load: ReturnType<typeof useChatSummary>; onOpen: () => void }) {
-  const rowClass = 'flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left [font:inherit]'
   if (load.kind !== 'ready' || load.summary === null) {
     const note = load.kind === 'loading' ? 'Loading…' : load.kind === 'error' ? load.message : 'Not summarized yet'
     return (
-      <div className={`${rowClass} text-muted`} {...(load.kind === 'loading' ? { role: 'status' } : load.kind === 'error' ? { role: 'alert' } : {})}>
+      <div className={`${CONVERSATION_ROW} text-muted`} {...(load.kind === 'loading' ? { role: 'status' } : load.kind === 'error' ? { role: 'alert' } : {})}>
         <Icon icon={BubbleChatIcon} size={16} className="flex-none text-dim" />
         <span className="min-w-0 flex-1 truncate font-medium">{SUMMARY_TITLE}</span>
         <span className="min-w-0 flex-none truncate text-meta text-dim" title={note}>{note}</span>
       </div>
     )
   }
-  const { summary } = load
+  return <ConversationRow icon={BubbleChatIcon} title={SUMMARY_TITLE} hint={`${SUMMARY_TITLE}, read-only`} at={load.summary.updatedAt} onOpen={onOpen} />
+}
+
+/** A row under Conversation that opens in place, with when it last changed. */
+function ConversationRow({ icon, title, hint = title, at, onOpen }: { icon: typeof BubbleChatIcon; title: string; hint?: string; at: number; onOpen: () => void }) {
   return (
     <button
       type="button"
-      className={`${rowClass} cursor-pointer border-0 bg-transparent text-muted hover:bg-tree-hover hover:text-text`}
-      title={`${SUMMARY_TITLE}, read-only`}
+      className={`${CONVERSATION_ROW} cursor-pointer border-0 bg-transparent text-muted hover:bg-tree-hover hover:text-text`}
+      title={hint}
       onClick={onOpen}
     >
-      <Icon icon={BubbleChatIcon} size={16} className="flex-none text-dim" />
-      <span className="min-w-0 flex-1 truncate font-medium">{SUMMARY_TITLE}</span>
-      <time className="flex-none text-meta text-dim" dateTime={new Date(summary.updatedAt).toISOString()}>
-        {messageTime(summary.updatedAt, Date.now())}
+      <Icon icon={icon} size={16} className="flex-none text-dim" />
+      <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+      <time className="flex-none text-meta text-dim" dateTime={new Date(at).toISOString()}>
+        {messageTime(at, Date.now())}
       </time>
     </button>
   )

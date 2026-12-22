@@ -27,7 +27,7 @@ import { chatFallbackTargets, composerRecipients, composerShowsRecipients, reply
 import { chatChangedFiles, resolveMarkdownRepoLink } from '@manor/client-runtime/changed-files'
 import { defaultSingleRuntime, effectiveDriver, isAutoPending, readSingleRuntime, runtimeLabel, runtimeParts, singleChatOverride, singleRuntimeVoice } from '@manor/client-runtime/runtime-choices'
 import type { ChangeableAnswer, OpenAsk, PendingDocument, QuietWorkspace, RelayExchange, Row, SessionLink, ThreadShape, TurnConsultation, TurnRow, WorkHandoffRow } from '@manor/client-runtime/state'
-import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedIndexOf, NO_OPEN_THREAD_BUNDLES, openThreadBundleAt, setThreadBundleOpen, threadBundleOpen, threadBundleOpenItems, threadStretch, onlyConsulted, runtimeStartedAgentIds, sessionReadyRow, sessionThreadOf, threadBriefAgentId, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, proposedFromSession, type ScreenSpan } from '@manor/client-runtime/state'
+import { activityOf, chatOf, dmMemoryMarks, isHomeRoom, isProjectThread, roomOf, sitsSettled, messageBrief, projectSessionOverview, sessionsDot, openAsk, sessionLiveOf, threadQuestionIn, openSubagentQuestion, subagentSummaryOf, changeableAnswers, personaOf, projectWorkHandoffs, repoListingKey, rowHasQuoteSource, rowsOf, createRowMemory, createValueMemory, feedPlaceOf, foldsCard, onlyConsulted, runtimeStartedAgentIds, sessionReadyRow, sessionThreadOf, threadBriefAgentId, stackedConsultationMarkers, relayExchanges, relayMarkerAction, projectThreadFeed, threadQuestionAdvice, threadUpdates, threadOf, withSessionTitle, threadSpacing, workDecisionOpen, proposedFromSession, type ScreenSpan } from '@manor/client-runtime/state'
 import { actionNotice } from '@manor/client-runtime/notices'
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
@@ -87,8 +87,7 @@ import { RelayedAgentMessage } from '@/components/RelayedAgentMessage'
 import { ROW_VIEWABILITY, RowInView } from '@/components/RowInView'
 import { ProjectFileWriteCard } from '@/components/ProjectFileWriteCard'
 import { ProviderSwitchLine } from '@/components/ProviderSwitchLine'
-import { ThreadBundle } from '@/components/ThreadBundle'
-import { AnswerChange, OTHER_ANSWER } from '@/components/bundleTile'
+import { SessionList } from '@/components/SessionList'
 import { takeEventReveal } from '@/lib/threadReveal'
 import { footerPin } from '@/lib/footerScrollPin'
 import { isLongMessage } from '@/lib/longMessage'
@@ -133,6 +132,9 @@ const ESTIMATED_COMPOSER = 60
 /** How long the list takes to hear a new footer inset from the keyboard view, and how long on a slow cold start. */
 const FOOTER_FOLLOW_MS = 80
 const FOOTER_FOLLOW_AGAIN_MS = 240
+/** A jump into a chat that only now opens is repeated this often, until the list has stopped settling at its end. */
+const REVEAL_AGAIN_MS = 150
+const REVEAL_AGAIN_TIMES = 4
 /** The feed's own padding under its last row, `styles.feed`. */
 const FEED_END_GAP = spacing.xl
 /** How much of the feed's width a sent bubble may take. */
@@ -165,6 +167,7 @@ function threadOffset(row: Row, previous: Row | undefined): number | undefined {
   return spacingKind === 'beat' ? spacing.lg : undefined
 }
 
+const NO_OPEN_LISTS: ReadonlySet<string> = new Set()
 const NO_CHANGEABLE: ReadonlyMap<string, ChangeableAnswer> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
 
@@ -197,9 +200,9 @@ function useTranscriptRows(thread: ThreadShape, workspace: QuietWorkspace, chatI
     () => chatKind === 'dm' ? stackedConsultationMarkers(rows, exchanges) : new Map(),
     [chatKind, exchanges, rows],
   )
-  // A project thread bundles what needs nothing from the user; the docks and the question card read the full rows.
+  // A project thread lists its Sessions and leaves out what needs nothing from the user; the docks and the question card read the full rows.
   const feedRows = useMemo(() => projectThread ? projectThreadFeed(rows) : rows, [projectThread, rows])
-  // The cards and bundles above are built anew on every pass. A row that says what it said
+  // The cards and lists above are built anew on every pass. A row that says what it said
   // keeps the object it was, so the list redraws only the rows an event changed.
   const [rowMemory] = useState(() => createRowMemory<Row>())
   // A DM turn that draws nothing gets no row: an empty one still takes a slot and its gap,
@@ -229,7 +232,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const estimatedFooter = Math.max(ESTIMATED_FOOTER, Math.round(insets.bottom + FOOTER_GAP + ESTIMATED_COMPOSER))
   const [footerHeight, setFooterHeight] = useState(estimatedFooter)
   const footerMeasuredRef = useRef(false)
-  // Whether the reader moved the thread off its end by hand. The Jump button cannot say:
+  // Whether the reader moved the thread off its end, by hand or with a jump. The Jump button cannot say:
   // a footer that grows moves the end away before the list has followed it.
   const draggedAwayRef = useRef(false)
   const followTimersRef = useRef<ReturnType<typeof setTimeout>[]>([])
@@ -400,16 +403,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // would add rows above while the list still settles at its end.
   const historyOffset = pageStart(visibleRows, firstKey)
   const pageRows = useMemo(() => visibleRows.slice(historyOffset), [visibleRows, historyOffset])
-  // The project thread's open bundles; the user's next message folds them all again.
-  const [openBundles, setOpenBundles] = useState(NO_OPEN_THREAD_BUNDLES)
-  const stretch = useMemo(() => threadStretch(visibleRows), [visibleRows])
-  const stretchRef = useRef(stretch)
-  useEffect(() => {
-    stretchRef.current = stretch
-  }, [stretch])
-  // Stable, so the memoized rows do not re-render when the stretch moves.
-  const setBundleOpen = useCallback((key: string, open: boolean) =>
-    setOpenBundles((current) => setThreadBundleOpen(current, stretchRef.current, key, open)), [])
+  // The Session lists that show their finished rows too, by row key.
+  const [openLists, setOpenLists] = useState(NO_OPEN_LISTS)
+  const openList = useCallback((key: string) => setOpenLists((current) => new Set(current).add(key)), [])
   // Pin the page to the row it starts on, so rows that arrive at the end do not move it.
   const pageFirstKey = visibleRows[historyOffset]?.key
   if (pageFirstKey !== firstKey) setFirstKey(pageFirstKey)
@@ -512,17 +508,14 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     const text = threadQuestion === null ? undefined : threadQuestionAdvice(rows).get(threadQuestion.requestId)
     return text === undefined ? undefined : { by: project?.name ?? 'The project', text }
   }, [threadQuestion, rows, project?.name])
-  // An answer the thread gave from a preference, which the user may replace from its line.
+  // An answer the thread gave from a preference, which the user may replace from Updates beside the thread.
   const changeable = useMemo(
     () => projectThread ? changeableAnswers(thread.events) : NO_CHANGEABLE,
     [projectThread, thread.events],
   )
   const [changing, setChanging] = useState<string | null>(null)
   const changingAnswer = changing === null ? undefined : changeable.get(changing)
-  const answerChange = useMemo(
-    () => changeable.size === 0 ? null : { ids: new Set(changeable.keys()), onChange: setChanging },
-    [changeable],
-  )
+  const updates = useMemo(() => projectThread ? threadUpdates(rows) : [], [projectThread, rows])
   const changeAsk = useMemo<OpenAsk | null>(
     () => changing === null || changingAnswer === undefined ? null : {
       requestId: `change:${changing}`,
@@ -635,6 +628,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
 
   const jumpToLatest = () => {
     draggedAwayRef.current = false
+    followTimersRef.current.forEach(clearTimeout)
     setJumpForChat(null)
     void listRef.current?.scrollToEnd({ animated: true })
   }
@@ -651,14 +645,20 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     return () => cancelAnimationFrame(frame)
   }, [pageRows])
 
-  // Scrolls to the row that draws a target. A target folded into a bundle opens it first;
-  // the scroll then waits for it to draw and lands on the bundle's top, its items below.
-  // `holds` picks the item inside a bundle the jump lands on; its line opens too.
-  const scrollToHolder = useCallback((holder: Row, holds: ((item: Row) => boolean) | undefined, position: { viewPosition: number; viewOffset?: number }, animated = true) => {
-    const unfold = holder.kind === 'thread_bundle' && holds !== undefined
-    if (unfold) setOpenBundles((current) => openThreadBundleAt(current, stretchRef.current, holder, holds))
-    const place = unfold ? { viewPosition: 0 } : position
-    const scroll = (index: number) => void listRef.current?.scrollToIndex({ animated, index, ...place })
+  /** The row that draws what a jump is after; in a project thread also for a row its feed leaves out. */
+  const holderOf = useCallback(
+    (holds: (row: Row) => boolean) => projectThread ? visibleRows[feedPlaceOf(visibleRows, rows, holds)] : visibleRows.find(holds),
+    [projectThread, rows, visibleRows],
+  )
+  // Scrolls to the row that draws a target. A Session its list folds away opens the list
+  // first; the scroll then waits for it to draw.
+  const scrollToHolder = useCallback((holder: Row, cardKey: string | undefined, animated = true) => {
+    const unfold = holder.kind === 'session_list' && cardKey !== undefined && foldsCard(holder, cardKey)
+    if (unfold) openList(holder.key)
+    // Off the end like a drag, or the footer of a chat that just opened takes it back there.
+    draggedAwayRef.current = true
+    followTimersRef.current.forEach(clearTimeout)
+    const scroll = (index: number) => void listRef.current?.scrollToIndex({ animated, index, viewPosition: 0.5 })
     const later = (index: number) => requestAnimationFrame(() => unfold ? requestAnimationFrame(() => scroll(index)) : scroll(index))
     const visibleAt = pageRows.findIndex((row) => row.key === holder.key)
     if (visibleAt >= 0) {
@@ -668,7 +668,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     }
     setFirstKey(holder.key)
     later(0)
-  }, [pageRows])
+  }, [openList, pageRows])
 
   // The message a jump landed on, washed for a moment so the eye finds it.
   const [landed, setLanded] = useState<{ eventId: string; id: number } | null>(null)
@@ -680,12 +680,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   }, [landed])
 
   const openQuoteSource = useCallback((eventId: string, animated = true) => {
-    const holder = visibleRows.find((row) => rowHasQuoteSource(row, eventId))
+    const holder = holderOf((row) => rowHasQuoteSource(row, eventId))
     if (holder === undefined) return
-    scrollToHolder(holder, (item) => rowHasQuoteSource(item, eventId), { viewPosition: 0.5 }, animated)
+    scrollToHolder(holder, undefined, animated)
     landings.current += 1
     setLanded({ eventId, id: landings.current })
-  }, [scrollToHolder, visibleRows])
+  }, [holderOf, scrollToHolder])
 
   // The same call for the memoized rows: `visibleRows` is new on every event in the thread.
   const openQuoteSourceRef = useRef(openQuoteSource)
@@ -695,9 +695,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const openQuoteSourceStable = useCallback((eventId: string) => openQuoteSourceRef.current(eventId), [])
 
   const revealRow = useCallback((rowKey: string) => {
-    const holder = visibleRows[feedIndexOf(visibleRows, rowKey)]
-    if (holder !== undefined) scrollToHolder(holder, holder.key === rowKey ? undefined : (item) => item.key === rowKey, { viewPosition: 0.5 })
-  }, [scrollToHolder, visibleRows])
+    const holder = holderOf((row) => row.key === rowKey)
+    if (holder !== undefined) scrollToHolder(holder, rowKey)
+  }, [holderOf, scrollToHolder])
   // The same call for the memoized rows, which must not re-render on every new message.
   const revealRowRef = useRef(revealRow)
   useEffect(() => {
@@ -711,10 +711,18 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const eventReveal = useRef<string | null>(null)
   const revealHeldEvent = useCallback(() => {
     const eventId = eventReveal.current
-    if (eventId === null || !visibleRows.some((row) => rowHasQuoteSource(row, eventId))) return
+    if (eventId === null) return
+    const holder = holderOf((row) => rowHasQuoteSource(row, eventId))
+    if (holder === undefined) return
     eventReveal.current = null
-    requestAnimationFrame(() => openQuoteSourceRef.current(eventId, false))
-  }, [visibleRows])
+    // A list that only now opens still takes itself back to its end once its footer is in.
+    // A reply puts itself right as it measures (`onLanded`); any other row is held that long.
+    const land = (again: number) => {
+      openQuoteSourceRef.current(eventId, false)
+      if (again > 0) followTimersRef.current = [setTimeout(() => land(again - 1), REVEAL_AGAIN_MS)]
+    }
+    requestAnimationFrame(() => land(holder.kind === 'turn' && rowHasQuoteSource(holder, eventId) ? 0 : REVEAL_AGAIN_TIMES))
+  }, [holderOf])
   const revealHeldEventRef = useRef(revealHeldEvent)
   useEffect(() => {
     revealHeldEventRef.current = revealHeldEvent
@@ -837,6 +845,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     const plain = images.length === 0 && textFiles.length === 0 && replyTo === undefined && quote === undefined
     const flight = chat?.kind === 'dm' && !still && !showJump && plain && text.trim() !== '' ? measureFlight() : undefined
     if (chatId === undefined || !sendMessage(chatId, placed.text, images, textFiles, replyTo, placed.quotes, sessions)) return false
+    followTimersRef.current.forEach(clearTimeout)
     if (flight !== undefined) {
       const id = requestFlight(arrivalMotion, flight.dx, flight.dy)
       setFieldFlight({ id, text, field: flight.field, textWidth: flight.textWidth })
@@ -871,6 +880,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   }
   const onUserScrollDrag = useCallback(() => {
     draggedAwayRef.current = true
+    followTimersRef.current.forEach(clearTimeout)
   }, [])
   /**
    * Takes the thread to its end after the footer grew over it. The list hears its new
@@ -1001,7 +1011,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   return (
     <SubagentDirectory.Provider value={directory}>
     <SubagentLaunchesContext.Provider value={launches}>
-    <AnswerChange.Provider value={answerChange}>
     <TranscriptCovered.Provider value={transcriptCovered}>
     <ThreadPager
       enabled={sessionOverview !== null}
@@ -1023,6 +1032,13 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           overview={sessionOverview}
           {...(project === undefined ? {} : { projectName: project.name })}
           threadId={chatId}
+          updates={updates}
+          changeable={changeable}
+          onChangeAnswer={(noteId) => {
+            // The other answer is chosen above the thread's composer.
+            setOverviewOpen(false)
+            setChanging(noteId)
+          }}
         />
       )}
     >
@@ -1039,8 +1055,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         projectThread={projectThread}
         firstKey={firstKey}
         onLoadOlder={loadOlder}
-        openBundles={openBundles}
-        onBundleOpen={setBundleOpen}
+        openLists={openLists}
+        onOpenList={openList}
         connected={connected}
         covered={transcriptCovered}
         links={replyLinks}
@@ -1449,7 +1465,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     </View>
     </ThreadPager>
     </TranscriptCovered.Provider>
-    </AnswerChange.Provider>
     </SubagentLaunchesContext.Provider>
     </SubagentDirectory.Provider>
   )
@@ -1521,9 +1536,9 @@ interface LiveTranscriptProps {
   /** The oldest row on the page. The screen holds it, because a reveal moves it. */
   firstKey: string | undefined
   onLoadOlder: () => void
-  /** The project thread's open bundles. The screen holds them, because a reveal opens one. */
-  openBundles: typeof NO_OPEN_THREAD_BUNDLES
-  onBundleOpen: (key: string, open: boolean) => void
+  /** The project thread's Session lists that show every row. The screen holds them, because a reveal opens one. */
+  openLists: ReadonlySet<string>
+  onOpenList: (key: string) => void
   connected: boolean
   /** Under a subagent's screen the list stays where it was left. */
   covered: boolean
@@ -1568,7 +1583,7 @@ interface TranscriptArrival {
  * the text.
  */
 function LiveTranscript({
-  chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openBundles, onBundleOpen, connected, covered, links, draftActions,
+  chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openLists, onOpenList, connected, covered, links, draftActions,
   repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onScrollBeginDrag, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
   onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
@@ -1596,7 +1611,6 @@ function LiveTranscript({
   const [listKeys, setListKeys] = useState<{ rows: readonly Row[]; carried: ReadonlyMap<string, string> }>(() => ({ rows: pageRows, carried: new Map() }))
   if (listKeys.rows !== pageRows) setListKeys({ rows: pageRows, carried: carryPendingKeys(listKeys.rows, pageRows, listKeys.carried) })
   const listKeyOf = useCallback((row: Row) => listKeys.carried.get(row.key) ?? row.key, [listKeys.carried])
-  const stretch = useMemo(() => threadStretch(visibleRows), [visibleRows])
   const dateLabels = useMemo(() => dateDividers(pageRows, chatKind === 'dm' ? 'gaps' : isPair ? 'days' : 'off'), [chatKind, isPair, pageRows])
   const switches = useMemo(() => providerSwitches(visibleRows, chatKind), [chatKind, visibleRows])
   const waitingOnByTurn = useMemo(() => {
@@ -1719,7 +1733,6 @@ function LiveTranscript({
     consultationMarkers: ReturnType<typeof stackedConsultationMarkers>
     exchanges: ReturnType<typeof relayExchanges>
     memoryMarks: ReturnType<typeof dmMemoryMarks> | undefined
-    stretch: string
   }>())
   const around = useMemo(() => aroundMemory.keep({
     places: new Map(pageRows.map((item, index) => {
@@ -1740,8 +1753,7 @@ function LiveTranscript({
     consultationMarkers,
     exchanges,
     memoryMarks,
-    stretch,
-  }), [aroundMemory, chatKind, consultationMarkers, dateLabels, exchanges, guestDevice, memoryMarks, pageRows, projectThread, stretch, switches, waitingOnByTurn])
+  }), [aroundMemory, chatKind, consultationMarkers, dateLabels, exchanges, guestDevice, memoryMarks, pageRows, projectThread, switches, waitingOnByTurn])
   // An isolated Session names its branch above its opening brief, which a later `/goal` brief is not.
   const isolatedBranch = chat?.kind === 'project' && chat.checkout.mode === 'worktree' ? chat.checkout.branch ?? undefined : undefined
   const opening = isolatedBranch === undefined ? undefined : rows.find((row) => row.kind === 'event' && row.event.type === 'user_message')
@@ -1768,8 +1780,8 @@ function LiveTranscript({
    * on. Everything in it holds still through a streamed frame.
    */
   const rowContext = useMemo(
-    () => ({ openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills }),
-    [openBundles, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills],
+    () => ({ openLists, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills }),
+    [openLists, connected, links, draftActions, repoFiles, latestTurnKey, agents, around, project, userBubbleTint, otherBubbleTint, guestDevice, isolatedBranch, kickoffKey, briefAgents, skills],
   )
 
   const renderRow = (item: Row) => (
@@ -1794,7 +1806,7 @@ function LiveTranscript({
       draftActions={draftActions}
       repoFiles={repoFiles}
       row={item}
-      {...(item.kind === 'thread_bundle' ? { bundleOpen: threadBundleOpen(openBundles, around.stretch, item.key), bundleOpenItems: threadBundleOpenItems(openBundles, around.stretch, item), onBundleOpen } : {})}
+      {...(item.kind === 'session_list' ? { listOpen: openLists.has(item.key), onOpenList } : {})}
       dateLabel={around.places.get(item.key)?.dateLabel}
       switched={around.places.get(item.key)?.switched}
       waitingOnAgentId={item.kind === 'turn' ? around.waitingOnByTurn.get(item.turnId) : undefined}
@@ -1829,7 +1841,7 @@ function LiveTranscript({
       contentContainerStyle={[styles.feed, { paddingTop: topInset }]}
       contentInsetEndAdjustment={contentInsetEndAdjustment}
       data={pageRows}
-      // A bundle's open state lives in the screen, not in its row, so the list redraws when it changes.
+      // A Session list's open state lives in the screen, not in its row, so the list redraws when it changes.
       extraData={rowContext}
       estimatedItemSize={ESTIMATED_ROW}
       freeze={freeze}
@@ -1991,18 +2003,12 @@ interface TranscriptRowProps {
   isolatedBranch?: string
   /** In a project thread: the DM agent who wrote this brief, so it reads as her bubble. */
   briefAgent?: AgentConfig | undefined
-  /** A project thread bundle: whether it stands open, and how it opens or folds. */
-  bundleOpen?: boolean
-  bundleOpenItems?: ReadonlySet<string>
-  /** Opens or closes a bundle (its own key) or one of its lines (the item's key). */
-  onBundleOpen?: (key: string, open: boolean) => void
+  /** A project thread's Session list: whether it shows the finished rows it folds away, and how it opens. */
+  listOpen?: boolean
+  onOpenList?: (key: string) => void
 }
 
-const NO_OPEN_ITEMS: ReadonlySet<string> = new Set()
-
-// The function carries its own name, not the row's: a bundle draws its items as rows, and
-// a function that names itself there loses the React Compiler and renders them unmemoized.
-const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps) {
+const TranscriptRow = memo(function TranscriptRow(props: TranscriptRowProps) {
   const {
     row,
     agents,
@@ -2041,9 +2047,8 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
     pinPlan,
     isolatedBranch,
     briefAgent,
-    bundleOpen,
-    bundleOpenItems,
-    onBundleOpen,
+    listOpen = false,
+    onOpenList,
   } = props
   // A user message draws the same wherever it sits: a row of its own, or inline in the turn it steered.
   const renderUserEvent = (eventRow: Extract<Row, { kind: 'event' }>) => {
@@ -2129,31 +2134,8 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
   if (row.kind === 'pending') {
     return <Bubble agents={agents} dim dm={bubbleReplies} quoteAuthors={quoteAuthors} skills={skills} files={row.files} {...(row.documents === undefined ? {} : { documents: row.documents })} images={row.images} text={row.text} {...(row.replyTo === undefined ? {} : { replyTo: row.replyTo })} {...(row.quotes === undefined ? {} : { quotes: row.quotes })} {...(row.sessions === undefined ? {} : { sessions: row.sessions, onOpenSession: onOpenAgentRelay })} onOpenQuoteSource={onOpenQuoteSource} />
   }
-  if (row.kind === 'thread_bundle') {
-    // Each item draws as it would stand on its own; none of the row's own spacing or stamps.
-    return (
-      <ThreadBundle
-        row={row}
-        open={bundleOpen === true}
-        openItems={bundleOpenItems ?? NO_OPEN_ITEMS}
-        onOpenChange={(key, open) => onBundleOpen?.(key, open)}
-        renderItem={(item) => (
-          <TranscriptRow
-            {...props}
-            row={item}
-            latest={false}
-            joinsAbove={false}
-            joinsBelow={false}
-            dateLabel={undefined}
-            relayOffset={undefined}
-            threadOffset={undefined}
-            waitingOnAgentId={undefined}
-            consultationMarker={undefined}
-            memoryChanges={undefined}
-          />
-        )}
-      />
-    )
+  if (row.kind === 'session_list') {
+    return <SessionList row={row} open={listOpen} onShowAll={() => onOpenList?.(row.key)} onOpenChat={onOpenAgentRelay} />
   }
   if (row.kind === 'work_handoff') {
     const card = (
@@ -2250,19 +2232,9 @@ const TranscriptRow = memo(function TranscriptRowBody(props: TranscriptRowProps)
   )
 })
 
-/** A centred note; an answer the thread gave from a preference ends in Other answer. */
+/** A centred note. */
 function NoteLine({ event }: { event: Extract<ThreadEvent, { type: 'system_note' }> }) {
-  const change = useContext(AnswerChange)
-  const text = <Text style={[styles.note, event.kind === 'error' && styles.error]}>{event.text}</Text>
-  if (change === null || !change.ids.has(event.id)) return text
-  return (
-    <View style={styles.noteWithAction}>
-      {text}
-      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => change.onChange(event.id)} style={({ pressed }) => pressed && styles.pressed}>
-        <Text style={styles.noteAction}>{OTHER_ANSWER}</Text>
-      </Pressable>
-    </View>
-  )
+  return <Text style={[styles.note, event.kind === 'error' && styles.error]}>{event.text}</Text>
 }
 
 /** A Session by its title, opening it on press: under a forwarded message and under the reply that sent it. */
@@ -2429,8 +2401,6 @@ const styles = StyleSheet.create({
   // The branch chip sits 10 above its brief, the room a helper's chips leave.
   kickoff: { gap: 10 },
   kickoffBadge: { flexDirection: 'row' },
-  noteWithAction: { alignItems: 'center', gap: 2 },
-  noteAction: { color: colors.text, fontFamily: fonts.sans, fontSize: 13, lineHeight: 19, fontWeight: '500' },
   hinted: { gap: spacing.xs },
   fromSession: { alignSelf: 'flex-start', maxWidth: '86%', flexDirection: 'row', alignItems: 'center', gap: 6 },
   hint: { alignSelf: 'flex-end', maxWidth: '86%', color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18, textAlign: 'right' },

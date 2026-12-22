@@ -18,6 +18,7 @@ interface SizedRow {
   readonly activities?: readonly unknown[]
   readonly files?: readonly unknown[]
   readonly asks?: readonly unknown[]
+  readonly sessions?: readonly unknown[]
   readonly drafts?: readonly unknown[]
   /** A quiet live message has no text, only `written`. */
   readonly live?: { readonly messages?: readonly { readonly text?: string; readonly written?: boolean }[] }
@@ -46,7 +47,7 @@ const textPx = (text: string, columns: number, capPx: number) =>
  * draws: an estimate too high leaves a gap above the first rows.
  */
 function minRowHeightPx(row: SizedRow): number {
-  if (row.kind === 'thread_bundle') return 28
+  if (row.kind === 'session_list') return Math.min(row.sessions?.length ?? 0, 3) * 32
   if (row.kind === 'work_handoff') return 52
   if (row.kind === 'turn') {
     let height = ROW_CHROME_PX

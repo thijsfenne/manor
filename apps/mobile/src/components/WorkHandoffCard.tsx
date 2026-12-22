@@ -1,22 +1,19 @@
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon'
 import Attachment01Icon from '@hugeicons/core-free-icons/Attachment01Icon'
-import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
-import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import Animated, { Easing, FadeIn, FadeOut, ReduceMotion, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
 import { router } from 'expo-router'
 import { workReopenedLine, workUnpublishedLine, type AgentConfig, type ChatMode, type SingleRuntime } from '@manor/contracts'
 import { ProjectMark } from './ProjectMark'
 import { acceptWorkProposal, updateWorkProposal, workProposalAttachmentCount, workProposalInThread, workProposalMultipleBlock, workProposalRuntimeName, workProposalStart } from '@manor/client-runtime/work-proposals'
-import { closedWorkHandoff, followUpLine, forwardedLine, threadWorkCard, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
+import { closedWorkHandoff, followUpLine, forwardedLine, workCardLine, workCardStatus, workByline, workResultWaits, type Row } from '@manor/client-runtime/state'
 import { modelLabel } from '@manor/client-runtime/runtimes'
 import { useWorkspaceActions } from '@/providers/WorkspaceProvider'
 import { useWorkProposal } from '@/lib/useWorkProposal'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
-import { bundleTile, InBundle } from './bundleTile'
 import { CardButton } from './CardButton'
 import { Checkbox } from './Checkbox'
 import { ExpandableText } from './ExpandableText'
@@ -48,8 +45,8 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
    */
   docked?: { maxHeight: number }
   /**
-   * Set in a project thread: the card changes shape as its Session moves (one line once
-   * accepted, one line once done), and the line's word is the overview's for its Session.
+   * Set in a project thread, which draws a card only while the user can act on it and
+   * lists its Sessions in `SessionList`: the title keeps one line and the project goes unnamed.
    */
   inThread?: boolean
 }) {
@@ -64,7 +61,6 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [runtimeOpen, setRuntimeOpen] = useState(false)
   const [promptDraft, setPromptDraft] = useState<string | null>(null)
-  const tile = useContext(InBundle)
   const dockedId = useDockedWorkChanges()
   const dockScroll = useRef<ScrollView>(null)
   // The height this card had in the thread, which its slot keeps while it is docked.
@@ -93,7 +89,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
         accessibilityRole="button"
         accessibilityHint="Shows the current version in the chat"
         onPress={() => onReveal(replacement.key)}
-        style={({ pressed }) => [tile ? bundleTile.tile : styles.closedRow, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.closedRow, pressed && styles.pressed]}
       >
         <Text numberOfLines={1} style={styles.replacedTitle}>{row.title}</Text>
         <Text style={styles.closedLabel}>Replaced by v{replacement.revision}</Text>
@@ -103,7 +99,7 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   const closed = closedWorkHandoff(row)
   if (closed !== null) {
     return (
-      <View style={tile ? bundleTile.tile : styles.closedRow}>
+      <View style={styles.closedRow}>
         <Text numberOfLines={1} style={styles.closedTitle}>{row.title}</Text>
         <Text style={styles.closedLabel}>{closed}</Text>
       </View>
@@ -146,12 +142,8 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
       </Pressable>
     )
   }
-  const shape = inThread ? threadWorkCard(row) : null
-  // Inside an open bundle a Session line is one of its filled tiles, not a bordered card.
-  const rowStyle = tile ? bundleTile.tile : styles.doneRow
-  // A done assignment is one line: title, the first sentence of what came of it, how it
-  // ended. In a thread it leads with the Sessions mark, as it stands among a bundle's notes.
-  const done = shape === null ? workCardLine(row) : shape.shape === 'done' ? shape : null
+  // A done assignment is one line: title, the first sentence of what came of it, how it ended.
+  const done = workCardLine(row)
   if (done !== null) {
     return (
       <Pressable
@@ -159,40 +151,14 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
         accessibilityHint={openSession === undefined ? undefined : 'Opens the Session'}
         disabled={openSession === undefined}
         onPress={openSession}
-        style={({ pressed }) => [rowStyle, pressed && styles.pressed]}
+        style={({ pressed }) => [styles.doneRow, pressed && styles.pressed]}
       >
-        {shape === null ? null : <View style={styles.tileMark}><HugeiconsIcon color={WORK_STATUS_TONE[done.status.tone]} icon={CellsIcon} size={tile ? 15 : 14} strokeWidth={1.8} /></View>}
         <Text numberOfLines={1} style={styles.doneText}>
-          <Text style={tile ? styles.tileTitle : styles.doneTitle}>{row.title}</Text>{done.summary === '' ? '' : `, ${done.summary}`}
+          <Text style={styles.doneTitle}>{row.title}</Text>{done.summary === '' ? '' : `, ${done.summary}`}
         </Text>
         <View style={styles.doneStatus}>
-          {/* A finished Session that waits on no Confirm still gets the check, in its muted tone. */}
-          {shape !== null && done.status.text === 'Done'
-            ? <HugeiconsIcon color={WORK_STATUS_TONE[done.status.tone]} icon={CheckmarkCircle02Icon} size={14} strokeWidth={1.8} />
-            : <WorkStatusMark status={done.status} />}
+          <WorkStatusMark status={done.status} />
           <Text style={[styles.closedLabel, { color: WORK_STATUS_TONE[done.status.tone] }]}>{done.status.text}</Text>
-        </View>
-      </Pressable>
-    )
-  }
-  // An accepted Session in its thread: its mark, its title and the word the overview has for it.
-  if (shape?.shape === 'line') {
-    const status = shape.status
-    return (
-      <Pressable
-        accessibilityLabel={`Open Session ${row.title}, ${status.text}`}
-        accessibilityRole="button"
-        disabled={openSession === undefined}
-        onPress={openSession}
-        style={({ pressed }) => [rowStyle, pressed && styles.pressed]}
-      >
-        {/* Every Session line in the thread leads with the Sessions mark in its state's colour. */}
-        <View style={styles.tileMark}><HugeiconsIcon color={WORK_STATUS_TONE[status.tone]} icon={CellsIcon} size={tile ? 15 : 14} strokeWidth={1.8} /></View>
-        <Text numberOfLines={1} style={[styles.doneText, tile ? styles.tileTitle : styles.doneTitle]}>{row.title}</Text>
-        {row.sharedCheckoutBranch ? <Text style={styles.sharedCheckoutLabel}>Shared checkout</Text> : null}
-        <View style={styles.doneStatus}>
-          <WorkStatusMark status={status} />
-          <Text style={[styles.closedLabel, { color: WORK_STATUS_TONE[status.tone] }]}>{status.text}</Text>
         </View>
       </Pressable>
     )
@@ -493,7 +459,6 @@ const styles = StyleSheet.create({
   inlineBadge: { marginLeft: 6, transform: [{ translateY: 3 }] },
   workMetaText: { color: colors.muted, fontFamily: fonts.sans, fontSize: 12 },
   sharedCheckout: { color: colors.warning },
-  sharedCheckoutLabel: { color: colors.warning, fontFamily: fonts.sans, fontSize: 11 },
   shrink: { flexShrink: 1 },
   workTask: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   unpublished: { color: colors.muted },
@@ -515,8 +480,6 @@ const styles = StyleSheet.create({
   doneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.sm, ...squircle, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   doneText: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 13 },
   doneTitle: { color: colors.text, fontWeight: '500' },
-  tileTitle: { color: colors.text },
-  tileMark: { width: 16, flexShrink: 0 },
   doneStatus: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   workError: { fontFamily: fonts.sans, fontSize: 13 },
   closedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.sm, ...squircle, borderWidth: StyleSheet.hairlineWidth, borderStyle: 'dashed', borderColor: colors.line, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

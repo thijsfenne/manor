@@ -22,13 +22,9 @@ import {
   personaOf,
   reactionTargetOf,
   rowHasQuoteSource,
-  feedIndexOf,
-  NO_OPEN_THREAD_BUNDLES,
-  openThreadBundleAt,
-  setThreadBundleOpen,
-  threadBundleOpen,
-  threadBundleOpenItems,
-  threadStretch,
+  feedPlaceOf,
+  foldsCard,
+  projectThreadFeed,
   stackedConsultationMarkers,
   relayExchanges,
   relayMarkerAction,
@@ -54,8 +50,7 @@ import { SubagentLaunchesContext, type SubagentLaunches } from '../subagentConte
 import { WakeNotices } from './SubagentRows'
 import { Icon } from './Icon'
 import { Badge } from './ui/Badge'
-import { ThreadBundle } from './ThreadBundle'
-import { AnswerChange, OTHER_ANSWER } from './bundleTile'
+import { SessionList } from './SessionList'
 import { AgentBubble, ClampedMessage, DM_BUBBLE, DM_CORNER, FileWriteFootnote, KickoffAttachments, ProjectFileWriteCard, RoutineLine, SystemLine, TurnHeader, UserBubble } from './Bubbles'
 import { SelectionQuoteBar } from './SelectionQuoteBar'
 import { QUIET_CHROME, TurnStatus } from './TurnStatus'
@@ -93,6 +88,7 @@ import { ProviderSwitchLine } from './ProviderSwitchLine'
 
 const NO_CONSULTATION_MARKERS: ReadonlyMap<string, readonly TurnConsultation[]> = new Map()
 const NO_EXCHANGES: ReadonlyMap<string, RelayExchange | null> = new Map()
+const NO_OPEN_LISTS: ReadonlySet<string> = new Set()
 const NO_CHANGED_FILES: ReturnType<typeof turnChangedFiles> = []
 const NO_SUBAGENT_MAP: ReadonlyMap<string, ChatSubagent> = new Map()
 
@@ -136,6 +132,11 @@ let findMarksOwner: object | null = null
 /** A message's own element by event id: a quote source, or a reply inside a turn's trace. */
 const messageElement = (scroller: HTMLElement | null | undefined, eventId: string) =>
   scroller?.querySelector<HTMLElement>(`[data-quote-event-id="${CSS.escape(eventId)}"], [data-message-ids~="${CSS.escape(eventId)}"]`) ?? null
+
+/** A row by its key; a project thread's Session list answers for the cards its rows stand for. */
+const rowElement = (scroller: HTMLElement | null | undefined, rowKey: string) =>
+  scroller?.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowKey)}"]`) ??
+  scroller?.querySelector<HTMLElement>(`[data-session-cards~="${CSS.escape(rowKey)}"]`) ?? null
 
 /** What a chat's find bar asks of its transcript, through `findRef`. */
 export interface TranscriptFind {
@@ -309,8 +310,6 @@ interface TranscriptProps {
    * whenever that changes. The bar above the composer leaves those out.
    */
   onWorkCardsInView?: (keys: ReadonlySet<string>) => void
-  /** In a project thread: the answers from preferences the user may replace, and what opens that choice. */
-  answerChange?: { ids: ReadonlySet<string>; onChange: (noteId: string) => void }
 }
 
 /**
@@ -376,7 +375,6 @@ export function Transcript({
   findRef,
   repinRef,
   onWorkCardsInView,
-  answerChange,
 }: TranscriptProps) {
   const headerInBar = useTopBarSlot() !== null
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -398,7 +396,9 @@ export function Transcript({
   const consultationMarkers = bubbleReplies && onOpenAgentRelay !== undefined ? stackedConsultationMarkers(rows, exchanges) : NO_CONSULTATION_MARKERS
   // A DM's answer after background work speaks for itself, so the wake that prompted it gets
   // no row. Nor do words to the model alone, so the bubbles around them still join.
-  const visibleRows = rows.filter((row) => row.kind === 'event'
+  // A project thread draws its feed; `rows` stays whole, so a jump to what the feed leaves out finds its place.
+  const inThread = threadProject !== undefined
+  const visibleRows = (inThread ? projectThreadFeed(rows) : rows).filter((row) => row.kind === 'event'
     ? consultationMarkers.get(row.event.id)?.length !== 0 && exchanges.get(row.event.id) !== null && !isUnseenUserRow(row) && !(bubbleReplies && row.event.type === 'user_message' && row.event.source === 'background_wake')
     : !(bubbleReplies && row.kind === 'turn' && (onlyConsulted(row) || endedQuietly(row))))
   // The page's first row. Unset for the short first frame, which holds only the newest
@@ -430,24 +430,19 @@ export function Transcript({
     open: onOpenSubagents === undefined ? undefined : stableOpenSubagents,
   }
   const waitingOnByTurn = waitingOnByTurnOf(rows)
-  // The project thread's open bundles; the user's next message folds them all again.
-  const [openBundles, setOpenBundles] = useState(NO_OPEN_THREAD_BUNDLES)
-  const stretch = threadStretch(visibleRows)
-  const setBundleOpen = (key: string, open: boolean) => setOpenBundles((current) => setThreadBundleOpen(current, stretch, key, open))
-  /**
-   * Opens the bundle a jump lands in and the line of the item it lands on (`holds`); true
-   * when the reveal must wait a frame for them to mount.
-   */
-  const unfoldAt = (index: number, holds: (item: Row) => boolean): boolean => {
+  // The Session lists of a project thread that show their folded finished rows too.
+  const [openLists, setOpenLists] = useState<ReadonlySet<string>>(NO_OPEN_LISTS)
+  const openList = (key: string) => setOpenLists((current) => new Set(current).add(key))
+  /** Where the row a jump is after draws, for a project thread also one its feed leaves out. */
+  const placeOf = (holds: (row: Row) => boolean): number =>
+    inThread ? feedPlaceOf(visibleRows, rows, holds) : visibleRows.findIndex(holds)
+  /** Opens the Session list a jump lands in when it folds that Session away; true when the reveal must wait a frame for it to mount. */
+  const unfoldAt = (index: number, rowKey: string): boolean => {
     const row = visibleRows[index]
-    if (row?.kind !== 'thread_bundle') return false
-    const next = openThreadBundleAt(openBundles, stretch, row, holds)
-    if (next === openBundles) return false
-    setOpenBundles(next)
+    if (row?.kind !== 'session_list' || openLists.has(row.key) || !foldsCard(row, rowKey)) return false
+    openList(row.key)
     return true
   }
-  // A project thread keeps a finished turn's actions quiet until hover or focus.
-  const inThread = threadProject !== undefined
   const firstFrame = firstKey === undefined
   const newestPageStart = historyStart(visibleRows, undefined)
   const start = pageStart(visibleRows, firstKey)
@@ -797,16 +792,16 @@ export function Transcript({
 
   const openQuoteSource = (eventId: string) => {
     const selector = `[data-quote-event-id="${CSS.escape(eventId)}"]`
+    const index = placeOf((row) => rowHasQuoteSource(row, eventId))
     const reveal = () => {
       const scroller = scrollerRef.current
-      const source = scroller?.querySelector<HTMLElement>(selector)
+      const source = scroller?.querySelector<HTMLElement>(selector) ?? rowElement(scroller, visibleRows[index]?.key ?? '')
       if (scroller === null || source === null || source === undefined) return
       scrollWithin(scroller, source, { block: 'center', behavior: 'smooth' })
       source.focus({ preventScroll: true })
       flashTarget(source)
     }
-    const index = visibleRows.findIndex((row) => rowHasQuoteSource(row, eventId))
-    showThenReveal(index, unfoldAt(index, (item) => rowHasQuoteSource(item, eventId)) ? () => requestAnimationFrame(() => requestAnimationFrame(reveal)) : reveal)
+    showThenReveal(index, reveal)
   }
   // Quote navigation closes over the loaded page, so it would otherwise change with every row.
   const stableOpenQuoteSource = useStableCallback((eventId: string) => openQuoteSource(eventId))
@@ -830,8 +825,8 @@ export function Transcript({
   const revealRow = (rowKey: string, focus?: string) => {
     const reveal = () => {
       const scroller = scrollerRef.current
-      const row = scroller?.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowKey)}"]`)
-      if (scroller === null || row === null || row === undefined) return
+      const row = rowElement(scroller, rowKey)
+      if (scroller === null || row === null) return
       // The target's scroll margins stand for the header and the composer floating over
       // the thread, so it centres in the part that is actually visible.
       const target = row.querySelector<HTMLElement>('[data-reveal-target]') ?? row
@@ -843,8 +838,8 @@ export function Transcript({
       const field = focus === undefined ? null : row.querySelector<HTMLElement>(focus)
       ;(field ?? target).focus({ preventScroll: true })
     }
-    const index = feedIndexOf(visibleRows, rowKey)
-    showThenReveal(index, unfoldAt(index, (item) => item.key === rowKey) ? () => requestAnimationFrame(() => requestAnimationFrame(reveal)) : reveal)
+    const index = placeOf((row) => row.key === rowKey)
+    showThenReveal(index, unfoldAt(index, rowKey) ? () => requestAnimationFrame(() => requestAnimationFrame(reveal)) : reveal)
   }
   useEffect(() => {
     if (revealRef === undefined) return
@@ -862,19 +857,18 @@ export function Transcript({
     const { id } = revealEvent
     const eventId = 'eventId' in revealEvent ? revealEvent.eventId : 'report' in revealEvent ? goalReportEventId(visibleRows) : undefined
     const index = 'rowKey' in revealEvent
-      ? feedIndexOf(visibleRows, revealEvent.rowKey)
-      : eventId === undefined ? -1 : visibleRows.findIndex((row) => rowHasQuoteSource(row, eventId))
+      ? placeOf((row) => row.key === revealEvent.rowKey)
+      : eventId === undefined ? -1 : placeOf((row) => rowHasQuoteSource(row, eventId))
     if (index < 0) {
       onEventRevealed?.(id)
       return
     }
     if ('report' in revealEvent) setOpenTrace({ key: visibleRows[index]!.key, id })
-    unfoldAt(index, (item) => 'rowKey' in revealEvent ? item.key === revealEvent.rowKey : eventId !== undefined && rowHasQuoteSource(item, eventId))
+    if ('rowKey' in revealEvent) unfoldAt(index, revealEvent.rowKey)
     const reveal = () => {
       const scroller = scrollerRef.current
-      // A row folded into a bundle carries its own anchor there.
-      const rowKey = 'rowKey' in revealEvent ? revealEvent.rowKey : visibleRows[index]?.key ?? ''
-      const row = scroller?.querySelector<HTMLElement>(`[data-transcript-row="${CSS.escape(rowKey)}"]`)
+      // Its own row, or the one it lands on when the feed leaves it out.
+      const row = ('rowKey' in revealEvent ? rowElement(scroller, revealEvent.rowKey) : null) ?? rowElement(scroller, visibleRows[index]?.key ?? '')
       // The message itself when it is drawn; its row when it sits folded inside a turn's work.
       // A row picked by key lands on its card, the way the decision bar's reveal does.
       const target = eventId === undefined
@@ -926,7 +920,6 @@ export function Transcript({
   const showFind = (eventId: string, words: readonly string[]): boolean => {
     const index = visibleRows.findIndex((row) => rowHasQuoteSource(row, eventId))
     if (index < 0) return false
-    const unfolding = unfoldAt(index, (item) => rowHasQuoteSource(item, eventId))
     const shown = ++shownFind.current
     const reveal = () => {
       const scroller = scrollerRef.current
@@ -946,8 +939,7 @@ export function Transcript({
     }
     const settle = () => requestAnimationFrame(() => requestAnimationFrame(reveal))
     if (index >= start && index < end) {
-      if (unfolding) settle()
-      else reveal()
+      reveal()
       return true
     }
     // Only a page around the match renders; the rows between it and the newest page stay unmounted.
@@ -1002,7 +994,7 @@ export function Transcript({
     jumpFrameRef.current = requestAnimationFrame(animate)
   }
 
-  /** One row as it stands in the feed; a bundle draws its items through the same function. */
+  /** One row as it stands in the feed. */
   const renderRow = (row: Row, joinedBelow = false): ReactNode => {
     const consultationMarker = row.kind === 'event' ? consultationMarkers.get(row.event.id) : undefined
     const exchange = row.kind === 'event' ? exchanges.get(row.event.id) : undefined
@@ -1074,13 +1066,12 @@ export function Transcript({
         dm={bubbleReplies}
         pending
       />
-    ) : row.kind === 'thread_bundle' ? (
-      <ThreadBundle
+    ) : row.kind === 'session_list' ? (
+      <SessionList
         row={row}
-        open={threadBundleOpen(openBundles, stretch, row.key)}
-        openItems={threadBundleOpenItems(openBundles, stretch, row)}
-        onOpenChange={setBundleOpen}
-        renderItem={renderRow}
+        open={openLists.has(row.key)}
+        onShowAll={() => openList(row.key)}
+        {...(onOpenAgentRelay === undefined ? {} : { onOpenChat: onOpenAgentRelay })}
       />
     ) : (
       <TurnRow
@@ -1111,7 +1102,6 @@ export function Transcript({
     <TranscriptHeld.Provider value={held}>
     <RowArrivalsContext.Provider value={arrivals}>
     <SubagentLaunchesContext.Provider value={subagentLaunches}>
-    <AnswerChange.Provider value={answerChange ?? null}>
     <PlanDockProvider value={planDock}>
     <div ref={stageRef} className="relative flex min-h-0 min-w-0 w-full">
       {/* The scroller spans the whole stage, with the readable column centred inside
@@ -1215,7 +1205,6 @@ export function Transcript({
       <JumpToLatest shown={!atBottom} panel={variant === 'panel'} onJump={jumpToLatest} />
     </div>
     </PlanDockProvider>
-    </AnswerChange.Provider>
     </SubagentLaunchesContext.Provider>
     </RowArrivalsContext.Provider>
     </TranscriptHeld.Provider>
@@ -1357,7 +1346,6 @@ const EventRow = memo(function EventRow({
   joinedBelow?: boolean
 }) {
   const event = row.event
-  const answerChange = useContext(AnswerChange)
   switch (event.type) {
     case 'user_message': {
       const tint = event.sender?.guest === true ? otherBubbleTint : userBubbleTint
@@ -1439,7 +1427,7 @@ const EventRow = memo(function EventRow({
       // A DM says nothing about a turn that broke off, even one that may have half-run.
       if (dm && isLostConnectionNote(event.text)) return null
       if (event.projectFileWrite !== undefined) return <ProjectFileWriteCard write={event.projectFileWrite} projectName={threadProject?.name} />
-      return <SystemLine kind={event.kind} text={event.text} {...(answerChange?.ids.has(event.id) === true ? { action: { label: OTHER_ANSWER, onClick: () => answerChange.onChange(event.id) } } : {})} />
+      return <SystemLine kind={event.kind} text={event.text} />
     case 'agent_relay':
       return <RelayMarker event={event} agents={agents} onOpen={onOpenAgentRelay} />
   }

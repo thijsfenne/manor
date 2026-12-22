@@ -4035,6 +4035,9 @@ export const ChatSchema = z.object({
   // The progress of the latest tasks card said in this chat, absent before one was. Derived
   // like the preview, so the Sessions overview never reads a transcript for it.
   planProgress: PlanProgressSchema.optional(),
+  // How the chat's last turn ended (`turnEnding`), absent before one did. Derived like the
+  // preview; a project thread marks its Session with it.
+  lastTurnEnding: z.enum(['finished', 'failed', 'stopped']).optional(),
   title: z.string(),
   // Epoch ms of the moment this thread was created. Unlike `lastMessageAt`, this
   // never moves when somebody follows up, so routine histories can keep execution

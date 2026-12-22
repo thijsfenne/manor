@@ -1365,8 +1365,8 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
             REASONING_LIMIT,
           ),
         })
-        // A delegated task saying "mock crash" ends in an error, so the spike can show a failed child.
-        if (input.catchUp.some((event) => event.type === 'user_message' && event.source === 'subagent_task' && /\bmock crash\b/i.test(event.text))) {
+        // A delegated task saying "mock crash", or a message that opens with it, ends in an error, so the spike can show a failed child or turn.
+        if (/^\s*mock crash\b/i.test(lastUserLine(input)) || input.catchUp.some((event) => event.type === 'user_message' && event.source === 'subagent_task' && /\bmock crash\b/i.test(event.text))) {
           queue.push({ type: 'error', message: 'The provider dropped the connection.' })
           queue.close()
           return

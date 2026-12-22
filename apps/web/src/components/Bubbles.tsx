@@ -833,14 +833,14 @@ export function FileWriteFootnote({ writes }: { writes: readonly ProjectFileWrit
  * One written line with its Undo. The server refuses when the line changed since, and
  * its reason shows beside the button; nothing is written then.
  */
-function WrittenLine({ write, line }: { write: ProjectFileWrite; line: string }) {
+export function WrittenLine({ write, line, as: Line = 'dd' }: { write: ProjectFileWrite; line: string; as?: 'dd' | 'div' }) {
   const actions = useContext(NotesActionsContext)
   const { pending, start } = useRequest(actions?.requestEvents ?? NO_REQUEST_EVENTS)
   const [refusal, setRefusal] = useState<string | null>(null)
   const { writeId } = write
   const undone = write.undone === true
   return (
-    <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2 text-muted">
+    <Line className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2 text-muted">
       <span className={`min-w-0 [overflow-wrap:anywhere] ${undone ? 'text-dim line-through' : ''}`}>{line}</span>
       {undone ? <span className="text-dim">Undone</span> : null}
       {undone || writeId === undefined || actions === undefined ? null : (
@@ -857,27 +857,19 @@ function WrittenLine({ write, line }: { write: ProjectFileWrite; line: string })
         </button>
       )}
       {refusal === null ? null : <span role="status" className="text-warn">{refusal}</span>}
-    </dd>
+    </Line>
   )
 }
 
 const NO_REQUEST_EVENTS: RequestEvents = { subscribe: () => () => undefined }
 
 /** A centred note line; `action` puts one small text button after its words. */
-export function SystemLine({ kind, text, action }: { kind: 'error' | 'aborted' | 'info'; text: string; action?: { label: string; onClick: () => void } }) {
+export function SystemLine({ kind, text }: { kind: 'error' | 'aborted' | 'info'; text: string }) {
   const tone = kind === 'error' ? 'text-danger' : kind === 'aborted' ? 'text-warn' : 'text-dim'
   return (
     <div className="flex justify-center">
       <div className={`px-3 py-0.5 text-center text-[12px] ${tone}`}>
         {text}
-        {action === undefined ? null : (
-          <>
-            {' '}
-            <button type="button" onClick={action.onClick} className="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-muted [font:inherit] hover:text-text">
-              {action.label}
-            </button>
-          </>
-        )}
       </div>
     </div>
   )

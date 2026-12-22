@@ -16,9 +16,12 @@ export type ReminderRequest = { reminderId: string; id: number }
 export function useRevealRequests() {
   const nextId = useRef(0)
   const [revealEvent, setRevealEvent] = useState<RevealRequest | null>(null)
+  // An answer the user is choosing again, asked for in the project sidebar and shown above the thread's composer.
+  const [answerChange, setAnswerChange] = useState<{ chatId: string; noteId: string } | null>(null)
   const [noteRequest, setNoteRequest] = useState<NoteRequest | null>(null)
   const [reminderRequest, setReminderRequest] = useState<ReminderRequest | null>(null)
   const reveal = (chatId: string, target: RevealTarget) => setRevealEvent({ chatId, ...target, id: ++nextId.current })
+  const changeAnswer = (chatId: string, noteId: string | null) => setAnswerChange(noteId === null ? null : { chatId, noteId })
   const requestNote = (path: string, beside: string | null) => setNoteRequest({ path, beside, id: ++nextId.current })
   const requestReminder = (reminderId: string) => setReminderRequest({ reminderId, id: ++nextId.current })
   const clearRevealEvent = (id: number) => setRevealEvent((current) => (current?.id === id ? null : current))
@@ -26,6 +29,7 @@ export function useRevealRequests() {
   const clearReminderRequest = (id: number) => setReminderRequest((current) => (current?.id === id ? null : current))
   return {
     revealEvent, reveal, clearRevealEvent,
+    answerChange, changeAnswer,
     noteRequest, requestNote, clearNoteRequest,
     reminderRequest, requestReminder, clearReminderRequest,
   }

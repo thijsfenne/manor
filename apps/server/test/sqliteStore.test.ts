@@ -432,6 +432,32 @@ describe('persistent SQLite store', () => {
     expect(await listed(migrated)).toMatchObject({ lastMessagePreview: 'Booked.', lastMessageFromUser: false })
   })
 
+  it('says how a chat\'s last turn ended, also for chats stored before it was kept', async () => {
+    const { store, filename } = fixture()
+    const chat = (await store.listChats())[0]!
+    const ending = async (from: Store) => (await from.listChats()).find((row) => row.id === chat.id)?.lastTurnEnding
+    const note = (kind: 'error' | 'aborted', turnId: string) => store.appendEvent(chat.id, { type: 'system_note', kind, turnId, agentId: sage.id, text: 'Ended.' })
+    await store.appendEvent(chat.id, { type: 'user_message', text: 'Book the ferry.', mentions: [] })
+    expect(await ending(store)).toBeUndefined()
+    await note('aborted', 't1')
+    expect(await ending(store)).toBe('stopped')
+    await store.appendEvent(chat.id, { type: 'user_message', text: 'Again.', mentions: [] })
+    expect(await ending(store)).toBe('stopped')
+    await store.appendEvent(chat.id, { type: 'agent_message', turnId: 't2', agentId: sage.id, messageId: 'm2', text: 'Booked.' })
+    expect(await ending(store)).toBe('finished')
+    await note('error', 't3')
+    expect(await ending(store)).toBe('failed')
+    const metadata = new SqliteRecords<Record<string, unknown>>(store.db, 'transcriptMetadata')
+    const { ended: _dropped, ...older } = metadata.get(chat.id)!
+    metadata.set(chat.id, older)
+    expect(await ending(store)).toBeUndefined()
+    store.db.exec('PRAGMA user_version = 28')
+    store.close()
+    const migrated = createSqliteStore({ filename })
+    opened.push(migrated)
+    expect(await ending(migrated)).toBe('failed')
+  })
+
   it('reads only the events right before one, the same from disk as from a cached thread', async () => {
     const { store, filename } = fixture()
     const chat = (await store.listChats())[0]!

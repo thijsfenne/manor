@@ -42,7 +42,6 @@ import {
   changeableAnswers,
   type ChangeableAnswer,
   projectWorkHandoffs,
-  projectThreadFeed,
   threadQuestionAdvice,
   sessionLiveOf,
   sessionThreadOf,
@@ -207,6 +206,9 @@ interface ChatPaneProps {
   /** A message to scroll to and flash, see `Transcript`'s `revealEvent`. */
   revealEvent?: TranscriptReveal | null
   onEventRevealed?: (id: number) => void
+  /** The answer note whose other answer the user is choosing, by event id; the project sidebar opens it. */
+  changingAnswer?: string | null
+  onChangeAnswer?: (noteId: string | null) => void
 }
 
 function blockedNote(status: string, hasSnapshot: boolean, title: string | undefined) {
@@ -293,6 +295,8 @@ export function ChatPane({
   rail,
   revealEvent,
   onEventRevealed,
+  changingAnswer: changing = null,
+  onChangeAnswer,
 }: ChatPaneProps) {
   const hostAuto = useHostAuto()
   // Every hook comes first. A value the compiler sees made before a hook and used after
@@ -352,7 +356,6 @@ export function ChatPane({
     if (workDock !== null) observer.observe(workDock)
     return () => observer.disconnect()
   }, [chatId, composerShape, focusMode])
-  const [changing, setChanging] = useState<string | null>(null)
   // The quiet thread: it holds still while a reply streams, and so does this pane. Only
   // the transcript reads the streamed text, through `liveRows` below.
   const thread = threadOf(workspace, chat.id)
@@ -409,11 +412,7 @@ export function ChatPane({
   }
   // The thread's `@` also names its own Sessions, open ones first.
   const sessionMentions = projectThread ? projectSessionMentions(workspace, chat.id) : undefined
-  // The thread bundles what needs nothing from the user; the docks and the question card read the full rows.
-  const liveRows = (live: ThreadState) => {
-    const projected = projectRows(live)
-    return projectThread ? projectThreadFeed(projected) : projected
-  }
+  const liveRows = (live: ThreadState) => projectRows(live)
   // The id alone, which keeps its identity while the whole workspace moves under it.
   const startedByThreadId = sessionThreadOf(workspace, chat.id)?.threadChatId
   // Only a Session its project thread started reads and writes at the side chat's
@@ -422,10 +421,9 @@ export function ChatPane({
   const sessionDensity = !phone && startedByThreadId !== undefined
   const threadQuestion = projectThread ? openThreadQuestion(workspace, chat.id) : null
   const threadAdvice = projectThread ? threadQuestionAdvice(rows) : undefined
-  // An answer the thread gave from a preference, which the user may replace from its line.
+  // An answer the thread gave from a preference, which the user may replace from the project sidebar.
   const changeable = projectThread && changeSessionAnswer !== undefined ? changeableAnswers(thread.events) : NO_CHANGEABLE
   const changingAnswer = changing === null ? undefined : changeable.get(changing)
-  const answerChange = changeable.size === 0 ? undefined : { ids: new Set(changeable.keys()), onChange: setChanging }
   const openStartedBy = startedByThreadId === undefined || onOpenProjectThread === undefined
     ? undefined
     : () => onOpenProjectThread(startedByThreadId)
@@ -784,7 +782,6 @@ export function ChatPane({
             findRef={findRef}
             {...(revealEvent === undefined ? {} : { revealEvent })}
             {...(onEventRevealed === undefined ? {} : { onEventRevealed })}
-            {...(answerChange === undefined ? {} : { answerChange })}
             repinRef={repinRef}
             {...(hasOpenWorkDecisions ? { onWorkCardsInView } : {})}
           />
@@ -854,7 +851,7 @@ export function ChatPane({
                     answer: changingAnswer,
                     // The card leaves once the thread records the change; a refusal comes back as a notice.
                     onSubmit: (answers) => changeSessionAnswer(chat.id, changingAnswer.requestId, answers),
-                    onCancel: () => setChanging(null),
+                    onCancel: () => onChangeAnswer?.(null),
                   }}
                 />
                 {composer}
