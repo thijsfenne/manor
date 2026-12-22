@@ -2018,7 +2018,8 @@ const listings = new Map([
 //          settled Sessions with 560 full result cards in the directory, a Session of about
 //          4,000 events (`Lange sessie`), 8,000 older events in Smith's DM and 13,000 in the
 //          Manor thread (about 8 MB whole, as large as a busy project thread), each shaped like
-//          real turns (tool calls, diffs, usage).
+//          real turns (tool calls, diffs, usage). `Scrollproef` is a project thread of 120 turns
+//          with code, tables, pictures and cards mixed, ending on a proposal, to time scrolling.
 //   faces  the same house plus one agent per face shape in each finish (45 rows in the Agents
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
 //   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
@@ -2382,6 +2383,45 @@ function applyLargeData() {
   snapshots['chat-thread-manor'].unshift(...turns('lth', '__single__', 650, longAgo, 3_300))
   directory.chats.push({ ...chat({ id: 'chat-long-session', projectId: 'project-manor', title: 'Lange sessie', preview: 'Klaar. De tests draaien groen.', minutesAgo: 3 }), mode: 'single' })
   snapshots['chat-long-session'] = turns('lss', '__single__', 190, now - 190 * 600_000 - 300_000)
+
+  // The scroll test: every kind of row a project thread draws, in a fixed order, so runs compare.
+  projects.push({ id: 'project-scroll', name: 'Scrollproef', icon: 'book', color: '#6FA8C9', repoPaths: [], threadChatId: 'chat-thread-scroll' })
+  directory.chats.push({ ...chat({ id: 'chat-thread-scroll', projectId: 'project-scroll', title: 'Scrollproef', preview: 'Het voorstel staat klaar.', minutesAgo: 2 }), mode: 'single' })
+  const scrollCard = (index, extra = {}) => notesSession(`scroll-${index}`, `Voorstel ${index}: ${prose(index, 24)}`, 1_000 - index, {
+    sourceChatId: 'chat-thread-scroll', projectId: 'project-scroll', projectName: 'Scrollproef', task: prose(index, 700), ...extra,
+  })
+  const scrollCards = []
+  const wideTable = (index) => ['| Onderdeel | Wat er verandert | Waarom | Stand |', '| --- | --- | --- | --- |',
+    ...Array.from({ length: 6 }, (_, row) => `| ${prose(index + row, 10)} | ${prose(index + row + 1, 50)} | ${prose(index + row + 2, 40)} | Klaar |`)].join('\n')
+  const scrollBody = (index) => [
+    `## ${prose(index, 24)}\n\n${prose(index + 1, 420)}\n\n- ${prose(index + 2, 70)}\n- **${prose(index + 3, 20)}** ${prose(index + 4, 80)}\n- \`${words[index % words.length]}.ts\` ${prose(index + 5, 60)}\n\n${prose(index + 6, 260)}`,
+    `${prose(index, 160)}\n\n\`\`\`ts\n${code(index)}\n\`\`\`\n\n${prose(index + 1, 200)}`,
+    `${prose(index, 120)}\n\n${wideTable(index)}\n\n${prose(index + 3, 180)}`,
+    prose(index, 90),
+  ][index % 4]
+  snapshots['chat-thread-scroll'] = Array.from({ length: 120 }, (_, index) => {
+    const ts = now - (130 - index) * 600_000
+    const a = { agentId: '__single__', turnId: `turn-scroll-${index}` }
+    const card = index % 6 === 5 ? scrollCard(index, {
+      createdAt: ts + 70_000, acceptedAt: ts + 80_000, state: 'settled', goalReachedAt: ts + 90_000, goalConfirmedAt: ts + 95_000,
+      goalReport: { result: prose(index, 120), points: [prose(index, 50), prose(index + 1, 50)] },
+      goalCompletion: { status: 'complete', operation: 'commit', completedAt: ts + 95_000, repos: [] },
+    }) : undefined
+    if (card !== undefined) scrollCards.push(card)
+    return [
+      { id: `scroll-u${index}`, ts, type: 'user_message', text: prose(index + 7, index % 3 === 0 ? 220 : 60), mentions: [],
+        ...(index % 5 === 2 ? { images: [{ name: 'scherm.png', src: evidence[0].src, width: evidence[0].width, height: evidence[0].height }] } : {}) },
+      { id: `scroll-a${index}`, ts: ts + 60_000, type: 'agent_message', ...a, messageId: `scroll-a${index}`, text: scrollBody(index) },
+      { id: `scroll-t${index}`, ts: ts + 60_001, type: 'turn_result', ...a },
+      ...(card === undefined ? [] : [{ id: `scroll-c${index}`, ts: ts + 70_000, type: 'system_note', kind: 'info', text: 'Session proposed.', workHandoffId: card.id, workHandoffVersion: 1, workHandoffPhase: 'created' }]),
+    ]
+  }).flat()
+  // Accepted cards become Session rows; one more waits as a full card at the very end.
+  const waiting = scrollCard(120, { workChatId: null, acceptedAt: null, createdAt: now - 9 * 600_000 })
+  scrollCards.push(waiting)
+  snapshots['chat-thread-scroll'].push({ id: 'scroll-last', ts: now - 9 * 600_000, type: 'system_note', kind: 'info', text: 'Session proposed.', workHandoffId: waiting.id, workHandoffVersion: 1, workHandoffPhase: 'created' })
+  directory.workHandoffs.push(...scrollCards)
+  for (const card of scrollCards) if (card.workChatId !== null) directory.chats.push({ ...chat({ id: card.workChatId, projectId: 'project-scroll', title: card.title, preview: 'Klaar.', minutesAgo: 600, settledMinutesAgo: 590 }), mode: 'single' })
 
   // A month of recurring and finished one-time work, as a house in daily use holds.
   const [routine] = routines.routines

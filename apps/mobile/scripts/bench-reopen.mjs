@@ -3,7 +3,9 @@
  * Reopen benchmark for the phone app: how long a release build takes to paint the chat
  * list and a thread on a cold launch, and to show a reply that landed while it was away
  * on a warm return, including a return over a socket the network silently dropped. The
- * `screens` scenario opens every other screen twice and times each one from the press.
+ * `screens` scenario opens every other screen twice and times each one from the press. The
+ * `scroll` scenario swipes through a long mixed project thread, slowly and fast, up and down,
+ * and counts the frames lost and the rows that came late; `--raw <file>` keeps its frames.
  *
  * Runs on its own simulator (`Manor Bench`, made once by hand), never one the user
  * booted, against the verify fixture's large house on 43184 behind a delay proxy on
@@ -12,7 +14,7 @@
  * fixture; `--hold` only serves the fixture and the proxy, for driving the app by hand.
  *
  *   node apps/mobile/scripts/bench-reopen.mjs --app <Manor.app> [--install] [--pair]
- *     [--runs 7] [--scenarios cold,thread,screens,warm,halfopen,quick] [--delay 20] [--out file.json]
+ *     [--runs 7] [--scenarios cold,thread,screens,scroll,warm,halfopen,quick] [--delay 20] [--out file.json]
  */
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
@@ -32,6 +34,10 @@ const DIRECT = `http://127.0.0.1:${FIXTURE_PORT}`
 const DEVICE = process.env.MANOR_BENCH_SIMULATOR ?? 'Manor Bench'
 /** The long DM of the large house: hundreds of turns, as a busy chat on the Mac. */
 const THREAD = 'chat-dm-smith'
+/** The mixed project thread the scroll scenario runs through. */
+const SCROLL_THREAD = 'chat-thread-scroll'
+/** A drawn frame this late has missed at least one refresh at 60 a second. */
+const LATE_FRAME_MS = 25
 
 const args = process.argv.slice(2)
 const flag = (name) => args.includes(`--${name}`)
@@ -41,7 +47,7 @@ const option = (name, fallback) => {
 }
 const RUNS = Number(option('runs', '7'))
 const DELAY_MS = Number(option('delay', '20'))
-const SCENARIOS = option('scenarios', 'cold,thread,screens,warm,halfopen,quick').split(',')
+const SCENARIOS = option('scenarios', 'cold,thread,screens,scroll,warm,halfopen,quick').split(',')
 const APP = option('app', null)
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
@@ -183,17 +189,21 @@ async function pair(udid) {
   await sleep(3_000)
   simctl('openurl', udid, `manor://pair#server=${encodeURIComponent(ORIGIN)}&code=${'F'.repeat(43)}`)
   await sleep(1_500)
-  const flow = join(tmpdir(), 'manor-bench-pair.yaml')
   // The system asks before it hands the app a link, and the paired app asks for notifications.
-  writeFileSync(flow, `appId: ${BUNDLE_ID}\n---\n- tapOn:\n    text: "Open"\n    optional: true\n- tapOn: "Connect"\n- tapOn:\n    text: "Allow"\n    optional: true\n- extendedWaitUntil:\n    visible: "Agents"\n    timeout: 20000\n`)
-  const maestro = existsSync(join(process.env.HOME, '.maestro/bin/maestro')) ? join(process.env.HOME, '.maestro/bin/maestro') : 'maestro'
-  // Not the blocking kind: the app pairs through the proxy, which lives in this process.
-  const flowRun = spawn(maestro, ['--device', udid, 'test', flow], {
-    stdio: 'inherit',
+  await maestro(udid, 'manor-bench-pair.yaml', `appId: ${BUNDLE_ID}\n---\n- tapOn:\n    text: "Open"\n    optional: true\n- tapOn: "Connect"\n- tapOn:\n    text: "Allow"\n    optional: true\n- extendedWaitUntil:\n    visible: "Agents"\n    timeout: 20000\n`)
+}
+
+async function maestro(udid, name, flow) {
+  const file = join(tmpdir(), name)
+  writeFileSync(file, flow)
+  const installed = join(process.env.HOME, '.maestro/bin/maestro')
+  // Not the blocking kind: the app talks through the proxy, which lives in this process.
+  const run = spawn(existsSync(installed) ? installed : 'maestro', ['--device', udid, 'test', file], {
+    stdio: ['ignore', 'ignore', 'inherit'],
     env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME ?? '/opt/homebrew/opt/openjdk@21' },
   })
-  const code = await new Promise((done) => flowRun.on('exit', done))
-  if (code !== 0) throw new Error('Pairing failed')
+  const code = await new Promise((done) => run.on('exit', done))
+  if (code !== 0) throw new Error(`Maestro failed on ${name}`)
 }
 
 const median = (values) => {
@@ -260,6 +270,52 @@ async function screens(udid) {
       loading: ready === null || shown === null ? null : ready.painted - shown.painted,
     }).map(([key, value]) => [`${press.screen}.${press.pass}.${key}`, value])
   }))
+}
+
+/** What a reader does in a long thread: a few slow drags up from its end, flings up into history, and flings back down. */
+const swipes = (times, from, to, duration) => `- repeat:\n    times: ${times}\n    commands:\n      - swipe:\n          start: 50%, ${from}%\n          end: 50%, ${to}%\n          duration: ${duration}\n`
+const SCROLL_FLOW = `appId: ${BUNDLE_ID}\n---\n${swipes(3, 28, 62, 600)}${swipes(8, 25, 65, 90)}${swipes(9, 65, 25, 90)}`
+
+/**
+ * Real swipes through the mixed thread, read from the frames the app posts while the thread
+ * moved. `moving`, how long that was; `lateFrames`, how often the screen missed a refresh,
+ * `lostMs`, how long it stood still by that, and `worstMs` at once; `jsBlocked`, how long
+ * JavaScript was held past two frames, and `jsWorst` at once; `bareMs`, for how long part of
+ * the screen lay past the rows the list held. A row it holds can still be on its way to the
+ * screen, so a recording has to say whether the reader saw a gap.
+ */
+async function scroll(udid) {
+  await close(udid)
+  await sleep(1_500)
+  await clearMarks()
+  simctl('launch', udid, BUNDLE_ID, '-benchOpen', SCROLL_THREAD, '-benchScroll', '1')
+  if (await waitMark((mark) => mark.name === 'thread' && mark.chatId === SCROLL_THREAD, 30_000) === null) throw new Error('The thread never painted')
+  await sleep(4_000)
+  const start = Date.now()
+  await maestro(udid, 'manor-bench-scroll.yaml', SCROLL_FLOW)
+  await sleep(2_500)
+  const watched = (await marks()).filter((mark) => mark.name === 'scroll').sort((a, b) => a.frames[0] - b.frames[0])
+  const raw = option('raw', null)
+  if (raw !== null) writeFileSync(raw, JSON.stringify(watched))
+  const triples = (flat, size) => Array.from({ length: flat.length / size }, (_, index) => flat.slice(index * size, (index + 1) * size)).filter(([time]) => time >= start)
+  const frames = triples(watched.flatMap((mark) => mark.frames), 2)
+  const js = watched.flatMap((mark) => mark.js).filter((time) => time >= start)
+  const shown = triples(watched.flatMap((mark) => mark.shown), 3)
+  const viewport = watched.at(-1).viewport
+  const moved = frames.slice(1).flatMap(([time, offset], index) => offset === frames[index][1] ? [] : [{ from: frames[index][0], gap: time - frames[index][0], offset: frames[index][1] }])
+  const late = moved.filter(({ gap }) => gap > LATE_FRAME_MS)
+  const jsHeld = js.slice(1).map((time, index) => time - js[index])
+  let at = 0
+  const bare = moved.filter(({ from, offset }) => {
+    while (at + 1 < shown.length && shown[at + 1][0] <= from) at += 1
+    return shown[at][1] - offset >= 1 || offset + viewport - shown[at][2] >= 1
+  })
+  const sum = (values) => values.reduce((total, value) => total + value, 0)
+  return {
+    moving: sum(moved.map(({ gap }) => gap)),
+    lateFrames: late.length, lostMs: Math.round(sum(late.map(({ gap }) => gap - 1_000 / 60))), worstMs: Math.max(...moved.map(({ gap }) => gap)),
+    jsBlocked: sum(jsHeld.map((gap) => Math.max(0, gap - 34))), jsWorst: Math.max(...jsHeld), bareMs: sum(bare.map(({ gap }) => gap)),
+  }
 }
 
 async function openThread(udid) {
@@ -329,6 +385,10 @@ async function main() {
     if (SCENARIOS.includes('screens')) {
       results.screens = []
       for (let run = 0; run < RUNS; run += 1) results.screens.push(await screens(udid))
+    }
+    if (SCENARIOS.includes('scroll')) {
+      results.scroll = []
+      for (let run = 0; run < RUNS; run += 1) results.scroll.push(await scroll(udid))
     }
     const warmScenarios = [
       ['warm', 15_000, false],

@@ -9,7 +9,7 @@ import { serverMediaUri } from '@/lib/connection'
  * with `EXPO_PUBLIC_MANOR_BENCH=1` sends them; in every other build the check folds to
  * false at bundle time and the marks cost nothing.
  */
-const ENABLED = process.env.EXPO_PUBLIC_MANOR_BENCH === '1'
+export const ENABLED = process.env.EXPO_PUBLIC_MANOR_BENCH === '1'
 
 /**
  * Posts a mark to the connected Mac's `/bench` once the frame that shows it is drawn. The
@@ -40,7 +40,7 @@ export function useBenchScreen(screen: string, ready: boolean): void {
 }
 
 /** A mark drawn before the saved Mac is read waits for it. */
-function post(body: string): void {
+export function post(body: string): void {
   const url = serverMediaUri('/bench')
   if (url === undefined) {
     setTimeout(() => post(body), 50)

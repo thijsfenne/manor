@@ -34,7 +34,7 @@ import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-rou
 import { KeyboardAwareLegendList, useKeyboardScrollToEnd } from '@legendapp/list/keyboard'
 import { dateDividers, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
 import { providerSwitches, type ProviderSwitch } from '@manor/client-runtime/provider-switches'
-import { olderHistoryKey, pageStart } from '@manor/client-runtime/history-window'
+import { pageStart } from '@manor/client-runtime/history-window'
 import { plainDraftText } from '@manor/client-runtime/plain-preview'
 import type { LegendListRef } from '@legendapp/list/react-native'
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -98,6 +98,7 @@ import { glassRise, glassSink } from '@/lib/glassMotion'
 import { useScreenCovered } from '@/lib/useScreenCovered'
 import { useLiveThread, useWorkspace, useWorkspaceData, useWorkspaceSelector } from '@/providers/WorkspaceProvider'
 import { benchMark } from '@/lib/bench'
+import { useBenchScroll } from '@/lib/benchScroll'
 import { Text } from '@/components/Text'
 import { bubbleText, colors, fonts, radius, spacing, squircle, transcriptMark } from '@/theme'
 import { useHostAuto } from '@/useHostAuto'
@@ -135,7 +136,11 @@ const ESTIMATED_COMPOSER = 60
 /** How long the list takes to hear a new footer inset from the keyboard view, and how long on a slow cold start. */
 const FOOTER_FOLLOW_MS = 80
 const FOOTER_FOLLOW_AGAIN_MS = 240
-/** A jump into a chat that only now opens is repeated this often, until the list has stopped settling at its end. */
+/** After the footer's last follow, so the older rows go in above a thread that stands at its end. */
+const WHOLE_THREAD_MS = 400
+/** A jump further than this lands at once: the rows between are not measured yet, and an animated scroll across them never arrives. */
+const FAR_JUMP_SCREENS = 3
+/** A far jump, or one into a chat that only now opens, is repeated this often, until the rows around it are measured and the list has settled. */
 const REVEAL_AGAIN_MS = 150
 const REVEAL_AGAIN_TIMES = 4
 /** The feed's own padding under its last row, `styles.feed`. */
@@ -220,6 +225,10 @@ function useTranscriptRows(thread: ThreadShape, workspace: QuietWorkspace, chatI
   return { baseRows, rows, consultationMarkers, exchanges, visibleRows }
 }
 
+/** The cards of a row that still wait for a decision. */
+const openCardsOf = (row: Row) =>
+  (row.kind === 'card_stack' ? row.cards : row.kind === 'work_handoff' ? [row] : []).filter(workDecisionOpen)
+
 function ChatContent({ chatId }: { chatId: string | undefined }) {
   const hostAuto = useHostAuto()
   const { workspace, status, askProjectCheckout, askCheckoutStatus, openChat, leaveChat, prepareSubagentRetain, sendMessage, setReaction, stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft, readOutboundThread, setChatOverride, setChatSettled, rejectWorkHandoff, listRepoFiles, readRepoFile } = useWorkspace()
@@ -233,6 +242,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const estimatedFooter = Math.max(ESTIMATED_FOOTER, Math.round(insets.bottom + FOOTER_GAP + ESTIMATED_COMPOSER))
   const [footerHeight, setFooterHeight] = useState(estimatedFooter)
   const footerMeasuredRef = useRef(false)
+  // What of the footer the thread ends above: all of it but the pill of waiting cards.
+  const threadFloorRef = useRef(estimatedFooter)
   // Whether the reader moved the thread off its end, by hand or with a jump. The Jump button cannot say:
   // a footer that grows moves the end away before the list has followed it.
   const draggedAwayRef = useRef(false)
@@ -241,6 +252,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const [jumpForChat, setJumpForChat] = useState<string | null>(null)
   const [allEditsOpen, setAllEditsOpen] = useState(false)
   const [firstKey, setFirstKey] = useState<string>()
+  const [whole, setWhole] = useState(false)
   const [fileTarget, setFileTarget] = useState<string | null>(null)
   const showJump = jumpForChat === chatId
   const listRef = useRef<LegendListRef>(null)
@@ -399,10 +411,10 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     () => chat == null ? undefined : sessionReadyRow(chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive),
     [chat, workspace.workHandoffs, workspace.chats, workspace.projects, workspace.agents, workspace.checkoutStatus, sessionLive],
   )
-  // The thread opens on the newest rows that fill the screen and keeps that page: the
-  // rows before it come as the reader scrolls up (`loadOlder`). Filling the page by itself
-  // would add rows above while the list still settles at its end.
-  const historyOffset = pageStart(visibleRows, firstKey)
+  // The thread opens on the newest rows that fill the screen. The rest goes in above them in
+  // one step once the list has settled at its end: rows added under a moving finger stalled
+  // the scroll, and the list only draws what is near the screen anyway.
+  const historyOffset = whole ? 0 : pageStart(visibleRows, firstKey)
   const pageRows = useMemo(() => visibleRows.slice(historyOffset), [visibleRows, historyOffset])
   // The Session lists that show their finished rows too and the card stacks that show every card, by row key.
   const [openLists, setOpenLists] = useState(NO_OPEN_LISTS)
@@ -413,9 +425,17 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   // Pin the page to the row it starts on, so rows that arrive at the end do not move it.
   const pageFirstKey = visibleRows[historyOffset]?.key
   if (pageFirstKey !== firstKey) setFirstKey(pageFirstKey)
-  const loadOlder = () => {
-    if (historyOffset > 0) setFirstKey(olderHistoryKey(visibleRows, historyOffset))
-  }
+  const showWhole = useCallback(() => setWhole(true), [])
+  // Not while the thread itself still fills in, nor over a reader who already left the end:
+  // they get the rest a screen before the first row (`trackScroll`).
+  const holdsBack = historyOffset > 0 && thread.older !== true
+  useEffect(() => {
+    if (!holdsBack) return undefined
+    const timer = setTimeout(() => {
+      if (!draggedAwayRef.current) showWhole()
+    }, WHOLE_THREAD_MS)
+    return () => clearTimeout(timer)
+  }, [holdsBack, showWhole])
   const ask = useMemo(() => openAsk(rows), [rows])
   const startedBy = useMemo(
     () => chatId === undefined ? undefined : sessionThreadOf({ projects: workspace.projects, workHandoffs: workspace.workHandoffs, chats: workspace.chats }, chatId),
@@ -666,17 +686,28 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     // Off the end like a drag, or the footer of a chat that just opened takes it back there.
     draggedAwayRef.current = true
     followTimersRef.current.forEach(clearTimeout)
-    const scroll = (index: number) => void listRef.current?.scrollToIndex({ animated, index, viewPosition: 0.5 })
-    const later = (index: number) => requestAnimationFrame(() => redraws ? requestAnimationFrame(() => scroll(index)) : scroll(index))
-    const visibleAt = pageRows.findIndex((row) => row.key === holder.key)
-    if (visibleAt >= 0) {
-      if (redraws) later(visibleAt)
-      else scroll(visibleAt)
+    // By key on every try: the older rows can go in between two of them and move every index.
+    const scroll = (again: number) => {
+      const list = listRef.current
+      if (list === null) return
+      const { data, positionAtIndex, scroll: from, scrollLength } = list.getState()
+      const index = (data as readonly Row[]).findIndex((row) => row.key === holder.key)
+      const near = index >= 0 && Math.abs(positionAtIndex(index) - from) < FAR_JUMP_SCREENS * scrollLength
+      if (index >= 0) void list.scrollToIndex({ animated: animated && near && again === REVEAL_AGAIN_TIMES, index, viewPosition: 0.5 })
+      // A near row is animated to once, and a caller that asked for no animation repeats the jump itself.
+      const done = index >= 0 && (!animated || (near && again === REVEAL_AGAIN_TIMES))
+      if (done || again === 0) return
+      followTimersRef.current = [setTimeout(() => scroll(again - 1), REVEAL_AGAIN_MS)]
+    }
+    const start = () => scroll(REVEAL_AGAIN_TIMES)
+    const held = pageRows.some((row) => row.key === holder.key)
+    if (held && !redraws) {
+      start()
       return
     }
-    setFirstKey(holder.key)
-    later(0)
-  }, [bringToFront, openList, pageRows])
+    if (!held) showWhole()
+    requestAnimationFrame(() => redraws ? requestAnimationFrame(start) : start())
+  }, [bringToFront, openList, pageRows, showWhole])
 
   // The message a jump landed on, washed for a moment so the eye finds it.
   const [landed, setLanded] = useState<{ eventId: string; id: number } | null>(null)
@@ -766,10 +797,11 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const workDockHeight = useRef(-1)
   // By the row that draws it: the cards of one stack are in view or out of it together.
   const openCardRows = useMemo(
-    () => new Map(pageRows.flatMap((row) => (row.kind === 'card_stack' ? row.cards : row.kind === 'work_handoff' ? [row] : [])
-      .filter(workDecisionOpen).map((card) => [card.key, row.key] as const))),
+    () => new Map(pageRows.flatMap((row) => openCardsOf(row).map((card) => [card.key, row.key] as const))),
     [pageRows],
   )
+  // Every row counts here, not the page alone, or the end would move once the older rows are in.
+  const pillAtEnd = useMemo(() => visibleRows.slice(0, -1).some((row) => openCardsOf(row).length > 0), [visibleRows])
   const openCardKeys = useMemo(() => [...openCardRows.keys()], [openCardRows])
   const workCardsInView = useMemo(
     () => cardsOut !== null && cardsOut.chatId === chatId ? cardsShownInThread(openCardKeys, cardsOut.keys) : null,
@@ -790,6 +822,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
   const dockedMaxHeight = windowHeight - keyboardHeight - FOOTER_GAP - headerFloor - spacing.sm
   // Settling is the measurement in the frame after the rows changed, before the list has
   // pinned its end; every other measurement takes the cards where they are.
+  const standing = sessionReady !== undefined
   const measureWorkCards = useCallback((settling = false) => {
     const round = (measureRound.current += 1)
     const report = (keys: ReadonlySet<string>) => {
@@ -811,14 +844,15 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         const index = state.indexByKey(openCardRows.get(key)!)
         return measureInWindow(index === undefined ? undefined : state.elementAtIndex(index))
       }),
-    ]).then(([floor, ...cards]) => {
-      if (floor === undefined) return
-      const view = { top: headerFloor, bottom: floor.top }
+    ]).then(([dock, ...cards]) => {
+      if (dock === undefined) return
+      // The pill hangs over the thread, so a card under it is in view and sends it away.
+      const view = { top: headerFloor, bottom: standing ? dock.top : dock.bottom }
       // Read when the measurement lands, which is when the cards were placed.
       const settlingAtEnd = settling && listRef.current?.getState().isWithinMaintainScrollAtEndThreshold === true
       report(new Set(openCardKeys.filter((_, index) => workCardOut(cards[index], view, settlingAtEnd))))
     })
-  }, [chatId, headerFloor, openCardKeys, openCardRows])
+  }, [chatId, headerFloor, openCardKeys, openCardRows, standing])
   useEffect(() => {
     // After the list has laid the new rows out.
     const frame = requestAnimationFrame(() => measureWorkCards(true))
@@ -894,6 +928,8 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     const movingUp = lastScroll.current !== null && contentOffset.y < lastScroll.current.offset
     lastScroll.current = { offset: contentOffset.y, viewport: layoutMeasurement.height, content: contentSize.height, insetEnd: contentInset?.bottom ?? 0 }
     if (!movingUp && readsLatest(lastScroll.current)) draggedAwayRef.current = false
+    // The list's own `onStartReached` also fires while a thread still opens, and rows that go in then shift its end.
+    if (historyOffset > 0 && draggedAwayRef.current && contentOffset.y < layoutMeasurement.height) showWhole()
     showJumpFor(lastScroll.current)
     if (openCardKeys.length > 0) measureWorkCards()
   }
@@ -907,7 +943,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
    * for that. On a slow cold start the inset comes later still: a second try moves a
    * thread the first one left short of its end.
    */
-  const followFooter = () => {
+  const followFooter = useCallback(() => {
     const toEnd = (onlyIfShort: boolean) => {
       if (draggedAwayRef.current || listRef.current === null) return
       if (onlyIfShort && (lastScroll.current === null || readsLatest(lastScroll.current))) return
@@ -916,7 +952,12 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     }
     followTimersRef.current.forEach(clearTimeout)
     followTimersRef.current = [setTimeout(() => toEnd(false), FOOTER_FOLLOW_MS), setTimeout(() => toEnd(true), FOOTER_FOLLOW_AGAIN_MS)]
-  }
+  }, [])
+  // Now and then the list opens some 20 pt past its end, and no footer change is sure to follow that puts it right.
+  const hasRows = pageRows.length > 0
+  useEffect(() => {
+    if (hasRows) followFooter()
+  }, [followFooter, hasRows])
   // Only ever hides: content that grows at the end is followed by the list, whose scroll
   // event judges it, and showing here first would flash the button on every streamed line.
   const trackContentHeight = (_width: number, height: number) => {
@@ -1107,7 +1148,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         sessionLive={sessionLive}
         projectThread={projectThread}
         firstKey={firstKey}
-        onLoadOlder={loadOlder}
+        whole={whole}
+        onShowWhole={showWhole}
+        pillAtEnd={pillAtEnd}
         openLists={openLists}
         onOpenList={openList}
         onOpenStack={openStack}
@@ -1206,19 +1249,24 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
           // keeps the composer's floor and nothing in it moves, there or on the way back.
           if (dockedRow !== undefined) return
           const height = Math.round(event.nativeEvent.layout.height)
+          // The pill comes and goes with the scroll, so it hangs over the thread: counted
+          // here, the thread jumped by its height under the reader's finger.
+          const pill = standing ? 0 : Math.round(measureNow(workDockRef.current)?.height ?? 0)
+          const floor = height - pill
           const pin = footerPin({
-            previous: footerHeight,
-            next: height,
+            previous: threadFloorRef.current,
+            next: floor,
             measured: footerMeasuredRef.current,
             atEnd: !draggedAwayRef.current,
-            hasRows: pageRows.length > 0,
+            hasRows,
           })
           footerMeasuredRef.current = true
+          threadFloorRef.current = floor
           // The keyboard view takes a shrink off the offset without stopping at the top,
           // which sinks a short chat below the composer when a question card closes.
           if (pin === 'freeze') freeze.set(true)
           setFooterHeight(height)
-          contentInsetEndAdjustment.set(height)
+          contentInsetEndAdjustment.set(floor)
           if (pin === 'freeze') void scrollMessageToEnd({ animated: false, closeKeyboard: false })
           else if (pin === 'follow') followFooter()
         }}
@@ -1251,8 +1299,9 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
             </Animated.View>
           ) : null}
         </View>
-        {/* The pill of waiting Session cards stands in the footer, so the list's bottom inset
-            counts it; the list it opens into hangs over the thread and counts for nothing. */}
+        {/* The pill of waiting Session cards and the list it opens into hang over the thread
+            and count for nothing in its bottom inset. A Session's own Ready row always stands
+            and does count. */}
         <View
           ref={workDockRef}
           onLayout={(event) => {
@@ -1597,7 +1646,11 @@ interface LiveTranscriptProps {
   projectThread: boolean
   /** The oldest row on the page. The screen holds it, because a reveal moves it. */
   firstKey: string | undefined
-  onLoadOlder: () => void
+  /** The rows before `firstKey` are in too. */
+  whole: boolean
+  onShowWhole: () => void
+  /** A card before the last row waits, so the pill can hang over the thread's end. */
+  pillAtEnd: boolean
   /** The project thread's Session lists that show every row. The screen holds them, because a reveal opens one. */
   openLists: ReadonlySet<string>
   onOpenList: (key: string) => void
@@ -1651,7 +1704,7 @@ interface TranscriptArrival {
  * the text.
  */
 function LiveTranscript({
-  chatId, listRef, sessionLive, projectThread, firstKey, onLoadOlder, openLists, onOpenList, onOpenStack, fronts, onFront, connected, covered, holdsEnd, links, draftActions,
+  chatId, listRef, sessionLive, projectThread, firstKey, whole, onShowWhole, pillAtEnd, openLists, onOpenList, onOpenStack, fronts, onFront, connected, covered, holdsEnd, links, draftActions,
   repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onScrollBeginDrag, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
   onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
@@ -1672,7 +1725,7 @@ function LiveTranscript({
   }, [chatId, lastEventId])
   // In a DM, memory writes are reached through a reply's long-press actions only.
   const memoryMarks = useMemo(() => chatKind === 'dm' ? dmMemoryMarks(rows) : undefined, [chatKind, rows])
-  const historyOffset = pageStart(visibleRows, firstKey)
+  const historyOffset = whole ? 0 : pageStart(visibleRows, firstKey)
   const pageRows = useMemo(() => visibleRows.slice(historyOffset), [visibleRows, historyOffset])
   // A sent message keeps its pending row's list key once stored. Updated while rendering,
   // so the list never sees the stored row under a key of its own.
@@ -1787,7 +1840,9 @@ function LiveTranscript({
     return () => clearTimeout(timer)
   }, [arrivals.keys])
   // The scroll offset the slide follows, on the UI thread.
-  const sharedValues = useMemo(() => arrivalMotion === undefined ? undefined : { scrollOffset: arrivalMotion.scrollOffset }, [arrivalMotion])
+  const benchOffset = useBenchScroll(listRef, topInset)
+  const scrollOffset = arrivalMotion?.scrollOffset ?? benchOffset
+  const sharedValues = useMemo(() => scrollOffset === undefined ? undefined : { scrollOffset }, [scrollOffset])
   /**
    * What a row draws from the rows around it and from the thread as a whole. Rows keep
    * their objects across an event that did not change them, so the list would not redraw
@@ -1907,7 +1962,7 @@ function LiveTranscript({
       // Session counts as at its end, so it starts following the moment it overflows.
       // Rows keep their own fold state, so they are not recycled.
       alignItemsAtEnd={chatKind !== 'dm' && (chatKind !== 'project' || projectThread)}
-      contentContainerStyle={[styles.feed, { paddingTop: topInset }]}
+      contentContainerStyle={[styles.feed, pillAtEnd && styles.feedUnderPill, { paddingTop: topInset }]}
       contentInsetEndAdjustment={contentInsetEndAdjustment}
       data={pageRows}
       // A Session list's open state lives in the screen, not in its row, so the list redraws when it changes.
@@ -1925,10 +1980,8 @@ function LiveTranscript({
       maintainScrollAtEnd={covered || !holdsEnd ? false : { animated: false, on: { dataChange: true, footerLayout: true, itemLayout: true, layout: true } }}
       maintainScrollAtEndThreshold={0.15}
       maintainVisibleContentPosition
-      onStartReached={onLoadOlder}
-      onStartReachedThreshold={0.3}
       ListHeaderComponent={historyOffset > 0 ? (
-        <Pressable accessibilityRole="button" onPress={onLoadOlder} style={{ alignSelf: 'center', padding: spacing.md }}>
+        <Pressable accessibilityRole="button" onPress={onShowWhole} style={{ alignSelf: 'center', padding: spacing.md }}>
           <Text style={{ color: colors.dim }}>Load earlier messages</Text>
         </Pressable>
       ) : thread.older === true ? (
@@ -2465,6 +2518,8 @@ const styles = StyleSheet.create({
   // 24pt between messages, tried at 32 and turned down. Only the space under the last
   // one grew, so it rests clear of the composer rather than on it.
   feed: { gap: spacing.xl, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
+  // Keeps the last line clear of the pill. It holds while a card waits, whether the pill shows or not, so no scroll moves the end.
+  feedUnderPill: { paddingBottom: spacing.xl + spacing.md },
   empty: { flex: 1, minHeight: 360, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
   emptyTitle: { color: colors.text, fontFamily: fonts.sans, fontSize: 20, fontWeight: '500' },
   emptyCopy: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15 },

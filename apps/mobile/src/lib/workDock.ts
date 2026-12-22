@@ -3,9 +3,8 @@ import { workCardInView, type ScreenSpan } from '@manor/client-runtime/state'
 /**
  * The open Session cards the thread counts as shown, so while all of them are,
  * the pill above the composer stays away. Only a card measured out of view brings it up.
- * A card that has just arrived is not measured yet; showing the pill at once grows the footer, the list moves
- * to keep its end above it, the card is then measured in view and the pill goes again,
- * and the thread jumps on each of those steps.
+ * A card that has just arrived is not measured yet; showing the pill at once would flash
+ * it, since the card is then measured in view and the pill goes again.
  */
 export function cardsShownInThread(openKeys: readonly string[], measuredOut: ReadonlySet<string>): ReadonlySet<string> {
   return new Set(openKeys.filter((key) => !measuredOut.has(key)))
