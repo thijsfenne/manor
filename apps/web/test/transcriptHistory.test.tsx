@@ -12,6 +12,7 @@ const rows: Row[] = Array.from({ length: 100 }, (_, index) => ({
 let view: ReactTestRenderer
 const render = (data: Row[], key = 'a') => <Transcript key={key} rows={data} agents={[]} skills={[]} hasSnapshot />
 const rendered = () => JSON.stringify(view.toJSON())
+const oldestDrawn = () => Number(/Message (\d+)/.exec(rendered())?.[1] ?? rows.length)
 afterEach(() => { act(() => view?.unmount()); vi.unstubAllGlobals() })
 
 describe('reading transcript history', () => {
@@ -36,10 +37,10 @@ describe('reading transcript history', () => {
     }
   })
 
-  /** A scroller whose first drawn row starts `above` px over its top. */
-  const scrollerOver = (above: { px: number }) => {
+  /** A scroller whose first drawn row starts `above` px over its top, less the px `added` by the rows drawn. */
+  const scrollerOver = (above: { px: number }, added = () => 0) => {
     let top = 0
-    const row = { getBoundingClientRect: () => ({ top: -above.px }) }
+    const row = { getBoundingClientRect: () => ({ top: added() - above.px }) }
     return {
       scrollHeight: 3_000,
       clientHeight: 400,
@@ -57,7 +58,7 @@ describe('reading transcript history', () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
     vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>))
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
-    const scroller = scrollerOver({ px: 2_000 })
+    const scroller = scrollerOver({ px: 2_000 }, () => rows.length - oldestDrawn())
     const mount = (data: Row[], key = 'a') => create(render(data, key), { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) })
     try {
       act(() => { view = mount(rows) })
@@ -67,21 +68,48 @@ describe('reading transcript history', () => {
       act(() => { vi.advanceTimersByTime(100) })
       expect(rendered()).toContain('Message 70')
       expect(rendered()).not.toContain('Message 69')
-      // No button: a scroll up to within a screen of the top puts the older page in.
+      // No button: a scroll up to near the top puts older rows in, a few per scroll event.
       expect(view.root.findAllByType('button').some((button) => button.props.children === 'Load earlier messages')).toBe(false)
       const scroll = () => act(() => view.root.find((node) => node.props.onScroll !== undefined).props.onScroll())
       scroll()
-      scroller.scrollTop = 300
+      scroller.scrollTop = 1_000
       scroll()
-      expect(rendered()).toContain('Message 40')
-      expect(rendered()).not.toContain('Message 39')
+      expect(rendered()).not.toContain('Message 69')
+      scroller.scrollTop = 700
+      scroll()
+      expect(rendered()).toContain('Message 66')
+      expect(rendered()).not.toContain('Message 65')
+      for (let step = 0; step < 6; step += 1) scroll()
+      expect(rendered()).toContain('Message 42')
+      expect(rendered()).not.toContain('Message 41')
       act(() => view.update(render([...rows, { ...rows[99]!, key: 'new', kind: 'pending', text: 'New reply', images: [], files: [], pageContexts: [] }])))
-      expect(rendered()).toContain('Message 40')
+      expect(rendered()).toContain('Message 42')
       expect(rendered()).toContain('New reply')
       act(() => { view.unmount(); view = mount(rows, 'b') })
       act(() => { vi.advanceTimersByTime(100) })
-      expect(rendered()).not.toContain('Message 40')
+      expect(rendered()).not.toContain('Message 69')
       expect(rendered()).toContain('Message 70')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('goes on past older rows that draw nothing, which bring no scroll event of their own', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0) as unknown as number)
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>))
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+    // The four rows before the newest page take no room.
+    const scroller = scrollerOver({ px: 2_000 }, () => (oldestDrawn() >= 66 ? 0 : 100))
+    try {
+      act(() => { view = create(render(rows), { createNodeMock: (element) => (element.props.onScroll === undefined ? null : scroller) }) })
+      act(() => { vi.advanceTimersByTime(100) })
+      const scroll = () => act(() => view.root.find((node) => node.props.onScroll !== undefined).props.onScroll())
+      scroll()
+      scroller.scrollTop = 0
+      scroll()
+      expect(oldestDrawn()).toBe(36)
+      expect(scroller.scrollTop).toBe(100)
     } finally {
       vi.useRealTimers()
     }
@@ -117,6 +145,15 @@ describe('reading transcript history', () => {
 })
 
 describe('staying at the bottom', () => {
+  it('keeps the pill of waiting cards out of the room under the thread, so its leaving moves nothing', () => {
+    const room = () => view.root.find((node) => typeof node.type === 'string' && node.props['data-reading-column'] !== undefined).props.className as string
+    act(() => { view = create(render(rows)) })
+    expect(room()).toContain('pb-[calc(var(--composer-dock,0px)+3.5rem)]')
+    // A Session's own result bar never leaves, so the thread ends above it.
+    act(() => view.update(<Transcript key="a" rows={rows} agents={[]} skills={[]} hasSnapshot workBarStands />))
+    expect(room()).toContain('var(--work-dock,0px)')
+  })
+
   it('follows a composer or Session bar that grew before the pin\'s own scroll event, and lets go on a scroll up', () => {
     let top = 0
     const scroller = {

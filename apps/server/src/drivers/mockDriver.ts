@@ -79,6 +79,14 @@ const LONG_REPLY = Array.from({ length: 240 }, (_, index) =>
 const linesReply = (lines: number) => Array.from({ length: lines }, (_, line) =>
   [`\n\nLine ${line + 1}, `, 'a few words ', 'of streamed ', 'text.']).flat()
 
+/** "mock heavy" streams prose, code and tables for about 25 seconds, for scrolling and typing beside a real reply. */
+const HEAVY_REPLY = Array.from({ length: 16 }, (_, part) => [
+  `\n\n## Part ${part + 1}\n\n`,
+  ...Array.from({ length: 12 }, (_, word) => `sentence ${word} with **bold** and \`code\` in it, `),
+  '\n\n```ts\n', ...Array.from({ length: 14 }, (_, line) => `export const value${line} = compute(${line}, { part: ${part} })\n`), '```\n\n',
+  '| Case | Before | After |\n| --- | --- | --- |\n', ...Array.from({ length: 8 }, (_, line) => `| row ${line} | ${line * 12} ms | ${line * 7} ms |\n`),
+]).flat()
+
 /**
  * "mock diagram" streams two Mermaid blocks a line per delta, slowly, so the half-written fence
  * is on screen for a while, then one that does not parse and must stay code.
@@ -1975,6 +1983,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           // "long reply" streams a few hundred markdown deltas, for measuring render cost per frame.
           ...(woken === undefined && /\blong reply\b/i.test(lastUserLine(input)) ? LONG_REPLY : []),
           ...(woken === undefined ? linesReply(Math.min(200, Number(/\breply of (\d{1,3}) lines\b/i.exec(lastUserLine(input))?.[1] ?? 0))) : []),
+          ...(woken === undefined && /\bmock heavy\b/i.test(lastUserLine(input)) ? HEAVY_REPLY : []),
           ...(woken === undefined && /\bmock diagram\b/i.test(lastUserLine(input)) ? DIAGRAM_REPLY : []),
           ...(woken === undefined && /\bmock sources\b/i.test(lastUserLine(input)) ? SOURCES_REPLY : []),
           ...(woken === undefined ? stallReply(input) : []),

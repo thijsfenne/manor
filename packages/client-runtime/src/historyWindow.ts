@@ -102,8 +102,8 @@ export function pageStart(rows: readonly SizedRow[], firstKey: string | undefine
   return firstKey === undefined ? first : Math.min(historyStart(rows, firstKey), first)
 }
 
-export function olderHistoryKey(rows: readonly { key: string }[], start: number): string | undefined {
-  return rows[Math.max(0, start - HISTORY_PAGE_SIZE)]?.key
+export function olderHistoryKey(rows: readonly { key: string }[], start: number, count = HISTORY_PAGE_SIZE): string | undefined {
+  return rows[Math.max(0, start - count)]?.key
 }
 
 /**

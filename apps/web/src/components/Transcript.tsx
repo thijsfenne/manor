@@ -2,7 +2,7 @@ import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, 
 import { clockLabel, dateDividers, isUserBubble, joinsBubbleAbove, revealTimeOf } from '@manor/client-runtime/date-dividers'
 import { providerSwitches } from '@manor/client-runtime/provider-switches'
 import { splitDeliveredFiles } from '@manor/client-runtime/dm-files'
-import { historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey, pageStart } from '@manor/client-runtime/history-window'
+import { HISTORY_PAGE_SIZE, historyAround, historyEnd, historyStart, newerHistoryKey, olderHistoryKey, pageStart } from '@manor/client-runtime/history-window'
 import { quoteFromText } from '@manor/client-runtime/message-quotes'
 import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
@@ -112,6 +112,13 @@ const BOTTOM_SLACK_PX = 48
 const JUMP_DURATION_MS = 200
 /** How long the short first frame stands before the rest of its page goes in above it: a frame, then this, so the frame is on screen first. */
 const FILL_PAGE_DELAY_MS = 60
+/**
+ * How many older rows go in at once while the reader scrolls up. A whole page of replies
+ * with code and tables blocks a frame for 100 ms; this few fit in one or two frames, and
+ * the scroll event of each step brings the next until `OLDER_LEAD_SCREENS` stand above.
+ */
+const OLDER_STEP_ROWS = 4
+const OLDER_LEAD_SCREENS = 2
 /** How far above the scroller's top the first row must start for the rows drawn to count as covering the screen. */
 const COVER_SPARE_PX = 40
 
@@ -304,6 +311,8 @@ interface TranscriptProps {
   onEventRevealed?: (id: number) => void
   /** Filled with what the chat's find bar steers this transcript by. */
   findRef?: MutableRefObject<TranscriptFind | null>
+  /** The bar over the composer always stands, as a Session's own result does, so the thread ends above it. */
+  workBarStands?: boolean
   /** Filled with a call that puts a followed thread back at its bottom at once, for a change the parent makes before paint. */
   repinRef?: MutableRefObject<(() => void) | null>
   /**
@@ -376,6 +385,7 @@ export function Transcript({
   findRef,
   repinRef,
   onWorkCardsInView,
+  workBarStands = false,
 }: TranscriptProps) {
   const headerInBar = useTopBarSlot() !== null
   const scrollerRef = useRef<HTMLDivElement>(null)
@@ -481,11 +491,11 @@ export function Transcript({
   }
   /** Ends the short first frame with the whole newest page. A page the reader moved meanwhile stays. */
   const fillPage = () => setFirstKey((current) => current ?? visibleRows[newestPageStart]?.key)
-  /** Puts the page before this one in above it; the rows on screen stay where they are. */
-  const addOlderPage = () => {
+  /** Puts the `count` rows before this page in above it; the rows on screen stay where they are. */
+  const addOlderRows = (count: number) => {
     if (start === 0 || prependAnchor.current) return
     holdFirstRow()
-    setFirstKey(olderHistoryKey(visibleRows, start))
+    setFirstKey(olderHistoryKey(visibleRows, start, count))
   }
 
   useLayoutEffect(() => {
@@ -498,20 +508,26 @@ export function Transcript({
     // Rows that went in above a thread at its bottom leave every row where it was once
     // the bottom is the bottom again. Anywhere else the held row goes back to its place.
     if (atBottomRef.current && !heldRef.current) scroller.scrollTop = scroller.scrollHeight
-    else if (anchor) scroller.scrollTop += anchor.element.getBoundingClientRect().top - anchor.top
+    else if (anchor) {
+      const added = anchor.element.getBoundingClientRect().top - anchor.top
+      scroller.scrollTop += added
+      // Rows that draw nothing, such as failed turns in a DM, bring no scroll event for the
+      // next step. A whole page follows, or a reader at the top would be stuck there.
+      if (added === 0) addOlderRows(HISTORY_PAGE_SIZE)
+    }
     // A first frame that came out short of the screen takes the whole page before it is
     // drawn, so the rest never arrives in view.
     if (firstFrame && hasSnapshot && !detached && start > newestPageStart && scroller.clientHeight > 0 && !coversScreen(scroller)) fillPage()
     // A reader at the newest rows always has a screen of history above to scroll up into,
     // also when the thread opened on a short stretch and its page is only a few rows.
     // Scrolling up from there loads the rest (`handleScroll`).
-    else if (!firstFrame && hasSnapshot && !detached && start > 0 && atBottomRef.current && !heldRef.current && scroller.clientHeight > 0 && historyAbovePx(scroller) < scroller.clientHeight) addOlderPage()
+    else if (!firstFrame && hasSnapshot && !detached && start > 0 && atBottomRef.current && !heldRef.current && scroller.clientHeight > 0 && historyAbovePx(scroller) < scroller.clientHeight) addOlderRows(HISTORY_PAGE_SIZE)
   }, [visibleRows, start, firstFrame, hasSnapshot, detached])
 
   const loadOlder = () => {
     if (start === 0 || prependAnchor.current) return
     setPinned(false)
-    addOlderPage()
+    addOlderRows(OLDER_STEP_ROWS)
   }
   /** The page below a jumped-to page; appended rows leave the scroll position where it is. */
   const loadNewer = () => {
@@ -658,10 +674,10 @@ export function Transcript({
     // The bottom of a jumped-to page is not the latest, so it never pins. A thread that
     // let go takes reaching the bottom itself to follow again, not just the slack.
     else setPinned(!readerMovedUp && distance <= (atBottomRef.current ? BOTTOM_SLACK_PX : 1) && !detached)
-    // A screen ahead of the reader, so a fast scroll up finds the older page already
-    // there instead of stopping dead at the top while it mounts. The same downwards
+    // Ahead of the reader, so a fast scroll up finds the older rows already there instead
+    // of stopping dead at the top while they mount. A page goes in the same way downwards
     // on a jumped-to page.
-    if (scroller.scrollTop < Math.max(160, scroller.clientHeight) && !atBottomRef.current) loadOlder()
+    if (scroller.scrollTop < Math.max(160, scroller.clientHeight * OLDER_LEAD_SCREENS) && !atBottomRef.current) loadOlder()
     if (distance < Math.max(160, scroller.clientHeight)) loadNewer()
     setQuoteAction(null)
     scheduleWorkCards()
@@ -1151,7 +1167,9 @@ export function Transcript({
         {...{ [BOUNDS_ATTRIBUTE]: '' }}
       >
         {/* The composer floats over the thread; this padding keeps the last message clear
-            while the scroller continues through its transparent rounded corners. */}
+            while the scroller continues through its transparent rounded corners. The pill of
+            waiting cards fits in the 3.5rem and adds nothing: it goes as its card scrolls into
+            view, and a thread at its end would jump by the pill's height. */}
         <div
           ref={columnRef}
           // Focus mode narrows the stage column to a reading measure (styles.css).
@@ -1163,7 +1181,7 @@ export function Transcript({
               ? 'mx-auto flex min-w-0 w-full max-w-[768px] flex-1 flex-col gap-6 px-3.5 pt-4 pb-4 [--msg-size:14px]'
               // A header that joined the top bar sits above the pane; one kept in place
               // (the phone, the Browser session column) floats over the first message.
-              : `mx-auto flex w-full max-w-[780px] flex-1 flex-col gap-[32px] px-5 ${headerInBar ? 'pt-8' : 'pt-[76px]'} pb-[calc(var(--composer-dock,0px)+var(--work-dock,0px)+3.5rem)] ${denseText ? '[--msg-size:14px]' : '[--msg-size:15px]'}`
+              : `mx-auto flex w-full max-w-[780px] flex-1 flex-col gap-[32px] px-5 ${headerInBar ? 'pt-8' : 'pt-[76px]'} ${workBarStands ? 'pb-[calc(var(--composer-dock,0px)+var(--work-dock,0px)+3.5rem)]' : 'pb-[calc(var(--composer-dock,0px)+3.5rem)]'} ${denseText ? '[--msg-size:14px]' : '[--msg-size:15px]'}`
           }
         >
           {leading}

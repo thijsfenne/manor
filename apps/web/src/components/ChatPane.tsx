@@ -787,6 +787,7 @@ export function ChatPane({
             {...(revealEvent === undefined ? {} : { revealEvent })}
             {...(onEventRevealed === undefined ? {} : { onEventRevealed })}
             repinRef={repinRef}
+            workBarStands={sessionReady !== undefined}
             {...(hasOpenWorkDecisions ? { onWorkCardsInView } : {})}
           />
           </NotesActionsContext.Provider>

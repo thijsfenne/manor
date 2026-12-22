@@ -14,6 +14,9 @@ describe('transcript history pages', () => {
     expect(start).toBe(10)
     start = historyStart(rows, olderHistoryKey(rows, start))
     expect(start).toBe(0)
+    // A caller that adds a few rows at a time names the count.
+    expect(historyStart(rows, olderHistoryKey(rows, 70, 4))).toBe(66)
+    expect(historyStart(rows, olderHistoryKey(rows, 2, 4))).toBe(0)
   })
 
   it('does not evict the reading anchor when replies arrive or rows are inserted', () => {

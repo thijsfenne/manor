@@ -15,11 +15,16 @@
  * the rail, the last chat and a still frame: with an empty profile, on the second start,
  * on later starts (warm code cache), and when a closed window is opened again.
  *
+ * `--parts motion` (not in the default set) measures a long, heavy Session and DM with code,
+ * tables, pictures and file cards in use: a fast scroll up while older messages load, a
+ * scroll while a reply streams, and typing while a reply streams. It reports late frames,
+ * the longest main thread block, input delay and jumps of the reading position.
+ *
  * Runs completely isolated under /tmp (never touching ~/.manor or port 43179).
  *
  * Usage:
  *   node scripts/bench-open.mjs [--runs 5] [--load quiet|cpu16|cpu32|real-jobs|mem-pressure]
- *     [--parts chats,screens,restart,start] [--skip-build] [--out result.json] [--capture-dir /tmp/manor-open-frames]
+ *     [--parts chats,screens,restart,start,motion] [--skip-build] [--out result.json] [--capture-dir /tmp/manor-open-frames]
  */
 
 import { execFileSync, spawn } from 'node:child_process'
@@ -44,6 +49,8 @@ const { values: args } = parseArgs({
     // How long the pointer is on a door before the press; 0 is a keyboard or a very quick hand.
     hover: { type: 'string', default: '120' },
     parts: { type: 'string', default: 'chats,screens,restart,start' },
+    // A DevTools trace per motion case, written next to this path prefix.
+    trace: { type: 'string' },
     // Settled Sessions in the seeded directory, which every start has to receive and draw.
     settled: { type: 'string', default: '600' },
     'capture-dir': { type: 'string' },
@@ -58,8 +65,8 @@ if (!VALID_LOADS.has(args.load)) {
 }
 const PARTS = new Set(args.parts.split(','))
 for (const part of PARTS) {
-  if (!['chats', 'screens', 'restart', 'start'].includes(part)) {
-    console.error(`--parts knows chats, screens, restart and start, not ${part}`)
+  if (!['chats', 'screens', 'restart', 'start', 'motion'].includes(part)) {
+    console.error(`--parts knows chats, screens, restart, start and motion, not ${part}`)
     process.exit(1)
   }
 }
@@ -264,7 +271,9 @@ const START_PROBE = `(() => {
       }
     }).observe({ type: 'layout-shift', buffered: true });
   } catch {}
-  new MutationObserver((records) => {
+  new MutationObserver((records, observer) => {
+    // Once the start is over it must not cost the later parts a layout per change.
+    if (probe.done) { observer.disconnect(); return; }
     if (probe.chatMs === null) return;
     for (const record of records) for (const node of record.addedNodes) {
       if (node.nodeType !== 1) continue;
@@ -745,6 +754,53 @@ if (settledCount > 0) {
   store.db.exec('COMMIT')
 }
 
+// 9. A long Session and a long DM full of code, tables, pictures and file cards (--parts motion)
+let richSession: { id: string; name: string; marker: string } | undefined
+let richDm: { id: string; name: string; marker: string } | undefined
+if (process.argv[7] === 'motion') {
+  const fence = '\`\`\`'
+  const code = (n: number) => fence + 'ts\\n' + Array.from({ length: 28 }, (_, l) => 'export const value_' + n + '_' + l + ' = compute(' + l + ', { retries: ' + n + ', label: "row ' + l + '" })').join('\\n') + '\\n' + fence
+  const table = (n: number) => '| Case | Before | After | Note |\\n| --- | --- | --- | --- |\\n' + Array.from({ length: 10 }, (_, l) => '| case ' + l + ' | ' + (n + l) + ' ms | **' + l + ' ms** | \`src/module_' + l + '.ts\` |').join('\\n')
+  const prose = 'A measured paragraph with **bold** details, \`inlineCode\`, a [link](https://example.invalid/page) and enough words to wrap over a few lines of the column. '
+  const fillRich = async (chatId: string, agentId: string, marker: string) => {
+    const turns = 300
+    const start = Date.now() - turns * 60_000
+    const prefix = 'rich_' + chatId.slice(0, 6)
+    const already = (store.db.prepare('SELECT count(*) AS cnt FROM events WHERE chat_id = ?').get(chatId) as { cnt: number }).cnt
+    let seq = 0
+    const put = (id: string, event: Record<string, unknown>) => { seq += 1; insertStmt.run(chatId, id, JSON.stringify({ id, ts: start + seq * 8_000, ...event })) }
+    store.db.exec('BEGIN IMMEDIATE')
+    for (let t = 0; t < turns; t += 1) {
+      const turnId = 'rich_' + t
+      put(prefix + '_u_' + t, { type: 'user_message', text: 'Question ' + t + ' about the plan, long enough to be a normal message.', mentions: [], dispatchState: 'completed',
+        ...(t % 6 === 0 ? { images: [{ name: 'shot-' + t + '.png', dataUrl: pngDataUrls[t % 8]!, width: t % 2 === 0 ? 640 : 480, height: t % 2 === 0 ? 380 : 600 }] } : {}) })
+      for (let s = 0; s < 4; s += 1) put(prefix + '_t_' + t + '_' + s, { type: 'tool_use', agentId, turnId, toolCallId: 'rich_call_' + t + '_' + s, tool: 'Read', detail: 'src/lib/module_' + (s + 1) + '.ts', status: 'done' })
+      const parts = ['## Result ' + t, prose.repeat(3), ...(t % 2 === 0 ? [code(t)] : []), '- first point\\n- second point\\n- third point with \`code\`', ...(t % 3 === 0 ? [table(t)] : []), prose.repeat(2)]
+      put(prefix + '_a_' + t, { type: 'agent_message', agentId, turnId, messageId: 'rich_msg_' + t, text: t === turns - 1 ? 'FINAL_MARKER_' + marker + ': ready.' : parts.join('\\n\\n'), usage: { inputTokens: 1200, outputTokens: 900 } })
+      if (t % 5 === 0) put(prefix + '_f_' + t, { type: 'file_delivery', agentId, turnId, file: { id: 'rich_file_' + t, name: 'report-' + t + '.pdf', mimeType: 'application/pdf', size: 24_000 + t, caption: 'Report ' + t, path: deliveredHtmlPath } })
+      put(prefix + '_r_' + t, { type: 'turn_result', agentId, turnId, ok: true, durationMs: 900, usage: { inputTokens: 1200, outputTokens: 900 } })
+    }
+    metaStmt.run(chatId, JSON.stringify({ eventCount: already + seq, preview: 'FINAL_MARKER_' + marker + ': ready.', fromUser: false, lastActivityAt: start + seq * 8_000, participants: {} }))
+    store.db.exec('COMMIT')
+  }
+  const rich = await store.createChat({ kind: 'project', projectId: quickProject.id, title: 'Rich Session', mode: 'single' })
+  await fillRich(rich.id, 'single', 'RICH_SESSION')
+  richSession = { id: rich.id, name: 'Rich Session', marker: 'FINAL_MARKER_RICH_SESSION' }
+  // The house has three agents; the small DM goes on as the long one.
+  await fillRich(smallDm.id, marlow.id, 'RICH_DM')
+  // A project thread whose newest row is a proposal that waits: the pill above the composer
+  // leaves as its card scrolls into view.
+  await fillRich(studioThread.id, marlow.id, 'RICH_THREAD')
+  const waiting = await store.reserveWorkHandoff({
+    sourceChatId: studioThread.id, sourceTurnId: 'rich_299', projectId: studio.id, projectName: 'Studio',
+    title: 'Waiting proposal', task: 'Deliver the next change and show it with a screenshot.',
+    leadAgentId: 'single', leadAgentName: 'Claude', supportingAgentIds: [], supportingAgentNames: [],
+  })
+  const waitingChat = await store.createChat({ kind: 'project', projectId: studio.id, title: 'Waiting proposal', mode: 'single' })
+  await store.finalizeWorkHandoff(waiting.handoff.id, waitingChat.id, { id: 'bench_waiting_1', type: 'system_note', kind: 'info', text: 'Proposed Waiting proposal', workHandoffId: waiting.handoff.id })
+  richDm = { id: smallDm.id, name: marlow.name, marker: 'FINAL_MARKER_RICH_DM' }
+}
+
 const totalRow = store.db.prepare('SELECT count(*) AS cnt, sum(length(payload)) AS bytes FROM events').get() as { cnt: number; bytes: number }
 console.log(JSON.stringify({
   smallDm: { id: smallDm.id, name: marlow.name, marker: 'FINAL_MARKER_SMALL_DM' },
@@ -755,6 +811,8 @@ console.log(JSON.stringify({
   heavyDm: { id: heavyDm.id, name: smith.name, marker: 'FINAL_MARKER_HEAVY_DM' },
   switchChats,
   bgChats: [bg1.id, bg2.id],
+  richSession,
+  richDm,
   stats: { events: totalRow.cnt, jsonMb: Number((totalRow.bytes / 1048576).toFixed(2)) },
 }))
 store.close()
@@ -764,7 +822,7 @@ store.close()
   const tsxBin = existsSync(join(REPO, 'apps/server/node_modules/.bin/tsx'))
     ? join(REPO, 'apps/server/node_modules/.bin/tsx')
     : join(REPO, 'node_modules/.bin/tsx')
-  const out = execFileSync(tsxBin, [seederPath, dbPath, repoDir, deliveredHtmlPath, mediaDir, String(SETTLED)], {
+  const out = execFileSync(tsxBin, [seederPath, dbPath, repoDir, deliveredHtmlPath, mediaDir, String(SETTLED), PARTS.has('motion') ? 'motion' : ''], {
     cwd: REPO,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -1310,6 +1368,155 @@ async function measureFastSwitch10(pageCdp, switchChats) {
   `)
 }
 
+/**
+ * Watches one gesture in the page: every frame, long task, key press and the place of the
+ * rows on screen. `stop` returns what it saw.
+ */
+const MOTION_PROBE = `(() => {
+  const scroller = document.querySelector('.stage-canvas [data-transcript-row]').closest('.overflow-y-auto');
+  const probe = { frames: [], tasks: [], delays: [], paints: [], reverse: 0, jumps: [], stuckMs: 0, live: true };
+  const observer = new PerformanceObserver((list) => { for (const entry of list.getEntries()) probe.tasks.push(entry.duration); });
+  observer.observe({ type: 'longtask' });
+  const onKey = (event) => {
+    if (event.key.length !== 1) return;
+    probe.delays.push(performance.now() - event.timeStamp);
+    requestAnimationFrame(() => { const channel = new MessageChannel(); channel.port1.onmessage = () => probe.paints.push(performance.now() - event.timeStamp); channel.port2.postMessage(0); });
+  };
+  addEventListener('keydown', onKey, true);
+  const rowsAt = scroller.querySelectorAll('[data-transcript-row]').length;
+  let last = performance.now(), held = null, heldTop = 0, direction = 0, turnedAt = 0;
+  window.__motionDirection = (next) => { direction = next; held = null; turnedAt = performance.now(); };
+  const tick = (now) => {
+    if (!probe.live) return;
+    probe.frames.push(now - last);
+    // Only while scrolling: reading a place forces a layout, which the other cases must not pay for.
+    if (direction !== 0) {
+      const box = held?.isConnected ? held.getBoundingClientRect() : null;
+      // While the reader scrolls up every row moves down, or stands. The other way is a jump.
+      if (box && (box.top - heldTop) * direction < 0) { probe.reverse = Math.max(probe.reverse, Math.abs(box.top - heldTop)); probe.jumps.push([direction, Math.round(box.top - heldTop), Math.round(now - turnedAt)]); }
+      if (direction > 0 && scroller.scrollTop < 1) probe.stuckMs += now - last;
+      if (box && box.bottom > 100 && box.top < innerHeight - 200) heldTop = box.top;
+      else {
+        held = document.elementFromPoint(700, 400)?.closest('[data-transcript-row]') ?? null;
+        if (held) heldTop = held.getBoundingClientRect().top;
+      }
+    }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame((now) => { last = now; requestAnimationFrame(tick); });
+  window.__motionStop = () => {
+    probe.live = false;
+    observer.takeRecords().forEach((entry) => probe.tasks.push(entry.duration));
+    observer.disconnect();
+    removeEventListener('keydown', onKey, true);
+    return { ...probe, rows: scroller.querySelectorAll('[data-transcript-row]').length - rowsAt, nodes: scroller.querySelectorAll('*').length, scrollTop: scroller.scrollTop };
+  };
+})()`
+
+const quantile = (values, q) => values.length === 0 ? null : [...values].sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * q))]
+const round1 = (value) => value === null ? null : Number(value.toFixed(1))
+
+async function measureMotion(pageCdp, name, gesture) {
+  await pageCdp.send('Runtime.evaluate', { expression: MOTION_PROBE })
+  const trace = []
+  const untrace = pageCdp.on('Tracing.dataCollected', ({ value }) => trace.push(...value))
+  if (args.trace) await pageCdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8.execute', 'disabled-by-default-v8.cpu_profiler'], excludedCategories: ['*'] } })
+  const before = await pageCdp.send('Performance.getMetrics')
+  await gesture()
+  const after = await pageCdp.send('Performance.getMetrics')
+  const seen = await evalPage(pageCdp, 'return window.__motionStop()')
+  if (args.trace) {
+    const complete = new Promise((done) => { const off = pageCdp.on('Tracing.tracingComplete', () => { off(); done() }) })
+    await pageCdp.send('Tracing.end')
+    await complete
+    writeFileSync(`${args.trace}-${name}.json`, JSON.stringify({ traceEvents: trace }))
+  }
+  untrace()
+  const cost = (key) => (after.metrics.find((m) => m.name === key).value - before.metrics.find((m) => m.name === key).value) * 1000
+  const seconds = seen.frames.reduce((sum, ms) => sum + ms, 0) / 1000
+  return {
+    seconds: round1(seconds),
+    fps: round1(seen.frames.length / seconds),
+    late33: seen.frames.filter((ms) => ms > 33.4).length,
+    late50: seen.frames.filter((ms) => ms > 50).length,
+    worstFrameMs: round1(Math.max(...seen.frames)),
+    longTasks: seen.tasks.length,
+    longestTaskMs: round1(Math.max(0, ...seen.tasks)),
+    scriptMsPerS: round1(cost('ScriptDuration') / seconds),
+    styleMsPerS: round1(cost('RecalcStyleDuration') / seconds),
+    layoutMsPerS: round1(cost('LayoutDuration') / seconds),
+    keys: seen.delays.length,
+    keyDelayP95: round1(quantile(seen.delays, 0.95)),
+    keyPaintMedian: round1(quantile(seen.paints, 0.5)),
+    keyPaintP95: round1(quantile(seen.paints, 0.95)),
+    keyPaintMax: round1(quantile(seen.paints, 1)),
+    reversePx: round1(seen.reverse),
+    jumps: seen.jumps.slice(0, 12),
+    stuckMs: round1(seen.stuckMs),
+    rowsAdded: seen.rows,
+    nodes: seen.nodes,
+  }
+}
+
+/** Real wheel input over the thread, one event per 16 ms. `speed` in px per second, up is positive. */
+async function wheel(pageCdp, speed, ms) {
+  await evalPage(pageCdp, `window.__motionDirection?.(${Math.sign(speed)})`)
+  const start = performance.now()
+  for (let step = 1; performance.now() - start < ms; step += 1) {
+    void pageCdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 700, y: 400, deltaX: 0, deltaY: -speed * 0.016 }).catch(() => {})
+    await sleep(Math.max(0, start + step * 16 - performance.now()))
+  }
+  // The pill above the composer leaves 200 ms after its card came into view.
+  await sleep(400)
+  await evalPage(pageCdp, 'window.__motionDirection?.(0)')
+}
+
+async function typeText(pageCdp, ms) {
+  const text = 'typing a normal question while the agent writes its answer '
+  const start = performance.now()
+  for (let index = 0; performance.now() - start < ms; index += 1) {
+    const key = text[index % text.length]
+    void pageCdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key }).catch(() => {})
+    void pageCdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key }).catch(() => {})
+    await sleep(110)
+  }
+}
+
+/** The three cases in one chat, which is on screen and at its newest message. */
+async function motionCases(pageCdp, chat, prefix) {
+  const out = {}
+  const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)
+  await new Promise((done, reject) => { socket.addEventListener('open', done, { once: true }); socket.addEventListener('error', reject, { once: true }) })
+  let running = false
+  socket.addEventListener('message', (event) => {
+    const message = JSON.parse(String(event.data))
+    if (message.type === 'turn_state' && message.chatId === chat.id) running = message.state === 'running'
+  })
+  const toEnd = async () => {
+    await evalPage(pageCdp, `const s = document.querySelector('.stage-canvas [data-transcript-row]').closest('.overflow-y-auto'); s.scrollTop = s.scrollHeight`)
+    await sleep(800)
+  }
+  try {
+    out[`${prefix}ScrollUp`] = await measureMotion(pageCdp, `${prefix}ScrollUp`, () => wheel(pageCdp, 7000, 6000))
+    await toEnd()
+    socket.send(JSON.stringify({ type: 'send_message', chatId: chat.id, text: 'mock heavy' }))
+    await sleep(4000)
+    out[`${prefix}StreamOnly`] = await measureMotion(pageCdp, `${prefix}StreamOnly`, () => sleep(4000))
+    out[`${prefix}StreamType`] = await measureMotion(pageCdp, `${prefix}StreamType`, async () => {
+      await evalPage(pageCdp, `document.querySelector('.stage-canvas [contenteditable="true"], .stage-canvas textarea').focus()`)
+      await typeText(pageCdp, 7000)
+    })
+    out[`${prefix}StreamScroll`] = await measureMotion(pageCdp, `${prefix}StreamScroll`, async () => {
+      for (const speed of [4000, -4000, 4000, -4000]) await wheel(pageCdp, speed, 1500)
+    })
+    out[`${prefix}StreamScroll`].streamedThroughout = running
+  } finally {
+    socket.close()
+  }
+  return out
+}
+
 function statsOf(values) {
   const nums = values.filter((v) => typeof v === 'number' && !Number.isNaN(v)).sort((a, b) => a - b)
   if (nums.length === 0) return { median: null, p95: null, n: 0 }
@@ -1394,7 +1601,7 @@ async function runSingleRound(roundIdx, fixture, runDir) {
     results.serverBootMs = Date.now() - bootAt
     serverRpc = await connectInspector(SERVER_INSPECT)
     if (PARTS.has('start')) results.starts = await measureStarts(runDir)
-    if (!PARTS.has('chats') && !PARTS.has('screens') && !PARTS.has('restart')) return results
+    if (!PARTS.has('chats') && !PARTS.has('screens') && !PARTS.has('restart') && !PARTS.has('motion')) return results
     desktop = startDesktop(runDir)
     mainRpc = await connectInspector(MAIN_INSPECT)
     pageCdp = await connectInspector(CDP_PORT, isManorPage)
@@ -1420,6 +1627,34 @@ async function runSingleRound(roundIdx, fixture, runDir) {
       const nav = document.querySelector('nav[aria-label="Destinations"]');
       return [...(nav?.querySelectorAll('button') ?? [])].find(b => (b.getAttribute('aria-label') || b.textContent || '').trim().toLowerCase().startsWith(${JSON.stringify(name.toLowerCase())}));
     `
+
+    if (PARTS.has('motion')) {
+      const open = async (door, find, chat) => {
+        await openDestination(pageCdp, door)
+        await waitForPage(pageCdp, `(() => { ${find(chat.name)} })()`, 10_000, `${chat.name} in the list`)
+        await evalPage(pageCdp, `(() => { ${find(chat.name)} })().click()`)
+        await waitForPage(pageCdp, `document.querySelector('.stage-canvas')?.innerText.includes(${JSON.stringify(chat.marker)})`, 10_000, chat.name)
+        // Long enough for the short first frame, short enough that older stretches still arrive.
+        await sleep(400)
+      }
+      await open('Sessions', findSessionBtn, fixture.richSession)
+      results.motion = await motionCases(pageCdp, fixture.richSession, 'session')
+      await open('Sessions', findSessionBtn, { ...fixture.studioThread, marker: 'FINAL_MARKER_RICH_THREAD' })
+      await sleep(1500)
+      // A reader who went back some pages first, as the thread is then as heavy as it gets.
+      await wheel(pageCdp, 7000, 2000)
+      await wheel(pageCdp, -9000, 2500)
+      results.motion.threadPill = await measureMotion(pageCdp, 'threadPill', async () => {
+        for (let pass = 0; pass < 3; pass += 1) {
+          await wheel(pageCdp, 3000, 700)
+          await sleep(500)
+          await wheel(pageCdp, -3000, 1100)
+          await sleep(500)
+        }
+      })
+      await open('Agents', findAgentBtn, fixture.richDm)
+      Object.assign(results.motion, await motionCases(pageCdp, fixture.richDm, 'dm'))
+    }
 
     if (PARTS.has('chats')) {
     // --- FIRST OPENS (CHATS) ---
@@ -1768,6 +2003,13 @@ async function main() {
       msFromLastClick: statsOf(rounds.map((r) => r.fastSwitch10?.msFromLastClick)),
       wrongAfterFinalMax: Math.max(0, ...rounds.map((r) => r.fastSwitch10?.wrongAfterFinal ?? 0)),
     },
+  }
+
+  if (PARTS.has('motion')) {
+    summary.motion = Object.fromEntries(Object.keys(rounds[0].motion).map((name) => [name, Object.fromEntries(
+      Object.keys(rounds[0].motion[name]).map((key) => [key, statsOf(rounds.map((r) => r.motion[name][key])).median]))]))
+    console.log(`\n=== MOTION, medians of ${RUNS} (load=${args.load}) ===`)
+    console.table(summary.motion)
   }
 
   const tableRows = []
