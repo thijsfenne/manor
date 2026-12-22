@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { extractFailedTests } from './hook-log.mjs'
+import { RUNTIME_INPUTS, createKeys, loadPasses, parseIndex, savePasses, splitSuite, testEnv } from './pass-record.mjs'
 import {
   ALL_SYMBOLS,
   analyzeModule,
@@ -53,6 +54,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/isRecordRatchet.test.ts', watches: ['apps/server/src/'] },
   { test: 'apps/server/test/manorNodeToolchain.test.ts', watches: ['scripts/ensure-node.sh', 'scripts/node-toolchain.conf', 'apps/server/scripts/install-stable-agent.sh', 'apps/server/scripts/install-backup-agent.sh', 'scripts/record-memory.mjs', 'package.json'] },
   { test: 'apps/server/test/memoryRecorder.test.ts', watches: ['scripts/record-memory.mjs', 'scripts/lib/memoryRecorder.mjs', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf'] },
+  { test: 'apps/server/test/passRecord.test.ts', watches: ['.githooks/', ...Object.keys(RUNTIME_INPUTS)] },
   { test: 'apps/server/test/privateFile.test.ts', watches: ['apps/server/src/'] },
   { test: 'apps/server/test/serverLifecycleLog.test.ts', watches: ['apps/server/src/main.ts'] },
   { test: 'apps/server/test/setLruRatchet.test.ts', watches: ['apps/server/src/'] },
@@ -60,6 +62,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/stableServer.test.ts', watches: ['apps/server/scripts/stable-serve.sh', 'apps/server/scripts/build-bundle.mjs', 'scripts/ensure-node.sh', 'scripts/node-toolchain.conf', 'apps/server/src/serverRoot.ts', 'apps/server/src/envFiles.ts', 'apps/server/src/paths.ts', 'apps/server/src/autoRules.ts'] },
   { test: 'apps/server/test/static.test.ts', watches: ['apps/web/index.html'] },
   { test: 'apps/server/test/typesafeRuntime.test.ts', watches: ['apps/server/auto-runtime.json', 'apps/server/src/'] },
+  { test: 'apps/server/test/verifySkills.test.ts', watches: ['.cursor/skills/verify-manor/SKILL.md', '.cursor/skills/verify-manor-mobile/SKILL.md'] },
   { test: 'apps/web/test/browserLayers.test.ts', watches: ['apps/web/src/styles.css'] },
   { test: 'apps/web/test/colorThemes.test.ts', watches: ['apps/web/src/styles.css'] },
   { test: 'apps/web/test/englishUi.test.ts', watches: ['apps/web/src/', 'apps/mobile/src/', 'apps/server/src/projectThreads.ts', 'apps/server/src/pushNotifications.ts', 'packages/client-runtime/src/transcriptState.ts'] },
@@ -725,6 +728,31 @@ export function findUnregisteredPathReadingTests(root) {
   return unregistered.sort()
 }
 
+/** Keys for the pass record, over the import graph this planner reads. Null when the index cannot be read. */
+export function snapshotKeys(root, rawIndex, changedFiles, options = {}) {
+  const blobs = parseIndex(rawIndex)
+  if (blobs === null) return null
+  const { packages, byName, byDir } = loadWorkspacePackages(root)
+  const allFiles = []
+  for (const pkg of packages) walkFiles(pkg.absDir, allFiles)
+  const fileSet = new Set(allFiles)
+  const importsOf = (rel) => {
+    const abs = path.join(root, rel)
+    return (readCachedFile(abs)?.coarseSpecs ?? []).map((spec) => {
+      const target = resolveSpecifier(abs, packageOf(rel, byDir), spec, byName, fileSet, new Map())
+      return { spec, target: target === null ? null : toPosix(path.relative(root, target)) }
+    })
+  }
+  const keys = createKeys({
+    blobs,
+    changedFiles,
+    graph: { packages, importsOf, textOf: (rel) => readCachedFile(path.join(root, rel))?.src ?? readFileSync(path.join(root, rel), 'utf8') },
+    scanners: SOURCE_SCANNERS.map((entry) => entry.test),
+    ...options,
+  })
+  return { keys, byDir }
+}
+
 function readOptionalFile(filePath) {
   if (!filePath || !isFile(filePath)) return undefined
   try {
@@ -745,6 +773,10 @@ function parseFlags(argv) {
       flags.headFilesDir = argv[++i]
     } else if (arg === '--summary-out' && i + 1 < argv.length) {
       flags.summaryOut = argv[++i]
+    } else if (arg === '--index' && i + 1 < argv.length) {
+      flags.indexPath = argv[++i]
+    } else if (arg === '--passes' && i + 1 < argv.length) {
+      flags.passesPath = argv[++i]
     } else {
       positional.push(arg)
     }
@@ -802,25 +834,48 @@ async function runPlan(root, stagedPathFile, flags = {}) {
     process.exit(0)
   }
 
-  const fullCount = plan.packages.filter((pkg) => pkg.mode === 'full').length
-  const fileCount = plan.packages.reduce((sum, pkg) => sum + pkg.files.length, 0)
+  // A test that already passed on exactly these inputs is not run again. Any doubt runs it.
+  let record = null
+  if (flags.passesPath !== undefined) {
+    try {
+      record = snapshotKeys(root, readFileSync(flags.indexPath, 'utf8'), plan.changedFiles)
+    } catch (error) {
+      console.error(`pre-commit: no pass record for this run (${error instanceof Error ? error.message : String(error)}).`)
+    }
+  }
+  const passes = record === null ? new Map() : loadPasses(flags.passesPath)
+  const work = plan.packages.map((pkg) => record === null
+    ? { pkg, run: pkg, passed: 0, record: [] }
+    : { pkg, ...splitSuite(pkg, record.byDir.get(pkg.dir), record.keys, passes) })
+
+  const open = work.flatMap((item) => (item.run === null ? [] : [item.run]))
+  const fullCount = open.filter((pkg) => pkg.mode === 'full').length
+  const fileCount = open.reduce((sum, pkg) => sum + pkg.files.length, 0)
+  const passedCount = work.reduce((sum, item) => sum + item.passed, 0)
   const parts = []
   if (fileCount > 0) parts.push(`${fileCount} affected test file${fileCount === 1 ? '' : 's'}`)
   if (fullCount > 0) parts.push(`${fullCount} full suite${fullCount === 1 ? '' : 's'}`)
-  console.error(`pre-commit: running ${parts.join(' and ')} across ${plan.packages.length} package${plan.packages.length === 1 ? '' : 's'}.`)
+  if (passedCount > 0) console.error(`pre-commit: ${passedCount} already passed on exactly this code and are not run again.`)
+  if (open.length > 0) console.error(`pre-commit: running ${parts.join(' and ')} across ${open.length} package${open.length === 1 ? '' : 's'}.`)
 
   const env = {
-    ...process.env,
+    ...testEnv(process.env),
     MANOR_HOOK_CHANGED_FILES: plan.changedFiles.join('\n'),
   }
 
   const suites = []
-  for (const pkg of plan.packages) {
-    const result = await runSuite(root, pkg, env)
+  for (const { pkg, run, passed, record: keys } of work) {
+    const skipped = passed > 0 ? { alreadyPassed: passed } : {}
+    if (run === null) {
+      suites.push({ dir: pkg.dir, mode: pkg.mode, ...skipped, durationMs: 0, status: 'pass' })
+      continue
+    }
+    const result = await runSuite(root, run, env)
     suites.push({
-      dir: pkg.dir,
-      mode: pkg.mode,
-      ...(pkg.files.length > 0 ? { files: pkg.files } : {}),
+      dir: run.dir,
+      mode: run.mode,
+      ...(run.files.length > 0 ? { files: run.files } : {}),
+      ...skipped,
       durationMs: result.durationMs,
       status: result.code === 0 ? 'pass' : 'fail',
     })
@@ -829,6 +884,7 @@ async function runPlan(root, stagedPathFile, flags = {}) {
       writeSummary(flags.summaryOut, { suites, failedTests })
       process.exit(result.code)
     }
+    if (flags.passesPath !== undefined) savePasses(flags.passesPath, keys)
   }
   writeSummary(flags.summaryOut, { suites, failedTests: [] })
   process.exit(0)
@@ -846,7 +902,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     const headPackageJson = readOptionalFile(flags.headPackageJsonPath)
     console.log(JSON.stringify(planAffectedTests(root, files, { headPackageJson, headFilesDir: flags.headFilesDir }), null, 2))
   } else {
-    console.error('Usage: affected-tests.mjs --run <snapshotDir> <nulStagedFile> [--head-package-json <file>] [--head-files-dir <dir>] [--summary-out <file>] | --plan <rootDir>')
+    console.error('Usage: affected-tests.mjs --run <snapshotDir> <nulStagedFile> [--head-package-json <file>] [--head-files-dir <dir>] [--summary-out <file>] [--index <file> --passes <file>] | --plan <rootDir>')
     process.exit(2)
   }
 }

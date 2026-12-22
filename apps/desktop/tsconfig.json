@@ -4,6 +4,9 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "noEmit": false,
+    // A build into an emptied dist must write every file, so only the typecheck is incremental.
+    "incremental": false,
+    "tsBuildInfoFile": null,
     "outDir": "dist",
     "rootDir": "src",
     "types": ["node"]

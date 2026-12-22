@@ -15,7 +15,7 @@ record=$fixture/record
 mkdir -p "$TMPDIR" "$record" "$fixture/repo/apps/probe" "$fixture/repo/packages/shared"
 install_hooks() {
   mkdir "$1/.githooks"
-  cp "$source_root/.githooks/pre-commit" "$source_root/.githooks/lib.sh" "$source_root/.githooks/affected-tests.mjs" "$source_root/.githooks/hook-log.mjs" "$1/.githooks/"
+  cp "$source_root/.githooks/pre-commit" "$source_root/.githooks/check" "$source_root/.githooks/lib.sh" "$source_root"/.githooks/*.mjs "$1/.githooks/"
   chmod +x "$1/.githooks/pre-commit"
 }
 cd "$fixture/repo"
@@ -262,3 +262,28 @@ MANOR_HOOK_LOG_MAX_BYTES=200 git -C "$fixture/first" commit -qm 'Rotate log' > "
 test -s "$MANOR_HOOK_LOG.1"
 test "$(wc -l < "$MANOR_HOOK_LOG")" -eq 1
 echo 'PASS: hook log rotates when over the size cap'
+
+# What `pnpm check` passed on the working tree is not run again by the commit of the same
+# code, in any worktree. A change runs it again, and a failure is never remembered.
+cd "$fixture/first"
+printf '{"private":true,"packageManager":"pnpm@10.32.1","scripts":{"typecheck":"true"}}\n' > package.json
+git add --all
+git -c core.hooksPath=/dev/null commit -qm 'Hooks and typecheck'
+printf 'export default "checked"\n' > apps/probe/own.js
+: > "$record/log"
+HOOK_TEST_RECORD=$record sh .githooks/check > "$fixture/check.log" 2>&1 || { cat "$fixture/check.log" >&2; exit 1; }
+test "$(wc -l < "$record/log")" -eq 1
+git diff --cached --quiet
+HOOK_TEST_RECORD=$record git commit -qam Checked > "$fixture/checked.log" 2>&1 || { cat "$fixture/checked.log" >&2; exit 1; }
+test "$(wc -l < "$record/log")" -eq 1
+grep -q 'already passed on exactly this code' "$fixture/checked.log"
+printf 'export default "changed"\n' > apps/probe/own.js
+HOOK_TEST_RECORD=$record git commit -qam Changed > "$fixture/changed.log" 2>&1 || { cat "$fixture/changed.log" >&2; exit 1; }
+test "$(wc -l < "$record/log")" -eq 2
+printf 'export default "broken"\n' > packages/shared/index.js
+for attempt in check commit; do
+  if [ "$attempt" = check ]; then set -- sh .githooks/check; else set -- git commit -qam Broken; fi
+  if "$@" > "$fixture/broken-again.log" 2>&1; then echo "FAIL: $attempt accepted broken code" >&2; exit 1; fi
+  grep -q 'foreign package source' "$fixture/broken-again.log"
+done
+echo 'PASS: a commit skips what the check passed on the same code, and nothing else'

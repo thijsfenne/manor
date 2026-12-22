@@ -319,12 +319,25 @@ const names = (changes: readonly SessionChange[]) => {
 export const unseenUi = (changes: readonly SessionChange[], screenshotsTakenAt: readonly number[]): SessionChange[] =>
   changes.filter((change) => isUiFile(change.file) && !screenshotsTakenAt.some((time) => time >= change.changedAt))
 
+/**
+ * The code under a folder where only visible changes need a screenshot (`visibleOnlyFolders`)
+ * that changed after the newest screenshot passed. Checks prove these, and the card says so.
+ */
+export const unopenedChanges = (changes: readonly SessionChange[], screenshotsTakenAt: readonly number[], visibleOnly: readonly string[]): SessionChange[] =>
+  changes.filter((change) => underFolder(change.file, visibleOnly) && !/\.(test|spec)\./.test(change.file) &&
+    !screenshotsTakenAt.some((time) => time >= change.changedAt))
+
+const underFolder = (file: string, folders: readonly string[]) => folders.some((folder) => file.startsWith(`${folder}/`))
+
+/** What the result card says when a phone change was proven without opening the phone app. */
+export const NO_SIMULATOR_LIMITATION = 'No Simulator run was done.'
+
 /** What the result card says when a project without a screenshot route changed UI nobody saw. */
 export const OFF_SCREEN_LIMITATION = 'Not checked on screen.'
 
-/** The report's limitation line, led by `OFF_SCREEN_LIMITATION` and kept within the schema's 300 characters. */
-export const offScreenLimitation = (limitations: string | undefined): string =>
-  limitations === undefined ? OFF_SCREEN_LIMITATION : `${OFF_SCREEN_LIMITATION} ${limitations}`.slice(0, 300).trimEnd()
+/** The report's limitation line, led by what nobody saw on screen and kept within the schema's 300 characters. */
+export const offScreenLimitation = (limitations: string | undefined, lead: string = OFF_SCREEN_LIMITATION): string =>
+  limitations === undefined ? lead : `${lead} ${limitations}`.slice(0, 300).trimEnd()
 
 /** Why `goal_reached` may not record yet, or undefined when the proof is newer than every change. */
 export function goalEvidenceBlock(input: {
@@ -336,6 +349,10 @@ export function goalEvidenceBlock(input: {
   waivedAt: readonly number[]
   /** The project's verify skills, as the agent should read their names; empty when it has none. */
   screenshotRoutes: readonly string[]
+  /** Folders where only a visible change needs a screenshot, see `visibleOnlyFolders`. */
+  visibleOnly?: readonly string[]
+  /** When the owner said nothing under those folders changed on screen. A later edit there is not covered. */
+  notVisibleAt?: number
 }): string | undefined {
   const last = latest(input.changes)
   if (last === undefined) return undefined
@@ -344,14 +361,23 @@ export function goalEvidenceBlock(input: {
   const ask = `If no screenshot or check can show this change, ask the user with ask_user, question id "${PROOF_WAIVER_ID}", ` +
     'whether to report without that proof; an option starting with "Yes" that they pick unlocks it.'
   // A deleted file has nothing left to picture, so it needs a check instead.
-  const stale = input.screenshotRoutes.length === 0 ? [] : unseenUi(input.changes, input.screenshotsTakenAt).filter((change) => change.deleted !== true)
+  const visibleOnly = input.visibleOnly ?? []
+  const { notVisibleAt } = input
+  const notVisible = (change: SessionChange) => notVisibleAt !== undefined && change.changedAt <= notVisibleAt && underFolder(change.file, visibleOnly)
+  const stale = input.screenshotRoutes.length === 0 ? [] : unseenUi(input.changes, input.screenshotsTakenAt)
+    .filter((change) => change.deleted !== true && !notVisible(change))
   if (stale.length > 0) {
     return `The goal is not marked reached: ${names(stale)} changed after the newest screenshot you passed${input.screenshotsTakenAt.length === 0 ? ' (none)' : ''}. ` +
       `Take an after screenshot of every state you claim with this project's verify skill (${input.screenshotRoutes.join(' or ')}), ` +
-      `compare it with the reference or ask you were given, and pass it in screenshots, then call goal_reached again. ${ask}`
+      `compare it with the reference or ask you were given, and pass it in screenshots, then call goal_reached again. ` +
+      (stale.some((change) => underFolder(change.file, visibleOnly))
+        ? 'When a phone change shows nowhere on the phone (screen output, gestures, native code), start no Simulator: run its tests and pass the reason in notVisible instead. '
+        : '') + ask
   }
-  if (after(input.checksAt, last.changedAt) || after(input.screenshotsTakenAt, last.changedAt)) return undefined
-  const unproven = input.changes.filter((change) => !after(input.checksAt, change.changedAt))
+  // A picture proves what it shows, so a change said to show nowhere needs a check.
+  const unproven = input.changes.filter((change) => !after(input.checksAt, change.changedAt) &&
+    (notVisible(change) || !after(input.screenshotsTakenAt, change.changedAt)))
+  if (unproven.length === 0) return undefined
   return `The goal is not marked reached: ${names(unproven)} changed after the last successful test, typecheck, build or script run in this Session. ` +
     `Run the check that proves the current code, then call goal_reached again. ${ask}`
 }

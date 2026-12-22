@@ -387,8 +387,26 @@ async function stopSpike(entry, allowed) {
 
 const elapsed = (start) => `${((performance.now() - start) / 1000).toFixed(1)}s`
 
+/** Installs what a fresh worktree misses, from the lockfiles and without changing them. */
+function ensureDependencies() {
+  const install = (command, args, cwd) => {
+    console.error(`Installing missing dependencies: ${command} ${args.join(' ')}`)
+    execFileSync(command, args, { cwd, stdio: ['ignore', 'ignore', 'inherit'] })
+  }
+  if (!existsSync(join(REPO_ROOT, 'apps/server/node_modules')) || !existsSync(join(REPO_ROOT, 'apps/web/node_modules'))) {
+    install('pnpm', ['install', '--frozen-lockfile', '--filter', '@manor/server...', '--filter', '@manor/web...'], REPO_ROOT)
+  }
+  if (!existsSync(join(SKILL_DIR, 'node_modules/playwright'))) install('npm', ['ci', '--no-audit', '--no-fund'], SKILL_DIR)
+  // Answers at once when this Playwright's Chromium is already in the shared cache.
+  if (!existsSync(chromium())) install('npx', ['playwright', 'install', 'chromium'], SKILL_DIR)
+}
+
+/** Where the skill's Playwright expects its browser. */
+const chromium = () => createRequire(join(SKILL_DIR, 'package.json'))('playwright').chromium.executablePath()
+
 async function cmdLaunch(flags) {
   mkdirSync(EVIDENCE_DIR, { recursive: true })
+  ensureDependencies()
   // A pinned port another Session's spike holds is the one blocker launch can name up front.
   if (pinnedPort() !== undefined) await reclaimStale(pinnedPort())
   let entry = ownEntry() ?? (await claimPort())
@@ -459,12 +477,13 @@ async function liveEntry() {
   return entry
 }
 
-async function session(cmd, flags = {}) {
-  const entry = await liveEntry()
+/** `run` hands in the entry it checked once, and `step`, which names the line a failure came from. */
+async function session(cmd, flags = {}, { entry, step = '' } = {}) {
+  entry ??= await liveEntry()
   const dest = flags.path ? resolve(String(flags.path)) : undefined
   if (dest) mkdirSync(dirname(dest), { recursive: true })
   const body = await daemon(entry, cmd, { ...flags, ...(dest ? { path: dest } : {}) })
-  if (!body.ok) fail(body.error ?? `Session command ${cmd} failed`)
+  if (!body.ok) fail(`${step}${body.error ?? `Session command ${cmd} failed`}`)
   return body
 }
 
@@ -528,8 +547,11 @@ const [command, ...rest] = process.argv.slice(2)
 const flags = parseFlags(rest)
 if (process.env.MANOR_VERIFY_PORT) assertSafeOrigin(`http://127.0.0.1:${process.env.MANOR_VERIFY_PORT}`)
 
-const passthrough = (cmd) => async () => {
-  const result = await session(cmd, flags)
+/** What the session daemon does with the page, one command each. */
+const DRIVE = ['home', 'open', 'snapshot', 'screenshot', 'click', 'hover', 'fill', 'attach', 'type', 'press', 'wheel', 'drag', 'release', 'pick-color', 'drop-files', 'resize', 'scheme', 'wait-settle']
+
+async function drive(cmd, flags, from) {
+  const result = await session(cmd, flags, from)
   // A snapshot without --path prints the tree itself, ready to grep.
   if (typeof result.text === 'string') console.log(result.text)
   else {
@@ -538,33 +560,33 @@ const passthrough = (cmd) => async () => {
   }
 }
 
+/** Splits a line the way a shell would: quotes keep a name with spaces together. */
+const words = (line) => [...line.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)].map(([, double, single, bare]) => double?.replace(/\\(.)/g, '$1') ?? single ?? bare)
+
+/** Several drive commands in one call, one per line on stdin. Stops at the first that fails. */
+async function cmdRun() {
+  const lines = readFileSync(0, 'utf8').split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'))
+  if (lines.length === 0) fail('run takes drive commands on stdin, one per line, for example `click --role button --name Send --exact`.')
+  const unknown = lines.find((line) => !DRIVE.includes(words(line)[0]))
+  if (unknown) fail(`run cannot do \`${unknown}\`. Each line starts with one of ${DRIVE.join('|')}.`)
+  const entry = await liveEntry()
+  for (const [index, line] of lines.entries()) {
+    const [cmd, ...rest] = words(line)
+    await drive(cmd, parseFlags(rest), { entry, step: `Step ${index + 1} of ${lines.length}, \`${line}\`: ` })
+  }
+}
+
 const commands = {
   launch: () => cmdLaunch(flags),
   doctor: cmdDoctor,
-  home: passthrough('home'),
-  open: passthrough('open'),
-  snapshot: passthrough('snapshot'),
-  screenshot: passthrough('screenshot'),
-  click: passthrough('click'),
-  fill: passthrough('fill'),
-  type: passthrough('type'),
-  press: passthrough('press'),
-  'wait-settle': passthrough('wait-settle'),
-  resize: passthrough('resize'),
-  wheel: passthrough('wheel'),
-  drag: passthrough('drag'),
-  release: passthrough('release'),
-  'pick-color': passthrough('pick-color'),
-  'drop-files': passthrough('drop-files'),
-  hover: passthrough('hover'),
-  attach: passthrough('attach'),
-  scheme: passthrough('scheme'),
+  run: cmdRun,
+  ...Object.fromEntries(DRIVE.map((cmd) => [cmd, () => drive(cmd, flags)])),
   clock: cmdClock,
   cleanup: cmdCleanup,
 }
 
 if (!command || !commands[command]) {
-  fail(`Unknown command ${command ?? '(none)'}. Use launch|doctor|home|open|snapshot|screenshot|click|hover|fill|attach|type|press|wheel|drag|release|pick-color|drop-files|resize|scheme|clock|wait-settle|cleanup`)
+  fail(`Unknown command ${command ?? '(none)'}. Use ${Object.keys(commands).join('|')}`)
 }
 
 await commands[command]()

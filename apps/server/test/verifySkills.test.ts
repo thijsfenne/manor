@@ -3,7 +3,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { installVerifySkills, proofRouteBlock, screenshotRoutes, verifyOfferAnswer, VERIFY_OFFER_ID, VERIFY_OFFER_OPTIONS, VERIFY_OFFER_QUESTION } from '../src/verifySkills.js'
+import { installVerifySkills, proofRouteBlock, screenshotRoutes, verifyOfferAnswer, VERIFY_OFFER_ID, VERIFY_OFFER_OPTIONS, VERIFY_OFFER_QUESTION, visibleOnlyFolders } from '../src/verifySkills.js'
 
 const folder = () => mkdtempSync(path.join(os.tmpdir(), 'manor-verify-'))
 const skill = async (root: string, relative: string) => {
@@ -29,6 +29,21 @@ describe('screenshotRoutes', () => {
   })
 })
 
+describe('visibleOnlyFolders', () => {
+  it('reads the folders a verify skill claims in its frontmatter, inside its own project only', async () => {
+    const root = folder()
+    const route = '.cursor/skills/verify-phone/SKILL.md'
+    await mkdir(path.join(root, path.dirname(route)), { recursive: true })
+    await writeFile(path.join(root, route), '---\nname: verify-phone\nvisible-only: apps/phone/, ../elsewhere, .\n---\n\nvisible-only: apps/web\n')
+    expect(await visibleOnlyFolders([root], [route, '.cursor/skills/verify-gone/SKILL.md'])).toEqual([path.join(root, 'apps/phone')])
+  })
+
+  it('is what Manor\'s own phone skill claims, so a phone change nobody can see starts no Simulator', async () => {
+    const repo = path.resolve(import.meta.dirname, '../../..')
+    expect(await visibleOnlyFolders([repo], await screenshotRoutes([repo]))).toEqual([path.join(repo, 'apps/mobile')])
+  })
+})
+
 describe('verifyOfferAnswer', () => {
   const offer = [{ id: VERIFY_OFFER_ID, question: VERIFY_OFFER_QUESTION, options: VERIFY_OFFER_OPTIONS.map((label) => ({ label })) }]
   it('reads exactly one of the offered answers, on a card that asked the offer', () => {
@@ -47,6 +62,8 @@ describe('proofRouteBlock', () => {
   it('names the route, or says there is none and offers the skills only when asked to', () => {
     expect(proofRouteBlock(['.cursor/skills/verify-manor/SKILL.md'], true)).not.toContain(VERIFY_OFFER_ID)
     expect(proofRouteBlock(['.cursor/skills/create-verification-skill/SKILL.md'], true)).toContain('follow create-verification-skill to make one')
+    expect(proofRouteBlock(['.cursor/skills/verify-manor/SKILL.md'], true)).not.toContain('Simulator')
+    expect(proofRouteBlock(['.cursor/skills/verify-manor-mobile/SKILL.md'], true, ['/repo/apps/mobile'])).toContain('Under /repo/apps/mobile only a change the user can see or feel on the phone needs one')
     expect(proofRouteBlock([], true)).toContain(VERIFY_OFFER_ID)
     expect(proofRouteBlock([], false)).toContain('Screenshot route: none.')
     expect(proofRouteBlock([], false)).not.toContain(VERIFY_OFFER_ID)

@@ -437,6 +437,7 @@ const goalTool = {
         description: 'Absolute paths of PNG, JPEG or WebP screenshots that show the result, in the order the user should see them. Omit when there are none.',
         items: { type: 'string', minLength: 1, maxLength: 4_096 },
       },
+      notVisible: { type: 'string', minLength: 1, maxLength: GOAL_LIMITATIONS_MAX, description: 'Only when the screenshot route note offers it, for a phone change that shows nowhere on the phone: one line on why screen output, gestures and native code stay the same. Its tests are then the proof, and the card says no Simulator run was done. Never for a visible change.' },
     },
     required: ['claims', 'report'],
     additionalProperties: false,
@@ -828,7 +829,7 @@ async function recordGoalClaims(goalUrl: string, capability: string, arguments_:
   const response = await fetch(goalUrl, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-manor-user-input-capability': capability },
-    body: JSON.stringify({ claims: arguments_.claims, report: arguments_.report, screenshots: arguments_.screenshots }),
+    body: JSON.stringify({ claims: arguments_.claims, report: arguments_.report, screenshots: arguments_.screenshots, notVisible: arguments_.notVisible }),
     signal: AbortSignal.timeout(WORK_TIMEOUT_MS),
   })
   const payload: unknown = await response.json().catch(() => undefined)

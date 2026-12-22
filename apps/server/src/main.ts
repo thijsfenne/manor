@@ -2735,7 +2735,13 @@ async function handleGoalClaimsRequest(
       json(response, 422, { error: `screenshots takes at most ${MAX_GOAL_EVIDENCE} absolute paths.` })
       return
     }
-    const recorded = await service.recordGoalClaims(context, claims.data, report.data, paths.data)
+    const notVisible = z.string().trim().min(1).max(GOAL_LIMITATIONS_MAX).optional()
+      .safeParse(isNonArrayRecord(body) ? body.notVisible : undefined)
+    if (!notVisible.success) {
+      json(response, 422, { error: `notVisible takes one line of at most ${GOAL_LIMITATIONS_MAX} characters.` })
+      return
+    }
+    const recorded = await service.recordGoalClaims(context, claims.data, report.data, paths.data, notVisible.data)
     if ('error' in recorded) {
       json(response, 422, { error: recorded.error })
       return

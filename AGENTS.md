@@ -2,7 +2,7 @@
 
 Manor is a desktop workspace where several AI agents share chats. It is a pnpm monorepo: `apps/server` (Node backend), `apps/web` (Vite React app), `apps/desktop` (Electron shell), `apps/mobile` (Expo phone app), `packages/contracts` (wire schemas), `packages/client-runtime` (shared client state).
 
-Type check with `pnpm typecheck`. Test one package with `pnpm --filter <package> test`.
+Type check with `pnpm typecheck`. Test one package with `pnpm --filter <package> test`. When a change is finished, `pnpm check` type checks it and runs the tests its commit would run; the commit then skips what passed here on the same code.
 
 Personal additions. If `~/.claude/manor.md` exists on this machine, read it before you start. It holds the additions of whoever works here and is not part of the repository.
 

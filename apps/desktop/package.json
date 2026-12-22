@@ -24,7 +24,7 @@
     "smoke:browser-adblock": "pnpm build && env -u ELECTRON_RUN_AS_NODE electron dist/browserAdblockSmoke.js",
     "smoke:browser-gestures": "pnpm build && env -u ELECTRON_RUN_AS_NODE electron dist/browserGestureSmoke.js",
     "test": "vitest run --dir src",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/typecheck.tsbuildinfo"
   },
   "dependencies": {
     "@ghostery/adblocker": "2.20.1",

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the tests affected by this commit's staged files (via cross-package static imports
 # plus registered source-scanning guards, falling back to full suites on config, lockfile
-# or non-Vitest changes). Tests see only the commit's index, never other Sessions' working
+# or non-Vitest changes). A test that already passed on exactly the same inputs is not run
+# again (pass-record.mjs). Tests see only the commit's index, never other Sessions' working
 # files. Typecheck, check-public and the full workspace suite stay in pre-push.
 set -e
 hooks=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +20,7 @@ fi
 
 # Docs-only commits (markdown other than the mirrored reviewer prompt) exit immediately
 # without waiting on the lock or creating a snapshot.
-needs_check=$(printf '%s\n' "$staged" | grep -E '^(apps/|packages/|\.claude/|\.codex/|\.githooks/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' | grep -vE '^(apps/|packages/).*\.md$' || true)
+needs_check=$(printf '%s\n' "$staged" | grep -E '^(apps/|packages/|\.claude/|\.codex/|\.githooks/|\.cursor/skills/verify-[^/]*/SKILL\.md$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$)' | grep -vE '^(apps/|packages/).*\.md$' || true)
 if [ -z "$needs_check" ]; then
   hook_write_log skip docs-only
   exit 0
@@ -36,6 +37,8 @@ hook_begin pre-commit
 
 # Record exact staged paths (NUL-delimited) before clearing GIT_INDEX_FILE.
 git diff --cached --name-only --no-renames -z > "$hook_dir/staged"
+# The blobs of the whole index, which key the record of passed tests. See pass-record.mjs.
+git ls-files --stage -z > "$hook_dir/index"
 if printf '%s\n' "$staged" | grep -qx 'package.json'; then
   git show HEAD:package.json > "$hook_dir/head-package.json" 2>/dev/null || rm -f "$hook_dir/head-package.json"
 fi
@@ -51,7 +54,8 @@ done || true
 # The installed node_modules of the last run, kept in the shared git folder so every
 # worktree of this clone reuses them. Only a rename moves them: a move across file
 # systems would copy over a gigabyte, and a copy can be cut off halfway.
-kept=$(cd "$(git rev-parse --git-common-dir)" && pwd)/manor-hook-modules
+shared=$(cd "$(git rev-parse --git-common-dir)" && pwd)
+kept=$shared/manor-hook-modules
 hook_rename() { perl -e 'exit(rename($ARGV[0], $ARGV[1]) ? 0 : 1)' "$1" "$2" 2>/dev/null; }
 # A file the index tracks under node_modules would stay with the kept ones and show
 # up in the snapshot of a later commit, and a tracked entry of that name would not fit
@@ -103,11 +107,10 @@ if [ -f "$snapshot/.githooks/affected-tests.mjs" ] && [ -f "$snapshot/.githooks/
   planner=$snapshot/.githooks/affected-tests.mjs
 fi
 hook_summary=$hook_dir/summary.json
-if [ -f "$hook_dir/head-package.json" ]; then
-  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --head-package-json "$hook_dir/head-package.json" --head-files-dir "$head_dir" --summary-out "$hook_summary" || status=$?
-else
-  hook_run node "$planner" --run "$snapshot" "$hook_dir/staged" --head-files-dir "$head_dir" --summary-out "$hook_summary" || status=$?
-fi
+set -- --run "$snapshot" "$hook_dir/staged" --head-files-dir "$head_dir" --summary-out "$hook_summary"
+if [ -f "$hook_dir/head-package.json" ]; then set -- "$@" --head-package-json "$hook_dir/head-package.json"; fi
+if [ -f "$(dirname "$planner")/pass-record.mjs" ]; then set -- "$@" --index "$hook_dir/index" --passes "$shared/manor-hook-passes.json"; fi
+hook_run node "$planner" "$@" || status=$?
 
 # Hand the node_modules to the next run, whether the tests passed or not: a failed
 # commit is the one that comes back. They are gathered inside the run folder first,

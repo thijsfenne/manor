@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Project, UserInputAnswerValue, UserInputQuestion } from '@manor/contracts'
 import { userInputAnswerLines } from '@manor/contracts'
@@ -36,6 +36,27 @@ export async function screenshotRoutes(repoPaths: readonly string[]): Promise<st
       return (await stat(path.join(root, file)).catch(() => undefined))?.isFile() === true ? [file] : []
     }))
     return skills.flat()
+  })))
+  return [...new Set(found.flat())]
+}
+
+/** The frontmatter key of a verify skill that names the folders below, comma separated and relative to the project. */
+const VISIBLE_ONLY = /^visible-only:\s*(.+)$/m
+
+/**
+ * The folders where a changed UI file needs a screenshot only when the change is visible,
+ * as full paths. A verify skill claims them in its frontmatter, because its screen is a
+ * costly one to open, such as the iOS Simulator (the maintainer's decision, 2026-12-21).
+ * `goal_reached` then also takes a reason why nothing changed on that screen.
+ */
+export async function visibleOnlyFolders(repoPaths: readonly string[], routes: readonly string[]): Promise<string[]> {
+  const found = await Promise.all(repoPaths.flatMap((root) => routes.map(async (route) => {
+    const text = await readFile(path.join(root, route), 'utf8').catch(() => '')
+    const frontmatter = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? ''
+    return (VISIBLE_ONLY.exec(frontmatter)?.[1] ?? '').split(',').map((folder) => folder.trim()).filter(Boolean)
+      .map((folder) => path.resolve(root, folder))
+      // A folder of its own, never the whole project or a path outside it.
+      .filter((folder) => folder.startsWith(`${path.resolve(root)}${path.sep}`))
   })))
   return [...new Set(found.flat())]
 }
@@ -152,7 +173,7 @@ async function download(url: string): Promise<Uint8Array> {
  * The goal owner's per-turn note on how this Session proves a UI change, and the offer
  * while the project has no route and the user has not declined it.
  */
-export function proofRouteBlock(routes: readonly string[], offer: boolean): string {
+export function proofRouteBlock(routes: readonly string[], offer: boolean, visibleOnly: readonly string[] = []): string {
   if (routes.length > 0) {
     const makesOne = routes.every((route) => route.includes('create-verification-skill'))
     return [
@@ -160,6 +181,10 @@ export function proofRouteBlock(routes: readonly string[], offer: boolean): stri
       makesOne
         ? 'This project has no verify skill yet. Before your first UI change is reported, follow create-verification-skill to make one, then take the screenshots with it.'
         : 'A changed UI file needs an after screenshot taken with it and passed to goal_reached.',
+      ...(makesOne || visibleOnly.length === 0 ? [] : [
+        `Under ${visibleOnly.join(' and ')} only a change the user can see or feel on the phone needs one: screen output, gestures or native code. ` +
+          'For any other change there start no Simulator: prove it with tests and pass the reason in notVisible of goal_reached. The result card then says no Simulator run was done.',
+      ]),
     ].join('\n')
   }
   return [

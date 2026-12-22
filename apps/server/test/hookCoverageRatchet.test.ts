@@ -302,6 +302,8 @@ describe('pre-commit affected-test selector coverage', () => {
 
     const webConfigPlan = planAffectedTests(repoRoot, ['apps/web/vite.config.ts'])
     expect(webConfigPlan.packages).toEqual([
+      // The config is one of the audited files of the pass record.
+      { dir: 'apps/server', name: '@manor/server', mode: 'files', files: ['test/passRecord.test.ts'] },
       { dir: 'apps/web', name: '@manor/web', mode: 'full', files: [] },
     ])
   })

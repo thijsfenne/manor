@@ -33,6 +33,7 @@
     "memory:report": "node scripts/record-memory.mjs --report",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
+    "check": "sh .githooks/check",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true"
   },
   "devDependencies": {

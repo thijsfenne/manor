@@ -5,7 +5,7 @@
  *
  *   node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs <command>
  */
-import { spawn, spawnSync, execFileSync } from 'node:child_process'
+import { execFile, spawn, spawnSync, execFileSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
@@ -19,14 +19,17 @@ import {
   unlinkSync,
   utimesSync,
 } from 'node:fs'
+import { createConnection } from 'node:net'
 import { cpus, homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { promisify } from 'node:util'
 import { chatRunning, cwdOf, describeAge, envOf, groupMembers, parseElapsed, resolveOwner, staleReason, staleVerdict, stopGroup } from '../verify-manor/stale-run.mjs'
 import { DEFAULT_IDLE_MS, DEFAULT_LEASE_PATH, DEFAULT_OWNER_DONE_GRACE_MS, DEFAULT_SHUTDOWN_IDLE_MS, DEFAULT_STALL_MS, addPids, alive, describeHolder, holderIdleMs, idleWatchVerdict, leaveQueue, markUse, processStart, readLease, release, tryAcquire, waitForLease, yieldIfIdle } from './lease.mjs'
 import { DEFAULT_CACHE_DIR, appBinaryMtimeMs, computeNativeFingerprint, findCachedApp, fingerprintMatches, readInstalledRecord, saveCachedApp, writeInstalledRecord } from './native-fingerprint.mjs'
+import { callDriver, compactScreen, driverSocket, screenshotsOf, serveDriver, settleBeforeShots } from './maestro-driver.mjs'
 
 const SKILL_DIR = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(SKILL_DIR, '../../..')
@@ -77,6 +80,11 @@ const METRO_WORKERS = (() => {
   const n = Number(process.env.MANOR_MOBILE_VERIFY_METRO_WORKERS)
   return Number.isInteger(n) && n > 0 ? n : 2
 })()
+/** Starts Metro on an empty cache, for the day its cache is suspected. */
+const CLEAR_METRO = process.argv.includes('--clear')
+/** Longer than any flow a verify round needs, so only a hung Maestro reaches it. */
+const MAESTRO_TIMEOUT_MS = 10 * 60_000
+const METRO_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60_000
 const XCODE_JOBS = (() => {
   const n = Number(process.env.MANOR_MOBILE_VERIFY_XCODE_JOBS)
   return Number.isInteger(n) && n > 0 ? n : Math.max(2, Math.min(4, Math.floor(cpus().length / 2)))
@@ -90,6 +98,15 @@ const FORBIDDEN_WS = [
   'ws://localhost:43179/ws',
   'wss://127.0.0.1:43179/ws',
 ]
+
+// Where a launch or refresh spent its time, in ms, printed with its result as `stagesMs`.
+const stagesMs = {}
+let stageFrom = Date.now()
+function stage(name) {
+  const now = Date.now()
+  stagesMs[name] = (stagesMs[name] ?? 0) + now - stageFrom
+  stageFrom = now
+}
 
 function fail(message, code = 1) {
   console.error(message)
@@ -613,6 +630,30 @@ function fixtureAppEnv() {
   }
 }
 
+/**
+ * Metro's own temp folder for verify runs, kept between them so a launch bundles from the
+ * transform cache. Nothing outside these runs writes there: ordinary dev runs share the
+ * default one, whose file map lists `.env.local`. Everything that changes how a file is
+ * compiled is in the name, so such a change starts on an empty cache.
+ */
+function metroCacheDir() {
+  const hash = createHash('sha256').update(JSON.stringify([FIXTURE_ORIGIN, PAIR_ON, process.version]))
+  for (const file of ['pnpm-lock.yaml', 'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/babel.config.js', 'apps/mobile/metro.config.js', 'apps/mobile/tsconfig.json', 'tsconfig.base.json']) {
+    hash.update(`\0${file}\0`)
+    if (existsSync(join(REPO_ROOT, file))) hash.update(readFileSync(join(REPO_ROOT, file)))
+  }
+  const parent = `${CACHE_DIR}-metro`
+  const dir = join(parent, hash.digest('hex').slice(0, 16))
+  // A folder no launch used for a week goes. The lease keeps this to one run at a time.
+  for (const name of safeReaddir(parent)) {
+    const other = join(parent, name)
+    if (other !== dir && Date.now() - statSync(other).mtimeMs > METRO_CACHE_MAX_AGE_MS) rmSync(other, { recursive: true, force: true })
+  }
+  mkdirSync(dir, { recursive: true })
+  utimesSync(dir, new Date(), new Date())
+  return dir
+}
+
 async function startMetro() {
   const state = loadState()
   if (state.metroPid && pidAlive(state.metroPid)) return state.metroPid
@@ -622,17 +663,15 @@ async function startMetro() {
   const logFd = openSync(METRO_LOG, 'a')
   const [metroCmd, metroArgs] = lowPriority(
     'pnpm',
-    // `--clear` because Metro's file map cache is shared with ordinary dev runs, which
-    // list `.env.local`; reusing it puts the live socket back into the fixture bundle.
     // `--max-workers` keeps Metro from saturating all CPU cores in parallel.
-    ['--filter', '@manor/mobile', 'exec', 'expo', 'start', '--dev-client', '--host', 'lan', '--port', String(METRO_PORT), '--max-workers', String(METRO_WORKERS), '--clear'],
+    ['--filter', '@manor/mobile', 'exec', 'expo', 'start', '--dev-client', '--host', 'lan', '--port', String(METRO_PORT), '--max-workers', String(METRO_WORKERS), ...(CLEAR_METRO ? ['--clear'] : [])],
   )
   const child = spawn(
     metroCmd,
     metroArgs,
     {
       cwd: REPO_ROOT,
-      env: { ...fixtureAppEnv(), ...runMarks(run) },
+      env: { ...fixtureAppEnv(), ...runMarks(run), TMPDIR: metroCacheDir() },
       detached: true,
       stdio: ['ignore', logFd, logFd],
     },
@@ -658,6 +697,22 @@ async function waitForMetro() {
     await sleep(500)
   }
   fail(`Metro did not become ready on ${METRO_PORT} within 120s. Last log lines:\n${tailOf(METRO_LOG)}`)
+}
+
+/**
+ * Has Metro build the bundle the app is about to ask for, while the Simulator still boots.
+ * The app's own request then finds it ready. Only a head start: when it fails, the app's
+ * request reports the real error.
+ */
+async function prebuildBundle() {
+  try {
+    const manifest = await (await fetch(`http://127.0.0.1:${METRO_PORT}/`, { headers: { 'expo-platform': 'ios', accept: 'application/expo+json,application/json' } })).json()
+    const url = new URL(manifest.launchAsset.url)
+    url.hostname = '127.0.0.1'
+    await (await fetch(url, { signal: AbortSignal.timeout(BUNDLE_TIMEOUT_MS) })).arrayBuffer()
+  } catch (err) {
+    console.error(`The bundle was not built ahead of the app (${err instanceof Error ? err.message : err}).`)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -716,7 +771,7 @@ function dedicatedSimulator() {
 }
 
 /** Boots this run's own device headlessly beside whatever else is booted, which it leaves alone. */
-function bootSimulator(udid = dedicatedSimulator()) {
+async function bootSimulator(udid = dedicatedSimulator()) {
   const state = loadState()
   if (bootedUdid({ only: udid })) {
     // A second `launch` finds the simulator this run booted; it stays ours to shut down.
@@ -730,7 +785,7 @@ function bootSimulator(udid = dedicatedSimulator()) {
     // already booting; bootstatus below waits either way
   }
   try {
-    execFileSync('xcrun', ['simctl', 'bootstatus', udid], { stdio: 'ignore', timeout: 180_000 })
+    await promisify(execFile)('xcrun', ['simctl', 'bootstatus', udid], { timeout: 180_000 })
   } catch {
     // fall through to the state poll, which names the failure
   }
@@ -945,7 +1000,10 @@ function launchApp(udid) {
   try {
     // The dev client opens the fixture bundle directly instead of its server picker. A
     // running app would keep the bundle it loaded earlier, so it restarts on this one.
-    simctl('launch', '--terminate-running-process', udid, BUNDLE_ID, '--initialUrl', `http://127.0.0.1:${METRO_PORT}`)
+    // The last two settings keep the dev client's own floating button and onboarding sheet
+    // off the screen, where they cover the header and catch its taps.
+    simctl('launch', '--terminate-running-process', udid, BUNDLE_ID, '--initialUrl', `http://127.0.0.1:${METRO_PORT}`,
+      '-EXDevMenuShowFloatingActionButton', 'NO', '-EXDevMenuIsOnboardingFinished', 'YES')
   } catch (err) {
     fail(`Could not launch ${BUNDLE_ID} on ${udid}. ${err instanceof Error ? err.message : err}`)
   }
@@ -956,7 +1014,7 @@ function launchApp(udid) {
  * then (with Maestro) the first screen is visible. A cold bundle takes about 35s; a
  * screenshot before that shows the splash.
  */
-async function launchAndWait(udid) {
+async function launchAndWait(udid, { settled }) {
   const offset = existsSync(METRO_LOG) ? statSync(METRO_LOG).size : 0
   launchApp(udid)
   const deadline = Date.now() + BUNDLE_TIMEOUT_MS
@@ -974,17 +1032,23 @@ async function launchAndWait(udid) {
     }
     await sleep(500)
   }
-  await waitForFirstScreen()
+  stage('bundle')
+  await waitForFirstScreen({ settled })
+  stage('firstScreen')
 }
 
 /**
  * A fresh simulator puts the notification permission alert and the dev client's onboarding
  * sheet (then its dev menu) over the first screen, which would end up in every screenshot.
  * Each Maestro pass dismisses whichever is up, waits for the ready label, then dismisses and
- * asserts once more, because the alert can arrive a moment after the first render. One pass
- * is one Maestro start (about 10s), so the whole check lives in a single flow.
+ * asserts once more, because the alert can arrive a moment after the first render.
+ *
+ * Maestro looks about 7s for each overlay that is not there, 40s in all. A `settled` device,
+ * whose dev client an earlier run already launched, answered them for good, so there one
+ * short flow asserts the ready label and that no overlay stands over it. When it does not
+ * hold, the full pass follows.
  */
-async function waitForFirstScreen() {
+async function waitForFirstScreen({ settled }) {
   const dismiss = (label, when = label) => [
     '- runFlow:',
     '    when:',
@@ -1003,16 +1067,15 @@ async function waitForFirstScreen() {
     `    visible: "${escapeYaml(READY_LABEL)}"`,
     `    timeout: ${timeout}`,
   ]
-  const flow = () => writeTempFlow([...overlays, ...ready(4000), ...overlays, ...ready(4000)])
   const deadline = Date.now() + RENDER_TIMEOUT_MS
   let lastOutput = ''
+  let quick = settled
   while (Date.now() < deadline) {
-    try {
-      runMaestro(flow(), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 })
-      return
-    } catch (err) {
-      lastOutput = `${err.stdout ?? ''}${err.stderr ?? ''}`.trim().split('\n').slice(-8).join('\n')
-    }
+    const steps = quick ? [...ready(30_000), '- assertNotVisible: "Allow|Continue|Go home"'] : [...overlays, ...ready(4000), ...overlays, ...ready(4000)]
+    quick = false
+    const outcome = await maestro('run', { yaml: flowOf(steps.join('\n')) })
+    if (!outcome.isError) return
+    lastOutput = outcome.text
   }
   if (lastOutput) console.error(`Last Maestro output:\n${lastOutput}`)
   fail(
@@ -1042,6 +1105,7 @@ async function cmdLaunch() {
       console.error(`launch waits for the phone verify lease, place ${position} in the queue, held by ${describeHolder(holder)}. Waited ${describeAge(waitedMs)}; launch keeps waiting while the queue moves or the run in front is being used, and gives up only after ${describeAge(STALL_MS)} without any of that. That run is not stopped.`),
     blocked: stopStaleHolder,
   })
+  stage('queue')
   if (lease.timedOut) fail(gaveUp(`The run in front neither used the phone verify simulator nor gave it up for ${describeAge(lease.stalledMs)}`, describeHolder(lease.holder)), 3)
   // In use from here: a waiting launch never stops a run while this launcher runs. Refused when
   // this launch joined its own run while a cleanup hands that run over; it fails before the exit
@@ -1079,23 +1143,34 @@ async function cmdLaunch() {
   // Before anything slow: a stale run from another checkout may hold the fixed ports.
   if (!pidAlive(ours.fixturePid)) await waitForPort(FIXTURE_PORT, 'Fixture', runId)
   if (!pidAlive(ours.metroPid)) await waitForPort(METRO_PORT, 'Metro', runId)
+  stage('ports')
   requireMaestro()
   ensureDependencies()
+  stage('install')
   const udid = dedicatedSimulator()
   const run = runIdentity()
   // Build headlessly while the simulator is still shut down so Xcode and CoreSimulator do not fight for RAM and CPU.
   const prepared = prepareDevClient(udid, run, { forceRebuild: FORCE_REBUILD })
+  stage('devClient')
   // If this run already had Metro running (re-launch after a JS edit), restart Metro cleanly so CI=1 serves the new JS.
   if (!freshRun && pidAlive(ours.metroPid)) {
     await restartMetroOnly(runId)
   }
   holdWith(runId, await startFixture())
   await waitForFixture()
-  bootSimulator(udid)
-  installPreparedDevClient(udid, prepared)
+  stage('fixture')
+  // Metro and the bundle take as long as the boot, so they run beside it.
   holdWith(runId, await startMetro())
-  await waitForMetro()
-  await launchAndWait(udid)
+  const bundle = waitForMetro().then(prebuildBundle)
+  await bootSimulator(udid)
+  stage('boot')
+  installPreparedDevClient(udid, prepared)
+  stage('appInstall')
+  // Its first call installs the XCTest driver, which the first screen check would wait for.
+  void maestro('inspect_screen')
+  await bundle
+  stage('metro')
+  await launchAndWait(udid, { settled: prepared.status === 'reused-installed' })
   launchComplete = true
   console.log(JSON.stringify({
     ok: true,
@@ -1105,6 +1180,7 @@ async function cmdLaunch() {
     devClient: prepared.status,
     nativeFingerprint: prepared.fingerprint.sourceHash,
     lowPriority: LOW_PRIORITY,
+    stagesMs,
     ...(PAIR_ON ? { pairingLink: FIXTURE_PAIRING_LINK } : {}),
     ...(stoppedStale.length === 0 ? {} : { stoppedStale }),
     ...(reclaimedLease ? { reclaimedLease } : {}),
@@ -1137,16 +1213,19 @@ async function cmdRefresh() {
   if (!udid) fail('No booted simulator. Run `launch` first.')
   const prepared = prepareDevClient(udid, state, { forceRebuild: FORCE_REBUILD })
   if (prepared.status !== 'reused-installed') installPreparedDevClient(udid, prepared)
+  stage('devClient')
   await restartMetroOnly(state.runId)
   holdWith(state.runId, await startMetro())
   await waitForMetro()
-  await launchAndWait(udid)
+  stage('metro')
+  await launchAndWait(udid, { settled: prepared.status === 'reused-installed' })
   console.log(JSON.stringify({
     ok: true,
     refreshed: true,
     udid,
     devClient: prepared.status,
     nativeFingerprint: prepared.fingerprint.sourceHash,
+    stagesMs,
   }, null, 2))
 }
 
@@ -1295,15 +1374,7 @@ function maestroEnv() {
   const home = javaHome()
   const path = [home && join(home, 'bin'), join(homedir(), '.maestro/bin'), process.env.PATH].filter(Boolean).join(':')
   const state = loadState()
-  return { ...process.env, ...(home ? { JAVA_HOME: home } : {}), PATH: path, ...runMarks(state) }
-}
-
-function writeTempFlow(steps) {
-  mkdirSync(RUN_DIR, { recursive: true })
-  const path = join(RUN_DIR, 'drive.yaml')
-  const body = [`appId: ${BUNDLE_ID}`, '---', ...steps].join('\n') + '\n'
-  writeFileSync(path, body)
-  return path
+  return { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', ...(home ? { JAVA_HOME: home } : {}), PATH: path, ...runMarks(state) }
 }
 
 /** Exits with an install hint when Maestro or its JDK is missing. Returns the Maestro binary. */
@@ -1320,46 +1391,113 @@ function requireMaestro() {
   return bin
 }
 
-function runMaestro(flowPath, options = { stdio: 'inherit' }) {
-  const bin = requireMaestro()
-  const [cmd, args] = lowPriority(bin, [...onSimulator(), 'test', flowPath])
-  return execFileSync(cmd, args, { env: maestroEnv(), ...options })
+/** A flow file: the steps as given, under this app's header unless they bring their own. */
+const flowOf = (steps) => /^---\s*$/m.test(steps) ? steps : `appId: ${BUNDLE_ID}\n---\n${steps}\n`
+
+/** The resident Maestro of this run, started when it is not up yet. Hidden command: `launch` and the drive commands spawn it. */
+async function cmdMaestroDriver() {
+  const runId = flag('--run')
+  const [command, args] = lowPriority(requireMaestro(), ['mcp', '--no-viewer'])
+  serveDriver({
+    socket: driverSocket(runId),
+    command,
+    args,
+    env: maestroEnv(),
+    cwd: REPO_ROOT,
+    stillOurs: () => readLease(LEASE_PATH).holder?.runId === runId,
+  })
 }
 
-/** Pins Maestro to the booted simulator; without a pin it may pick a connected iPhone. */
-function onSimulator() {
+async function ensureDriver() {
+  const { runId } = loadState()
+  const socket = driverSocket(runId)
+  const answers = () => new Promise((settle) => {
+    const probe = createConnection(socket, () => { probe.destroy(); settle(true) })
+    probe.on('error', () => settle(false))
+  })
+  if (await answers()) return socket
+  // A driver that was killed leaves its socket file behind.
+  rmSync(socket, { force: true })
+  requireMaestro()
+  const logFd = openSync(join(RUN_DIR, 'maestro.log'), 'a')
+  const child = spawn(process.execPath, [join(SKILL_DIR, 'control-manor-mobile.mjs'), 'maestro-driver', '--run', runId], {
+    cwd: SKILL_DIR,
+    env: { ...maestroEnv(), MANOR_MOBILE_VERIFY_LEASE: LEASE_PATH },
+    detached: true,
+    stdio: ['ignore', logFd, logFd],
+  })
+  child.unref()
+  for (let waited = 0; waited < 60_000; waited += 100) {
+    if (await answers()) return socket
+    if (child.exitCode !== null) break
+    await sleep(100)
+  }
+  fail(`Maestro did not start. Last log lines:\n${tailOf(join(RUN_DIR, 'maestro.log'))}`)
+}
+
+/** One Maestro tool call on this run's own simulator; without its udid Maestro may pick a connected iPhone. */
+async function maestro(name, args = {}) {
   const udid = bootedUdid()
   if (!udid) fail('No booted simulator')
-  return ['--device', udid]
+  try {
+    return await callDriver(await ensureDriver(), { name, arguments: { device_id: udid, ...args } }, MAESTRO_TIMEOUT_MS)
+  } catch (err) {
+    return { isError: true, text: `${err instanceof Error ? err.message : err}. See .run/maestro.log` }
+  }
 }
 
-function cmdTap() {
+async function screenNow() {
+  const { text, isError } = await maestro('inspect_screen')
+  if (isError) fail(`The screen could not be read. ${text}`)
+  return JSON.parse(text)
+}
+
+/** Runs a flow, then prints the screen it ended on, so the next step needs no `snapshot` first. */
+async function drive(steps) {
+  const outcome = await maestro('run', { yaml: flowOf(steps) })
+  if (outcome.isError) console.error(outcome.text)
+  console.log(compactScreen(await screenNow()))
+  // Set, not exit: a long screen on a pipe is still being written.
+  if (outcome.isError) process.exitCode = 1
+}
+
+/** Several steps in one command: Maestro flow steps from stdin or `--flow <file>`. */
+async function cmdRun() {
+  requireLease()
+  const file = flag('--flow')
+  const steps = readFileSync(file ? resolve(file) : 0, 'utf8')
+  if (!steps.trim()) fail('run takes Maestro steps on stdin or from --flow <file>, for example `- tapOn: "Open menu"`.')
+  const shots = screenshotsOf(steps).map((path) => resolve(REPO_ROOT, path.replace(/(\.png)?$/, '.png')))
+  for (const path of shots) {
+    mkdirSync(dirname(path), { recursive: true })
+    // A flow that fails halfway must not leave last round's picture as this round's proof.
+    rmSync(path, { force: true })
+  }
+  await drive(settleBeforeShots(steps))
+  for (const path of shots.filter((shot) => existsSync(shot))) console.log(JSON.stringify({ path, ...writePreview(path) }))
+}
+
+async function cmdTap() {
   requireLease()
   const name = flag('--name')
   if (!name) fail('tap requires --name (accessibility label)')
-  runMaestro(writeTempFlow([`- tapOn: "${escapeYaml(name)}"`]))
+  await drive(`- tapOn: "${escapeYaml(name)}"`)
 }
 
 /** Long-press by accessibility label or visible text, the way a message bubble opens its action sheet. */
-function cmdLongPress() {
+async function cmdLongPress() {
   requireLease()
   const name = flag('--name')
   if (!name) fail('long-press requires --name (accessibility label or visible text)')
-  runMaestro(writeTempFlow([`- longPressOn: "${escapeYaml(name)}"`]))
+  await drive(`- longPressOn: "${escapeYaml(name)}"`)
 }
 
-function cmdFill() {
+async function cmdFill() {
   requireLease()
   const name = flag('--name')
   const value = flag('--value')
   if (!name || value === undefined) fail('fill requires --name and --value')
-  runMaestro(
-    writeTempFlow([
-      `- tapOn: "${escapeYaml(name)}"`,
-      `- eraseText`,
-      `- inputText: "${escapeYaml(value)}"`,
-    ]),
-  )
+  await drive(`- tapOn: "${escapeYaml(name)}"\n- eraseText\n- inputText: "${escapeYaml(value)}"`)
 }
 
 async function cmdHome() {
@@ -1367,7 +1505,7 @@ async function cmdHome() {
   if (!isDarwin() || !hasXcode()) fail(MAC_BLOCKER, 2)
   const udid = bootedUdid()
   if (!udid) fail('No booted simulator')
-  await launchAndWait(udid)
+  await launchAndWait(udid, { settled: true })
 }
 
 function cmdScreenshot() {
@@ -1399,44 +1537,18 @@ function writePreview(dest) {
   return { size, preview, previewSize: pngSize(preview) }
 }
 
-/**
- * One line per labelled or texted element, in screen order:
- * `"label" text="…" value="…" hint="…" [selected] [disabled] [x1,y1][x2,y2]` (points).
- */
-function compactHierarchy(node, lines = []) {
-  const a = node.attributes ?? {}
-  const label = a.accessibilityText || a.title || ''
-  const parts = []
-  if (label) parts.push(JSON.stringify(label))
-  for (const [key, name] of [['text', 'text'], ['value', 'value'], ['hintText', 'hint']]) {
-    if (a[key] && a[key] !== label && (key === 'text' || a[key] !== a.text)) parts.push(`${name}=${JSON.stringify(a[key])}`)
-  }
-  if (parts.length > 0 && a.bounds !== '[0,0][0,0]') {
-    for (const state of ['selected', 'checked', 'focused']) if (a[state] === 'true') parts.push(`[${state}]`)
-    if (a.enabled === 'false') parts.push('[disabled]')
-    const line = `${parts.join(' ')} ${a.bounds ?? ''}`.trim()
-    // React Native repeats a label on the wrapper and its text; one line is enough.
-    if (lines.at(-1) !== line) lines.push(line)
-  }
-  for (const child of node.children ?? []) compactHierarchy(child, lines)
-  return lines
-}
-
-function cmdSnapshot() {
+async function cmdSnapshot() {
   requireLease()
   const path = flag('--path')
-  const bin = maestroBin()
-  if (!bin) fail('snapshot needs Maestro (`maestro hierarchy`); not found on PATH or in ~/.maestro/bin')
-  const [cmd, args] = lowPriority(bin, [...onSimulator(), 'hierarchy'])
-  const xml = execFileSync(cmd, args, { encoding: 'utf8', env: maestroEnv(), maxBuffer: 64 * 1024 * 1024 })
+  const screen = await screenNow()
   // Without --path the screen comes back as compact text, ready to grep; the full dump is evidence.
   if (!path) {
-    console.log(compactHierarchy(JSON.parse(xml.slice(xml.indexOf('{')))).join('\n'))
+    console.log(compactScreen(screen))
     return
   }
   const dest = resolve(path)
   mkdirSync(dirname(dest), { recursive: true })
-  writeFileSync(dest, xml)
+  writeFileSync(dest, JSON.stringify(screen, null, 1))
   console.log(dest)
 }
 
@@ -1589,14 +1701,16 @@ const commands = {
   },
   doctor: cmdDoctor,
   home: cmdHome,
-  tap: async () => cmdTap(),
-  'long-press': async () => cmdLongPress(),
-  fill: async () => cmdFill(),
+  run: cmdRun,
+  tap: cmdTap,
+  'long-press': cmdLongPress,
+  fill: cmdFill,
   screenshot: async () => cmdScreenshot(),
-  snapshot: async () => cmdSnapshot(),
+  snapshot: cmdSnapshot,
   'wait-settle': async () => cmdWait(),
   cleanup: async () => cmdCleanup(),
   'idle-watch': cmdIdleWatch,
+  'maestro-driver': cmdMaestroDriver,
 }
 
 if (!command || !commands[command]) {

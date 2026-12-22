@@ -1,0 +1,41 @@
+#!/bin/sh
+# `pnpm check`: typechecks this worktree and runs the tests its commit would run, over
+# everything changed since HEAD, committed or not staged alike. The tests go through
+# pre-commit itself on a temporary index, so what passes here is not run again by the
+# commit of the same code. Both halves always run and either failure fails the check.
+set -e
+hooks=$(cd "$(dirname "$0")" && pwd)
+cd "$(git rev-parse --show-toplevel)"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/manor-check.XXXXXX")
+trap 'rm -rf "$scratch"' 0
+trap 'exit 1' 1 2 3 13 15
+
+# A fresh worktree starts from the last typecheck of any worktree of this clone. The
+# compiler compares every file by content, so an older record only leaves more to do.
+shared=$(cd "$(git rev-parse --git-common-dir)" && pwd)/manor-typecheck
+info=node_modules/.cache/typecheck.tsbuildinfo
+for package in apps/* packages/*; do
+  if [ -d "$package/node_modules" ] && [ ! -f "$package/$info" ] && [ -f "$shared/$package" ]; then
+    mkdir -p "$package/node_modules/.cache"
+    cp "$shared/$package" "$package/$info"
+  fi
+done
+status=0
+pnpm typecheck || status=$?
+if [ "$status" -eq 0 ]; then
+  for package in apps/* packages/*; do
+    [ -f "$package/$info" ] || continue
+    mkdir -p "$shared/$(dirname "$package")"
+    cp "$package/$info" "$shared/$package.$$" && mv "$shared/$package.$$" "$shared/$package"
+  done
+else
+  echo "check: typecheck failed." >&2
+fi
+
+index=$(git rev-parse --git-path index)
+if [ -f "$index" ]; then cp "$index" "$scratch/index"; fi
+GIT_INDEX_FILE=$scratch/index
+export GIT_INDEX_FILE
+git add --all
+"$hooks/pre-commit" || { status=$?; echo "check: tests failed." >&2; }
+exit "$status"

@@ -6,7 +6,6 @@ This directory is the maintained source for verifying user-facing Manor desktop/
 
 - Drive only the origin `launch` prints (43180 or the next free port). Live Manor is `43179`. Ordinary Vite is `5173`.
 - Launch with `node .cursor/skills/verify-manor/control-manor.mjs launch`, and again before every verification round. It rebuilds the private dist only when the tree changed, starts the server with its own HOME, and blanks every key in `apps/server/.env`.
-- Run `control-manor.mjs doctor` and require `spikeHttp: 200`.
 - Spike uses `MANOR_STORE=memory`, `MANOR_AUTH=off`, `MANOR_DRIVER=mock`, data in `/tmp/manor-electron-spike[-<port>]`.
 - Memory store seeds project `Manor` and personas Marlow (CoS), Sage, Smith. Do not expect the live roster.
 - A fresh browser lands on the Agents destination with the Marlow DM stage open.

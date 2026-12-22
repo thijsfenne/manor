@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadEvent } from '@manor/contracts'
 import { describeCommand } from '../src/drivers/commands.js'
 import { redactToolActivity } from '../src/drivers/toolActivity.js'
-import { OFF_SCREEN_LIMITATION, PROOF_WAIVER_ID, checkFrom, checkRunTimes, codeChangeTimes, goalEvidenceBlock, isUiFile, offScreenLimitation, runsCheck, unmeasuredChanges, unseenUi, waiverTimes } from '../src/goalEvidence.js'
+import { checkFrom, checkRunTimes, codeChangeTimes, goalEvidenceBlock, isUiFile, NO_SIMULATOR_LIMITATION, OFF_SCREEN_LIMITATION, offScreenLimitation, PROOF_WAIVER_ID, runsCheck, unmeasuredChanges, unopenedChanges, unseenUi, waiverTimes } from '../src/goalEvidence.js'
 
 const card = { file: '/repo/apps/web/src/components/Card.tsx', changedAt: 1_000 }
 const store = { file: '/repo/apps/server/src/store.ts', changedAt: 1_000 }
@@ -45,6 +45,31 @@ describe('goalEvidenceBlock', () => {
     expect(offScreenLimitation(undefined)).toBe(OFF_SCREEN_LIMITATION)
     expect(offScreenLimitation('Phone not shown.')).toBe('Not checked on screen. Phone not shown.')
     expect(offScreenLimitation('x'.repeat(300))).toHaveLength(300)
+  })
+
+  it('takes a reason instead of a picture for a phone change nobody can see, and still wants its check', () => {
+    const screen = { file: '/repo/apps/mobile/src/app/chat.tsx', changedAt: 1_000 }
+    const phone = { ...none, visibleOnly: ['/repo/apps/mobile'] }
+    expect(goalEvidenceBlock({ changes: [screen], ...phone, checksAt: [2_000] })).toContain('pass the reason in notVisible instead')
+    expect(goalEvidenceBlock({ changes: [screen], ...phone, notVisibleAt: 1_500, checksAt: [900] })).toContain('chat.tsx changed after the last successful test')
+    expect(goalEvidenceBlock({ changes: [screen], ...phone, notVisibleAt: 1_500, checksAt: [2_000] })).toBeUndefined()
+    // A desktop picture proves nothing about it, and an edit after the reason is a new change.
+    expect(goalEvidenceBlock({ changes: [screen], ...phone, notVisibleAt: 1_500, screenshotsTakenAt: [2_000] })).toContain('chat.tsx changed after the last successful test')
+    expect(goalEvidenceBlock({ changes: [{ ...screen, changedAt: 1_600 }], ...phone, notVisibleAt: 1_500, checksAt: [2_000] })).toContain('chat.tsx changed after the newest screenshot')
+    // The reason covers the phone folder alone, and only where a verify skill claims it.
+    expect(goalEvidenceBlock({ changes: [card], ...phone, notVisibleAt: 1_500, checksAt: [2_000] })).toContain('Card.tsx changed after the newest screenshot')
+    expect(goalEvidenceBlock({ changes: [card], ...phone, checksAt: [2_000] })).not.toContain('notVisible')
+    expect(goalEvidenceBlock({ changes: [screen], ...none, notVisibleAt: 1_500, checksAt: [2_000] })).toContain('chat.tsx changed after the newest screenshot')
+    expect(goalEvidenceBlock({ changes: [{ ...screen, file: '/repo/apps/mobile-web/a.tsx' }], ...phone, notVisibleAt: 1_500, checksAt: [2_000] })).toContain('a.tsx')
+  })
+
+  it('names the phone code no screenshot followed, for the card\'s no Simulator line', () => {
+    const folders = ['/repo/apps/mobile']
+    const logic = { file: '/repo/apps/mobile/src/lib/queue.ts', changedAt: 1_000 }
+    const test = { file: '/repo/apps/mobile/src/lib/queue.test.ts', changedAt: 1_000 }
+    expect(unopenedChanges([logic, test, card], [], folders)).toEqual([logic])
+    expect(unopenedChanges([logic], [1_000], folders)).toEqual([])
+    expect(offScreenLimitation('One phone size.', NO_SIMULATOR_LIMITATION)).toBe('No Simulator run was done. One phone size.')
   })
 
   it('holds other code until a check or a screenshot ran after its last change', () => {

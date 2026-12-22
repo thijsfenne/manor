@@ -1,7 +1,7 @@
 import { ANTIGRAVITY_COMPACT_TOKENS, DEFAULT_SUBAGENT_POLICY, subagentChoices, type DriverName, BROWSER_HOME_SESSION_ID, LIVE_COMPACT_CONTEXT_FRACTION, REASONING_LIMIT, SINGLE_CHAT_VOICE, modelTextOf, SUBAGENT_VOICE, ThreadEventSchema, contextWindowFor, defaultModel, type AgentConfig, type AttachedMcpServer, type Driver, type McpServerConfig, type RuntimeEvent, type LiveSessionEvent, type LiveSessionInfo, type LiveSessionItem, type ServerMessage, type SkillConfig, type ThreadEvent, type TurnInput } from '@manor/contracts'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
-import { chmod, mkdir, readFile, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, realpath, rename, rm, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7317,6 +7317,38 @@ describe('Orchestrator, Single goal Sessions', () => {
       expect(h.seen[0]?.contextBlock).toContain('[Manor] Screenshot route: .cursor/skills/verify-shop/SKILL.md.')
       expect(h.seen[0]?.contextBlock).not.toContain(VERIFY_OFFER_ID)
       expect((await h.store.workHandoffForTarget(chatId))?.goalReport?.limitations).toBeUndefined()
+    })
+
+    it('takes tests and a reason for a phone change nobody can see, and the card says no Simulator ran', async () => {
+      const answers: Awaited<ReturnType<Orchestrator['recordGoalClaims']>>[] = []
+      const h = await singleHarness(async () => {
+        const claim = (notVisible?: string, shots: { name: string; bytes: Buffer; width: number; height: number; takenAt: number }[] = []) =>
+          h.orchestrator.recordGoalClaims(h.turn(), [{ claim: 'Fixed.', level: 'ran' }], { result: 'Fixed.' }, shots, notVisible)
+        await checkRan(h.store, h.turn())
+        answers.push(await claim())
+        // A desktop picture in the same report is no Simulator run.
+        answers.push(await claim('Only the retry order changed.', [{ name: 'desktop.png', bytes: PNG, width: 1280, height: 800, takenAt: Date.now() }]))
+        return reached('Done.')
+      })
+      const { chatId } = await acceptedSingle(h.store, h.projectId)
+      const root = await uiChange(h, chatId, true)
+      const file = path.join(root, 'apps/mobile/Queue.tsx')
+      await mkdir(path.dirname(file), { recursive: true })
+      await rename(path.join(root, 'Card.tsx'), file)
+      await writeFile(path.join(root, '.cursor/skills/verify-shop/SKILL.md'), '---\nname: verify-shop\nvisible-only: apps/mobile\n---\n')
+      await h.store.appendEvent(chatId, {
+        type: 'turn_result', agentId: SINGLE_CHAT_VOICE.id, turnId: 'turn_phone',
+        fileChanges: [{ path: file, status: 'edited', added: 1, removed: 0, edits: [] }],
+      })
+
+      await h.orchestrator.submitUserMessage(chatId, 'Fix the queue.')
+
+      expect(answers).toEqual([
+        { error: expect.stringContaining('pass the reason in notVisible instead') },
+        { note: expect.stringContaining('Recorded.') },
+      ])
+      expect(h.seen[0]?.contextBlock).toContain(`Under ${path.join(root, 'apps/mobile')} only a change the user can see`)
+      expect((await h.store.workHandoffForTarget(chatId))?.goalReport?.limitations).toBe('No Simulator run was done.')
     })
 
     it('without one, lets a check prove a UI change and says on the card it was not checked on screen', async () => {

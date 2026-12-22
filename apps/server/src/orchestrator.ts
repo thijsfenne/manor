@@ -104,8 +104,8 @@ import type { UserInputContext } from './interactionCapability.js'
 import type { OpenQuestions } from './interactionBroker.js'
 import { lostConnectionNote, type RecoveryInputs } from './turnSweep.js'
 import { CODE_REVIEWER_ID, changedAfterResult, goalReviewBlock, lastAsked, openRequest, sessionChangedFiles, sinceResult } from './goalReview.js'
-import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, offScreenLimitation, unmeasuredChanges, unseenUi, waiverTimes } from './goalEvidence.js'
-import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer } from './verifySkills.js'
+import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, NO_SIMULATOR_LIMITATION, OFF_SCREEN_LIMITATION, offScreenLimitation, unmeasuredChanges, unopenedChanges, unseenUi, waiverTimes } from './goalEvidence.js'
+import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer, visibleOnlyFolders } from './verifySkills.js'
 import { checkoutBranches, leftStartBranch, prepareWorkCompletion } from './workCompletion.js'
 import { liveSessionFiles } from './sessionGit.js'
 import { effectiveRepoPaths } from './worktree.js'
@@ -1606,8 +1606,8 @@ export class Orchestrator {
     chat: ChatRuntime, chatId: string, owner: AgentConfig, handoff: WorkHandoff,
     outcome: { goalClaims?: GoalClaim[]; goalReport?: GoalReport; goalScreenshots?: readonly GoalScreenshot[] },
     events: readonly ThreadEvent[], traceNote: (text: string) => Promise<unknown>,
-    /** A UI change no screenshot showed, in a project without a screenshot route. */
-    offScreen = false,
+    /** What the card says about a change no screenshot showed, see `unprovenGoal`. */
+    offScreen?: string,
   ): Promise<boolean> {
     let completion
     let changedFiles: string[] | undefined
@@ -1639,7 +1639,7 @@ export class Orchestrator {
     }))
     const report = outcome.goalReport === undefined ? undefined : {
       ...outcome.goalReport,
-      ...(offScreen ? { limitations: offScreenLimitation(outcome.goalReport.limitations) } : {}),
+      ...(offScreen === undefined ? {} : { limitations: offScreenLimitation(outcome.goalReport.limitations, offScreen) }),
       ...(shots.length === 0 ? {} : { evidence: shots.map((shot) => shot.evidence) }),
     }
     const note = {
@@ -1668,19 +1668,23 @@ export class Orchestrator {
    * Why the Session may not report Done yet: a code change newer than its proof (see
    * goalEvidence.ts). Asked when `goal_reached` is called and again when the turn ends,
    * so an edit made after the call cannot ride along on it. At the call, `measured` is the
-   * live turn's checkout measurement, which a failure leaves unknown. `offScreen` says the
-   * result changed or removed UI that no screenshot showed, in a project with no way to take one.
+   * live turn's checkout measurement, which a failure leaves unknown. `offScreen` is the
+   * card's line for a result that changed UI no screenshot showed: in a project with no way
+   * to take one, or a phone change that `notVisible` or its file kept out of the Simulator.
    */
   private async unprovenGoal(
     chatId: string, events: readonly ThreadEvent[], screenshots: readonly GoalScreenshot[],
+    notVisibleAt: number | undefined,
     measured?: { turnId: string; changedFiles?: string[]; fileChangesFailed?: true },
-  ): Promise<{ blocked?: string; offScreen: boolean }> {
+  ): Promise<{ blocked?: string; offScreen?: string }> {
     const changes = [
       ...await codeChangeTimes([...sessionChangedFiles(events), ...measured?.changedFiles ?? []], events),
       ...unmeasuredChanges(events, measured?.fileChangesFailed === true ? measured.turnId : undefined),
     ]
     const screenshotsTakenAt = screenshots.map((shot) => shot.takenAt)
-    const routes = await screenshotRoutes(await this.chatFolders(chatId))
+    const folders = await this.chatFolders(chatId)
+    const routes = await screenshotRoutes(folders)
+    const visibleOnly = await visibleOnlyFolders(folders, routes)
     const blocked = goalEvidenceBlock({
       changes,
       screenshotsTakenAt,
@@ -1688,10 +1692,14 @@ export class Orchestrator {
       checksAt: [...checkRunTimes(events), ...(await this.subagentEvents(events)).flatMap(checkRunTimes)],
       waivedAt: waiverTimes(events),
       screenshotRoutes: routes,
+      visibleOnly,
+      ...(notVisibleAt === undefined ? {} : { notVisibleAt }),
     })
-    const offScreen = routes.length === 0
-      && unseenUi(changes, screenshotsTakenAt).length > 0
-    return { ...(blocked === undefined ? {} : { blocked }), offScreen }
+    // A phone's picture stands upright, so a desktop screenshot in the same report does not pass for a Simulator run.
+    const phoneShotsAt = screenshots.filter((shot) => shot.width === undefined || shot.height === undefined || shot.height > shot.width).map((shot) => shot.takenAt)
+    const offScreen = routes.length === 0 && unseenUi(changes, screenshotsTakenAt).length > 0 ? OFF_SCREEN_LIMITATION
+      : unopenedChanges(changes, phoneShotsAt, visibleOnly).length > 0 ? NO_SIMULATOR_LIMITATION : undefined
+    return { ...(blocked === undefined ? {} : { blocked }), ...(offScreen === undefined ? {} : { offScreen }) }
   }
 
   /** The folders a project chat works in, its own worktrees in place of the linked folders. */
@@ -1753,7 +1761,7 @@ export class Orchestrator {
    * publishes this same report, so nobody has to ask for it again.
    */
   async recordGoalClaims(
-    context: UserInputContext, claims: GoalClaim[], report?: GoalReport, screenshots: readonly GoalScreenshot[] = [],
+    context: UserInputContext, claims: GoalClaim[], report?: GoalReport, screenshots: readonly GoalScreenshot[] = [], notVisible?: string,
   ): Promise<{ note: string } | { error: string }> {
     const live = () => {
       const active = this.chats.get(context.chatId)?.active
@@ -1778,7 +1786,8 @@ export class Orchestrator {
         return { error: 'This turn changed no files in the project, so the last result still stands and there is no new one to report. Answer the user normally.' }
       }
     }
-    const { blocked } = await this.unprovenGoal(context.chatId, await this.options.store.loadEvents(context.chatId), screenshots, { ...measured, turnId: context.turnId })
+    const notVisibleAt = notVisible === undefined ? undefined : Date.now()
+    const { blocked } = await this.unprovenGoal(context.chatId, await this.options.store.loadEvents(context.chatId), screenshots, notVisibleAt, { ...measured, turnId: context.turnId })
     if (blocked !== undefined) return { error: blocked }
     // Measuring awaited; the turn may have ended meanwhile.
     if (live() !== active) return ended
@@ -1789,6 +1798,7 @@ export class Orchestrator {
     active.goalClaims = claims
     active.goalReport = report
     active.goalScreenshots = screenshots
+    active.goalNotVisibleAt = notVisibleAt
     return {
       note: active.singleGoal !== undefined
         ? 'Recorded. End your reply in a sentence or two; Manor shows the result card after it.'
@@ -2841,7 +2851,7 @@ export class Orchestrator {
       if (goalOwner !== undefined && goalHandoff !== undefined && !goalDone && outcome.goalReached === true) {
         const reviewer = this.agentsFor([CODE_REVIEWER_ID])[0]
         const events = await this.options.store.loadEvents(chatId)
-        const unproven = await this.unprovenGoal(chatId, events, outcome.goalScreenshots ?? [])
+        const unproven = await this.unprovenGoal(chatId, events, outcome.goalScreenshots ?? [], outcome.goalNotVisibleAt)
         const blocked = (single ? undefined : goalReviewBlock(events, reviewer?.name ?? 'Argus')) ?? unproven.blocked
         if (blocked !== undefined) {
           unpublished = 'unproven'

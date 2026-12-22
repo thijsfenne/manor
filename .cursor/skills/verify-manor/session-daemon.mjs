@@ -35,6 +35,9 @@ const browserPid = Number(execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { 
   .split('\n').map((line) => line.trim().split(/\s+/)).find(([, ppid, command]) => Number(ppid) === process.pid && /chrom/i.test(command ?? ''))?.[0])
 const VIEWPORT = { width: 1280, height: 800 }
 const page = await browser.newPage({ viewport: VIEWPORT })
+// A name that is not on the page fails after 10s, not after Playwright's 30.
+page.setDefaultTimeout(10_000)
+page.setDefaultNavigationTimeout(30_000)
 // A stand-in for a native bridge, e.g. `stubs/desktop-browser.js` for the Browser tab strip.
 if (process.env.MANOR_VERIFY_INIT_SCRIPT) await page.addInitScript({ path: resolve(process.env.MANOR_VERIFY_INIT_SCRIPT) })
 await page.goto(ORIGIN, { waitUntil: 'domcontentloaded' })

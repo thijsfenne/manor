@@ -887,13 +887,13 @@ export class ManorService {
    * Reads the screenshots first, from the Session's own worktrees too, so a missing or
    * private one fails the call before anything is held; a refusal throws `FileDeliveryError`.
    */
-  async recordGoalClaims(context: UserInputContext, claims: GoalClaim[], report?: GoalReport, screenshotPaths: readonly string[] = []): Promise<{ note: string } | { error: string }> {
+  async recordGoalClaims(context: UserInputContext, claims: GoalClaim[], report?: GoalReport, screenshotPaths: readonly string[] = [], notVisible?: string): Promise<{ note: string } | { error: string }> {
     const worktrees = screenshotPaths.length === 0 ? [] : (await this.options.store.loadChatWorktrees(context.chatId)).map((mapping) => mapping.worktreePath)
     const screenshots = []
     for (const screenshot of screenshotPaths) {
       screenshots.push({ ...await readEvidenceImage(screenshot, worktrees), takenAt: (await stat(screenshot)).mtimeMs })
     }
-    return this.orchestrator.recordGoalClaims(context, claims, report, screenshots)
+    return this.orchestrator.recordGoalClaims(context, claims, report, screenshots, notVisible)
   }
 
   /**

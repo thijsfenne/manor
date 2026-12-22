@@ -20,7 +20,7 @@ A persona can deliver an HTML file (a `file_delivery` event whose file has mime 
 
 ## Driving it with control-manor-mobile
 
-Preconditions: `doctor` is green. The commands below leave out `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs`.
+The commands below leave out `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs`.
 
 Where each page lives. Every delivery has its own file id and link, so no two frames share a page:
 
@@ -57,9 +57,8 @@ The fixture answers `?view=1` with the server's own wrapper (`htmlViewPage` from
 
 - Marlow's DM has two proposals waiting, so the Session bar with two rows stands above the composer. The bar sits in the chat's footer, whose height the transcript's bottom inset counts, so it should shorten the room above the chart rather than cover it. The heading and reply of the newest turn may be above the fold. Confirm on the screenshot.
 - The `Notities` thread ends on a running turn, so the delivery is the last finished turn, not the last turn.
-- The CLI has no scroll command. A page in the `Delivered pages` session other than the newest needs a Maestro `swipe` from a hand-written flow (`swipe: { start: "50%,30%", end: "50%,78%", duration: 700 }` steps up about half a screen). Both mockups share one file name, so tap the second by point.
+- A page in the `Delivered pages` session other than the newest needs a `swipe` step (`swipe: { start: "50%,30%", end: "50%,78%", duration: 700 }` goes up about half a screen). Both mockups share one file name, so tap the second by point.
 - A page answers as immutable and the app keeps it across launches, so each seeded page's path ends in a segment that changes with every fixture start (`<run>`). Without it an edit to a document or to the server's prelude stays hidden behind the copy an earlier run left.
-- The Expo dev client's floating tools gear sits over the viewer's `Close`, and a tap there opens the dev menu instead. Turn it off once per install: open the dev menu, swipe it up, and switch `Tools button` off.
 - The chat keeps a row mounted long after it scrolled away (the list holds up to 32 rows before it reuses one), so being mounted says nothing about being near; the budget goes by rows on screen.
 - Maestro has no pinch, so zooming in the viewer needs a hand check.
 - Every page is about 46 to 55 KB on the wire, because the wrapper carries the font as a `data:` URL.

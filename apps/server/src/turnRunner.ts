@@ -93,7 +93,7 @@ import { composeStandingContextBundle } from './standingContext.js'
 import { composeProjectMemoryBundle } from './projectMemory.js'
 import { composeStructuredMemoryBundle, type MemoryRowRanker, type StructuredMemoryBundle } from './structuredMemory.js'
 import { effectiveRepoPaths, liveWorktreeBranch, restoreWorktrees } from './worktree.js'
-import { proofRouteBlock, screenshotRoutes } from './verifySkills.js'
+import { proofRouteBlock, screenshotRoutes, visibleOnlyFolders } from './verifySkills.js'
 import { captureFolderStats, captureTurnTree, changedFolderFiles, diffTurnTrees, namesFile, unmeasuredPaths } from './turnFileSnapshots.js'
 import { CODE_REVIEWER_ID, isManorTool, isProse } from './goalReview.js'
 import { shellMayWrite, writingParts } from './drivers/commands.js'
@@ -173,6 +173,7 @@ export type TurnResult =
       goalClaims?: GoalClaim[]
       goalReport?: GoalReport
       goalScreenshots?: readonly GoalScreenshot[]
+      goalNotVisibleAt?: number
       /** The user added to this turn while it ran. */
       steered?: boolean
       /** No tool ran after the turn's last words, so they are where it really stopped. */
@@ -364,6 +365,8 @@ export interface ActiveTurn {
   goalReport?: GoalReport
   /** The screenshots that call named, read already; the result card shows them. */
   goalScreenshots?: readonly GoalScreenshot[]
+  /** That call's reason why no phone change it made shows on screen. */
+  goalNotVisibleAt?: number | undefined
   /** The owner's turn in a Single goal Session, whose completion has no persona chain. */
   singleGoal?: true
   /** The goal owner's turn while the goal is open, or once its `goal_reached` opened a new round. */
@@ -1089,6 +1092,7 @@ export class TurnRunner {
         ...(state.goalClaims === undefined ? {} : { goalClaims: state.goalClaims }),
         ...(state.goalReport === undefined ? {} : { goalReport: state.goalReport }),
         ...(state.goalScreenshots === undefined || state.goalScreenshots.length === 0 ? {} : { goalScreenshots: state.goalScreenshots }),
+        ...(state.goalNotVisibleAt === undefined ? {} : { goalNotVisibleAt: state.goalNotVisibleAt }),
       }
     } catch (error: unknown) {
       if (chat.discarded) return { kind: 'discarded' }
@@ -2106,7 +2110,7 @@ export class TurnRunner {
       }
       // Read per attempt, so a retry after a long wait still sees the current window.
       const headroom = proposesWork && !nudgeOnly ? headroomNote(this.options.providerUsage?.() ?? [], Date.now()) : ''
-      const proofRoute = proofRouteOffer === undefined ? '' : proofRouteBlock(routes, proofRouteOffer)
+      const proofRoute = proofRouteOffer === undefined ? '' : proofRouteBlock(routes, proofRouteOffer, await visibleOnlyFolders(repoPaths, routes))
       const contextBlock = [
         side.block,
         browserContext,

@@ -6,26 +6,26 @@ This directory is the maintained source for verifying user-facing Manor **phone*
 
 - Drive the custom Expo dev client on a **booted iOS Simulator** only.
 - Fixture websocket `ws://127.0.0.1:43182/ws`. Live Manor is `43179`. Desktop spike is `43180`.
-- Launch with `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs launch`.
-- Run `control-manor-mobile.mjs doctor` and require `fixtureOpen: true`, a Simulator UDID, and `appInstalled: true`.
+- `launch` ends on the Agents tab and has checked the fixture, the Simulator and the app by then. `doctor` is for when something is off.
 - Auth off. Fixture roster is Marlow (CoS), Sage, Smith. Fixture inbox includes `Mobiele inbox voor Manor`.
 - Never drive the maintainer's phone, Expo web, or an instance you did not health-check. Never kill 43179.
 
 ## Driving conventions
 
-- Start every recipe from the Work inbox unless its preconditions say otherwise.
-- Prefer accessibility labels over coordinates. UI copy is Dutch.
+- Start every recipe from a tab root with the drawer closed unless it says otherwise.
+- Put the steps of a recipe you already know in one `run`. The one-line commands in the recipes name the labels; they need no command each.
+- Prefer accessibility labels over coordinates. UI copy is English; the seeded chat content is Dutch.
 - Treat every command as literal.
-- Close the house menu (`Sluit menu` or pick a room) before the next feature so the next recipe starts from a closed drawer.
+- Close the house menu (`Close menu` or pick a room) before the next feature so the next recipe starts from a closed drawer.
 - Do not remove proof artifacts during cleanup.
 
 ## Proof and skip reporting
 
 - Capture the user action and the resulting Simulator state, not only the final screen.
-- UI proof is a Simulator PNG plus a Maestro hierarchy dump. Expo web and desktop-spike screenshots are invalid.
+- UI proof is a Simulator PNG plus the screen text the last command printed. Expo web and desktop-spike screenshots are invalid.
 - Record the feature ID and entry point used with every artifact.
 - Report an unreachable path with the attempted command and the unmet precondition.
-- If doctor exits 2 (no Mac / no Xcode), write `PROOF-BLOCKED.md` under that feature and stop.
+- If `launch` exits 2 (no Mac / no Xcode), write `PROOF-BLOCKED.md` under that feature and stop.
 
 ## Feature entry contract
 

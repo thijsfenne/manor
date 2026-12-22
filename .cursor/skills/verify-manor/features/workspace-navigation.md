@@ -18,7 +18,7 @@ A permanent left rail (`Destinations`) switches between places: Agents, Sessions
 
 ## Driving it with control-manor
 
-Preconditions: spike healthy (`doctor` reports `spikeHttp: 200`), start from `home`.
+Preconditions: start from `home`.
 
 - **Rail and default.** Run `home`, then `snapshot --aria`. Expect `navigation "Destinations"`, `navigation "Agents navigation"` and `heading "Agents"` (level 2) with `New group` and `New agent`.
 - **Sessions.** `click --role button --name Sessions --exact`. Expect `navigation "Sessions navigation"`, `heading "Sessions"` and an enabled `New session`.

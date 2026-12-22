@@ -20,17 +20,14 @@ Every tab root (Agents, Sessions, Knowledge at the vault root, Search) carries a
 Preconditions:
 
 - App is on a tab root with the drawer closed.
-- `control-manor-mobile.mjs doctor` is green.
 
-- **Pill.** Run `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs snapshot | grep "Usage, "`. The fixture reads `Usage, Claude 38% left, Codex 29% left, 1 more`.
-- **Every tab root.** Tap each tab by point from a hand-written Maestro flow (see the handle table in `SKILL.md`) and check the same label. On Knowledge it is gone once a folder is open.
-- **Sheet.** Run `node .cursor/skills/verify-manor-mobile/control-manor-mobile.mjs tap --name "Usage, .*"`. The sheet title `Usage` and the cards `Claude`, `Grok Build`, `Codex` and `Antigravity` (`Unavailable`) are listed in that order; the snapshot holds one `usage-pace-mark` per bar.
-- **Antigravity's readings.** Each opening of the sheet tells the fixture so, and the fixture steps Antigravity's reading: the first opening leaves it `Unavailable`, the second shows yesterday's reading (plan `Google AI Pro`, three limits as `reset since last read`, `Claude and GPT models Weekly` at `88% left`, then the `Read … at …` line; the pill counts it, `2 more`), the third a fresh one (`3% left`, `100% left`, `88% left`, `100% left`, no `Read` line), then round again. The gear tap that opens the dev menu instead of the sheet does not count as an opening.
-- **Close.** Tap `Close`; the pill is visible again. A hand-written Maestro flow with `swipe: { start: "50%, 10%", end: "50%, 95%", duration: 250 }` also dismisses the page sheet, since it goes by distance.
+- **Pill.** Run `snapshot | grep "Usage, "`. The fixture reads `Usage, Claude 38% left, Codex 29% left, 1 more`.
+- **Every tab root.** Tap each tab by point (the points are in `SKILL.md`), all in one `run`, with `assertVisible: "Usage, .*"` after each. On Knowledge it is gone once a folder is open.
+- **Sheet.** Run `tap --name "Usage, .*"`. The sheet title `Usage` and the cards `Claude`, `Grok Build`, `Codex` and `Antigravity` (`Unavailable`) are listed in that order; the snapshot holds one `usage-pace-mark` per bar.
+- **Antigravity's readings.** Each opening of the sheet tells the fixture so, and the fixture steps Antigravity's reading: the first opening leaves it `Unavailable`, the second shows yesterday's reading (plan `Google AI Pro`, three limits as `reset since last read`, `Claude and GPT models Weekly` at `88% left`, then the `Read … at …` line; the pill counts it, `2 more`), the third a fresh one (`3% left`, `100% left`, `88% left`, `100% left`, no `Read` line), then round again.
+- **Close.** Tap `Close`; the pill is visible again. The step `swipe: { start: "50%, 10%", end: "50%, 95%", duration: 250 }` also dismisses the page sheet, since it goes by distance.
 - **Proof.** Screenshot a tab root and the open sheet under `evidence/usage/`.
 
 ## Gotchas
 
-- The Expo dev-menu gear floats over the pill and covers it in screenshots. Drag it away with a hand-written Maestro flow, `swipe: { start: "90%, 12%", end: "90%, 55%" }`; the dev menu's `Tools button` switch did not hide it on this run.
 - The pill's label changes with every usage broadcast, so match it with `Usage, .*`.
-- The gear's place after the first drag is over the Codex card; a second drag, `swipe: { start: "90%, 60%", end: "90%, 96%" }`, puts it below the cards. Maestro refuses a fraction in a percentage.
