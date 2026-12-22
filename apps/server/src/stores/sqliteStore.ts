@@ -317,6 +317,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   /** One Session's handoffs through the index on `workChatId`, without parsing any other record. */
   const handoffsForTarget = (workChatId: string): WorkHandoff[] =>
     stmtWorkHandoffsByTarget.all(workChatId).map((row) => JSON.parse(String(row.value)) as WorkHandoff)
+  // `instr` picks the few records worth parsing: the word may also stand elsewhere in one.
+  const stmtWorkHandoffsNamingBlocked = db.prepare(`SELECT value FROM records WHERE collection = 'workHandoffs' AND instr(value, '"status":"blocked"') > 0 ORDER BY ordinal`)
   const stmtSinglePins = db.prepare("SELECT key, value FROM records WHERE collection = 'pins' AND key LIKE ?")
   const singlePinSuffix = `::${SINGLE_CHAT_VOICE.id}`
   const participantsFromMeta = (meta: { participants: Record<string, number> } | undefined): string[] =>
@@ -783,6 +785,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     listWorkHandoffs: () => [...workHandoffs.values()].map((row) => ({ ...row })),
+    blockedWorkHandoffs: () => stmtWorkHandoffsNamingBlocked.all()
+      .map((row) => JSON.parse(String(row.value)) as WorkHandoff)
+      .filter((handoff) => handoff.goalCompletion?.status === 'blocked' ||
+        handoff.goalConfirmations?.some((round) => round.completion?.status === 'blocked') === true),
     getWorkHandoff: (handoffId) => workHandoffs.get(handoffId),
     workHandoffForSourceTurn(sourceChatId, sourceTurnId) {
       return [...workHandoffs.values()].find((row) => row.sourceChatId === sourceChatId && row.sourceTurnId === sourceTurnId && row.version > 0)
@@ -1779,7 +1785,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 */
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
-  'getProject', 'chatsForProject', 'listWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
+  'getProject', 'chatsForProject', 'listWorkHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds', 'scratchMentions',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',

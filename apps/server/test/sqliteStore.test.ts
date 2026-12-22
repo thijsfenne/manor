@@ -947,6 +947,10 @@ describe('durable Work proposals', () => {
     const held = (await store.workHandoffForTarget(target))!
     await store.updateWorkCompletion(proposal.id, { ...held.goalCompletion!, committed: ['/tmp/wt'] })
     expect(await count()).toEqual({ done: 1, total: 2 })
+    expect(await store.blockedWorkHandoffs()).toEqual([])
+    await store.updateWorkCompletion(proposal.id, { ...held.goalCompletion!, committed: ['/tmp/wt'], status: 'blocked' })
+    expect((await store.blockedWorkHandoffs()).map((row) => row.id)).toEqual([proposal.id])
+    await store.updateWorkCompletion(proposal.id, { ...held.goalCompletion!, committed: ['/tmp/wt'] })
     store.close()
     const reopened = createSqliteStore({ filename })
     opened.push(reopened)

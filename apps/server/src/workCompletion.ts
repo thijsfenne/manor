@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -20,6 +20,14 @@ function gitEnv(): NodeJS.ProcessEnv {
 async function git(cwd: string, args: string[]): Promise<string> {
   const { stdout } = await run(gitBinary(), args, { cwd, env: gitEnv(), encoding: 'utf8', maxBuffer: 2_000_000 })
   return stdout.trim()
+}
+/** One key for values that would be long to hold as they are. */
+const digest = (parts: readonly unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('base64')
+/** Keeps the newest `limit` entries. */
+function keep<T>(cache: Map<string, T>, limit: number, key: string, value: T): void {
+  const oldest = cache.size >= limit ? cache.keys().next().value : undefined
+  if (oldest !== undefined) cache.delete(oldest)
+  cache.set(key, value)
 }
 /** File contents byte for byte (latin1 maps each byte to one character), with the exit code `merge-file` answers in. */
 async function gitBytes(cwd: string, args: string[]): Promise<{ code: number; out: string }> {
@@ -211,6 +219,67 @@ const literals = (files: readonly string[]) => files.map((file) => `:(literal)${
 const entriesAt = async (cwd: string, treeish: string, files: readonly string[]) =>
   parseEntries(await git(cwd, ['ls-tree', '-r', '-z', treeish, '--', ...literals(files)]))
 
+/** The commits a `rev-list` selects, each with its tree. */
+async function commitTrees(cwd: string, args: readonly string[]): Promise<{ hash: string; tree: string }[]> {
+  return (await git(cwd, ['rev-list', '--format=%T', ...args])).split('\n').flatMap((line, at, lines) =>
+    at % 2 === 0 && line.startsWith('commit ') ? [{ hash: line.slice('commit '.length), tree: lines[at + 1]! }] : [])
+}
+
+/** Several entries' blobs through one Git process, by object; what it cannot give is left out. */
+async function readBlobs(cwd: string, entries: readonly (string | undefined)[]): Promise<Map<string, string>> {
+  const held = new Map<string, string>()
+  const objects = [...new Set(entries.flatMap((entry) => entry === undefined ? [] : [entry.split(' ')[1]!]))]
+  if (objects.length === 0) return held
+  const asked = run(gitBinary(), ['cat-file', '--batch'], { cwd, env: gitEnv(), encoding: 'latin1', maxBuffer: 64_000_000 })
+  asked.child.stdin?.on('error', () => undefined)
+  asked.child.stdin?.end(objects.map((object) => `${object}\n`).join(''))
+  // Together they may not fit the buffer; then each is read alone.
+  const out = await asked.then(({ stdout }) => stdout, () => '')
+  for (let at = 0; at < out.length;) {
+    const start = out.indexOf('\n', at) + 1
+    const [object, type, size] = out.slice(at, start - 1).split(' ')
+    if (size === undefined) { at = start; continue }
+    if (type === 'blob') held.set(object!, out.slice(start, start + Number(size)))
+    at = start + Number(size) + 1
+  }
+  return held
+}
+
+/** Commits compared per Git process; the caller often stops early, and each answer is held whole. */
+const COMPARED_AT_ONCE = 50
+
+/**
+ * Each commit's entries for `files`, read as its difference from `base`, whose entries
+ * the caller holds. One Git process answers for many commits, where `ls-tree` takes one each.
+ */
+async function* entriesInCommits(
+  cwd: string, commits: readonly { hash: string; tree: string }[], base: { tree: string; entries: ReadonlyMap<string, string> }, files: readonly string[],
+): AsyncGenerator<{ hash: string; entry: (file: string) => string | undefined }> {
+  for (let from = 0; from < commits.length; from += COMPARED_AT_ONCE) {
+    const batch = commits.slice(from, from + COMPARED_AT_ONCE)
+    const asked = run(gitBinary(), ['diff-tree', '--stdin', '-r', '--raw', '-z', '--no-renames', '--no-abbrev', '--', ...literals(files)],
+      { cwd, env: gitEnv(), encoding: 'utf8', maxBuffer: 64_000_000 })
+    asked.child.stdin?.on('error', () => undefined)
+    asked.child.stdin?.end(batch.map(({ tree }) => `${base.tree} ${tree}\n`).join(''))
+    const fields = (await asked).stdout.split('\0')
+    // Every pair starts with its own line, also a pair without a difference.
+    const changed: Map<string, string | undefined>[] = []
+    for (let at = 0; at < fields.length; at += 2) {
+      const lines = fields[at]!.split('\n')
+      for (let pair = 1; pair < lines.length; pair += 1) changed.push(new Map())
+      const [, mode, , object] = lines.at(-1)!.split(' ')
+      const file = fields[at + 1]
+      if (mode === undefined || object === undefined || file === undefined) continue
+      changed.at(-1)!.set(file, /^0+$/.test(mode) ? undefined : `${mode} ${object}`)
+    }
+    if (changed.length !== batch.length) throw new Error('git diff-tree answered for other commits.')
+    for (const [at, { hash }] of batch.entries()) {
+      const differs = changed[at]!
+      yield { hash, entry: (file) => differs.has(file) ? differs.get(file) : base.entries.get(file) }
+    }
+  }
+}
+
 /**
  * The lines a minimal line diff removes from `from` and adds to reach `to`, or undefined
  * when the region is too large to diff here.
@@ -270,6 +339,10 @@ function regionMoved(region: Record<'tip' | 'before' | 'confirmed', string[]>): 
   return carried ? 'carried' : 'absent'
 }
 
+type Verdict = 'yes' | 'no' | 'unknown'
+/** One file's entry before the change, as confirmed, and in the version asked about. */
+interface Sides { before?: string; confirmed?: string; tip?: string }
+
 /**
  * Whether the tip's version of a file holds the change the confirmation made to it,
  * whatever else changed around it. Git merges the confirmation into the tip: where only
@@ -281,8 +354,8 @@ function regionMoved(region: Record<'tip' | 'before' | 'confirmed', string[]>): 
  * tip changed itself, and a file Git cannot merge as text.
  */
 async function carriedChange(
-  cwd: string, entries: { before?: string; confirmed?: string; tip?: string },
-): Promise<'yes' | 'no' | 'unknown'> {
+  cwd: string, entries: Sides, blobs?: ReadonlyMap<string, string>,
+): Promise<Verdict> {
   const tipMode = modeOf(entries.tip)
   if (tipMode !== modeOf(entries.confirmed)) return tipMode === modeOf(entries.before) ? 'no' : 'unknown'
   const temp = await mkdtemp(path.join(tmpdir(), 'manor-completion-merge-'))
@@ -291,7 +364,8 @@ async function carriedChange(
     // An absent entry merges as an empty file, the way an added or deleted file reads.
     const [tip] = await Promise.all(sides.map(async (side) => {
       const object = entries[side]?.split(' ')[1]
-      const blob = object === undefined ? { code: 0, out: '' } : await gitBytes(cwd, ['cat-file', 'blob', object])
+      const known = object === undefined ? '' : blobs?.get(object)
+      const blob = known === undefined ? await gitBytes(cwd, ['cat-file', 'blob', object!]) : { code: 0, out: known }
       if (blob.code !== 0) throw new Error(`git cat-file exited ${blob.code}`)
       await writeFile(path.join(temp, side), blob.out, 'latin1')
       return blob.out
@@ -461,25 +535,100 @@ export async function landedNoteCommit(cwd: string, candidate: string): Promise<
  */
 async function carriedInHistory(
   cwd: string, range: readonly string[], file: string, own: ReadonlySet<string>, entries: { before?: string; confirmed?: string },
+  base: { tree: string; entries: ReadonlyMap<string, string> },
 ): Promise<boolean> {
-  for (const hash of names(await git(cwd, ['rev-list', '-z', ...range, '--', ...literals([file])]))) {
-    const tip = (await entriesAt(cwd, hash, [file])).get(file)
-    const key = [cwd, entries.before, entries.confirmed, tip].join('\0')
-    let verdict = verdicts.get(key)
-    if (verdict === undefined) {
-      verdict = await carriedChange(cwd, { ...entries, tip })
-      if (verdicts.size >= 2_000) {
-        const oldest = verdicts.keys().next().value
-        if (oldest !== undefined) verdicts.delete(oldest)
-      }
-      verdicts.set(key, verdict)
+  const versions: { hash: string; tip: string | undefined }[] = []
+  const touched = await commitTrees(cwd, [...range, '--', ...literals([file])])
+  for await (const { hash, entry } of entriesInCommits(cwd, touched, base, [file])) versions.push({ hash, tip: entry(file) })
+  for (let from = 0; from < versions.length; from += VERSIONS_AT_ONCE) {
+    const batch = versions.slice(from, from + VERSIONS_AT_ONCE)
+    const unread = batch.filter(({ tip }) => !verdicts.has(verdictKey(cwd, { ...entries, tip })))
+    const blobs = unread.length === 0 ? undefined : await readBlobs(cwd, [entries.before, entries.confirmed, ...unread.map(({ tip }) => tip)])
+    for (const { hash, tip } of batch) {
+      const verdict = await verdictOn(cwd, { ...entries, tip }, blobs)
+      if (verdict === 'yes' || (verdict === 'unknown' && own.has(hash))) return true
     }
-    if (verdict === 'yes' || (verdict === 'unknown' && own.has(hash))) return true
   }
   return false
 }
-/** A card Git cannot decide is read again after every exchange; its objects, and so each verdict, never change. */
-const verdicts = new Map<string, Awaited<ReturnType<typeof carriedChange>>>()
+/** Versions whose contents are held at once; the newest often settles it. */
+const VERSIONS_AT_ONCE = 20
+
+/** A card Git cannot decide is read again whenever its branch moves; its objects, and so each verdict, never change. */
+const verdicts = new Map<string, Verdict>()
+const verdictKey = (cwd: string, { before, confirmed, tip }: Sides) => digest([cwd, before, confirmed, tip])
+async function verdictOn(cwd: string, entries: Sides, blobs?: ReadonlyMap<string, string>): Promise<Verdict> {
+  const key = verdictKey(cwd, entries)
+  const known = verdicts.get(key)
+  if (known !== undefined) return known
+  const verdict = await carriedChange(cwd, entries, blobs)
+  keep(verdicts, 10_000, key, verdict)
+  return verdict
+}
+
+/** What a branch's history says about one repo's confirmed files. */
+interface RepoReading {
+  commits: string[]
+  /** The files Git shows lacking part of the change. */
+  absent: string[]
+  /** The files Git neither shows nor rules out. */
+  undecided: string[]
+}
+
+/**
+ * The newest readings. A blocked card is read again after every exchange, and while the
+ * branch, the Session's reflog and the approval stay as they were, history says the same.
+ */
+const readings = new Map<string, RepoReading>()
+
+/** Reads the target branch since the confirmation; the three readings of `observeWorkCompletion`. */
+async function readRepo(cwd: string, repo: ApprovedRepo, tip: string, approvedEvents: readonly ThreadEvent[]): Promise<RepoReading> {
+  const shared = repo.sourcePath === undefined
+  // Only a shared checkout reads the Session's own hunks, and its approved events never change.
+  const key = digest([cwd, tip, repo.tree, repo.before, repo.files,
+    shared ? [approvedEvents.length, approvedEvents.at(-1)?.id] : [repo.branch, await branchReflog(cwd, repo.branch)]])
+  const known = readings.get(key)
+  if (known !== undefined) return known
+  const confirmed = await entriesAt(cwd, repo.tree, repo.files)
+  const base = { tree: repo.tree, entries: confirmed }
+  const range = repo.before === '' ? [tip] : [tip, '--not', repo.before]
+  // Oldest first, so each file is credited to the commit that first carried it.
+  const candidates = await commitTrees(cwd, ['--reverse', ...range, '--', ...literals(repo.files)])
+  const reading: RepoReading = { commits: [], absent: [], undecided: [] }
+  const open = new Set(repo.files)
+  const own = new Set<string>()
+  // Only a worktree branch's reflog says who committed. In a shared checkout an exact
+  // file proves its contents, not its author.
+  const authored = shared ? new Set<string>() : await sessionCommits(cwd, repo.branch)
+  for await (const { hash, entry } of entriesInCommits(cwd, candidates, base, repo.files)) {
+    // The Session's commit of this approval holds part of it byte for byte, whether or
+    // not an earlier commit already landed those files.
+    if (authored.has(hash) && repo.files.some((file) => entry(file) === confirmed.get(file))) own.add(hash)
+    const exact = [...open].filter((file) => entry(file) === confirmed.get(file))
+    if (exact.length === 0) continue
+    for (const file of exact) open.delete(file)
+    reading.commits.push(hash)
+    if (open.size === 0) break
+  }
+  if (open.size > 0) {
+    const rest = [...open]
+    const [atTip, atBefore] = await Promise.all([
+      entriesAt(cwd, tip, rest),
+      repo.before === '' ? new Map<string, string>() : entriesAt(cwd, repo.before, rest),
+    ])
+    for (const file of rest) {
+      const entries = { confirmed: confirmed.get(file), before: shared
+        ? await ownChangeBase(cwd, file, atBefore.get(file), confirmed.get(file), approvedEvents)
+        : atBefore.get(file) }
+      if (await carriedInHistory(cwd, range, file, own, entries, base)) continue
+      const verdict = await verdictOn(cwd, { ...entries, tip: atTip.get(file) })
+      if (verdict === 'no') reading.absent.push(file)
+      else if (verdict === 'unknown') reading.undecided.push(file)
+    }
+  }
+  keep(readings, 200, key, reading)
+  return reading
+}
 
 /**
  * What a shared checkout held in a file apart from this Session: the approved entry with
@@ -592,43 +741,8 @@ export async function observeWorkCompletion(
       const cwd = repo.sourcePath ?? repo.path
       const branch = repo.sourcePath !== undefined && repo.mergeInto !== undefined ? repo.mergeInto : repo.branch
       const tip = await git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])
-      const confirmed = await entriesAt(cwd, repo.tree, repo.files)
-      const range = repo.before === '' ? [tip] : [tip, '--not', repo.before]
-      // Oldest first, so each file is credited to the commit that first carried it.
-      const candidates = (await git(cwd, ['rev-list', '--reverse', ...range, '--', ...literals(repo.files)])).split('\n').filter(Boolean)
-      const open = new Set(repo.files)
-      const own = new Set<string>()
-      // Only a worktree branch's reflog says who committed. In a shared checkout an exact
-      // file proves its contents, not its author.
-      const authored = repo.sourcePath === undefined ? new Set<string>() : await sessionCommits(cwd, repo.branch)
-      for (const hash of candidates) {
-        if (open.size === 0) break
-        const entries = await entriesAt(cwd, hash, repo.files)
-        // The Session's commit of this approval holds part of it byte for byte, whether or
-        // not an earlier commit already landed those files.
-        if (authored.has(hash) && repo.files.some((file) => entries.get(file) === confirmed.get(file))) own.add(hash)
-        const exact = [...open].filter((file) => entries.get(file) === confirmed.get(file))
-        if (exact.length === 0) continue
-        for (const file of exact) open.delete(file)
-        commits.push({ path: repo.path, hash })
-      }
-      if (open.size === 0) continue
-      const rest = [...open]
-      const [atTip, atBefore] = await Promise.all([
-        entriesAt(cwd, tip, rest),
-        repo.before === '' ? new Map<string, string>() : entriesAt(cwd, repo.before, rest),
-      ])
-      const absent: string[] = []
-      const undecided: string[] = []
-      for (const file of rest) {
-        const entries = { confirmed: confirmed.get(file), before: repo.sourcePath === undefined
-          ? await ownChangeBase(cwd, file, atBefore.get(file), confirmed.get(file), approvedEvents)
-          : atBefore.get(file) }
-        if (await carriedInHistory(cwd, range, file, own, entries)) continue
-        const verdict = await carriedChange(cwd, { ...entries, tip: atTip.get(file) })
-        if (verdict === 'no') absent.push(file)
-        else if (verdict === 'unknown') undecided.push(file)
-      }
+      const { commits: carriers, absent, undecided } = await readRepo(cwd, repo, tip, approvedEvents)
+      commits.push(...carriers.map((hash) => ({ path: repo.path, hash })))
       if (absent.length > 0) missing.push({ ...repo, files: absent })
       if (undecided.length > 0) unsure.push({ ...repo, files: undecided })
     } catch {

@@ -158,10 +158,10 @@ import { ComposioKey } from './composioKey.js'
 import { probeMcpServer } from './mcp/probe.js'
 import { BROWSER_BROKER_CAPABILITY_ENV, browserMcpAttachment } from './mcp/browserAttachment.js'
 import { browserMcpServer } from './mcp/browserServer.js'
-import { effectCapabilityEnvKey, effectProxyAttachment, effectProxyUpstream, forwardsOverHttp, proxySecretEnv } from './mcp/effectProxyAttachment.js'
-import { StdioPool, sharesStdioProcess, stdioConnectorEndpoint } from './mcp/stdioPool.js'
+import { effectCapabilityEnvKey, effectProxyAttachment, effectProxyUpstream, needsProxyProcess, proxySecretEnv } from './mcp/effectProxyAttachment.js'
+import { StdioPool, sharesStdioProcess, stdioConnectorEndpoint, turnConnectorEndpoint } from './mcp/stdioPool.js'
 import { HttpConnector } from './mcp/httpConnector.js'
-import { McpHttpHost, connectorEndpoint } from './mcp/httpHost.js'
+import { McpHttpHost, connectorEndpoint, type McpEndpoint } from './mcp/httpHost.js'
 import { USER_INPUT_CAPABILITY_ENV, askModeFor, interactionMcpAttachment } from './mcp/interactionAttachment.js'
 import { interactionMcpServer } from './mcp/interactionServer.js'
 import { answerInstructionsCall, answerInstructionsOffer } from './agentInterview.js'
@@ -685,7 +685,7 @@ async function main(): Promise<void> {
   const serveBuiltIn: McpHttpHost['serveBuiltIn'] = forceMock
     ? (attached) => attached
     : (attached, capabilityEnv, create, turnId) => mcpHost.serveBuiltIn(attached, capabilityEnv, create, turnId)
-  // One process per stdio connector for every turn; mounts come and go with turns.
+  // Runs the stdio connectors, so a turn starts no proxy process beside them.
   const stdioPool = new StdioPool()
   const paper = {
     listening: paperListening,
@@ -1081,12 +1081,12 @@ async function main(): Promise<void> {
         { turnId, canApprove, canFillLogin, sessionId: browserSession },
       ),
     ), BROWSER_BROKER_CAPABILITY_ENV, browserMcpServer, turnId),
-    // Stdio upstreams keep a proxy process; HTTP upstreams are forwarded from here
-    // through the same broker route, with the same capability on the same env key.
+    // Connectors run or are forwarded from here, each call through the same broker route
+    // with the same capability on the same env key. Two rows still need a proxy process.
     guardMcp: (attached, context) => attached.map((registered) => {
       const item = embeddedComputerLaunch(registered)
       const secrets = proxySecretEnv(item)
-      const inProcess = forwardsOverHttp(item) || sharesStdioProcess(item)
+      const inProcess = !needsProxyProcess(item)
       // A capability served here carries no secrets: the CLI holds the token and must not redeem them.
       const proxied = effectProxyAttachment(
         item,
@@ -1095,12 +1095,16 @@ async function main(): Promise<void> {
       )
       if (!inProcess) return proxied
       const capabilityEnv = effectCapabilityEnvKey(item.server.id)
-      const endpoint = forwardsOverHttp(item)
-        ? isPaperDesktop(item.server)
-          ? paperEndpoint(effectProxyUpstream(item), effectBrokerUrl, secrets, paper)
-          : connectorEndpoint(new HttpConnector(effectProxyUpstream(item), effectBrokerUrl, () => undefined, secrets))
-        : stdioConnectorEndpoint(stdioPool.lease(item.server.id, effectProxyUpstream(item), secrets), effectBrokerUrl)
-      return mcpHost.serve(proxied, capabilityEnv, endpoint, context.turnId)
+      const upstream = effectProxyUpstream(item)
+      const serve = (endpoint: McpEndpoint, release?: () => void) => mcpHost.serve(proxied, capabilityEnv, endpoint, context.turnId, release)
+      if (upstream.url !== undefined) {
+        return serve(isPaperDesktop(item.server)
+          ? paperEndpoint(upstream, effectBrokerUrl, secrets, paper)
+          : connectorEndpoint(new HttpConnector(upstream, effectBrokerUrl, () => undefined, secrets)))
+      }
+      if (sharesStdioProcess(item)) return serve(stdioConnectorEndpoint(stdioPool.lease(item.server.id, upstream, secrets), effectBrokerUrl))
+      const own = turnConnectorEndpoint(stdioPool.turn(item.server.id, upstream, secrets, context.cwd), effectBrokerUrl)
+      return serve(own.endpoint, own.release)
     }),
     interactionMcp: (chatId, agent, turnId, allowAsk, permissions) => serveBuiltIn(interactionMcpAttachment(
       userInputBrokerUrl,

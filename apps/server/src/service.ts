@@ -153,7 +153,7 @@ export interface ManorServiceOptions {
   /** Wraps registry connectors in the server-owned pre-effect gate for this turn. */
   guardMcp?: (
     attached: readonly AttachedMcpServer[],
-    context: { chatId: string; agentId: string; turnId: string; canApprove: boolean; readOnly: boolean },
+    context: { chatId: string; agentId: string; turnId: string; cwd: string; canApprove: boolean; readOnly: boolean },
   ) => AttachedMcpServer[]
   /** Server-owned ask-user tool, scoped to the active turn. */
   interactionMcp?: (

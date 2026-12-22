@@ -3,7 +3,7 @@ import { mcpHttpUrl, type AttachedMcpServer } from '@manor/contracts'
 import { mcpEnvironmentKeys, mcpHttpHeaderEnvMap } from './httpHeaders.js'
 import { mcpBearerEnvKey } from './oauth.js'
 import { builtInMcpArgs, nodeRuntimeEnvKeys } from './browserAttachment.js'
-import { desktopTools } from '../computerPolicy.js'
+import { CODEX_COMPUTER_MCP_NAME, desktopTools } from '../computerPolicy.js'
 
 export const EFFECT_BROKER_CAPABILITY_PREFIX = 'MANOR_EFFECT_BROKER_CAPABILITY_'
 
@@ -76,12 +76,15 @@ export function effectProxyAttachment(
 }
 
 /**
- * HTTP upstreams the Manor server forwards itself, so they cost no process. Stdio
- * upstreams still need one, and Executor keeps the proxy for its script permits.
+ * Rows that still need a proxy process per turn. Every other row is gated inside the
+ * Manor server. Executor holds script permits per session and Codex's engine asks
+ * questions during a call, and only the proxy answers those.
  */
-export function forwardsOverHttp(attached: AttachedMcpServer): boolean {
-  const upstream = effectProxyUpstream(attached)
-  return upstream.url !== undefined && upstream.allowTools === undefined && upstream.name !== 'executor'
+export function needsProxyProcess(attached: AttachedMcpServer): boolean {
+  const { name } = attached.server
+  if (name === 'executor' || name === CODEX_COMPUTER_MCP_NAME) return true
+  // The HTTP forwarder does not filter tools.
+  return mcpHttpUrl(attached.server) !== undefined && desktopTools(name) !== undefined
 }
 
 /** What the gate needs to reach the real server; secret values stay on the capability. */

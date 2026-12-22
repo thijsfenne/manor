@@ -181,7 +181,7 @@ export interface OrchestratorOptions {
   /** Driver-neutral pre-effect transport for registry connectors. */
   guardMcp?: (
     attached: readonly AttachedMcpServer[],
-    context: { chatId: string; agentId: string; turnId: string; canApprove: boolean; readOnly: boolean },
+    context: { chatId: string; agentId: string; turnId: string; cwd: string; canApprove: boolean; readOnly: boolean },
   ) => AttachedMcpServer[]
   /** Ask-user plus outbound drafts; unattended routines receive drafts but not asks. */
   interactionMcp?: (

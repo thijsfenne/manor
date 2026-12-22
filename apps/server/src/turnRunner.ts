@@ -1394,6 +1394,7 @@ export class TurnRunner {
       chatId,
       agentId: acting.id,
       turnId,
+      cwd,
       canApprove,
       readOnly,
     }) ?? resolvedMcp

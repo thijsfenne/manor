@@ -26,6 +26,7 @@
     "bench:perf": "tsx scripts/bench-perf.mts",
     "bench:perf:check": "tsx scripts/bench-perf.mts --check",
     "bench:memory": "node scripts/bench-memory.mjs",
+    "bench:server": "node scripts/bench-server.mjs",
     "bench:memory:check": "node scripts/bench-memory.mjs --check",
     "prep:check": "apps/server/node_modules/.bin/tsx scripts/check-prep.mts",
     "memory:watch:start": "bash scripts/ensure-node.sh --exec node scripts/record-memory.mjs --install",

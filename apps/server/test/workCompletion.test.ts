@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -191,6 +191,50 @@ describe('observed Work completion', () => {
     git(root, 'add', 'shared.txt')
     git(root, 'commit', '-m', 'Later edit')
     expect(await observeWorkCompletion(held)).toMatchObject({ status: 'complete', commits: [{ hash: swept }, { hash: own }] })
+  })
+
+  it('reads a long history in few Git processes, and an unchanged one not again', async () => {
+    const root = fixture()
+    writeFileSync(path.join(root, 'moving.txt'), 'start\n')
+    commit(root)
+    writeFileSync(path.join(root, 'result.txt'), 'approved\n')
+    writeFileSync(path.join(root, 'moving.txt'), 'approved too\n')
+    writeFileSync(path.join(root, 'new.txt'), 'approved as well\n')
+    const held = await prepareWorkCompletion([root], ['result.txt', 'moving.txt', 'new.txt'].map((file) => path.join(root, file)), [])
+    git(root, 'checkout', '--', '.')
+    rmSync(path.join(root, 'new.txt'))
+    // More commits than one batch, and the confirmed content in the middle of the second.
+    let landed = ''
+    for (let at = 0; at < 70; at += 1) {
+      writeFileSync(path.join(root, 'moving.txt'), at === 60 ? 'approved too\n' : `version ${at}\n`)
+      git(root, 'commit', '-qam', `Version ${at}`)
+      if (at === 60) landed = git(root, 'rev-parse', 'HEAD')
+    }
+    const trace = path.join(mkdtempSync(path.join(os.tmpdir(), 'manor-trace-')), 'git.log')
+    roots.push(path.dirname(trace))
+    const observed = async () => {
+      writeFileSync(trace, '')
+      process.env.GIT_TRACE = trace
+      try {
+        const seen = await observeWorkCompletion(held)
+        return { seen, started: readFileSync(trace, 'utf8').split('\n').filter((line) => line.includes('trace: built-in: git ')).length }
+      } finally {
+        delete process.env.GIT_TRACE
+      }
+    }
+    const first = await observed()
+    expect(first.seen).toMatchObject({ status: 'blocked', message: 'result.txt and new.txt are not committed on main.' })
+    expect(first.started).toBeGreaterThan(5)
+    expect(first.started).toBeLessThan(40)
+    const again = await observed()
+    expect(again.seen).toEqual(first.seen)
+    expect(again.started).toBeLessThanOrEqual(3)
+    // The reason comes from the folder as it is now, not from the kept reading.
+    writeFileSync(path.join(root, 'result.txt'), 'approved\n')
+    expect((await observeWorkCompletion(held)).message).toBe('result.txt is not committed on main.')
+    writeFileSync(path.join(root, 'new.txt'), 'approved as well\n')
+    commit(root)
+    expect(await observeWorkCompletion(held)).toMatchObject({ status: 'complete', commits: [{ hash: landed }, { hash: git(root, 'rev-parse', 'HEAD') }] })
   })
 
   it('claims nothing when Git cannot answer', async () => {

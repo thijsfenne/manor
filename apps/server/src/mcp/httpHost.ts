@@ -20,16 +20,24 @@ const KEEPALIVE_MS = 15_000
 
 /**
  * Answers one JSON-RPC message; undefined for a notification. The capability is the
- * header the call arrived with; `closed` aborts once its mount is gone, and work still
- * waiting inside the endpoint must then not run.
+ * header the call arrived with; `closed` aborts once its mount is gone or its client left,
+ * and work still waiting inside the endpoint must then not run. `dropped` aborts only when
+ * the client left, for a call that may finish after its turn.
  */
-export type McpEndpoint = (message: JsonRecord, capability: string, closed: AbortSignal) => Promise<JsonRecord | undefined>
+export type McpEndpoint = (message: JsonRecord, capability: string, closed: AbortSignal, dropped?: AbortSignal) => Promise<JsonRecord | undefined>
 
 interface Mount {
   name: string
   turnId: string | undefined
   endpoint: McpEndpoint
   closed: AbortController
+  /** Lets go of what the endpoint holds for this one turn. */
+  release: (() => void) | undefined
+}
+
+const closeMount = (mount: Mount): void => {
+  mount.closed.abort()
+  mount.release?.()
 }
 
 export const toolEndpoint = (server: McpToolServer): McpEndpoint => toolServerRpc(server)
@@ -62,10 +70,10 @@ export class McpHttpHost {
    * Swaps a stdio attachment for this host's endpoint. The model-facing name and tool
    * list stay; the CLI receives only the capability, under the same env key.
    */
-  serve(attached: AttachedMcpServer, capabilityEnv: string, endpoint: McpEndpoint, turnId?: string): AttachedMcpServer {
+  serve(attached: AttachedMcpServer, capabilityEnv: string, endpoint: McpEndpoint, turnId?: string, release?: () => void): AttachedMcpServer {
     const capability = attached.runtimeEnv?.[capabilityEnv]
     if (capability === undefined || capability === '') throw new Error(`${attached.server.name} has no capability to serve.`)
-    this.mounts.set(capability, { name: attached.server.name, turnId, endpoint, closed: new AbortController() })
+    this.mounts.set(capability, { name: attached.server.name, turnId, endpoint, closed: new AbortController(), release })
     return {
       server: {
         ...attached.server,
@@ -92,7 +100,8 @@ export class McpHttpHost {
 
   unmount(capability: string): void {
     const key = this.moved.get(capability) ?? capability
-    this.mounts.get(key)?.closed.abort()
+    const mount = this.mounts.get(key)
+    if (mount !== undefined) closeMount(mount)
     this.mounts.delete(key)
     this.moved.delete(capability)
   }
@@ -100,7 +109,7 @@ export class McpHttpHost {
   closeTurn(turnId: string): void {
     for (const [capability, mount] of this.mounts) {
       if (mount.turnId !== turnId) continue
-      mount.closed.abort()
+      closeMount(mount)
       this.mounts.delete(capability)
     }
     for (const [from, to] of this.moved) {
@@ -152,7 +161,7 @@ export class McpHttpHost {
     }
     response.once('close', abortRequest)
     const closed = AbortSignal.any([mount.closed.signal, requestClosed.signal])
-    const answer = mount.endpoint(message, capability!, closed).catch((error: unknown): JsonRecord => ({
+    const answer = mount.endpoint(message, capability!, closed, requestClosed.signal).catch((error: unknown): JsonRecord => ({
       jsonrpc: '2.0', id: id ?? null, error: { code: -32603, message: error instanceof Error ? error.message : 'The Manor tool failed.' },
     }))
     if (id === undefined || id === null) {

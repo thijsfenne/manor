@@ -276,6 +276,9 @@ export class WorkModule {
    */
   private readonly lifecycleIntents = new Map<string, { settled: boolean }>()
   private blockedPoll: ReturnType<typeof setTimeout> | undefined
+  /** The blocked cards' last read, and the one read waiting behind it. */
+  private recheck: Promise<void> = Promise.resolve()
+  private nextRecheck: Promise<void> | undefined
   /**
    * Manor's merges of confirmed worktree Sessions, one at a time per linked folder. It
    * lives in memory: after a restart the confirmed completions, whose stage the store
@@ -1172,16 +1175,22 @@ export class WorkModule {
    * Reads Git again for every Commit blocked or Merge blocked card, the settled Session's
    * too: settling is no evidence either way, and its card still says what Git shows.
    * Runs after any exchange, panel Commit or chat open, since another Session may have
-   * landed the change.
+   * landed the change. Calls while one runs share the one run after it, so several turns
+   * ending together do not each read every card.
    */
-  async recheckBlocked(): Promise<void> {
-    await this.reconcile(await this.blocked())
+  recheckBlocked(): Promise<void> {
+    this.nextRecheck ??= this.recheck.then(() => {
+      this.nextRecheck = undefined
+      const run = this.blocked().then((handoffs) => this.reconcile(handoffs))
+      this.recheck = run.catch(() => undefined)
+      return run
+    })
+    return this.nextRecheck
   }
 
   private async blocked(onlyActive = false): Promise<WorkHandoff[]> {
-    return (await this.options.store.listWorkHandoffs()).filter((handoff) =>
-      (handoff.goalCompletion?.status === 'blocked' || handoff.goalConfirmations?.some((round) => round.completion?.status === 'blocked')) &&
-      (onlyActive ? handoff.state === 'active' : handoff.state !== 'deleted'))
+    return (await this.options.store.blockedWorkHandoffs()).filter((handoff) =>
+      onlyActive ? handoff.state === 'active' : handoff.state !== 'deleted')
   }
 
   /**
@@ -1191,7 +1200,7 @@ export class WorkModule {
    * next exchange, so a change the user dropped for good does not poll forever.
    */
   private async pollWhileBlocked(): Promise<void> {
-    if ((await this.blocked(true)).length > 0) this.armPoll()
+    if (this.blockedPoll === undefined && (await this.blocked(true)).length > 0) this.armPoll()
   }
 
   private armPoll(): void {
