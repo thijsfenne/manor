@@ -137,6 +137,7 @@ interface HarnessOptions {
   memoryRoots?: readonly string[]
   structuredMemoryRoot?: string
   rankStructuredMemory?: OrchestratorOptions['rankStructuredMemory']
+  broadcastDirectory?: OrchestratorOptions['broadcastDirectory']
   memoryTarget?: MemoryTarget
   userName?: () => string | undefined
   writeDailyLog?: WriteDailyLog
@@ -228,6 +229,7 @@ async function harness(driver: Driver, options: HarnessOptions = {}): Promise<Ha
     ...(options.memoryRoots === undefined ? {} : { memoryRoots: options.memoryRoots }),
     ...(options.structuredMemoryRoot === undefined ? {} : { structuredMemoryRoot: options.structuredMemoryRoot }),
     ...(options.rankStructuredMemory === undefined ? {} : { rankStructuredMemory: options.rankStructuredMemory }),
+    ...(options.broadcastDirectory === undefined ? {} : { broadcastDirectory: options.broadcastDirectory }),
     ...(options.memoryTarget === undefined ? {} : { memoryTarget: options.memoryTarget }),
     ...(options.userName === undefined ? {} : { userName: options.userName }),
     ...(options.writeDailyLog === undefined ? {} : { writeDailyLog: options.writeDailyLog }),
@@ -3883,6 +3885,65 @@ describe('Orchestrator', () => {
     await running
     expect(orchestrator.activeTurn(chatId)).toBeUndefined()
     expect(orchestrator.activeChatIds()).toEqual([])
+  })
+
+  it('starts the turn before it reads the directory for a new message, and reads it once', async () => {
+    const { driver, gates } = gated()
+    const order: string[] = []
+    // A house that never finishes reading must not hold the turn.
+    const broadcastDirectory = vi.fn(() => {
+      order.push('directory')
+      return new Promise<void>(() => undefined)
+    })
+    const { orchestrator, chatId } = await harness({
+      startTurn(input) {
+        order.push('provider')
+        return driver.startTurn(input)
+      },
+    }, { broadcastDirectory })
+    const running = orchestrator.submitUserMessage(chatId, '@Sage go')
+    await until(() => gates.length === 1, 'the turn to start')
+    await vi.waitFor(() => expect(broadcastDirectory).toHaveBeenCalled())
+    expect(order).toEqual(['provider', 'directory'])
+    gates[0]?.finish()
+    await running
+  })
+
+  it('takes the file snapshot while memory is still ranked, and a turn stopped there measures nothing', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'early-snapshot-'))
+    const memory = mkdtempSync(path.join(os.tmpdir(), 'early-snapshot-memory-'))
+    await mkdir(path.join(memory, 'manor'))
+    await writeFile(path.join(memory, 'manor/MEMORY.md'), '- [Cloud](cloud.md)')
+    await writeFile(path.join(memory, 'manor/cloud.md'), 'CLOUD_EVIDENCE')
+    let release!: () => void
+    const ranking = new Promise<void>((resolve) => { release = resolve })
+    const rankStructuredMemory = vi.fn<NonNullable<OrchestratorOptions['rankStructuredMemory']>>(async (_request, rows) => {
+      await ranking
+      return rows.map(() => 0)
+    })
+    const capture = vi.spyOn(snapshots, 'captureTurnTree').mockResolvedValue('tree')
+    const diff = vi.spyOn(snapshots, 'diffTurnTrees').mockResolvedValue([])
+    const startTurn = vi.fn()
+    const { orchestrator, store, chatId, projectId, sent } = await harness({ startTurn }, {
+      structuredMemoryRoot: memory, rankStructuredMemory,
+    })
+    try {
+      await asProject(store, chatId)
+      await store.updateProject(projectId, 'Manor', [root])
+      const running = orchestrator.submitUserMessage(chatId, '@Sage go')
+      await until(() => rankStructuredMemory.mock.calls.length > 0 && capture.mock.calls.length > 0, 'the ranking and the snapshot')
+      orchestrator.stop(await waitForRunning(sent, chatId))
+      release()
+      await running
+      expect(startTurn).not.toHaveBeenCalled()
+      expect(diff).not.toHaveBeenCalled()
+    } finally {
+      release()
+      capture.mockRestore()
+      diff.mockRestore()
+      await rm(root, { recursive: true, force: true })
+      await rm(memory, { recursive: true, force: true })
+    }
   })
 
   it('starts no provider when Stop lands during the turn\'s file snapshot', async () => {

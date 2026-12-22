@@ -421,6 +421,9 @@ export const WAKE_ANSWER_MAX = 4_000
  */
 const APPEND_BACKOFF_MS = [50, 200]
 
+/** Past the preparation of a DM turn, inside the start of its provider process. */
+const DIRECTORY_AFTER_MESSAGE_MS = 150
+
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The desktop host normally connects within seconds of a server start. */
@@ -512,6 +515,7 @@ export interface ActiveTurnSummary {
 export class Orchestrator {
   private waitingRecovery: Promise<void> | undefined
   private readonly chats = new Map<string, ChatRuntime>()
+  private directoryTimer: ReturnType<typeof setTimeout> | undefined
   private readonly activeGroupRouterThreads = new Set<string>()
   private readonly turnContext: TurnContext
   private readonly turnRunner: TurnRunner
@@ -3173,8 +3177,22 @@ export class Orchestrator {
     originals?: readonly DocumentOriginal[],
   ): Promise<ThreadEvent | undefined> {
     const event = await this.appendWith(chat, chatId, () => this.options.store.appendEvent(chatId, draft, originals))
-    if (event?.type === 'user_message') await this.options.broadcastDirectory?.().catch(() => undefined)
+    if (event?.type === 'user_message') this.directorySoon()
     return event
+  }
+
+  /**
+   * The sidebar row a new message moves. The clients have the message itself already, and
+   * reading a whole house takes tens of milliseconds on this thread, so the turn goes first:
+   * the read waits until a provider usually starts, which needs no work here.
+   */
+  private directorySoon(): void {
+    if (this.directoryTimer !== undefined) return
+    this.directoryTimer = setTimeout(() => {
+      this.directoryTimer = undefined
+      void this.options.broadcastDirectory?.().catch(() => undefined)
+    }, DIRECTORY_AFTER_MESSAGE_MS)
+    this.directoryTimer.unref()
   }
 
   /**

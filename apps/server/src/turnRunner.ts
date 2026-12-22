@@ -721,7 +721,9 @@ function trackTurnFileChanges(
   enabled: boolean,
 ) {
   const repoLabels = folderLabels(repoPaths)
-  let snapshotAttempted = false
+  let capturing: Promise<void> | undefined
+  // A turn that ends while it prepares ran nothing, so it has nothing to measure.
+  let reachedProvider = false
   let snapshots: { cwd: string; tree: string; shared: boolean }[] | undefined
   // A git checkout whose snapshot failed: its edits are unknown, not absent.
   let captureFailed = false
@@ -744,31 +746,39 @@ function trackTurnFileChanges(
       else walked.push({ root, stats: taken, shared: sharedRoot(root) })
     })
   }
+  const measure = async (): Promise<void> => {
+    if (!enabled || repoPaths.length === 0) return
+    if (repoPaths.length > 20) {
+      snapshots = []
+      await walk(repoPaths)
+      return
+    }
+    const unsnapped: string[] = []
+    const trees = await Promise.all(repoPaths.map(async (root) => {
+      const tree = await captureTurnTree(root).catch(() => undefined)
+      if (tree === undefined && existsSync(path.join(root, '.git'))) captureFailed = true
+      else if (tree === undefined) unsnapped.push(root)
+      return tree === undefined ? undefined : { cwd: root, tree, shared: sharedRoot(root) }
+    }))
+    snapshots = trees.filter((tree) => tree !== undefined)
+    await walk(unsnapped)
+  }
+  const begin = (): Promise<void> => capturing ??= measure()
   return {
+    /** Starts the snapshot while the turn still prepares, so its Git work costs no wait of its own. */
+    begin(): void {
+      void begin().catch(() => undefined)
+    },
     /** Once per turn, before the first attempt reaches a provider. */
     async capture(): Promise<void> {
-      if (snapshotAttempted || !enabled || repoPaths.length === 0) return
-      snapshotAttempted = true
-      if (repoPaths.length > 20) {
-        snapshots = []
-        await walk(repoPaths)
-        return
-      }
-      const unsnapped: string[] = []
-      const trees = await Promise.all(repoPaths.map(async (root) => {
-        const tree = await captureTurnTree(root).catch(() => undefined)
-        if (tree === undefined && existsSync(path.join(root, '.git'))) captureFailed = true
-        else if (tree === undefined) unsnapped.push(root)
-        return tree === undefined ? undefined : { cwd: root, tree, shared: sharedRoot(root) }
-      }))
-      snapshots = trees.filter((tree) => tree !== undefined)
-      await walk(unsnapped)
+      await begin()
+      reachedProvider = true
     },
     async finish(): Promise<
       { files: TurnFileChange[]; roots: string[]; unmeasured: string[]; failed?: true } | undefined
     > {
       const trees = snapshots
-      if (trees === undefined) return undefined
+      if (trees === undefined || !reachedProvider) return undefined
       let unknown = captureFailed || wroteBlind()
       try {
         // A shared folder also moves under other chats, so a change needs this turn to have named it.
@@ -1216,6 +1226,8 @@ export class TurnRunner {
      * the built-in browser and the images below.
      */
     const aside = room?.kind === 'side'
+    const files = trackTurnFileChanges(repoPaths, mapping, state, !aside)
+    files.begin()
     const single = room?.mode === 'single'
     // Only a DM shows pre-tool prose as its own bubble, so only a DM is told about it.
     const dmTurn = room?.kind === 'dm'
@@ -1773,7 +1785,6 @@ export class TurnRunner {
     ]
     state.revokeSkillMcp = skillReaderMcp?.revoke
     state.selectedSkillIds = selectedSkills.map((skill) => skill.id)
-    const files = trackTurnFileChanges(repoPaths, mapping, state, !aside)
     state.measureFiles = async () => {
       const measured = await files.finish()
       const changed = measured === undefined ? [] : [...measured.files.flatMap((file) => file.oldPath === undefined ? [file.path] : [file.path, file.oldPath]), ...measured.unmeasured]
