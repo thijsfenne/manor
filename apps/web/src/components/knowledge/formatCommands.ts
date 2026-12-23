@@ -206,6 +206,145 @@ function parsesAsIntended(state: EditorState, changes: ChangeSpec[], marked: Seg
   })
 }
 
+const TOGGLED: Partial<Record<string, InlineMark>> = { StrongEmphasis: 'bold', Emphasis: 'italic', Strikethrough: 'strike', InlineCode: 'code' }
+const HIDDEN_MARKS: ReadonlySet<string> = new Set(['EmphasisMark', 'StrikethroughMark', 'SubscriptMark', 'CodeMark'])
+
+interface ReadChar {
+  at: number
+  char: string
+  marks: Set<InlineMark>
+  /** Whether one of its marks is there twice, as in `****a****`. */
+  doubled: boolean
+}
+
+/** The lines of `[from, to]` as a reader sees them: each character without the marks' own, and what it carries. */
+function asRead(state: EditorState, from: number, to: number): ReadChar[] {
+  const start = state.doc.lineAt(from).from
+  const end = state.doc.lineAt(to).to
+  const read: (ReadChar | null)[] = Array.from(state.doc.sliceString(start, end).split(''), (char, index) => ({ at: start + index, char, marks: new Set(), doubled: false }))
+  noteTree(state, end + 2_000).iterate({
+    from: start,
+    to: end,
+    enter: (node) => {
+      const mark = TOGGLED[node.name]
+      const hide = HIDDEN_MARKS.has(node.name)
+      if (mark === undefined && !hide) return
+      for (let at = Math.max(node.from, start); at < Math.min(node.to, end); at += 1) {
+        const char = read[at - start]
+        if (hide) read[at - start] = null
+        else if (char) {
+          char.doubled ||= char.marks.has(mark!)
+          char.marks.add(mark!)
+        }
+      }
+    },
+  })
+  return read.filter((char) => char !== null)
+}
+
+const within = (parts: readonly Segment[], at: number) => parts.some((part) => at >= part.from && at < part.to)
+
+/** Whether every word character of `part` has `mark`, in one run or several. */
+function carries(state: EditorState, part: Segment, mark: InlineMark): boolean {
+  if (coveringNode(state, part.from, part.to, mark) !== null) return true
+  const chars = asRead(state, part.from, part.to).filter((char) => within([part], char.at) && /\S/.test(char.char))
+  return chars.length > 0 && chars.every((char) => char.marks.has(mark))
+}
+
+/**
+ * Whether `changes` put `mark` on (or take it off) exactly `parts`, with the words and
+ * every other mark as they were. Marks that cross or fuse (`****a****`) fail here
+ * instead of showing up as stray asterisks in the note.
+ */
+function readsAsIntended(state: EditorState, changes: ChangeSpec[], parts: Segment[], mark: InlineMark, on: boolean): boolean {
+  const set = state.changes(changes)
+  let from = parts[0]!.from
+  let to = parts[parts.length - 1]!.to
+  set.iterChangedRanges((fromA, toA) => {
+    from = Math.min(from, fromA)
+    to = Math.max(to, toA)
+  })
+  const before = asRead(state, from, to)
+  const after = asRead(state.update({ changes: set }).state, set.mapPos(from, -1), set.mapPos(to, 1))
+  return before.length === after.length && before.every((char, index) => {
+    const now = after[index]!
+    if (char.char !== now.char || (now.doubled && !char.doubled)) return false
+    if (/\s/.test(char.char)) return true
+    return INLINE_MARKS.every((each) => now.marks.has(each) === (each === mark && within(parts, char.at) ? on : char.marks.has(each)))
+  })
+}
+
+/**
+ * The marks around `parts` written afresh, for a toggle that crosses another mark: italic
+ * over the end of a bold run, or taken off a word that is bold too. Links, code and
+ * wikilinks move whole; null when a part ends inside one, or for the code mark itself.
+ */
+function rewriteMarks(state: EditorState, parts: Segment[], mark: InlineMark, on: boolean): ChangeSpec[] | null {
+  if (mark === 'code') return null
+  let from = parts[0]!.from
+  let to = parts[parts.length - 1]!.to
+  for (let grown = true; grown;) {
+    grown = false
+    for (const run of INLINE_MARKS.flatMap((each) => overlappingNodes(state, from, to, each))) {
+      if (run.from >= from && run.to <= to) continue
+      from = Math.min(from, run.from)
+      to = Math.max(to, run.to)
+      grown = true
+    }
+  }
+  // Inside one link's label the link itself is out of reach.
+  const atoms = atomsOn(state, from, to).filter((atom) => atom.from < to && atom.to > from && (from < atom.labelFrom || to > atom.labelTo))
+  if (atoms.some((atom) => parts.some((part) => part.from < atom.to && part.to > atom.from && (part.from > atom.from || part.to < atom.to)))) return null
+
+  const changes: ChangeSpec[] = []
+  const inserts = new Map<number, string>()
+  const insert = (at: number, token: string) => inserts.set(at, (inserts.get(at) ?? '') + token)
+  // What each character should carry. A mark's own characters go; an atom's stay with it.
+  const wanted: { at: number; marks: Set<InlineMark> }[] = []
+  const read = new Map(asRead(state, from, to).map((char) => [char.at, char]))
+  for (let at = from; at < to; at += 1) {
+    const line = state.doc.lineAt(at)
+    if (inTable(state, line)) return null
+    if (at < line.from + linePrefix(line.text).end) continue
+    const atom = atoms.find((each) => at >= each.from && at < each.to)
+    const char = read.get(at)
+    if (atom === undefined && char === undefined) {
+      changes.push({ from: at, to: at + 1 })
+      continue
+    }
+    if (atom === undefined && /\s/.test(char!.char)) continue
+    const marks = new Set(atom === undefined ? char!.marks : INLINE_MARKS.filter((each) => each !== 'code' && overlappingNodes(state, atom.from, atom.to, each).some((run) => run.from <= atom.from && run.to >= atom.to)))
+    if (within(parts, at)) {
+      if (on) marks.add(mark)
+      else marks.delete(mark)
+    }
+    wanted.push({ at, marks })
+  }
+
+  const open: InlineMark[] = []
+  let end = from
+  const close = (keep: (each: InlineMark) => boolean) => {
+    while (!open.every(keep)) insert(end, MARKS[open.pop()!].token)
+  }
+  wanted.forEach(({ at, marks }, index) => {
+    // Marks do not reach over a line, and never open or close against a space.
+    const sameLine = state.doc.lineAt(end).number === state.doc.lineAt(at).number
+    close((each) => sameLine && marks.has(each))
+    const reach = (each: InlineMark) => {
+      const stop = wanted.findIndex((next, position) => position > index && !next.marks.has(each))
+      return stop === -1 ? wanted.length : stop
+    }
+    for (const each of [...marks].filter((each) => !open.includes(each)).sort((a, b) => reach(b) - reach(a))) {
+      insert(at, MARKS[each].token)
+      open.push(each)
+    }
+    end = at + 1
+  })
+  close(() => false)
+  for (const [at, token] of inserts) changes.push({ from: at, insert: token })
+  return changes
+}
+
 /** `~a~` (read as a single-tilde mark) holding `[from, to]`, upgraded rather than wrapped again. */
 function singleTildeAround(state: EditorState, from: number, to: number): { from: number; to: number } | null {
   for (const side of [1, -1] as const) {
@@ -223,7 +362,7 @@ export function markActive(state: EditorState, mark: InlineMark): boolean {
   const range = state.selection.main
   if (range.empty) return coveringNode(state, range.head, range.head, mark) !== null
   const parts = segments(state, range.from, range.to)
-  return parts !== null && parts.length > 0 && parts.every((part) => coveringNode(state, part.from, part.to, mark) !== null)
+  return parts !== null && parts.length > 0 && parts.every((part) => carries(state, part, mark))
 }
 
 /** Wrap a segment in `mark`, folding any run of it inside or overlapping into one. */
@@ -276,12 +415,21 @@ export function toggleMark(mark: InlineMark): NoteTransform {
   return (state) => {
     const token = MARKS[mark].token
     let declined = false
+    let reached = -1
     const spec = state.changeByRange((range) => {
       const result = toggleRange(state, range, mark, token)
       if (result === null) {
         declined = true
         return { range }
       }
+      // Two carets in one run may each rewrite all of it, which does not add up.
+      let from = Infinity
+      const before = reached
+      state.changes(result.changes).iterChangedRanges((fromA, toA) => {
+        from = Math.min(from, fromA)
+        reached = Math.max(reached, toA)
+      })
+      if (from < before) declined = true
       return result
     })
     if (declined) return null
@@ -333,17 +481,19 @@ function toggleRange(state: EditorState, range: SelectionRange, mark: InlineMark
  */
 function toggleParts(state: EditorState, parts: Segment[], mark: InlineMark): ChangeSpec[] | null {
   if (parts.some((part) => !atomsAllow(state, part.from, part.to, mark))) return null
-  const runs = parts.map((part) => coveringNode(state, part.from, part.to, mark))
-  if (runs.every((run) => run !== null)) {
-    const changes = parts.flatMap((part, index) => removeChanges(state, part, runs[index]!))
-    return parsesAsIntended(state, changes, [], null) ? changes : null
-  }
+  const on = !parts.every((part) => carries(state, part, mark))
   const changes = parts.flatMap((part) => {
+    if (!on) {
+      const run = coveringNode(state, part.from, part.to, mark)
+      return run === null ? [] : removeChanges(state, part, run)
+    }
     // `~a~` already reads as struck through on GitHub; it becomes `~~a~~`, never `~~~a~~~`.
     const single = mark === 'strike' ? singleTildeAround(state, part.from, part.to) : null
     return single === null ? applyChanges(state, part, mark) : [{ from: single.from, insert: '~' }, { from: single.to, insert: '~' }]
   })
-  return parsesAsIntended(state, changes, parts, mark) ? changes : null
+  if (parsesAsIntended(state, changes, on ? parts : [], on ? mark : null) && readsAsIntended(state, changes, parts, mark, on)) return changes
+  const rewritten = rewriteMarks(state, parts, mark, on)
+  return rewritten !== null && parsesAsIntended(state, rewritten, [], null) && readsAsIntended(state, rewritten, parts, mark, on) ? rewritten : null
 }
 
 /** Whether toggling `mark` on the main selection would do something, for the toolbar. */

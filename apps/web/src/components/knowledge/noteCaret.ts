@@ -131,11 +131,36 @@ export function pendingItem(state: EditorState, line: Line): number | null {
   return host !== null && /^(Paragraph|SetextHeading\d)$/.test(host.name) ? from : null
 }
 
-/** A resting caret that is inside the frontmatter or a block mark moves to the text. */
-function settle(state: EditorState, pos: number): number {
+/**
+ * The hidden end of a link (`](address "title")`) that `pos` is inside, when it runs
+ * over a line break. Null anywhere else, also in a link that sits on one line.
+ */
+function brokenLinkEnd(state: EditorState, pos: number): { from: number; to: number } | null {
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1); node !== null; node = node.parent) {
+    if (node.name !== 'Link') continue
+    const marks = node.getChildren('LinkMark')
+    if (marks.length < 4) return null
+    const from = marks[1]!.from
+    const to = node.to
+    return pos > from && pos < to && state.doc.lineAt(from).to < to ? { from, to } : null
+  }
+  return null
+}
+
+/**
+ * A resting caret that is inside the frontmatter, a block mark or a link's hidden end
+ * moves to the text. `forward` is the way it was going.
+ */
+function settle(state: EditorState, pos: number, forward: boolean): number {
   const start = bodyStart(state)
   if (start !== null && pos < start) return start
   const line = state.doc.lineAt(pos)
+  const hiddenEnd = brokenLinkEnd(state, pos)
+  if (hiddenEnd !== null) {
+    // The label's end and the text after the link are drawn where the caret already is.
+    if (hiddenEnd.from >= line.from) return hiddenEnd.from
+    return hiddenEnd.to <= line.to || forward ? hiddenEnd.to : hiddenEnd.from
+  }
   const end = blockPrefixEnd(state, line)
   return end !== null && pos < end ? end : pos
 }
@@ -144,10 +169,11 @@ const settleCarets = EditorState.transactionFilter.of((tr) => {
   if (tr.selection === undefined && !tr.docChanged) return tr
   const selection = tr.newSelection
   if (!selection.ranges.some((range) => range.empty)) return tr
+  const before = tr.changes.mapPos(tr.startState.selection.main.head)
   let moved = false
   const ranges = selection.ranges.map((range) => {
     if (!range.empty) return range
-    const pos = settle(tr.state, range.head)
+    const pos = settle(tr.state, range.head, range.head >= before)
     if (pos === range.head) return range
     moved = true
     return EditorSelection.cursor(pos)
@@ -226,7 +252,7 @@ export function caretStep(state: EditorState, atoms: readonly RangeSet<RangeValu
     const end = blockPrefixEnd(state, state.doc.lineAt(next))
     if (end !== null && next < end) next = end
   }
-  if (!extend) next = settle(state, next)
+  if (!extend) next = settle(state, next, forward)
   return {
     // A new selection starts past the marker it crosses, so it never holds half a link.
     selection: extend ? EditorSelection.range(range.empty ? skipped : range.anchor, next) : EditorSelection.cursor(next, forward ? -1 : 1),
@@ -306,6 +332,24 @@ const keepWrappers = EditorState.transactionFilter.of((tr): Transaction | Transa
     pieces = pieces.flatMap((piece) => without(piece, [wrapper.from, wrapper.contentFrom])).flatMap((piece) => without(piece, [wrapper.contentTo, wrapper.to]))
   }
   const [first] = pieces
+  // Only hidden text was cut. Where that holds a line break inside a link's end, a space
+  // takes the break's place, or the title would become part of the address.
+  const last = state.doc.lineAt(to)
+  const hiddenEnd = first === undefined && from < last.from ? brokenLinkEnd(state, last.from) : null
+  if (hiddenEnd !== null) {
+    const joins: { from: number; to?: number; insert: string }[] = [{ from: hiddenEnd.to, insert: part.insert }]
+    for (let number = state.doc.lineAt(from).number + 1; number <= last.number; number += 1) {
+      const line = state.doc.line(number)
+      joins.push({ from: line.from - 1, to: blockPrefixEnd(state, line) ?? line.from, insert: ' ' })
+    }
+    const set = state.changes(joins)
+    return {
+      changes: set,
+      selection: EditorSelection.cursor(set.mapPos(hiddenEnd.to, 1)),
+      scrollIntoView: true,
+      ...(tr.annotation(Transaction.userEvent) === undefined ? {} : { userEvent: tr.annotation(Transaction.userEvent) }),
+    }
+  }
   if (first === undefined || (pieces.length === 1 && first[0] === part.fromA && first[1] === part.toA)) return tr
   // Typed text goes inside the cut wrapper, next to its marker, so `**X two**` stays
   // bold rather than leaving `X** two**`, which markdown no longer reads as a run.
@@ -342,6 +386,11 @@ export function markerDelete(state: EditorState, atoms: readonly RangeSet<RangeV
   const line = state.doc.lineAt(head)
   const textStart = blockPrefixEnd(state, line) ?? line.from
   const pos = skipAtoms(atoms, head, forward, forward ? line.to : textStart)
+  if (brokenLinkEnd(state, pos) !== null && (forward ? line.number < state.doc.lines : line.number > 1)) {
+    // The line break is inside a link's hidden end; `keepWrappers` joins the lines there.
+    const from = forward ? line.to : line.from - 1
+    return { changes: { from, to: from + 1 }, userEvent: forward ? 'delete.forward' : 'delete.backward', scrollIntoView: true }
+  }
   if (pos === head && forward && head === line.to && line.number < state.doc.lines) {
     // Joining the next line onto this one takes its block mark too, so `- item` never
     // lands mid-line as the raw `- ` it would otherwise be.

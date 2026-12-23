@@ -342,7 +342,16 @@ function buildFrom(
           // pass below hides.
           if (name === 'Link') {
             const marks = node.node.getChildren('LinkMark')
-            if (marks.length >= 4 && marks[3]!.from > marks[2]!.to) hide(hidden.range(marks[2]!.to, marks[3]!.from))
+            if (marks.length >= 4) {
+              // Line by line: a plugin may not replace a line break. A quote's `>` on a
+              // later line is hidden by its own mark, so that line starts past it.
+              for (const number of lineRange(state, { from: marks[2]!.to, to: marks[3]!.from })) {
+                const part = state.doc.line(number)
+                const start = Math.max(marks[2]!.to, part.from + (QUOTE_PREFIX.exec(part.text)?.[0].length ?? 0))
+                const end = Math.min(marks[3]!.from, part.to)
+                if (end > start) hide(hidden.range(start, end))
+              }
+            }
           }
           return
         }

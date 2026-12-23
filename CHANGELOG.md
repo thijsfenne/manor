@@ -4,6 +4,9 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A note in Knowledge with a link whose address or title runs over a line break opens again and can be edited. Before, the editor failed on it.
+- Knowledge now shows symlinks to notes, folders and pictures that are themselves in the Knowledge folder. An edit is saved to the note the link points to, and renaming, moving or deleting a link leaves that note alone. Links that lead out of the folder stay hidden.
+- Bold, italic and strikethrough in Knowledge no longer write stray asterisks into a note when the selected text already has another mark, or runs over the edge of one.
 - When an agent hands you an HTML page, its reply shows only the page. The small pictures of the screenshots it checked along the way no longer stand beside its activity lines, on the Mac and the phone. The phone needs a new build of the app.
 - A Session proposal you reject in a project thread no longer disappears. It stays in that thread's list of Sessions as a quiet row, struck through and marked Rejected, on the Mac and the phone.
 - Scrolling back through a long chat with code, tables and pictures no longer hitches on the Mac and the web: older messages now come in a few at a time, well before you reach them. The end of a project thread also no longer jumps when the pill of waiting cards above the composer goes away.

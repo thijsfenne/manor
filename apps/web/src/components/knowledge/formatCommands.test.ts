@@ -110,6 +110,22 @@ describe('inline toggles', () => {
     expect(run('*«a»*', toggleMark('bold'))).toBe('***«a»***')
   })
 
+  it('takes one mark off text that has two', () => {
+    expect(run('***«a»***', toggleMark('italic'))).toBe('**«a»**')
+    expect(run('***«a»***', toggleMark('bold'))).toBe('*«a»*')
+    expect(run('~~***«a»***~~', toggleMark('italic'))).toBe('~~**«a»**~~')
+    expect(run('[***«a»***](note.md)', toggleMark('italic'))).toBe('[**«a»**](note.md)')
+    expect(run('***al‸pha be‸ta***', toggleMark('italic'))).toBeNull()
+  })
+
+  it('never leaves marks that cross when the selection runs over the edge of another one', () => {
+    expect(run('**Alpha «beta** gamma»', toggleMark('italic'))).toBe('**Alpha *«beta*** *gamma»*')
+    expect(run('*«Alpha **beta*** gam»ma', toggleMark('strike'))).toBe('~~*«Alpha **beta*** gam»~~ma')
+    const across = run('**a «[b](http://x)** c»', toggleMark('italic'))
+    expect(across).toBe('**a *«[b](http://x)*** *c»*')
+    expect(run(across!, toggleMark('italic'))).toBe('**a «[b](http://x)** c»')
+  })
+
   it('reports which marks the whole selection has', () => {
     expect(activeMarks(note('***«word»***'))).toEqual({ bold: true, italic: true, strike: false, code: false })
     expect(activeMarks(note('**«one** two»'))).toEqual({ bold: false, italic: false, strike: false, code: false })

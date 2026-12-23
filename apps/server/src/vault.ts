@@ -1,8 +1,8 @@
-import { constants } from 'node:fs'
-import { cp, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, stat, unlink } from 'node:fs/promises'
+import { constants, type Stats } from 'node:fs'
+import { cp, lstat, mkdir, open, readdir, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { MAX_REPO_FILE_BYTES, MAX_VAULT_IMAGE_BYTES, attachmentFolderFor, isVaultImagePath, type FileWriteResult, type RepoFileResult } from '@manor/contracts'
-import { hashBytes, moveTextFile, readTextFile, realMoveFs, renameTextFile, replaceTextFile, serializedPerFolder, type MoveFs } from './fileIo.js'
+import { hashBytes, moveTextFile, readTextFile, realMoveFs, renameTextFile, replaceTextFile, serializedPerFolder, type MoveFs, type TextMove } from './fileIo.js'
 
 /**
  * How many notes the tree may hold. The user's vault is 370, so this never fires; it
@@ -60,16 +60,23 @@ export interface VaultListing {
  * Markdown only, and nothing under a dot-folder. That one rule covers `.obsidian`
  * (Obsidian's own config, not notes) and `.trash` (deleted notes Obsidian is still
  * holding) without a list of special cases to keep in sync with Obsidian's.
+ *
+ * A symlink is listed when what it points to is itself in the vault, and is otherwise
+ * left out. Linked folders are read last, so they never cost a real note its place under
+ * the cap, and a folder link inside a linked folder is not followed, so links that point
+ * at each other end. `links: false` leaves them all out, for a caller that wants each note once.
  */
-export async function walkVault(vault: Vault): Promise<Omit<VaultListing, 'previews'>> {
+export async function walkVault(vault: Vault, { links = true }: { links?: boolean } = {}): Promise<Omit<VaultListing, 'previews'>> {
   const files: string[] = []
   const folders: string[] = []
   const images: string[] = []
   const queue = ['']
+  const linked: string[] = []
   let truncated = false
 
-  while (queue.length > 0 && !truncated) {
-    const relative = queue.shift() as string
+  while (queue.length + linked.length > 0 && !truncated) {
+    const inLink = queue.length === 0
+    const relative = (inLink ? linked : queue).shift() as string
     let children
     try {
       children = await readdir(path.join(vault.root, relative), { withFileTypes: true })
@@ -88,9 +95,19 @@ export async function walkVault(vault: Vault): Promise<Omit<VaultListing, 'previ
       }
       if (child.name.startsWith('.')) continue
       const childPath = relative === '' ? child.name : `${relative}/${child.name}`
-      if (child.isDirectory()) { folders.push(childPath); queue.push(childPath) }
-      else if (child.isFile() && isNote(child.name)) files.push(childPath)
-      else if (child.isFile() && images.length < MAX_VAULT_FILES && isVaultImagePath(child.name)) images.push(childPath)
+      const target = links && child.isSymbolicLink() ? await linkTarget(vault, path.join(vault.root, childPath)) : null
+      if (target?.kind === 'folder') {
+        // A link to a folder it sits in would list that folder inside itself.
+        const here = inLink ? null : await realpath(path.join(vault.root, relative)).catch(() => null)
+        if (here === null || isInside(target.path, here)) continue
+        folders.push(childPath)
+        linked.push(childPath)
+        continue
+      }
+      const isFile = child.isFile() || (target !== null && path.extname(target.path).toLowerCase() === path.extname(child.name).toLowerCase())
+      if (child.isDirectory()) { folders.push(childPath); (inLink ? linked : queue).push(childPath) }
+      else if (isFile && isNote(child.name)) files.push(childPath)
+      else if (isFile && images.length < MAX_VAULT_FILES && isVaultImagePath(child.name)) images.push(childPath)
     }
   }
 
@@ -99,6 +116,19 @@ export async function walkVault(vault: Vault): Promise<Omit<VaultListing, 'previ
   images.sort((left, right) => left.localeCompare(right, 'en'))
   return { files, folders, images, truncated }
 }
+
+/** What a symlink in the vault points to, or null when that is missing, hidden or not in the vault. */
+async function linkTarget(vault: Vault, link: string): Promise<{ kind: 'folder' | 'file'; path: string } | null> {
+  const target = await realpath(link).catch(() => null)
+  if (target === null || !isListed(vault, target)) return null
+  const info = await stat(target).catch(() => null)
+  if (info?.isDirectory()) return { kind: 'folder', path: target }
+  return info?.isFile() ? { kind: 'file', path: target } : null
+}
+
+/** Whether a resolved path is in the vault and not under a dot-folder. */
+const isListed = (vault: Vault, resolved: string) =>
+  isInside(vault.root, resolved) && !path.relative(vault.root, resolved).split(path.sep).some((part) => part.startsWith('.'))
 
 /** The walk plus every note's first words, for the tree. */
 export async function listVaultFiles(vault: Vault): Promise<VaultListing> {
@@ -112,7 +142,9 @@ export async function listVaultFiles(vault: Vault): Promise<VaultListing> {
       const file = files[next++]!
       let handle
       try {
-        handle = await open(path.join(vault.root, file), constants.O_RDONLY | constants.O_NOFOLLOW)
+        const target = await resolveInVault(vault, file)
+        if (target === null) continue
+        handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
         const buffer = Buffer.alloc(2048)
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
         previews[file] = notePreview(buffer.subarray(0, bytesRead).toString('utf8'))
@@ -210,7 +242,21 @@ export async function writeVaultFile(
 }
 
 /**
- * The absolute path for a client-supplied vault path, or null when it is not one.
+ * The file a client-supplied vault path reads and writes, or null when it is not one. A
+ * link to a note in the vault answers with that note, so a save changes the note and
+ * leaves the link a link.
+ */
+async function resolveInVault(vault: Vault, requestedPath: string, createInbox = false): Promise<string | null> {
+  const entry = await resolveEntry(vault, requestedPath, createInbox)
+  if (entry === null || !(await isLink(entry))) return entry
+  const target = await linkTarget(vault, entry)
+  return target?.kind === 'file' && isNote(path.basename(target.path)) ? target.path : null
+}
+
+const isLink = (entry: string) => lstat(entry).then((info) => info.isSymbolicLink(), () => false)
+
+/**
+ * The absolute path of the entry itself, which may be a link, or null when it is not one.
  *
  * Deliberately not the repoFiles approach of listing everything and checking
  * membership: that costs a full walk per request and would refuse a note being
@@ -218,7 +264,7 @@ export async function writeVaultFile(
  * explicit, and the containment check runs against the resolved parent folder, so an
  * intermediate symlink cannot walk out of the vault either.
  */
-async function resolveInVault(vault: Vault, requestedPath: string, createInbox = false): Promise<string | null> {
+async function resolveEntry(vault: Vault, requestedPath: string, createInbox: boolean): Promise<string | null> {
   if (requestedPath.length === 0 || requestedPath.includes('\0')) return null
   if (path.isAbsolute(requestedPath)) return null
 
@@ -248,7 +294,7 @@ async function resolveInVault(vault: Vault, requestedPath: string, createInbox =
       return null
     }
   }
-  if (resolvedParent !== vault.root && !resolvedParent.startsWith(vault.root + path.sep)) return null
+  if (!isListed(vault, resolvedParent)) return null
 
   return path.join(resolvedParent, name)
 }
@@ -434,7 +480,7 @@ export async function createVaultFolder(vault: Vault, requestedPath: string) {
     return { status: 'rejected', message: 'Choose a folder name inside the vault.' } as const
   }
   const parent = await realpath(path.join(vault.root, ...segments.slice(0, -1))).catch(() => null)
-  if (parent === null || (parent !== vault.root && !parent.startsWith(vault.root + path.sep))) {
+  if (parent === null || !isListed(vault, parent)) {
     return { status: 'rejected', message: 'The parent folder is not available inside the vault.' } as const
   }
   try {
@@ -446,12 +492,54 @@ export async function createVaultFolder(vault: Vault, requestedPath: string) {
 }
 
 export async function renameVaultFile(vault: Vault, requestedPath: string, newPath: string, baseRevision: string) {
-  const source = await resolveInVault(vault, requestedPath)
-  const destination = await resolveInVault(vault, newPath)
+  const source = await resolveEntry(vault, requestedPath, false)
+  const destination = await resolveEntry(vault, newPath, false)
   if (source === null || destination === null || path.dirname(source) !== path.dirname(destination) || Buffer.byteLength(path.basename(destination)) > 255) {
     return { status: 'rejected', message: 'Choose a Markdown filename in the same folder.' } as const
   }
-  return renameTextFile(source, destination, baseRevision)
+  if (!(await isLink(source))) return renameTextFile(source, destination, baseRevision)
+
+  const note = await resolveInVault(vault, requestedPath)
+  const current = note === null ? null : await readTextFile(note)
+  if (current?.kind !== 'ready') return { status: 'rejected', message: 'This note is no longer available. Refresh the note list.' } as const
+  if (current.revision !== baseRevision) return { status: 'rejected', message: 'This note changed on disk. Read the latest version before renaming.' } as const
+  const moved = source === destination ? 'moved' : await moveLink(source, destination)
+  if (moved === 'moved') return { status: 'renamed', revision: current.revision } as const
+  return { status: 'rejected', message: moved === 'exists' ? 'A note with that name already exists.' : 'This note could not be renamed.' } as const
+}
+
+/**
+ * Moves a link, never what it points to. Made anew at the destination, because creating a
+ * link is exclusive where rename silently replaces, and because a relative link that
+ * changes folder needs a new text to keep pointing at the same place.
+ */
+async function moveLink(source: string, destination: string): Promise<TextMove> {
+  try {
+    const text = await readlink(source)
+    if (path.dirname(source) === path.dirname(destination) && source.toLowerCase() === destination.toLowerCase()) {
+      const [from, to] = await Promise.all([lstat(source), lstat(destination).catch(() => null)])
+      if (to !== null && to.ino !== from.ino) return 'exists'
+      await rename(source, destination)
+      return 'moved'
+    }
+    const stays = path.isAbsolute(text) || path.dirname(source) === path.dirname(destination)
+    await symlink(stays ? text : path.relative(path.dirname(destination), await realpath(source)), destination)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'failed'
+  }
+  try {
+    await unlink(source)
+    return 'moved'
+  } catch {
+    await unlink(destination).catch(() => undefined)
+    return 'failed'
+  }
+}
+
+/** What the tree shows an entry as, a link by what it points to; null for anything it does not list. */
+function entryKind(info: Stats, name: string, link: Awaited<ReturnType<typeof linkTarget>>): 'note' | 'folder' | null {
+  if (info.isDirectory() || link?.kind === 'folder') return 'folder'
+  return isNote(name) && (info.isFile() || (link !== null && isNote(path.basename(link.path)))) ? 'note' : null
 }
 
 export type VaultMoveResult =
@@ -464,8 +552,8 @@ export type VaultMoveResult =
  * is the destination relative to the root, `''` for the top level.
  *
  * The same path rules as every other vault write: relative, no traversal, nothing hidden,
- * parents resolved so a symlinked folder cannot walk out, and the entry itself lstat'd so
- * a symlink is refused. The destination folder must already exist. A name already taken
+ * parents resolved so a symlinked folder cannot walk out. A link the tree lists moves
+ * itself and leaves what it points to alone; any other link is refused. The destination folder must already exist. A name already taken
  * there is refused, never overwritten and never renamed around. A folder cannot move
  * into itself or into a folder inside it.
  */
@@ -487,14 +575,15 @@ export async function moveVaultEntry(
   }
 
   const inside = (resolved: string | null): resolved is string =>
-    resolved !== null && (resolved === vault.root || resolved.startsWith(vault.root + path.sep))
+    resolved !== null && isListed(vault, resolved)
   const parent = await realpath(path.join(vault.root, ...segments.slice(0, -1))).catch(() => null)
   if (!inside(parent)) return refused('That is not a note or folder in the Knowledge tree.')
   const name = segments.at(-1)!
   const source = path.join(parent, name)
   const info = await lstat(source).catch(() => null)
   if (info === null) return refused('That note or folder is no longer there. Refresh the tree.')
-  const kind = info.isDirectory() ? 'folder' : info.isFile() && isNote(name) ? 'note' : null
+  const link = info.isSymbolicLink() ? await linkTarget(vault, source) : null
+  const kind = entryKind(info, name, link)
   if (kind === null) return refused('That is not a note or folder in the Knowledge tree.')
 
   const target = await realpath(path.join(vault.root, ...folderSegments)).catch(() => null)
@@ -503,19 +592,19 @@ export async function moveVaultEntry(
     return refused('That folder is not in the Knowledge tree any more. Refresh the tree.')
   }
   if (target === parent) return { status: 'moved', kind, newPath: requestedPath }
-  if (kind === 'folder' && (target === source || target.startsWith(source + path.sep))) {
+  if (kind === 'folder' && isInside(link?.path ?? source, target)) {
     return refused('A folder cannot move into itself or into one of its own folders.')
   }
 
   const newPath = [...folderSegments, name].join('/')
   const destination = path.join(target, name)
   const clash = `${folder === '' ? 'The top level' : `“${folderSegments.at(-1)}”`} already has a note or folder named “${name}”. Rename one of them first.`
-  if (kind === 'note') {
-    const moved = await moveTextFile(source, destination, fs)
+  if (kind === 'note' || link !== null) {
+    const moved = link === null ? await moveTextFile(source, destination, fs) : await moveLink(source, destination)
     if (moved === 'moved') return { status: 'moved', kind, newPath }
     if (moved === 'exists') return refused(clash)
     if (moved === 'missing') return refused('That note is no longer there. Refresh the tree.')
-    return refused('That note could not be moved. Nothing changed.')
+    return refused(`That ${kind} could not be moved. Nothing changed.`)
   }
 
   // A folder cannot be hard-linked, and rename replaces an empty folder in its way. So the
@@ -547,8 +636,8 @@ export type VaultDeleteResult =
  * tree shape survives and the user can move it back by hand. Never a hard delete.
  *
  * The same rules as every other vault path: relative, no traversal, nothing hidden, and
- * the parent resolved so a symlinked folder cannot walk out. The entry itself is lstat'd
- * and a symlink is refused, because the tree never lists one. The root is refused.
+ * the parent resolved so a symlinked folder cannot walk out. A link the tree lists goes to
+ * the trash itself and what it points to stays; any other link is refused, and so is the root.
  */
 export async function deleteVaultEntry(
   vault: Vault,
@@ -563,13 +652,13 @@ export async function deleteVaultEntry(
     return refused('That is not a note or folder in the Knowledge tree.')
   }
   const parent = await realpath(path.join(vault.root, ...segments.slice(0, -1))).catch(() => null)
-  if (parent === null || (parent !== vault.root && !parent.startsWith(vault.root + path.sep))) {
+  if (parent === null || !isListed(vault, parent)) {
     return refused('That is not a note or folder in the Knowledge tree.')
   }
   const source = path.join(parent, segments.at(-1)!)
   const info = await lstat(source).catch(() => null)
   if (info === null) return refused('That note or folder is already gone.')
-  const kind = info.isDirectory() ? 'folder' : info.isFile() && isNote(source) ? 'note' : null
+  const kind = entryKind(info, path.basename(source), info.isSymbolicLink() ? await linkTarget(vault, source) : null)
   if (kind === null) return refused('That is not a note or folder in the Knowledge tree.')
 
   const trash = path.resolve(trashRoot)

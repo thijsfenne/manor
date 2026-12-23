@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { MAX_REPO_FILE_BYTES } from '@manor/contracts'
 import { realMoveFs, type MoveFs } from '../src/fileIo.js'
-import { MAX_VAULT_FILES, createVaultFolder, deleteVaultEntry, moveEntry, moveVaultEntry, notePreview, renameVaultFile, listVaultFiles, openVault, readVaultFile, writeVaultFile, type Vault } from '../src/vault.js'
+import { MAX_VAULT_FILES, createVaultFolder, deleteVaultEntry, moveEntry, moveVaultEntry, notePreview, renameVaultFile, listVaultFiles, openVault, readVaultFile, walkVault, writeVaultFile, type Vault } from '../src/vault.js'
 
 /**
  * A scratch vault, never the real one. Every write test here would otherwise be a
@@ -574,5 +574,96 @@ describe('deleteVaultEntry', () => {
     })
     expect(readdirSync(path.join(root, 'research/wiki')).sort()).toEqual(['.offline.md.icloud', 'rag.md'])
     expect(() => readdirSync(trash)).toThrow()
+  })
+})
+
+describe('links inside the vault', () => {
+  const link = (target: string, at: string) => symlinkSync(target, path.join(root, at))
+  const read = (relative: string) => readFileSync(path.join(root, relative), 'utf8')
+  const isLink = (relative: string) => lstatSync(path.join(root, relative)).isSymbolicLink()
+
+  beforeEach(() => {
+    link('inbox/today.md', 'pinned.md')
+    link(path.join(root, 'research'), 'inbox/reading')
+  })
+
+  it('lists linked notes, folders and pictures with their previews', async () => {
+    link('cover.png', 'front.png')
+    note('inbox/today.md', 'First words\n')
+    const listing = await listVaultFiles(vault)
+    expect(listing.files).toEqual(['inbox/reading/wiki/rag.md', 'inbox/today.md', 'pinned.md', 'research/wiki/rag.md'])
+    expect(listing.folders).toEqual(['inbox', 'inbox/reading', 'inbox/reading/wiki', 'research', 'research/wiki'])
+    expect(listing.images).toEqual(['cover.png', 'front.png'])
+    expect(listing.previews).toMatchObject({ 'pinned.md': 'First words', 'inbox/reading/wiki/rag.md': 'body' })
+    expect((await walkVault(vault, { links: false })).files).toEqual(['inbox/today.md', 'research/wiki/rag.md'])
+  })
+
+  it('leaves out links that lead outside, to a hidden folder, nowhere or to another kind of file', async () => {
+    const before = await listVaultFiles(vault)
+    writeFileSync(path.join(root, 'plain.txt'), 'x')
+    link(outside, 'out')
+    link(path.join(outside, 'secrets.md'), 'out.md')
+    link('.obsidian', 'settings')
+    link('.trash/deleted.md', 'deleted.md')
+    link('gone.md', 'broken.md')
+    link('plain.txt', 'plain.md')
+    expect(await listVaultFiles(vault)).toEqual(before)
+    for (const file of ['out/secrets.md', 'out.md', 'settings/workspace.md', 'deleted.md', 'broken.md', 'plain.md']) {
+      expect(await readVaultFile(vault, file), file).toMatchObject({ status: 'unavailable' })
+      expect(await writeVaultFile(vault, file, 'x', null), file).toMatchObject({ status: 'rejected' })
+    }
+    expect(existsSync(path.join(root, 'gone.md'))).toBe(false)
+    const trash = mkdtempSync(path.join(os.tmpdir(), 'manor-trash-'))
+    for (const entry of ['settings/workspace.md', 'out', 'out.md', 'deleted.md']) {
+      expect(await moveVaultEntry(vault, entry, 'research'), entry).toMatchObject({ status: 'rejected' })
+      expect(await deleteVaultEntry(vault, entry, trash), entry).toMatchObject({ status: 'rejected' })
+    }
+    expect(await moveVaultEntry(vault, 'inbox/today.md', 'settings')).toMatchObject({ status: 'rejected' })
+    expect(await createVaultFolder(vault, 'settings/new')).toMatchObject({ status: 'rejected' })
+  })
+
+  it('ends on folders that link to themselves or to each other', async () => {
+    link(root, 'research/everything')
+    link('.', 'research/self')
+    link('../inbox', 'research/back')
+    const { folders, truncated } = await walkVault(vault)
+    expect(truncated).toBe(false)
+    expect(folders).toEqual(['inbox', 'inbox/reading', 'inbox/reading/wiki', 'research', 'research/back', 'research/wiki'])
+  })
+
+  it('saves an edit to the note itself and keeps the link', async () => {
+    const revision = await revisionOf('pinned.md')
+    expect(await writeVaultFile(vault, 'pinned.md', 'edited\n', revision)).toMatchObject({ status: 'saved' })
+    expect(read('inbox/today.md')).toBe('edited\n')
+    expect(isLink('pinned.md')).toBe(true)
+  })
+
+  it('renames the link, not the note, and never over another note', async () => {
+    const revision = await revisionOf('pinned.md')
+    note('taken.md', 'mine\n')
+    expect(await renameVaultFile(vault, 'pinned.md', 'taken.md', revision)).toMatchObject({ status: 'rejected' })
+    expect(await renameVaultFile(vault, 'pinned.md', 'kept.md', 'old')).toMatchObject({ status: 'rejected' })
+    expect(await renameVaultFile(vault, 'pinned.md', 'Pinned.md', revision)).toMatchObject({ status: 'renamed' })
+    expect(await renameVaultFile(vault, 'Pinned.md', 'kept.md', revision)).toEqual({ status: 'renamed', revision })
+    expect(readlinkSync(path.join(root, 'kept.md'))).toBe('inbox/today.md')
+    expect(readdirSync(root).filter((name) => /pinned/i.test(name))).toEqual([])
+    expect([read('taken.md'), read('inbox/today.md')]).toEqual(['mine\n', '# today\n'])
+  })
+
+  it('moves the link, not what it points to, and it still leads there', async () => {
+    expect(await moveVaultEntry(vault, 'pinned.md', 'research/wiki')).toEqual({ status: 'moved', kind: 'note', newPath: 'research/wiki/pinned.md' })
+    expect(isLink('research/wiki/pinned.md')).toBe(true)
+    expect(read('research/wiki/pinned.md')).toBe('# today\n')
+    expect(await moveVaultEntry(vault, 'inbox/reading', '')).toEqual({ status: 'moved', kind: 'folder', newPath: 'reading' })
+    expect(read('reading/wiki/rag.md')).toContain('body')
+    expect(await moveVaultEntry(vault, 'reading', 'research/wiki')).toMatchObject({ status: 'rejected' })
+    expect(existsSync(path.join(root, 'research/wiki/rag.md'))).toBe(true)
+  })
+
+  it('deletes the link and keeps what it points to', async () => {
+    const trash = mkdtempSync(path.join(os.tmpdir(), 'manor-trash-'))
+    expect(await deleteVaultEntry(vault, 'pinned.md', trash)).toMatchObject({ status: 'deleted', kind: 'note' })
+    expect(await deleteVaultEntry(vault, 'inbox/reading', trash)).toMatchObject({ status: 'deleted', kind: 'folder' })
+    expect((await listVaultFiles(vault)).files).toEqual(['inbox/today.md', 'research/wiki/rag.md'])
   })
 })

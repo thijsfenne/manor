@@ -127,6 +127,48 @@ describe('hidden markers are atomic for the caret', () => {
   })
 })
 
+describe('a link whose hidden end runs over a line break', () => {
+  // The caret written as `‸`, in and out.
+  const at = (marked: string) => note(marked.replace('‸', ''), marked.indexOf('‸'))
+  const shown = (state: EditorState | null) => state === null ? null : `${state.doc.sliceString(0, caret(state))}‸${state.doc.sliceString(caret(state)!)}`
+
+  it('never lets the caret rest in the address, so typing cannot change it', () => {
+    expect(shown(at('See [a](https://e.com‸\n"title") ok'))).toBe('See [a‸](https://e.com\n"title") ok')
+    expect(shown(at('See [a](https://e.com\n‸"title") ok'))).toBe('See [a](https://e.com\n"title")‸ ok')
+    expect(shown(at('See [a](‸\nhttps://e.com) ok'))).toBe('See [a‸](\nhttps://e.com) ok')
+    expect(shown(at('See [a](\n‸https://e.com) ok'))).toBe('See [a](\nhttps://e.com)‸ ok')
+  })
+
+  it('crosses it with one arrow press, also with a wholly hidden line between', () => {
+    for (const end of ['(https://e.com\n"title")', '(\nhttps://e.com)', '(\nhttps://e.com\n)']) {
+      expect(shown(arrow(at(`See [a‸]${end} ok`), true))).toBe(`See [a]${end}‸ ok`)
+      expect(shown(arrow(at(`See [a]${end}‸ ok`), false))).toBe(`See [a‸]${end} ok`)
+    }
+  })
+
+  it('joins the two lines on Backspace and Delete and keeps the link whole', () => {
+    expect(shown(erase(at('See [a](https://e.com\n"title")‸ ok')))).toBe('See [a](https://e.com "title")‸ ok')
+    expect(shown(erase(at('See [a‸](https://e.com\n"title") ok'), true))).toBe('See [a](https://e.com "title")‸ ok')
+    expect(shown(erase(at('> See [a](https://e.com\n> "title")‸ ok')))).toBe('> See [a](https://e.com "title")‸ ok')
+    expect(shown(erase(at('> See [a‸](https://e.com\n> "title") ok'), true))).toBe('> See [a](https://e.com "title")‸ ok')
+  })
+
+  it('keeps the link whole when a selection of only the break is deleted or typed over', () => {
+    const doc = 'See [a](https://e.com\n"title") ok'
+    const [label, start, end] = [doc.indexOf(']'), doc.indexOf('"'), doc.indexOf(' ok')]
+    const picked = [
+      arrow(note(doc, label), true, true)!,
+      arrow(note(doc, end), false, true)!,
+      select(note(doc), label, start),
+      select(note(doc), end, start - 1),
+    ]
+    for (const state of picked) {
+      expect(shown(erase(state))).toBe('See [a](https://e.com "title")‸ ok')
+      expect(shown(type(state, 'X'))).toBe('See [a](https://e.com "title")X‸ ok')
+    }
+  })
+})
+
 describe('the caret never rests inside a block mark', () => {
   it('moves a caret placed before a bullet, a to-do box or a heading mark to the text', () => {
     expect(caret(note('- item', 0))).toBe(2)

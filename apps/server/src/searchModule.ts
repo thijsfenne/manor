@@ -126,7 +126,8 @@ export class SearchModule {
   }
 
   private async readCorpus(vault: Vault): Promise<Note[]> {
-    const { files } = await walkVault(vault)
+    // A note a link points to is in the vault itself, so without links each note is found once.
+    const { files } = await walkVault(vault, { links: false })
     const notes: Note[] = []
     const seen = new Set<string>()
     let next = 0
