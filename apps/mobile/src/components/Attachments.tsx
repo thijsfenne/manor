@@ -5,6 +5,7 @@ import { HugeiconsIcon } from '@hugeicons/react-native'
 import { eventImageSource, type EventDocument, type EventImage, type FileAttachment } from '@manor/contracts'
 import type { PendingDocument } from '@manor/client-runtime/state'
 import { describeBytes, utf8Size } from '@manor/client-runtime/attachments'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import { useRef, useState } from 'react'
@@ -89,7 +90,7 @@ function documentLabel(document: EventDocument | PendingDocument): string {
 
 /** A sent PDF or Word file; once stored, a press opens the original. */
 function DocumentChip({ document }: { document: EventDocument | PendingDocument }) {
-  const src = 'src' in document ? document.src : undefined
+  const src = 'src' in document && !isUnlinked(document.src) ? document.src : undefined
   const incomplete = 'extraction' in document && document.extraction.status !== 'complete'
   // On a tinted bubble the warning colour has no contrast promise, so the label alone
   // says the text came out partly.
@@ -119,7 +120,8 @@ function DocumentChip({ document }: { document: EventDocument | PendingDocument 
 /**
  * A stored picture is a link the phone fetches; a failed one is tried again on a
  * press rather than left broken. A new query string is what makes expo-image ask
- * again instead of answering from its failure. A data URL cannot improve.
+ * again instead of answering from its failure. A data URL cannot improve. One from a
+ * stored copy `waits` for its link, with nothing to fetch until then.
  */
 function useImageSource(image: EventImage) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading')
@@ -130,7 +132,7 @@ function useImageSource(image: EventImage) {
     setState('loading')
     setAttempt((value) => value + 1)
   }
-  return { state, setState, uri, retry }
+  return { state, setState, uri, retry, waits: isUnlinked(image.src) }
 }
 
 /** A picture's square tile, or a `width` × `size` one where its shape should show. */
@@ -146,12 +148,13 @@ export function AttachmentThumbnail({ image, onOpen, size, width = size, corner 
   /** The `#n` it answers to, when its message refers to its pictures by number. */
   number?: number
 }) {
-  const { state, setState, uri, retry } = useImageSource(image)
+  const { state, setState, uri, retry, waits } = useImageSource(image)
   const shape = { width, height: size, borderRadius: corner, ...squircle }
   return (
     <Pressable
       accessibilityLabel={state === 'failed' && retry !== undefined ? `Couldn't load ${image.name}. Retry` : `Open ${image.name}`}
       accessibilityRole="button"
+      disabled={waits}
       onPress={state === 'failed' && retry !== undefined ? retry : onOpen}
       style={({ pressed }) => [shape, styles.thumbnail, pressed && styles.thumbnailPressed]}
     >
@@ -160,7 +163,7 @@ export function AttachmentThumbnail({ image, onOpen, size, width = size, corner 
           <HugeiconsIcon color={colors.dim} icon={CancelCircleIcon} size={20} strokeWidth={1.8} />
           <Text numberOfLines={2} style={styles.failedThumbnailText}>{image.name}</Text>
         </View>
-      ) : (
+      ) : waits ? null : (
         <>
           <Image
             accessibilityIgnoresInvertColors
@@ -316,7 +319,7 @@ function ViewerImage({ image, page, active, width, height, onZoomedChange }: {
   height: number
   onZoomedChange: (page: string, zoomed: boolean) => void
 }) {
-  const { state, setState, uri, retry } = useImageSource(image)
+  const { state, setState, uri, retry, waits } = useImageSource(image)
   return (
     <View style={[styles.viewerPage, { width }]}>
       {state === 'failed' ? (
@@ -331,7 +334,7 @@ function ViewerImage({ image, page, active, width, height, onZoomedChange }: {
             {retry === undefined ? 'The image could not be loaded.' : 'The image could not be loaded. Tap to try again.'}
           </Text>
         </Pressable>
-      ) : (
+      ) : waits ? <ActivityIndicator color={colors.muted} /> : (
         <ZoomableImage
           active={active}
           height={height}

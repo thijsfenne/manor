@@ -44,6 +44,7 @@ import {
   isShellTool,
   workSummary,
 } from '@manor/client-runtime/turn-labels'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { activeCall, activityBlocks, type ActivityBlock, groupLabel, hasFold, hasStatus, isCompactNote, isCompacting, isPaused, isSettledCompactNote, shownSegments, statusShimmers, stepDetail, stepImages, stepLabel, subagentStepState, thumbnailStrip, traceRows, turnSummary, type StepImage, type TraceRow } from '@manor/client-runtime/turn-trace'
 import { endFace, turnFace } from '@manor/client-runtime/face-activity'
 import { clockLabel } from '@manor/client-runtime/date-dividers'
@@ -1168,7 +1169,8 @@ function ToolRow({ step, active, accent }: { step: ToolStep; active: boolean; ac
 /**
  * The pictures a line read or wrote, at its far right: two, then a count of the rest.
  * The strip is exactly one line tall and each box is sized before its picture arrives,
- * so the row never grows or moves; one that fails to load goes and leaves the count.
+ * so the row never grows or moves; one that fails to load goes and leaves the count, and
+ * one still waiting for its link stands as an empty box.
  * A tap opens the line's pictures in the viewer, the count at the first one it stands for.
  */
 function Thumbnails({ images }: { images: readonly StepImage[] }) {
@@ -1176,7 +1178,8 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
   const [open, setOpen] = useState<number | null>(null)
   const usable = images.flatMap((image) => {
     const uri = serverMediaUri(image.src)
-    return failed.has(image.src) || uri === undefined ? [] : [{ ...image, uri }]
+    const waits = isUnlinked(image.src)
+    return failed.has(image.src) || (uri === undefined && !waits) ? [] : [{ ...image, uri, waits }]
   })
   const { shown, more } = thumbnailStrip(usable)
   if (shown.length === 0) return null
@@ -1187,6 +1190,7 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
           key={image.key}
           accessibilityLabel={`Open ${image.name}`}
           accessibilityRole="imagebutton"
+          disabled={image.waits}
           hitSlop={THUMBNAIL_SLOP}
           onPress={() => setOpen(index)}
         >
@@ -1197,7 +1201,7 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
             enforceEarlyResizing
             onError={() => setFailed((current) => new Set(current).add(image.src))}
             recyclingKey={image.src}
-            source={{ uri: image.uri }}
+            source={image.uri === undefined ? null : { uri: image.uri }}
             style={styles.thumbnail}
           />
         </Pressable>
@@ -1206,6 +1210,7 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
         <Pressable
           accessibilityLabel={`Show ${String(more)} more ${more === 1 ? 'picture' : 'pictures'}`}
           accessibilityRole="button"
+          disabled={usable[shown.length]?.waits === true}
           hitSlop={THUMBNAIL_SLOP}
           onPress={() => setOpen(shown.length)}
         >
@@ -1213,7 +1218,7 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
         </Pressable>
       )}
       {open === null ? null : (
-        <ImageViewer images={usable.map((image) => ({ name: image.name, src: image.uri }))} initialIndex={open} onClose={() => setOpen(null)} />
+        <ImageViewer images={usable.map((image) => ({ name: image.name, src: image.uri ?? image.src }))} initialIndex={open} onClose={() => setOpen(null)} />
       )}
     </View>
   )

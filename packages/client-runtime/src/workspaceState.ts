@@ -45,6 +45,7 @@ import { plainPreview } from './plainPreview'
 import { NO_REMINDERS_YET, reduceReminders, type RemindersState } from './reminders'
 import { NO_MAIL_YET, reduceMail, type MailState } from './mail'
 import { IDLE, withActivity, type ChatActivity } from './activityState'
+import { hasUnlinkedMedia } from './unlinkedMedia'
 import { repoListingKey } from './workspaceActions'
 import {
   answeredAsks,
@@ -217,8 +218,11 @@ function continueEvents(current: ThreadEvent[], after: string, following: Thread
   const past = base.slice(cut + 1)
   const heard = new Map(past.map((event) => [event.id, event]))
   const sent = new Set(following.map((event) => event.id))
+  // Past `after` a stored copy asked for its events again, for their links and for what was
+  // rewritten since: there the server's version stands.
+  const again = past.some(hasUnlinkedMedia)
   const tail = [
-    ...following.filter((event) => !head.has(event.id)).map((event) => heard.get(event.id) ?? event),
+    ...following.filter((event) => !head.has(event.id)).map((event) => again ? event : heard.get(event.id) ?? event),
     ...past.filter((event) => !sent.has(event.id)),
   ]
   return tail.length === past.length && tail.every((event, index) => event === past[index]) ? base : [...base.slice(0, cut + 1), ...tail]

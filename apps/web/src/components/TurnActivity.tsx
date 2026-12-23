@@ -11,6 +11,7 @@ import {
   Wrench01Icon,
 } from '@hugeicons/core-free-icons'
 import { ROUTINE_LATE_AFTER_MS, type AgentConfig, type FileEdit } from '@manor/contracts'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react'
 import { accentStyle } from '../accent'
@@ -659,7 +660,8 @@ function ToolRow({ step, active }: { step: ToolStep; active: boolean }) {
 /**
  * The pictures a line read or wrote, at its far right: two, then a count of the rest.
  * Each box has its size before the picture arrives and sits inside the line height, so
- * nothing moves when it loads; one that fails to load goes and leaves the count. Each
+ * nothing moves when it loads; one that fails to load goes and leaves the count, and one
+ * from a stored copy is an empty box until its link comes. Each
  * opens the line's pictures in the viewer, the count at the first one it stands for.
  * The strip sits beside the line's own button, never in it, so both stay pressable.
  */
@@ -671,7 +673,9 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
   const gallery = usable.map((image) => ({ src: image.src, alt: image.name }))
   return (
     <span className="flex h-0 shrink-0 items-center gap-1 self-center pl-2">
-      {shown.map((image, index) => (
+      {shown.map((image, index) => isUnlinked(image.src) ? (
+        <span key={image.key} role="img" aria-label={image.name} className="block h-4 w-6 flex-none rounded-xs bg-surface-2" />
+      ) : (
         <ZoomableImage
           key={image.key}
           src={image.src}
@@ -693,7 +697,9 @@ function Thumbnails({ images }: { images: readonly StepImage[] }) {
           }
         />
       ))}
-      {more === 0 ? null : (
+      {more === 0 ? null : isUnlinked(usable[shown.length]!.src) ? (
+        <span className="flex-none text-[12px] text-dim tabular-nums">+{more}</span>
+      ) : (
         <ZoomableImage
           src={usable[shown.length]!.src}
           alt={usable[shown.length]!.name}

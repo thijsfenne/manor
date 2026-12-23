@@ -1,5 +1,6 @@
 import { observeOutboundDraftEdits } from './outboundDraftEdits'
 import { applyListedModels, setHostAuto, setOffModels } from './runtimeChoices'
+import { hasUnlinkedMedia } from './unlinkedMedia'
 import {
   ServerMessageSchema,
   ThreadEventSchema,
@@ -264,13 +265,18 @@ export function withMediaOrigin(message: ServerMessage, socketUrl: string): Serv
  * last. So does a copy from before a reconnect, when it knows its rewrite position
  * (`sync`); without one such a copy cannot be trusted and the thread is asked for anew.
  * A copy still missing the thread's start names its first event (`from`).
+ *
+ * A stored copy holds its pictures and files without their links. It counts only up to
+ * the first of those, so the server sends that event and all after it again, with links.
  */
 export function openChatRequest(chatId: string, thread: { events: readonly ThreadEvent[]; older?: true } | undefined, held: boolean, sync?: EventSync): ClientMessage {
-  const after = held || sync !== undefined ? thread?.events[thread.events.length - 1]?.id : undefined
+  const unlinked = thread?.events.findIndex(hasUnlinkedMedia) ?? -1
+  const count = unlinked === -1 ? thread?.events.length ?? 0 : unlinked
+  const after = held || sync !== undefined ? thread?.events[count - 1]?.id : undefined
   if (after === undefined || thread === undefined) return { type: 'open_chat', chatId, newestFirst: true }
   const from = thread.older === true ? thread.events[0]?.id : undefined
   return {
-    type: 'open_chat', chatId, newestFirst: true, after, count: thread.events.length,
+    type: 'open_chat', chatId, newestFirst: true, after, count,
     ...(from === undefined ? {} : { from }),
     ...(sync === undefined ? {} : { sync }),
   }

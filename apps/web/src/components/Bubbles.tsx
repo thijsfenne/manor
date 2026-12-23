@@ -19,6 +19,7 @@ import { Markdown } from './Markdown'
 import { PageContextChip } from './PageContextChip'
 import { ReplyContextChip } from './ReplyContextChip'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { NoteQuoteContextChip, QuoteBlock } from './QuoteContextChip'
 import { useAgentMentions, useMessageChips } from './mentionMarkdown'
 import { AnnotateImageContext } from './annotateImage'
@@ -394,7 +395,7 @@ function documentStatus(document: EventDocument | PendingDocument): { label: str
  */
 function DocumentChip({ document }: { document: EventDocument | PendingDocument }) {
   const { label, detail } = documentStatus(document)
-  const src = 'src' in document ? document.src : undefined
+  const src = 'src' in document && !isUnlinked(document.src) ? document.src : undefined
   const incomplete = 'extraction' in document && document.extraction.status !== 'complete'
   const content = (
     <>
@@ -531,7 +532,10 @@ function TranscriptImage({ image, frame = '', fit = 'object-cover', gallery, num
       className={natural ? `relative min-h-10 max-w-full overflow-hidden rounded-lg ${frame}` : `relative flex-none overflow-hidden rounded-lg ${compact ? 'h-10 w-10' : 'h-15 w-15'}`}
       {...(natural ? { style: { width: wide ? Math.min(size.width, MARKED_IMAGE_WIDTH, (MARKED_IMAGE_HEIGHT * size.width) / size.height) : size.width, aspectRatio: `${size.width} / ${size.height}` } } : {})}
     >
-      {failed && image.src !== undefined ? (
+      {isUnlinked(image.src) ? (
+        // From a stored copy: the frame holds the place until the picture's link comes.
+        <span role="img" aria-label={image.name} className="absolute inset-0 bg-surface-2" />
+      ) : failed && image.src !== undefined ? (
         <button
           type="button"
           onClick={() => {
@@ -626,7 +630,7 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
       {images.map((image, index) => (
         <div key={`${image.name}-${index}`} className="group/picture relative min-w-0">
           <TranscriptImage image={image} frame="max-h-[36rem]" fit="object-contain" onOpen={() => setViewing(index)} />
-          {annotate === undefined ? null : <AnnotateButton image={image} annotate={annotate} />}
+          {annotate === undefined || isUnlinked(image.src) ? null : <AnnotateButton image={image} annotate={annotate} />}
         </div>
       ))}
     </div>

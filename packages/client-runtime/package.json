@@ -58,7 +58,8 @@
     "./notch-status": "./src/notchStatus.ts",
     "./thread-disk-cache": "./src/threadDiskCache.ts",
     "./thread-opener": "./src/threadOpener.ts",
-    "./link-titles": "./src/linkTitles.ts"
+    "./link-titles": "./src/linkTitles.ts",
+    "./unlinked-media": "./src/unlinkedMedia.ts"
   },
   "scripts": {
     "generate:solid-icons": "node scripts/generate-solid-icons.mjs",

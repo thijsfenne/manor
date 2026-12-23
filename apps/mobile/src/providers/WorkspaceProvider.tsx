@@ -72,7 +72,7 @@ import {
   type ReactNode,
 } from 'react'
 import { AppState } from 'react-native'
-import { createBootRecorder, threadMessage } from '@/lib/bootSnapshot'
+import { createBootRecorder, keepsOpenChat, threadMessage, withoutEndedTurns } from '@/lib/bootSnapshot'
 import { bootSnapshot } from '@/lib/bootSnapshotFile'
 import { clearThreadDiskCache, openThreadDiskCache } from '@/lib/threadDiskCacheFile'
 import { noticeStore } from '@/lib/notices'
@@ -630,13 +630,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     // Written on the way out rather than on every frame: a closed app went through the background first.
     const saveOnLeave = AppState.addEventListener('change', (state) => {
       if (state !== 'background') return
-      const { openChatId, threads } = store.get()
+      // What waits for the next frame counts too: a turn that just started may be in it.
+      frames.flush()
+      const { openChatId, threads, activity } = store.get()
       const thread = openChatId === null ? undefined : threads[openChatId]
       if (openChatId !== null) opener.save(openChatId)
       const open = openChatId === null || thread === undefined
         ? []
         : [threadMessage(openChatId, { events: thread.events, usage: thread.usage, overrides: thread.overrideBase, ...(thread.older === undefined ? {} : { older: thread.older }) }, connection.syncOf(openChatId))]
-      bootSnapshot.write([...recorder.latest(), ...open], url)
+      const kept = open.filter((message) => keepsOpenChat(message, activity))
+      bootSnapshot.write([...recorder.latest().map((message) => withoutEndedTurns(message, activity)), ...kept], url)
     })
 
     return () => {

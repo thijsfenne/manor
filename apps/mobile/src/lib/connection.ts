@@ -1,4 +1,5 @@
 import { readCredential, type DeviceCredential } from '@manor/client-runtime/pairing'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 
 /** The part of a key-value store the saved connection needs; the Keychain on the phone, a map in tests. */
 export interface CredentialStorage {
@@ -48,7 +49,8 @@ export const hostName = (): string => (currentOrigin === null ? undefined : /^ht
 /**
  * An absolute URL for something the server hosts. Off-site pictures come back as
  * their own URL and are handed through; a Manor path is only loadable once the
- * Mac is in front of it, and stays undefined when no Mac is connected.
+ * Mac is in front of it, and stays undefined when no Mac is connected or when the
+ * link still has to come (`UNLINKED_SRC`).
  */
 export const serverMediaUri = (url: string): string | undefined =>
-  /^https?:\/\//i.test(url) ? url : currentOrigin === null ? undefined : `${currentOrigin}${url}`
+  isUnlinked(url) ? undefined : /^https?:\/\//i.test(url) ? url : currentOrigin === null ? undefined : `${currentOrigin}${url}`

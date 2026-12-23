@@ -43,14 +43,15 @@ describe('pre-commit affected-test selector coverage', () => {
   it('traces cross-package imports without dragging unrelated server tests into client-runtime edits', async () => {
     const { planAffectedTests } = await loadSelector()
     // transcriptState.ts exports `rowsOf`, which apps/server/test/toolActivity.test.ts imports via the state barrel.
+    // storedCopyLinks.test.ts runs the client's `reduce` against the server's answers.
     const transcriptPlan = planAffectedTests(repoRoot, ['packages/client-runtime/src/transcriptState.ts'])
     const transcriptByDir = new Map(transcriptPlan.packages.map((pkg) => [pkg.dir, pkg]))
     expect(transcriptByDir.get('packages/client-runtime')?.mode).toBe('files')
-    expect(transcriptByDir.get('apps/server')).toMatchObject({ mode: 'files', files: ['test/toolActivity.test.ts'] })
+    expect(transcriptByDir.get('apps/server')).toMatchObject({ mode: 'files', files: ['test/storedCopyLinks.test.ts', 'test/toolActivity.test.ts'] })
     expect(transcriptByDir.get('apps/web')?.files).toContain('test/phoneIconImports.test.ts')
 
     // workspaceState.ts is re-exported through the same state barrel; with a HEAD baseline
-    // showing only its own runtime export changed, no server test is dragged in.
+    // showing only its own runtime export changed, only the server test that runs `reduce` is selected.
     const currentWorkspace = readFileSync(path.join(repoRoot, 'packages/client-runtime/src/workspaceState.ts'), 'utf8')
     const prevWorkspace = currentWorkspace.replace(
       "export const UNHEARD: WorkspaceState['unheard'] = ['routines', 'provider_usage']",
@@ -62,7 +63,7 @@ describe('pre-commit affected-test selector coverage', () => {
     })
     const workspaceByDir = new Map(workspacePlan.packages.map((pkg) => [pkg.dir, pkg]))
     expect(workspaceByDir.get('packages/client-runtime')?.mode).toBe('files')
-    expect(workspaceByDir.get('apps/server')).toBeUndefined()
+    expect(workspaceByDir.get('apps/server')).toMatchObject({ mode: 'files', files: ['test/storedCopyLinks.test.ts'] })
     expect(workspaceByDir.get('apps/web')?.files).toContain('test/phoneIconImports.test.ts')
   })
 

@@ -1,5 +1,6 @@
 import { ServerMessageSchema, type EventSync, type ServerMessage, type ThreadEvent } from '@manor/contracts'
 import type { ThreadState } from './threadState'
+import { UNLINKED_SRC } from './unlinkedMedia'
 
 type SnapshotMessage = Extract<ServerMessage, { type: 'snapshot' }>
 
@@ -9,8 +10,10 @@ export const MAX_DISK_ENTRY_BYTES = 64 * 1024
 const ENVELOPE_BYTES = 4 * 1024
 /** A cut moves on to a user message only while this many events still follow it. */
 const MIN_ALIGNED_EVENTS = 6
-/** Every signed or tokenized link rides in one of these fields. None may reach the disk. */
-const SIGNED_KEYS = new Set(['src', 'repoIconSrc', 'token', 'stopToken'])
+/** The link the server signed for a picture or file. The copy says `UNLINKED_SRC` in its place. */
+const LINK_KEY = 'src'
+/** Nothing in a thread should carry one of these. One that does is not stored at all. */
+const REFUSED_KEYS = new Set(['repoIconSrc', 'token', 'stopToken'])
 
 /** The part of a thread a disk copy is made from. */
 export type CacheableThread = Pick<ThreadState, 'events' | 'usage' | 'overrides' | 'older'>
@@ -68,8 +71,8 @@ function newestStart(events: readonly ThreadEvent[], maxBytes: number): number {
 
 /**
  * A thread's newest stretch as the text of a snapshot, or null when it cannot be stored:
- * it has no rewrite position to continue from, it carries a signed link, or its newest
- * event alone is over the cap.
+ * it has no rewrite position to continue from, it carries a token, or its newest event
+ * alone is over the cap. Signed links are left out: `UNLINKED_SRC` holds their place.
  */
 export function encodeCachedThread(chatId: string, thread: CacheableThread, sync: EventSync | undefined): string | null {
   if (sync === undefined || thread.events.length === 0) return null
@@ -83,12 +86,13 @@ export function encodeCachedThread(chatId: string, thread: CacheableThread, sync
     ...(thread.older === true || start > 0 ? { older: true } : {}),
     sync,
   }
-  let signed = false
+  let refused = false
   const text = JSON.stringify(snapshot, (key, value: unknown) => {
-    if (SIGNED_KEYS.has(key) && value !== undefined && value !== null) signed = true
+    if (key === LINK_KEY && typeof value === 'string') return UNLINKED_SRC
+    if (REFUSED_KEYS.has(key) && value !== undefined && value !== null) refused = true
     return value
   })
-  return signed || text.length > MAX_DISK_ENTRY_BYTES ? null : text
+  return refused || text.length > MAX_DISK_ENTRY_BYTES ? null : text
 }
 
 /** Reads a stored copy back through the wire contract. Null unless it is `chatId`'s and names its position. */

@@ -8,6 +8,7 @@ import {
   type PageSize,
   type PageTheme,
 } from '@manor/client-runtime/delivered-page'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { LinearGradient } from 'expo-linear-gradient'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
@@ -37,13 +38,14 @@ let lastColumn = 0
  * a wider layout keeps that width and is scaled down, never scrolled sideways. A mockup
  * (`viewport` desktop or phone) lays out at that screen width, scaled to the column, as a
  * framed screen. The preview takes no touches of its own: a tap opens the full-screen
- * viewer, which holds Download. `onFail` tells the caller the page cannot be shown.
+ * viewer, which holds Download. `onFail` tells the caller the page cannot be shown. One
+ * from a stored copy keeps its place until its link comes.
  */
 export function DeliveredPage({ file, onOpen, onFail }: { file: DeliveredFile; onOpen: () => void; onFail: () => void }) {
   const theme = useScheme()
   const [column, setColumn] = useState(lastColumn)
   const uri = file.src === undefined ? undefined : serverMediaUri(file.src)
-  if (uri === undefined) return null
+  if (uri === undefined && !isUnlinked(file.src)) return null
 
   const measure = (event: LayoutChangeEvent) => {
     const width = event.nativeEvent.layout.width
@@ -87,7 +89,7 @@ function usePageSlot(): boolean {
 
 function FittedPage({ file, uri, theme, column, onOpen, onFail }: {
   file: DeliveredFile
-  uri: string
+  uri: string | undefined
   theme: PageTheme
   column: number
   onOpen: () => void
@@ -152,6 +154,7 @@ function FittedPage({ file, uri, theme, column, onOpen, onFail }: {
     <Pressable
       accessibilityLabel={`Preview of ${file.name}`}
       accessibilityRole="button"
+      disabled={uri === undefined}
       onPress={onOpen}
       style={({ pressed }) => [
         styles.frame,
@@ -160,7 +163,7 @@ function FittedPage({ file, uri, theme, column, onOpen, onFail }: {
         pressed && styles.pressed,
       ]}
     >
-      {live ? (
+      {live && uri !== undefined ? (
         <Animated.View style={fade}>
           <PageWebView
             interactive={false}

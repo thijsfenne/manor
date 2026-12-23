@@ -1,7 +1,9 @@
+import { emptyWorkspace, reduce } from '@manor/client-runtime/state'
+import { UNLINKED_SRC } from '@manor/client-runtime/unlinked-media'
 import type { Chat, DirectoryMessage, ServerMessage, ThreadEvent } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 
-import { createBootRecorder, createBootSnapshotStore, MAX_SNAPSHOT_LENGTH, threadMessage, type SnapshotFile } from './bootSnapshot'
+import { createBootRecorder, createBootSnapshotStore, keepsOpenChat, MAX_SNAPSHOT_LENGTH, threadMessage, withoutEndedTurns, type SnapshotFile } from './bootSnapshot'
 
 const ORIGIN = 'wss://mac.test/ws'
 
@@ -155,7 +157,7 @@ describe('boot snapshot', () => {
     expect(store.take(ORIGIN)).toBeNull()
   })
 
-  it('keeps no signed link: the listing is sent whole again, and a chat with a picture is left out', async () => {
+  it('keeps no signed link: the listing is sent whole again, and a chat with a picture keeps its messages', async () => {
     const file = memoryFile()
     const listing: DirectoryMessage = {
       ...directory('boot.1'),
@@ -168,9 +170,30 @@ describe('boot snapshot', () => {
     const store = createBootSnapshotStore(file)
     await store.prefetch()
     const snapshot = store.take(ORIGIN)
-    expect(snapshot?.messages.map((message) => message.type)).toEqual(['directory'])
+    expect(snapshot?.messages.map((message) => message.type)).toEqual(['directory', 'snapshot'])
     expect(snapshot?.directory).toBeUndefined()
-    expect(snapshot?.synced.size).toBe(0)
+    expect(snapshot?.messages[1]).toMatchObject({ chatId: 'chat-1', events: [{ id: 'e1', text: 'Hi', images: [{ name: 'a.png', src: UNLINKED_SRC }] }] })
+    expect(snapshot?.synced.get('chat-1')).toEqual({ epoch: 'boot', rev: 1 })
+  })
+
+  it('leaves out a chat that would lose its links only while a turn runs in it', () => {
+    const chat = (images?: { name: string; src: string }[]) => threadMessage('chat-1', {
+      events: [{ id: 'e1', ts: 1, type: 'user_message', text: 'Hi', mentions: [], ...(images === undefined ? {} : { images }) }] as ThreadEvent[], usage: {}, overrides: {},
+    }, { epoch: 'boot', rev: 1 })
+    const pictured = chat([{ name: 'a.png', src: '/media/chat-1/e1/i0/sig' }])
+    const running = { 'chat-1': { runningTurns: ['t1'] } }
+    expect(keepsOpenChat(pictured, running)).toBe(false)
+    expect(keepsOpenChat(pictured, {})).toBe(true)
+    expect(keepsOpenChat(chat(), running)).toBe(true)
+  })
+
+  it('saves the listing without a turn that ended after the Mac sent it, so its chat draws at the next start', () => {
+    const listing: DirectoryMessage = { ...directory('boot.1'), chats: [chat('chat-1'), chat('chat-2')], runningTurns: { 'chat-1': ['t1'], 'chat-2': ['t2'] } }
+    const saved = withoutEndedTurns(listing, { 'chat-1': { runningTurns: [] }, 'chat-2': { runningTurns: ['t2'] } })
+    expect(saved).toEqual({ ...listing, runningTurns: { 'chat-2': ['t2'] } })
+    expect(reduce(emptyWorkspace, saved).activity['chat-1']?.runningTurns ?? []).toEqual([])
+    expect(reduce(emptyWorkspace, listing).activity['chat-1']?.runningTurns).toEqual(['t1'])
+    expect(withoutEndedTurns(saved, { 'chat-2': { runningTurns: ['t2'] } })).toBe(saved)
   })
 
   it('leaves out what is too long to read back quickly, the open chat first, and keeps the listing', async () => {

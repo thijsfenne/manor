@@ -9,6 +9,7 @@ import {
   type CacheableThread,
   type ThreadDiskBackend,
 } from './threadDiskCache'
+import { UNLINKED_SRC, hasUnlinkedMedia } from './unlinkedMedia'
 
 const SYNC: EventSync = { epoch: 'e1', rev: 5 }
 
@@ -23,17 +24,24 @@ function threadOf(count: number, textLength = 40): CacheableThread {
   return { events, usage: {}, overrides: {} }
 }
 
-const withPicture: CacheableThread = {
-  events: [{
-    id: 'evt-img',
-    ts: 1_700_000_000_000,
-    type: 'user_message',
-    text: 'Look at this',
-    mentions: [],
-    images: [{ name: 'photo.png', src: 'http://127.0.0.1:43199/media/abc?sig=secret' }],
-  }],
+const LINK = 'http://127.0.0.1:43199/media/abc/secret'
+
+/** A user's picture and document, a picture a tool read, one the agent sent and a delivered file, each with its signed link. */
+const withMedia: CacheableThread = {
+  events: [
+    { id: 'evt-0', ts: 1, type: 'user_message', text: 'Before', mentions: [] },
+    { id: 'evt-1', ts: 2, type: 'user_message', text: 'Look at this', mentions: [], images: [{ name: 'photo.png', src: LINK, width: 640, height: 480 }], documents: [{ id: 'd1', name: 'plan.pdf', mime: 'application/pdf', size: 4, extraction: { status: 'complete' }, text: 'The plan', src: LINK }] },
+    { id: 'evt-2', ts: 3, type: 'tool_use', agentId: 'a1', turnId: 't1', tool: 'Read', targets: ['/tmp/shot.png'], images: [{ target: '/tmp/shot.png', src: LINK }] },
+    { id: 'evt-3', ts: 4, type: 'agent_message', agentId: 'a1', turnId: 't1', text: 'Done', images: [{ name: 'after.png', src: LINK }] },
+    { id: 'evt-4', ts: 5, type: 'file_delivery', agentId: 'a1', turnId: 't1', file: { id: 'f1', name: 'report.pdf', mime: 'application/pdf', size: 9, src: LINK } },
+  ],
   usage: {},
   overrides: {},
+}
+
+const withToken: CacheableThread = {
+  ...threadOf(1),
+  events: threadOf(1).events.map((event) => Object.assign(event, { token: 'secret' })),
 }
 
 function memoryBackend() {
@@ -52,8 +60,20 @@ function memoryBackend() {
 }
 
 describe('a thread as its disk copy', () => {
-  it('refuses a thread that carries a signed link, and one without a rewrite position', () => {
-    expect(encodeCachedThread('chat-1', withPicture, SYNC)).toBeNull()
+  it('keeps a thread with pictures and files, and none of their links', () => {
+    const encoded = encodeCachedThread('chat-1', withMedia, SYNC)!
+    expect(encoded).not.toContain('/media/')
+    expect(encoded).not.toContain('secret')
+
+    const { events } = decodeCachedThread(encoded, 'chat-1')!.snapshot
+    expect(events.map((event) => event.id)).toEqual(withMedia.events.map((event) => event.id))
+    expect(events.map(hasUnlinkedMedia)).toEqual([false, true, true, true, true])
+    // A picture's own size stays, so its place does not change when the link comes.
+    expect(events[1]).toMatchObject({ images: [{ name: 'photo.png', src: UNLINKED_SRC, width: 640, height: 480 }] })
+  })
+
+  it('refuses a thread that carries a token, and one without a rewrite position', () => {
+    expect(encodeCachedThread('chat-1', withToken, SYNC)).toBeNull()
     expect(encodeCachedThread('chat-1', threadOf(3), undefined)).toBeNull()
   })
 
@@ -129,7 +149,7 @@ describe('the disk cache', () => {
     const { backend, stored } = memoryBackend()
     const cache = createThreadDiskCache(backend, 8)
     await cache.write('chat-a', threadOf(2), SYNC)
-    await cache.write('chat-a', withPicture, SYNC)
+    await cache.write('chat-a', withToken, SYNC)
 
     expect(stored.has('chat-a')).toBe(false)
     expect(cache.has('chat-a')).toBe(false)

@@ -12,6 +12,7 @@ import {
   type SocketAdapter,
   type SocketFactory,
 } from './connection'
+import { UNLINKED_SRC } from './unlinkedMedia'
 
 class FakeSocket implements SocketAdapter {
   readyState = 0
@@ -146,6 +147,15 @@ describe('workspace connection', () => {
     sockets[1]?.open()
     expect(connection.holds('chat-1')).toBe(false)
     connection.dispose()
+  })
+
+  it('counts a stored copy only up to its first picture without a link', () => {
+    const sync = { epoch: 'run-1', rev: 3 }
+    const said = (id: string, src?: string) => ({ id, ts: 1, type: 'user_message', text: id, mentions: [], ...(src === undefined ? {} : { images: [{ name: 'a.png', src }] }) }) as ThreadEvent
+    const copy = [said('e1'), said('e2', '/media/linked'), said('e3', UNLINKED_SRC), said('e4')]
+    expect(openChatRequest('chat-1', { events: copy, older: true }, false, sync)).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true, after: 'e2', count: 2, from: 'e1', sync })
+    // Nothing before it to continue from: the newest stretch comes whole.
+    expect(openChatRequest('chat-1', { events: copy.slice(2), older: true }, false, sync)).toEqual({ type: 'open_chat', chatId: 'chat-1', newestFirst: true })
   })
 
   it('keeps the rewrite position of a thread across a reconnect, and drops it with a frame it could not read', () => {

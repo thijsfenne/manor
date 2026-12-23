@@ -23,6 +23,7 @@ import {
   type PageTheme,
 } from '@manor/client-runtime/delivered-page'
 import { deliveredViewerFile, splitDeliveredFiles } from '@manor/client-runtime/dm-files'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { requestPageSelection } from '../browserPageSelection'
 import { desktopFiles } from '../desktopBrowser'
 import { DeliveredFileCard, FILE_CARD_COLUMNS } from './DeliveredFileCard'
@@ -69,7 +70,14 @@ export function DeliveredFiles({ files }: { files: readonly DeliveredFile[] }) {
   return (
     <div className="grid min-w-0 items-start gap-2" style={{ gridTemplateColumns: FILE_CARD_COLUMNS }}>
       {files.map((file) => {
-        if (isDeliveredPage(file)) return <div key={file.id} className="col-span-full min-w-0"><DeliveredPage file={file} /></div>
+        if (isDeliveredPage(file)) {
+          return (
+            <div key={file.id} className="col-span-full min-w-0">
+              {/* From a stored copy: its place, until its link comes. */}
+              {isUnlinked(file.src) ? <div role="img" aria-label={file.name} style={{ height: PAGE_PLACEHOLDER_HEIGHT }} /> : <DeliveredPage file={file} />}
+            </div>
+          )
+        }
         return <DeliveredFileCard key={file.id} file={file} onOpen={() => setViewing(cards.indexOf(file))} />
       })}
       {viewing === null ? null : (

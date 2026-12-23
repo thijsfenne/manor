@@ -9,6 +9,7 @@ import {
   textPreviewLines,
   type PreviewLine,
 } from '@manor/client-runtime/file-preview'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { FileThumb } from './agents/FileThumb'
 
 /**
@@ -35,6 +36,7 @@ export function DeliveredFileCard({ file, onOpen }: { file: DeliveredFile; onOpe
     <button
       type="button"
       aria-label={`Open ${file.name}`}
+      disabled={isUnlinked(file.src)}
       onClick={onOpen}
       style={{ maxWidth: CARD_WIDTH }}
       className="block w-full min-w-0 cursor-pointer overflow-hidden rounded-xl border border-line bg-composer-tray p-0 text-left outline-none [font:inherit] hover:border-muted focus-visible:outline-2 focus-visible:outline-primary"
@@ -61,7 +63,7 @@ function FilePreview({ file }: { file: DeliveredFile }) {
   const glyph = <FileThumb file={deliveredViewerFile(file)} glyph={20} mark className="h-full w-full" />
   return (
     <span className="block w-full overflow-hidden bg-surface-2" style={{ height: PREVIEW_HEIGHT }}>
-      {kind === null || failed || file.src === undefined ? glyph
+      {kind === null || failed || file.src === undefined || isUnlinked(file.src) ? glyph
         : kind === 'picture' ? <PicturePreview src={file.src} onFail={fail} />
         : kind === 'pdf' ? <PicturePreview src={pdfPreviewUrl(file.src)} sheet onFail={fail} />
         : <TextPreview file={file} src={file.src} kind={kind} onFail={fail} />}

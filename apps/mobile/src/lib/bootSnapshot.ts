@@ -1,3 +1,4 @@
+import { encodeCachedThread } from '@manor/client-runtime/thread-disk-cache'
 import { ServerMessageSchema, type DirectoryMessage, type EventSync, type ServerMessage } from '@manor/contracts'
 
 /**
@@ -11,9 +12,10 @@ import { ServerMessageSchema, type DirectoryMessage, type EventSync, type Server
  * Only these message types are kept. None carries a token or a credential, and the
  * device credential stays in the keychain. The links the Mac signs for pictures and
  * icons are left out too: a listing that lost one is kept without its name, so the Mac
- * sends it whole with fresh links, and a chat that holds one is not kept, because a
- * picture without its link no longer fits the contract. A copy for another Mac is not
- * read, and each message is checked against the contract as a socket frame is.
+ * sends it whole with fresh links. A chat that holds one is kept as its disk copy is,
+ * its newest stretch with a stand-in for each link, because the Mac sends everything from
+ * the first of those on again. A copy for another Mac is not read, and each message is
+ * checked against the contract as a socket frame is.
  */
 const RECORDED_TYPES = ['device_scope', 'directory', 'roster', 'profile'] as const
 type RecordedType = (typeof RECORDED_TYPES)[number]
@@ -69,6 +71,27 @@ export function createBootRecorder() {
   }
 }
 
+type Activity = Readonly<Record<string, { readonly runningTurns: readonly string[] }>>
+
+/**
+ * The listing without the turns that ended since. The Mac sends one as a turn starts and
+ * none as it ends, and a start that believes the turn still runs draws no copy of its chat.
+ */
+export function withoutEndedTurns(message: BootMessage, activity: Activity): BootMessage {
+  if (message.type !== 'directory' || message.runningTurns === undefined) return message
+  const live = Object.entries(message.runningTurns).flatMap(([chatId, turnIds]) => {
+    const kept = turnIds.filter((id) => activity[chatId]?.runningTurns.includes(id))
+    return kept.length === 0 ? [] : [[chatId, kept] as const]
+  })
+  const runningTurns = Object.fromEntries(live)
+  // The same object while nothing ended, so an unchanged copy is not written again.
+  return JSON.stringify(runningTurns) === JSON.stringify(message.runningTurns) ? message : { ...message, runningTurns }
+}
+
+/** Whether the open chat is kept: one that would lose its links is not while a turn runs in it, as it gets no disk copy then. */
+export const keepsOpenChat = (message: ThreadMessage, activity: Activity): boolean =>
+  (activity[message.chatId]?.runningTurns.length ?? 0) === 0 || !withoutLinks(message).linked
+
 /** A chat as the store holds it, written as the snapshot it would take to rebuild it; one still filling says `older`. */
 export function threadMessage(chatId: string, thread: Pick<ThreadMessage, 'events' | 'usage' | 'overrides' | 'older'>, sync: EventSync | undefined): ThreadMessage {
   return {
@@ -100,6 +123,10 @@ export function encodeBootSnapshot(messages: readonly BootMessage[], origin: str
     if (!linked) texts.push(text)
     else if (message.type === 'directory') texts.push(withoutLinks({ ...message, listing: undefined }).text)
     else if (message.type !== 'snapshot') texts.push(text)
+    else {
+      const stretch = encodeCachedThread(message.chatId, { ...message, overrides: message.overrides ?? {} }, message.sync)
+      if (stretch !== null) texts.push(stretch)
+    }
   }
   return `{"format":${FORMAT},"origin":${JSON.stringify(origin)},"messages":[${texts.join(',')}]}`
 }

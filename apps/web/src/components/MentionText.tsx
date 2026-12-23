@@ -1,6 +1,7 @@
 import { ArtboardIcon, BoxIcon, BubbleChatIcon, CellsIcon, ComputerIcon, File01Icon, Globe02Icon, Image01Icon, MessageMultiple01Icon } from '@hugeicons/core-free-icons'
 import { numberedMarks, quoteExcerpt, shortUrl, quoteText, type AgentConfig, type ImageAnnotation, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
 import { quoteAuthorName } from '@manor/client-runtime/message-quotes'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { accentStyle } from '../accent'
 import { useRef, useState, type ReactNode } from 'react'
 import { useLinkTitle } from '../linkTitles'
@@ -115,7 +116,8 @@ const CARRIED_CHIP_HOVER = 'bg-transparent p-0 hover:underline focus-visible:und
 /**
  * `[Image #n]`, one of the pictures this message carries, by the number its thumbnail
  * wears. In the composer it is only the pill; in a sent message `images` makes it the
- * way back to the picture, opening the same viewer its thumbnail does.
+ * way back to the picture, opening the same viewer its thumbnail does, once that picture
+ * has its link.
  */
 export function ImageRefChip({ number, images }: { number: number; images?: readonly GalleryImage[] }) {
   const [open, setOpen] = useState(false)
@@ -126,7 +128,7 @@ export function ImageRefChip({ number, images }: { number: number; images?: read
     </>
   )
   const image = images?.[number - 1]
-  if (images === undefined || image === undefined) return <span data-image-ref={number} data-inline-chip className={IMAGE_CHIP}>{content}</span>
+  if (images === undefined || image === undefined || isUnlinked(image.src)) return <span data-image-ref={number} data-inline-chip className={IMAGE_CHIP}>{content}</span>
   return (
     <>
       <button

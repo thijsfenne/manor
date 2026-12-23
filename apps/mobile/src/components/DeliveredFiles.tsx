@@ -1,6 +1,7 @@
 import type { AgentConfig, DeliveredFile } from '@manor/contracts'
 import { isDeliveredPage } from '@manor/client-runtime/delivered-page'
 import { deliveredViewerFile, dmFileReadsAs } from '@manor/client-runtime/dm-files'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
@@ -21,7 +22,7 @@ export function DeliveredFiles({ files, agents }: { files: readonly DeliveredFil
   const [undrawn, setUndrawn] = useState<readonly string[]>([])
   if (files.length === 0) return null
   // The browser already previews PDFs and video; the viewer would only show them as a card.
-  const viewable = files.filter((file) => isDeliveredPage(file) || (file.src !== undefined && dmFileReadsAs(file) !== null))
+  const viewable = files.filter((file) => !isUnlinked(file.src) && (isDeliveredPage(file) || (file.src !== undefined && dmFileReadsAs(file) !== null)))
   const viewports = Object.fromEntries(files.flatMap((file) => (file.viewport === undefined ? [] : [[file.id, file.viewport] as const])))
   return (
     <View style={styles.stack}>

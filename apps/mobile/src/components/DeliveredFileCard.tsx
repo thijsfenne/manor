@@ -9,6 +9,7 @@ import {
   textPreviewLines,
   type PreviewLine,
 } from '@manor/client-runtime/file-preview'
+import { isUnlinked } from '@manor/client-runtime/unlinked-media'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import { useEffect, useState } from 'react'
@@ -66,7 +67,7 @@ export function DeliveredFileCard({ file, onRead }: { file: DeliveredFile; onRea
       >
         <FilePreview file={file} uri={src} />
         <View style={styles.body}>
-          <Text style={styles.meta}>{src === undefined ? `${type}, unavailable` : type}</Text>
+          <Text style={styles.meta}>{src === undefined && !isUnlinked(file.src) ? `${type}, unavailable` : type}</Text>
           <Text numberOfLines={2} style={styles.name}>{file.name}</Text>
         </View>
       </Pressable>
