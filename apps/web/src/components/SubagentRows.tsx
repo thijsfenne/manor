@@ -8,14 +8,8 @@ import { useNowSecond } from '../useNowSecond'
 import { WakeLine } from './Bubbles'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
+import { StatusDot } from './StatusDot'
 import { Tooltip } from './ui/Tooltip'
-
-const DOT: Record<SubagentState, string> = {
-  running: 'bg-primary',
-  done: 'bg-ok',
-  failed: 'bg-danger',
-  stopped: 'bg-dim',
-}
 
 // A card per helper, as wide as the transcript, a little tighter above and below than at the sides.
 const ROW = 'group/subagent flex w-full min-w-0 items-center gap-2.5 rounded-xl border border-line bg-composer-tray px-2.5 py-1.5 text-left text-[12px]'
@@ -29,13 +23,13 @@ interface Notice {
 
 const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-/** The provider's mark in a round face with a dot for where the helper stands, as T3 draws it. */
-function SubagentAvatar({ step, state }: { step: ToolStep; state: SubagentState }) {
+/** The provider's mark in a round face with the Session row's dot for where the helper stands. Only a row that opens changes colour on hover. */
+function SubagentAvatar({ step, state, opens }: { step: ToolStep; state: SubagentState; opens: boolean }) {
   const driver = launchDriver(step.subagent)
   return (
     <span aria-hidden="true" className="relative inline-flex size-6 flex-none items-center justify-center rounded-full border border-line bg-surface-2">
       {driver === undefined ? null : <ProviderMark driver={driver} size={13} />}
-      <span className={`absolute -right-px -bottom-px size-2 rounded-full ring-2 ring-composer-tray group-hover/subagent:ring-surface-2 ${DOT[state]}`} />
+      <StatusDot mark={state === 'running' ? 'working' : state} edge={`border-composer-tray ${opens ? 'group-hover/subagent:border-surface-2' : ''}`} />
     </span>
   )
 }
@@ -68,7 +62,7 @@ export function SubagentRow({ step, row, notice, onOpen }: {
   const hover = useHoverNote()
   const body = (
     <>
-      <SubagentAvatar step={step} state={state} />
+      <SubagentAvatar step={step} state={state} opens={onOpen !== undefined} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="min-w-0 truncate font-medium text-text">{row.title}</span>
         {row.detail === undefined ? statusText('min-w-0 truncate text-meta') : (

@@ -5,20 +5,14 @@ import { wakeLines } from '@manor/client-runtime/turn-labels'
 import { WAKE_NOTICE, launchDriver, subagentElapsed, subagentRowModel, subagentSteps, subagentStepState, type SubagentRowModel, type SubagentState } from '@manor/client-runtime/turn-trace'
 import type { WakeItem } from '@manor/contracts'
 import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, View, type ColorValue } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 
 import { ProviderMark } from '@/components/ProviderMark'
 import { ShimmerText } from '@/components/ShimmerText'
+import { StatusDot } from '@/components/StatusDot'
 import { Text } from '@/components/Text'
 import { useSubagentDirectory, useSubagentLaunches } from '@/lib/subagentContext'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
-
-const DOT: Record<SubagentState, ColorValue> = {
-  running: colors.text,
-  done: colors.ok,
-  failed: colors.danger,
-  stopped: colors.dim,
-}
 
 /** A wake's word on how a helper ended and when, which the row shows in place of its live state. */
 interface Notice {
@@ -42,7 +36,7 @@ function useNow(running: boolean): number {
 
 /**
  * One helper as a row of the parent's timeline, the Mac's row in the phone's sizes: the
- * provider's mark in a round face with a status dot, its brief over what it does now or
+ * provider's mark in a round face with the Session row's status dot, its brief over what it does now or
  * what it answered, then its status, its time and a chevron where it opens.
  */
 export function SubagentRow({ step, row, notice, onPress }: {
@@ -68,7 +62,7 @@ export function SubagentRow({ step, row, notice, onPress }: {
     <>
       <View style={styles.avatar}>
         {driver === undefined ? null : <ProviderMark driver={driver} size={13} />}
-        <View style={[styles.dot, { backgroundColor: DOT[state] }]} />
+        <StatusDot edge={colors.surface} mark={state === 'running' ? 'working' : state} style={styles.dot} />
       </View>
       <View style={styles.text}>
         <Text numberOfLines={1} style={styles.title}>{row.title}</Text>
@@ -192,7 +186,8 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.fill,
   },
-  dot: { position: 'absolute', right: -1, bottom: -1, width: 9, height: 9, borderRadius: 4.5, borderWidth: 2, borderColor: colors.surface },
+  // The face is a little larger than a Session's, so the dot moves in to sit the same on its edge.
+  dot: { right: -3, bottom: -2 },
   text: { flex: 1, minWidth: 0, gap: 1 },
   title: { color: colors.text, fontFamily: fonts.sansMedium, fontSize: 14, lineHeight: 19 },
   meta: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },

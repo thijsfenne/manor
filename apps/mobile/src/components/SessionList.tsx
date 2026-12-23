@@ -1,26 +1,16 @@
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, sessionEntryKey, type SessionListEntry, type SessionListRow, type SessionMark } from '@manor/client-runtime/state'
+import { SESSION_MARK_TEXT, foldedSessions, sessionBranches, sessionEntryKey, type SessionListEntry, type SessionListRow } from '@manor/client-runtime/state'
 import { sessionRuntimeLabel, subscribeOffModels, type SessionRuntime } from '@manor/client-runtime/runtime-choices'
 import { useEffect, useSyncExternalStore } from 'react'
-import { Pressable, StyleSheet, View, useWindowDimensions, type ColorValue } from 'react-native'
-import Animated, { Easing, FadeIn, LayoutAnimationConfig, ReduceMotion, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
+import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native'
+import Animated, { Easing, FadeIn, LayoutAnimationConfig, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import Svg, { Path } from 'react-native-svg'
 
 import { ProviderMark } from '@/components/ProviderMark'
-import { useSeen } from '@/components/Seen'
+import { StatusDot } from '@/components/StatusDot'
 import { Text } from '@/components/Text'
 import { colors, fonts, spacing } from '@/theme'
-
-const DOT: Record<SessionMark, ColorValue> = {
-  waiting: colors.warning,
-  working: colors.busy,
-  started: colors.background,
-  failed: colors.danger,
-  stopped: colors.dim,
-  done: colors.ok,
-  rejected: colors.dim,
-}
 
 /** The Mac's reorder: a row whose Session moved up or down the list travels there. */
 const REORDER = { duration: 280, easing: Easing.bezier(0.4, 0, 0.2, 1), reduceMotion: ReduceMotion.System }
@@ -33,7 +23,6 @@ const MORE_HEIGHT = 22
 /** Where the rows start when the branching line stands before them. */
 const BRANCH_ROOM = 22
 const JOIN = FadeIn.duration(360).reduceMotion(ReduceMotion.System)
-const PULSE_MS = 1800
 
 /**
  * The Sessions of one stretch of a project thread, the phone twin of the Mac's list: the
@@ -102,21 +91,12 @@ function SessionRow({ session, height, place, onOpenChat }: { session: SessionLi
     top.set(withTiming(place, REORDER))
   }, [place, top])
   const travel = useAnimatedStyle(() => ({ transform: [{ translateY: top.get() }] }))
-  const glyph = SESSION_MARK_GLYPH[mark]
   const spoken = `${title}, ${SESSION_MARK_TEXT[mark]}`
   const content = (
     <>
       <View style={[styles.face, rejected && styles.faceRejected]}>
         <HugeiconsIcon color={rejected ? colors.dim : colors.muted} icon={CellsIcon} size={15} strokeWidth={1.7} />
-        <View style={[styles.dot, { backgroundColor: DOT[mark] }]}>
-          {mark === 'working' ? <Pulse /> : null}
-          {mark === 'started' ? <View style={styles.ring} /> : null}
-          {glyph === undefined ? null : (
-            <Svg fill="none" height={10} viewBox="0 0 8 8" width={10}>
-              <Path d={glyph} stroke={colors.background} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.3} />
-            </Svg>
-          )}
-        </View>
+        <StatusDot edge={colors.background} mark={mark} style={styles.dot} />
       </View>
       <View style={styles.text}>
         <Text numberOfLines={1} style={[styles.title, rejected && styles.titleRejected]}>{title}</Text>
@@ -158,21 +138,6 @@ function useRuntimeLabel(runtime: SessionRuntime | undefined): string | undefine
   return useSyncExternalStore(subscribeOffModels, read, read)
 }
 
-/** The ring that leaves the dot while a Session works. Still under Reduce Motion. */
-function Pulse() {
-  const still = useReducedMotion()
-  const seen = useSeen()
-  const travel = useSharedValue(0)
-  useEffect(() => {
-    if (still || !seen) return undefined
-    travel.set(0)
-    travel.set(withRepeat(withTiming(1, { duration: PULSE_MS, easing: Easing.out(Easing.ease) }), -1, false))
-    return () => cancelAnimation(travel)
-  }, [seen, still, travel])
-  const style = useAnimatedStyle(() => ({ opacity: 0.55 * (1 - travel.get()), transform: [{ scale: 1 + 1.3 * travel.get() }] }))
-  return still ? null : <Animated.View style={[styles.pulse, style]} />
-}
-
 const styles = StyleSheet.create({
   list: { alignSelf: 'stretch', alignItems: 'flex-start' },
   titled: { alignSelf: 'stretch', gap: spacing.xs },
@@ -185,9 +150,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.6 },
   face: { width: 26, height: 26, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 13, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.surface2 },
   faceRejected: { backgroundColor: 'transparent' },
-  dot: { position: 'absolute', right: -4, bottom: -3, width: 14, height: 14, alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: 2, borderColor: colors.background },
-  ring: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, borderWidth: 1.5, borderColor: colors.muted },
-  pulse: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, borderRadius: 5, backgroundColor: colors.busy },
+  dot: { right: -4, bottom: -3 },
   text: { flexShrink: 1, minWidth: 0, gap: LINE_GAP },
   title: { color: colors.text, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', lineHeight: TITLE_LINE },
   titleRejected: { color: colors.muted, fontWeight: '400', textDecorationLine: 'line-through', textDecorationColor: colors.dim },

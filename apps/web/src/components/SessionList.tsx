@@ -1,20 +1,11 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { CellsIcon } from '@hugeicons/core-free-icons'
 import { sessionRuntimeLabel, subscribeOffModels, type SessionRuntime } from '@manor/client-runtime/runtime-choices'
-import { SESSION_MARK_GLYPH, SESSION_MARK_TEXT, foldedSessions, sessionBranches, sessionEntryKey, type SessionListEntry, type SessionListRow, type SessionMark } from '../state'
+import { SESSION_MARK_TEXT, foldedSessions, sessionBranches, sessionEntryKey, type SessionListEntry, type SessionListRow } from '../state'
 import { EASE_TRAVEL, LATE_MARK, TAB_REORDER, prefersReducedMotion } from '../motion'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
-
-const DOT: Record<SessionMark, string> = {
-  waiting: 'bg-warn',
-  working: 'bg-busy',
-  started: 'bg-bg',
-  failed: 'bg-danger',
-  stopped: 'bg-dim',
-  done: 'bg-ok',
-  rejected: 'bg-dim',
-}
+import { StatusDot } from './StatusDot'
 
 const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
@@ -83,21 +74,12 @@ function SessionRow({ session, onOpenChat }: { session: SessionListEntry; onOpen
   const rejected = mark === 'rejected'
   const onOpen = chatId === null || onOpenChat === undefined ? undefined : () => onOpenChat(chatId)
   const label = useRuntimeLabel(runtime)
-  const glyph = SESSION_MARK_GLYPH[mark]
   const cards = session.cardKeys.join(' ')
   const content = (
     <>
       <span aria-hidden="true" className={`relative inline-flex size-6.5 items-center justify-center rounded-full border border-line ${rejected ? 'text-dim' : 'bg-surface-2 text-muted'}`}>
         <Icon icon={CellsIcon} size={15} />
-        <span className={`absolute -right-1 -bottom-0.75 inline-flex size-3.5 items-center justify-center rounded-full border-2 border-bg text-bg ${DOT[mark]}`}>
-          {mark === 'working' ? <span className="session-pulse absolute inset-0 rounded-full bg-busy" /> : null}
-          {mark === 'started' ? <span className="absolute inset-0 rounded-full border-[1.5px] border-muted" /> : null}
-          {glyph === undefined ? null : (
-            <svg width="10" height="10" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" className="flex-none">
-              <path d={glyph} />
-            </svg>
-          )}
-        </span>
+        <StatusDot mark={mark} edge="border-bg" />
       </span>
       <span className="flex min-w-0 flex-col gap-px">
         <span className={`truncate leading-[17px] ${rejected ? 'text-muted line-through decoration-dim' : 'font-medium'}`}>{title}</span>

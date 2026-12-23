@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- The status dot on a subagent row now looks the same as the one on a Session row in a project thread: a pulsing blue dot while it works, and a check, cross or dash once it is done, failed or stopped. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 - A note in Knowledge with a link whose address or title runs over a line break opens again and can be edited. Before, the editor failed on it.
 - Knowledge now shows symlinks to notes, folders and pictures that are themselves in the Knowledge folder. An edit is saved to the note the link points to, and renaming, moving or deleting a link leaves that note alone. Links that lead out of the folder stay hidden.
 - Bold, italic and strikethrough in Knowledge no longer write stray asterisks into a note when the selected text already has another mark, or runs over the edge of one.
