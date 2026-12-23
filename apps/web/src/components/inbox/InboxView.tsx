@@ -221,7 +221,7 @@ export function InboxView({
             <EmptyState
               compact
               icon={settled.length === 0 || projectWorkOpen ? CellsIcon : CircleCheckIcon}
-              title={sessionsListEmpty(settled.length, projectWorkOpen)}
+              title={sessionsListEmpty(settled.length)}
             />
           </li>
         ) : (

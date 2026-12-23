@@ -57,14 +57,14 @@ const render = (chats: Chat[], activity: WorkspaceState['activity'] = {}, props:
 }
 
 describe('the empty Sessions list', () => {
-  it('tells never started, all settled and work only in project threads apart', () => {
+  it('tells never started and nothing active now apart', () => {
     const settled = chat({ id: 'done', settledAt: 2 })
     const none = render([])
     const allSettled = render([settled])
     const elsewhere = render([settled], {}, { projectWorkOpen: true })
     expect(none).toContain('No sessions yet')
-    expect(allSettled).toContain('All settled')
-    expect(elsewhere).toContain('Nothing else open')
+    expect(allSettled).toContain('No active sessions')
+    expect(elsewhere).toContain('No active sessions')
     expect(render([chat({ id: 'live' })])).not.toContain('No sessions yet')
   })
 

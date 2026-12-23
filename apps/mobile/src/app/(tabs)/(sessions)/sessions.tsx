@@ -50,9 +50,8 @@ import { colors, fonts, glassTints, radius, spacing, squircle, tracking, useSche
 import { useBenchScreen } from '@/lib/bench'
 
 type InboxRow =
-  | { kind: 'section-header'; key: string; label: string; first?: true }
+  | { kind: 'section-header'; key: string; label: string; divided?: true }
   | { kind: 'thread'; key: string; row: ProjectThreadRow }
-  | { kind: 'standalone-empty'; key: string; projectWorkOpen: boolean }
   | { kind: 'active'; key: string; entry: InboxChat }
 
 /** The settled history pages in at the end of the scroll, twenty rows at a time. */
@@ -92,12 +91,9 @@ function ProjectInbox() {
     const result: InboxRow[] = []
     // Project threads first, in the projects' own order, then the Sessions no thread started.
     if (threads.length > 0) {
-      result.push({ kind: 'section-header', key: 'projects-header', label: 'Project threads', first: true })
+      result.push({ kind: 'section-header', key: 'projects-header', label: 'Project threads' })
       result.push(...threads.map((row) => ({ kind: 'thread' as const, key: `thread:${row.chat.id}`, row })))
-      result.push({ kind: 'section-header', key: 'standalone-header', label: 'Standalone sessions' })
-      if (directory.unsettled.length === 0) {
-        result.push({ kind: 'standalone-empty', key: 'standalone-empty', projectWorkOpen: threads.some((row) => row.running > 0 || row.waiting) })
-      }
+      result.push({ kind: 'section-header', key: 'standalone-header', label: 'Standalone sessions', divided: true })
     }
     result.push(...directory.unsettled.map((entry) => ({
       kind: 'active' as const,
@@ -109,6 +105,8 @@ function ProjectInbox() {
   useBenchScreen('sessions', rows.length > 0)
 
   const settledCount = directory.settled.length
+  const standaloneEmpty = threads.length > 0 && directory.unsettled.length === 0
+  const projectWorkOpen = threads.some((row) => row.running > 0 || row.waiting)
   // The last row was unsettled: the sheet goes with the line that opened it, and stays gone.
   if (settledOpen && settledCount === 0) setSettledOpen(false)
 
@@ -120,7 +118,7 @@ function ProjectInbox() {
   const closeSettled = useCallback(() => setSettledOpen(false), [])
 
   const empty = hasDirectory
-    ? settledCount > 0 ? { title: sessionsListEmpty(settledCount, false) } : { title: 'No Sessions yet', copy: 'Start one with New session below.' }
+    ? settledCount > 0 ? { title: sessionsListEmpty(settledCount) } : { title: 'No Sessions yet', copy: 'Start one with New session below.' }
     : status === 'offline'
       ? { title: 'No connection to your Mac', copy: 'Open Manor on your Mac.' }
       : status === 'connecting'
@@ -151,36 +149,41 @@ function ProjectInbox() {
   return (
     <SectionScaffold compactTitle title="Sessions" toolbar={toolbar} trailing={<UsageButton />}>
       <ScrimFlatList
-        contentContainerStyle={[styles.list, (rows.length === 0 || settledCount > 0) && styles.fillList, settledCount > 0 && styles.settledLineList]}
+        contentContainerStyle={[styles.list, (rows.length === 0 || standaloneEmpty || settledCount > 0) && styles.fillList, (standaloneEmpty || settledCount > 0) && styles.settledLineList]}
         data={rows}
         keyExtractor={(row) => row.key}
         ListEmptyComponent={
           <EmptyState icon={CellsIcon} title={empty.title} body={empty.copy} />
         }
-        ListFooterComponent={settledCount === 0 ? null : (
-          <Pressable
-            accessibilityLabel={`Settled, ${settledCount}`}
-            accessibilityRole="button"
-            onPress={() => setSettledOpen(true)}
-            style={({ pressed }) => [styles.settledLine, pressed && styles.pressed]}
-          >
-            <Text maxFontSizeMultiplier={1.35} style={styles.sectionLabel}>Settled</Text>
-            <Text maxFontSizeMultiplier={1.35} style={styles.settledCount}>{settledCount}</Text>
-            <HugeiconsIcon color={colors.dim} icon={ArrowRight01Icon} size={16} strokeWidth={1.7} />
-          </Pressable>
-        )}
-        ListFooterComponentStyle={styles.settledFooter}
+        ListFooterComponent={
+          <>
+            {/* In the footer, the one part of the list that can take the room left over. No
+                button: New session floats over this list at all times. */}
+            {standaloneEmpty ? (
+              <EmptyState compact icon={settledCount === 0 || projectWorkOpen ? CellsIcon : CircleCheckIcon} style={styles.standaloneEmpty} title={sessionsListEmpty(settledCount)} />
+            ) : null}
+            {settledCount > 0 ? (
+              <Pressable
+                accessibilityLabel={`Settled, ${settledCount}`}
+                accessibilityRole="button"
+                onPress={() => setSettledOpen(true)}
+                style={({ pressed }) => [styles.settledLine, pressed && styles.pressed]}
+              >
+                <Text maxFontSizeMultiplier={1.35} style={styles.settledLabel}>Settled</Text>
+                <Text maxFontSizeMultiplier={1.35} style={styles.settledCount}>{settledCount}</Text>
+                <HugeiconsIcon color={colors.dim} icon={ArrowRight01Icon} size={16} strokeWidth={1.7} />
+              </Pressable>
+            ) : standaloneEmpty ? <View style={styles.settledRoom} /> : null}
+          </>
+        }
+        ListFooterComponentStyle={standaloneEmpty ? styles.emptyFooter : settledCount > 0 && styles.settledFooter}
         renderItem={({ item }) => {
           if (item.kind === 'section-header') {
             return (
-              <View style={[styles.sectionHeader, item.first === true && styles.sectionHeaderFirst]}>
+              <View style={[styles.sectionHeader, item.divided === true && styles.sectionHeaderDivided]}>
                 <Text accessibilityRole="header" style={styles.sectionLabel}>{item.label}</Text>
               </View>
             )
-          }
-          if (item.kind === 'standalone-empty') {
-            // No button: New session floats over this list at all times.
-            return <EmptyState compact icon={settledCount === 0 || item.projectWorkOpen ? CellsIcon : CircleCheckIcon} title={sessionsListEmpty(settledCount, item.projectWorkOpen)} />
           }
           if (item.kind === 'thread') {
             return <ThreadRow row={item.row} time={relativeTime(item.row.lastActivityAt)} onPrefetch={prefetchChat} onEnter={enterChat} />
@@ -465,12 +468,16 @@ const styles = StyleSheet.create({
   settledLineList: { paddingBottom: FOOTER_GAP - TOOLBAR_SPACE },
   // Down to the foot of a short list, and clear of the last row of a long one.
   settledFooter: { marginTop: 'auto', paddingTop: spacing.md },
+  // The empty state stands halfway between its heading and New session; the margin mirrors the heading's own.
+  emptyFooter: { flexGrow: 1 },
+  standaloneEmpty: { flexGrow: 1, marginBottom: spacing.xs },
+  settledRoom: { height: TOOLBAR_CONTROL },
   activeRow: {
-    minHeight: 72,
+    minHeight: 64,
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
+    paddingVertical: spacing.sm,
     borderRadius: radius.md,
     ...squircle,
   },
@@ -492,17 +499,12 @@ const styles = StyleSheet.create({
   runningText: { color: colors.busy, fontFamily: fonts.sans, fontSize: 12, fontWeight: '500' },
   doneText: { color: colors.ok, fontFamily: fonts.sans, fontSize: 12, fontWeight: '500' },
   time: { color: colors.dim, fontFamily: fonts.sans, fontSize: 12, fontVariant: ['tabular-nums'] },
-  sectionHeader: {
-    minHeight: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.md,
-  },
-  sectionHeaderFirst: { marginTop: 0 },
+  // Close to its own rows, so the heading reads as theirs. Inset by margin, so the line is too.
+  sectionHeader: { marginTop: spacing.sm, marginHorizontal: spacing.md, paddingBottom: spacing.xs },
+  // The line between the two sections, halfway between the last row and the heading.
+  sectionHeaderDivided: { marginTop: spacing.xl, paddingTop: spacing.xl, borderTopWidth: 1, borderTopColor: colors.line },
   threadRow: {
-    minHeight: 52,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
@@ -512,7 +514,7 @@ const styles = StyleSheet.create({
   },
   threadName: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 17, fontWeight: '500', letterSpacing: -0.2 },
   viaThread: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13 },
-  sectionLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
+  sectionLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500' },
   // As tall as the New session button beside it, and only as wide as its words.
   settledLine: {
     height: TOOLBAR_CONTROL,
@@ -522,6 +524,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
   },
+  settledLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
   settledCount: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, fontVariant: ['tabular-nums'] },
   quietRow: {
     minHeight: 46,

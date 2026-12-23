@@ -19,9 +19,9 @@ export const SESSION_OVERVIEW_EMPTY: Partial<Record<SessionOverviewSection, stri
 export const projectSessionsEmpty = (started: boolean): { title: string; description?: string } =>
   started ? { title: 'No active sessions' } : { title: 'No Sessions yet', description: 'A proposal you accept in the thread starts one.' }
 
-/** What the Sessions list says with nothing open: never started, work only in project threads, or all put down. */
-export const sessionsListEmpty = (settledCount: number, projectWorkOpen: boolean): string =>
-  settledCount === 0 ? 'No sessions yet' : projectWorkOpen ? 'Nothing else open' : 'All settled'
+/** What the Sessions list says with nothing open: never started, or none active now. */
+export const sessionsListEmpty = (settledCount: number): string =>
+  settledCount === 0 ? 'No sessions yet' : 'No active sessions'
 
 interface SessionOverviewUI {
   open: Record<SessionOverviewSection, boolean>
