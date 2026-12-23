@@ -2024,14 +2024,16 @@ const listings = new Map([
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
 //   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
 //          by a `device_scope` frame first, as the Mac sends it to such a device.
+//   quiet  the same house with every Session settled plus 45 older settled ones, every third
+//          without a project: an empty Standalone list and a Settled sheet of three pages.
 //   shared  the whole house, with Marlow's DM as the owner sees it once such a phone writes in it.
 // Record ids never change, so transcripts, reactions and handles keep working. Everything
 // is applied in place to the data built above, before the server starts, and what it sends
 // still passes `ServerMessageSchema.parse` in `send()`.
 // ───────────────────────────────────────────────────────────────────────────────────────
 const DATA_VARIANT = process.env.MANOR_MOBILE_VERIFY_DATA ?? ''
-if (!['', 'worst', 'empty', 'large', 'faces', 'limited', 'shared'].includes(DATA_VARIANT)) {
-  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large", "faces", "limited" or "shared", not "${DATA_VARIANT}".`)
+if (!['', 'worst', 'empty', 'large', 'faces', 'limited', 'quiet', 'shared'].includes(DATA_VARIANT)) {
+  console.error(`MANOR_MOBILE_VERIFY_DATA must be unset, "worst", "empty", "large", "faces", "limited", "quiet" or "shared", not "${DATA_VARIANT}".`)
   process.exit(1)
 }
 
@@ -2486,7 +2488,21 @@ function applyFacesData() {
   add('short', 'Él', { avatarShape: 'triangle' })
 }
 
+function applyQuietData() {
+  const threads = new Set(projects.map((project) => project.threadChatId))
+  for (const each of directory.chats) {
+    if (each.kind === 'project' && !threads.has(each.id)) each.settledAt = now - 60_000
+  }
+  for (let index = 0; index < 45; index += 1) {
+    const id = `chat-quiet-${index}`
+    const minutesAgo = 6_000 + index * 600
+    directory.chats.push({ ...chat({ id, projectId: index % 3 === 0 ? 'home' : 'project-manor', title: `Afgeronde sessie ${index + 1}`, preview: 'Klaar.', minutesAgo, settledMinutesAgo: minutesAgo - 30 }), mode: 'single' })
+    snapshots[id] = [{ id: `${id}-u`, ts: now - minutesAgo * 60_000, type: 'user_message', text: `Vraag van sessie ${index + 1}.`, mentions: [] }]
+  }
+}
+
 if (DATA_VARIANT === 'faces') applyFacesData()
+if (DATA_VARIANT === 'quiet') applyQuietData()
 if (DATA_VARIANT === 'worst') applyWorstData()
 if (DATA_VARIANT === 'empty') applyEmptyData()
 if (DATA_VARIANT === 'limited') applyLimitedData()
@@ -2915,6 +2931,13 @@ server.on('connection', (socket, request) => {
       send(socket, agent === undefined
         ? { type: 'notice', kind: 'error', text: 'That agent no longer exists.', requestId: message.requestId }
         : { type: 'ack', requestId: message.requestId })
+      return
+    }
+    if (message.type === 'set_chat_settled') {
+      const target = directory.chats.find((each) => each.id === message.chatId)
+      if (target !== undefined) target.settledAt = message.settled ? Date.now() : null
+      broadcast(directory)
+      if (message.requestId) send(socket, { type: 'ack', requestId: message.requestId })
       return
     }
     // A model pick replaces that persona's pin and comes back as the chat's whole set, as the server sends it.

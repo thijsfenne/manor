@@ -1,18 +1,18 @@
 # Project inbox
 
-The Sessions tab lists the user's Work. The user sees open project threads, can reveal Settled history and open a conversation with one tap.
+The Sessions tab lists the user's Work. The user sees open project threads, can open the Settled history in a sheet and open a conversation with one tap.
 
 ## Sub-features
 
 - `inbox-work` shows the Work title and fixture host status.
 - `inbox-open-active` opens an unsettled project thread from its row.
-- `inbox-settled` expands or collapses Settled and opens a settled row.
+- `inbox-settled` opens the Settled sheet from the line at the end of the list, and opens or unsettles a row in it.
 
 ## How to get to it (user POV)
 
 - Launch the app and choose the `Sessions` tab (`/sessions`). The app opens on Agents.
 - Choose a row named `Open Mobiele inbox voor Manor`.
-- Choose the Settled disclosure, then `Open settled Session PWA navigatie afmaken`.
+- Scroll to the end, choose `Settled, <count>` beside `New session`, then `Open settled Session PWA navigatie afmaken`.
 
 ## Driving it with control-manor-mobile
 
@@ -24,6 +24,7 @@ Preconditions:
 - **Confirm Work.** Run `home`, then `tap --name "Sessions"`, since the app opens on Agents. The screen title is `Sessions` and a row `Open Mobiele inbox voor Manor` is present.
 - **No search field.** Sessions has no search field of its own; the bottom right holds only the `New session` button. Searching lives in the Search tab.
 - **Open thread.** Run `tap --name "Open Mobiele inbox voor Manor"`. The chat route shows a back control named `Back`.
+- **Settled.** The line `Settled, <count>` is the last item of the list and is absent at zero. It opens a sheet titled `Settled` with `<count> Sessions`. A row opens its Session once the sheet is gone; a swipe left unsettles it. Launch with `MANOR_MOBILE_VERIFY_DATA=quiet` for an empty Standalone list and three pages of settled Sessions, every third without a project. The fixture stores a settle.
 - **Proof.** Capture Work with the fixture thread visible. Run `screenshot --path .cursor/skills/verify-manor-mobile/evidence/project-inbox/work.png` and `snapshot --path .cursor/skills/verify-manor-mobile/evidence/project-inbox/work.hierarchy.xml`. Artifacts must show `Work` and `Mobiele inbox voor Manor`, not a live-house thread list.
 - **Inline steering history.** Open `Bijsturen in de stream` from the Search tab or the Manor project's Sessions. The saved fixture has one completed turn. Its user addition `Waar kijk je allemaal naar?` stays visible with the trace closed. Open Worked and check that `Ik bekijk de bestanden.` precedes it and `Ik controleer ook de berichtvolgorde.` follows it. This is a saved-history rendering check, not live delivery proof.
 

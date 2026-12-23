@@ -1,14 +1,14 @@
 /*
  * THESIS: One quiet Sessions list makes open work and settled history legible: projects first, standalone Sessions below; it refuses a grouped card dashboard.
  * OWN-WORLD: Quiet House neutrals, flat edge-to-edge rows, muted metadata, persona accents, and rounded floating native chrome.
- * STORY: the user sees what needs attention, finds finished threads, and starts a project conversation on their Mac with one hand.
- * FIRST VIEWPORT: The Sessions title sits above active rows; Settled follows; a New session button sits at the bottom right, searching lives in the Search tab. Compose keeps context through project and host-folder selection with native sheet motion.
+ * STORY: the user sees what needs attention, finds finished threads behind one line, and starts a project conversation on their Mac with one hand.
+ * FIRST VIEWPORT: The Sessions title sits above active rows; one quiet Settled line ends the list beside the New session button at the bottom right and opens a sheet, searching lives in the Search tab. Compose keeps context through project and host-folder selection with native sheet motion.
  * FORM: Operate, a messaging inbox.
  * FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
  */
 import CellsIcon from '@hugeicons/core-free-icons/CellsIcon'
 import CircleCheckIcon from '@hugeicons/core-free-icons/CircleCheckIcon'
-import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
+import ArrowRight01Icon from '@hugeicons/core-free-icons/ArrowRight01Icon'
 import FolderOffIcon from '@hugeicons/core-free-icons/FolderOffIcon'
 import Tick02Icon from '@hugeicons/core-free-icons/Tick02Icon'
 import Undo02Icon from '@hugeicons/core-free-icons/Undo02Icon'
@@ -27,7 +27,7 @@ import {
 import { sessionsListEmpty } from '@manor/client-runtime/session-overview-ui'
 import { router } from 'expo-router'
 import { memo, useCallback, useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type Ref } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import ReanimatedSwipeable, {
   type SwipeableMethods,
   type SwipeableProps,
@@ -36,11 +36,11 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ConnectGate } from '@/components/ConnectGate'
-import { DisclosureChevron } from '@/components/DisclosureChevron'
 import { ScrimFlatList } from '@/components/EdgeScrim'
 import { GlassPressable } from '@/components/GlassPressable'
-import { KeyboardFooter } from '@/components/KeyboardFooter'
-import { SectionScaffold } from '@/components/SectionScaffold'
+import { FOOTER_GAP, KeyboardFooter } from '@/components/KeyboardFooter'
+import { SectionScaffold, TOOLBAR_SPACE } from '@/components/SectionScaffold'
+import { Sheet } from '@/components/Sheet'
 import { UsageButton } from '@/components/UsageButton'
 import { SessionMark } from '@/components/SessionMark'
 import { Text } from '@/components/Text'
@@ -54,12 +54,12 @@ type InboxRow =
   | { kind: 'thread'; key: string; row: ProjectThreadRow }
   | { kind: 'standalone-empty'; key: string; projectWorkOpen: boolean }
   | { kind: 'active'; key: string; entry: InboxChat }
-  | { kind: 'settled-header'; key: string; count: number }
-  | { kind: 'settled'; key: string; entry: InboxChat }
 
 /** The settled history pages in at the end of the scroll, twenty rows at a time. */
-const INITIAL_SETTLED_COUNT = 20
 const SETTLED_PAGE_SIZE = 20
+
+/** The height of New session and of the Settled line beside it. */
+const TOOLBAR_CONTROL = 50
 
 /** The running Session count beside a project thread. */
 const runningLabel = (count: number): string => `${count} running`
@@ -79,8 +79,7 @@ function ProjectInbox() {
   const { openChat, prefetchChat, setChatSettled } = useWorkspaceActions()
   const insets = useSafeAreaInsets()
   const scheme = useScheme()
-  const [settledOpen, setSettledOpen] = useState(true)
-  const [visibleSettled, setVisibleSettled] = useState(INITIAL_SETTLED_COUNT)
+  const [settledOpen, setSettledOpen] = useState(false)
   // The desktop sidebar's two sections from the same selectors (2026-10-12): Projects,
   // whose rows carry the Sessions their thread started, then Sessions, which leaves
   // those Sessions out. The Search tab still reaches every Session, a thread's included.
@@ -105,33 +104,23 @@ function ProjectInbox() {
       key: `active:${entry.chat.id}`,
       entry,
     })))
-    if (directory.settled.length > 0) {
-      result.push({ kind: 'settled-header', key: 'settled-header', count: directory.settled.length })
-      if (settledOpen) {
-        // Only the first page is a row; the rest arrives via onEndReached.
-        result.push(...directory.settled.slice(0, visibleSettled).map((entry) => ({
-          kind: 'settled' as const,
-          key: `settled:${entry.chat.id}`,
-          entry,
-        })))
-      }
-    }
     return result
-  }, [directory.settled, directory.unsettled, settledOpen, threads, visibleSettled])
+  }, [directory.unsettled, threads])
   useBenchScreen('sessions', rows.length > 0)
 
-  const loadMoreSettled = () => {
-    if (!settledOpen || directory.settled.length <= visibleSettled) return
-    setVisibleSettled((count) => Math.min(count + SETTLED_PAGE_SIZE, directory.settled.length))
-  }
+  const settledCount = directory.settled.length
+  // The last row was unsettled: the sheet goes with the line that opened it, and stays gone.
+  if (settledOpen && settledCount === 0) setSettledOpen(false)
 
   const enterChat = useCallback((chatId: string) => {
     openChat(chatId)
     router.push({ pathname: '/chat/[id]', params: { id: chatId } })
   }, [openChat])
 
+  const closeSettled = useCallback(() => setSettledOpen(false), [])
+
   const empty = hasDirectory
-    ? { title: 'No Sessions yet', copy: 'Start one with New session below.' }
+    ? settledCount > 0 ? { title: sessionsListEmpty(settledCount, false) } : { title: 'No Sessions yet', copy: 'Start one with New session below.' }
     : status === 'offline'
       ? { title: 'No connection to your Mac', copy: 'Open Manor on your Mac.' }
       : status === 'connecting'
@@ -162,44 +151,39 @@ function ProjectInbox() {
   return (
     <SectionScaffold compactTitle title="Sessions" toolbar={toolbar} trailing={<UsageButton />}>
       <ScrimFlatList
-        contentContainerStyle={[styles.list, rows.length === 0 && styles.emptyList]}
+        contentContainerStyle={[styles.list, (rows.length === 0 || settledCount > 0) && styles.fillList, settledCount > 0 && styles.settledLineList]}
         data={rows}
         keyExtractor={(row) => row.key}
-        onEndReached={loadMoreSettled}
-        onEndReachedThreshold={0.4}
         ListEmptyComponent={
           <EmptyState icon={CellsIcon} title={empty.title} body={empty.copy} />
         }
+        ListFooterComponent={settledCount === 0 ? null : (
+          <Pressable
+            accessibilityLabel={`Settled, ${settledCount}`}
+            accessibilityRole="button"
+            onPress={() => setSettledOpen(true)}
+            style={({ pressed }) => [styles.settledLine, pressed && styles.pressed]}
+          >
+            <Text maxFontSizeMultiplier={1.35} style={styles.sectionLabel}>Settled</Text>
+            <Text maxFontSizeMultiplier={1.35} style={styles.settledCount}>{settledCount}</Text>
+            <HugeiconsIcon color={colors.dim} icon={ArrowRight01Icon} size={16} strokeWidth={1.7} />
+          </Pressable>
+        )}
+        ListFooterComponentStyle={styles.settledFooter}
         renderItem={({ item }) => {
           if (item.kind === 'section-header') {
             return (
               <View style={[styles.sectionHeader, item.first === true && styles.sectionHeaderFirst]}>
-                <Text accessibilityRole="header" style={styles.settledLabel}>{item.label}</Text>
+                <Text accessibilityRole="header" style={styles.sectionLabel}>{item.label}</Text>
               </View>
             )
           }
           if (item.kind === 'standalone-empty') {
             // No button: New session floats over this list at all times.
-            return <EmptyState compact icon={directory.settled.length === 0 || item.projectWorkOpen ? CellsIcon : CircleCheckIcon} title={sessionsListEmpty(directory.settled.length, item.projectWorkOpen)} />
+            return <EmptyState compact icon={settledCount === 0 || item.projectWorkOpen ? CellsIcon : CircleCheckIcon} title={sessionsListEmpty(settledCount, item.projectWorkOpen)} />
           }
           if (item.kind === 'thread') {
             return <ThreadRow row={item.row} time={relativeTime(item.row.lastActivityAt)} onPrefetch={prefetchChat} onEnter={enterChat} />
-          }
-          if (item.kind === 'settled-header') {
-            return (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: settledOpen }}
-                onPress={() => setSettledOpen((open) => !open)}
-                style={({ pressed }) => [styles.settledHeader, pressed && styles.pressed]}
-              >
-                <DisclosureChevron open={settledOpen}>
-                  <HugeiconsIcon color={colors.dim} icon={ArrowDown01Icon} size={16} strokeWidth={1.7} />
-                </DisclosureChevron>
-                <Text style={styles.settledLabel}>Settled</Text>
-                <Text style={styles.settledCount}>{item.count}</Text>
-              </Pressable>
-            )
           }
           return (
             <SessionRow
@@ -208,13 +192,84 @@ function ProjectInbox() {
               onEnter={enterChat}
               onPrefetch={prefetchChat}
               onSettle={setChatSettled}
-              settled={item.kind === 'settled'}
+              settled={false}
               time={relativeTime(item.entry.chat.lastMessageAt)}
             />
           )
         }}
       />
+      <SettledSheet
+        agents={agents}
+        entries={directory.settled}
+        onClose={closeSettled}
+        onEnter={enterChat}
+        onPrefetch={prefetchChat}
+        onSettle={setChatSettled}
+        open={settledOpen}
+      />
     </SectionScaffold>
+  )
+}
+
+interface SettledListProps {
+  agents: AgentConfig[]
+  entries: InboxChat[]
+  onPrefetch: (chatId: string) => void
+  onEnter: (chatId: string) => void
+  onSettle: (chatId: string, settled: boolean) => boolean
+}
+
+/** The settled history, behind the line at the foot of the list. */
+function SettledSheet({ open, onClose, onEnter, ...list }: SettledListProps & { open: boolean; onClose: () => void }) {
+  // Another screen cannot be pushed under a sheet iOS still presents, so the way on waits for it to go.
+  const after = useRef<string | null>(null)
+  const leave = useCallback((chatId: string) => {
+    if (Platform.OS === 'ios') after.current = chatId
+    onClose()
+    if (Platform.OS !== 'ios') onEnter(chatId)
+  }, [onClose, onEnter])
+  const count = list.entries.length
+  return (
+    <Sheet
+      onClose={onClose}
+      onDismiss={() => {
+        const chatId = after.current
+        after.current = null
+        if (chatId !== null) onEnter(chatId)
+      }}
+      open={open}
+      subtitle={`${count} ${count === 1 ? 'Session' : 'Sessions'}`}
+      title="Settled"
+    >
+      <SettledList {...list} onEnter={leave} />
+    </Sheet>
+  )
+}
+
+/** Its own component, so every opening of the sheet starts at the first page again. */
+function SettledList({ agents, entries, onEnter, onPrefetch, onSettle }: SettledListProps) {
+  const [visible, setVisible] = useState(SETTLED_PAGE_SIZE)
+  return (
+    <ScrimFlatList
+      contentContainerStyle={[styles.list, styles.sheetList]}
+      data={entries.slice(0, visible)}
+      keyExtractor={(entry) => entry.chat.id}
+      onEndReached={() => {
+        if (visible < entries.length) setVisible(visible + SETTLED_PAGE_SIZE)
+      }}
+      onEndReachedThreshold={0.4}
+      renderItem={({ item }) => (
+        <SessionRow
+          agents={agents}
+          entry={item}
+          onEnter={onEnter}
+          onPrefetch={onPrefetch}
+          onSettle={onSettle}
+          settled
+          time={relativeTime(item.chat.lastMessageAt)}
+        />
+      )}
+    />
   )
 }
 
@@ -296,6 +351,13 @@ function SwipeAction({ drag, settled }: { drag: SharedValue<number>; settled: bo
   )
 }
 
+/** The room a Session works in: its project's mark, or a crossed-out folder without one. */
+function RoomMark({ entry }: { entry: InboxChat }) {
+  return entry.noProject === true
+    ? <HugeiconsIcon color={colors.muted} icon={FolderOffIcon} size={14} strokeWidth={1.7} />
+    : <ProjectMark color={entry.projectColor} icon={entry.projectIcon} letters={entry.projectLetters} size={14} src={entry.projectIconSrc} strokeWidth={1.7} />
+}
+
 function ActiveRow({
   entry,
   agents,
@@ -319,9 +381,7 @@ function ActiveRow({
     >
       {/* The room first, the conversation second, as on the desktop. */}
       <View style={styles.rowMeta}>
-        {entry.noProject === true
-          ? <HugeiconsIcon color={colors.muted} icon={FolderOffIcon} size={14} strokeWidth={1.7} />
-          : <ProjectMark color={entry.projectColor} icon={entry.projectIcon} letters={entry.projectLetters} size={14} src={entry.projectIconSrc} strokeWidth={1.7} />}
+        <RoomMark entry={entry} />
         <Text numberOfLines={1} style={styles.projectName}>
           {entry.noProject === true ? 'No project' : entry.projectName || 'Project'}
           {entry.viaThread === true ? <Text style={styles.viaThread}>{' via project thread'}</Text> : null}
@@ -381,9 +441,9 @@ function SettledRow({ entry, agents, time, onPressIn, onPress }: { entry: InboxC
       accessibilityRole="button"
       onPressIn={onPressIn}
       onPress={onPress}
-      style={({ pressed }) => [styles.quietRow, pressed && styles.rowPressed]}
+      style={({ pressed }) => [styles.quietRow, pressed && styles.quietRowPressed]}
     >
-      <ProjectMark color={entry.projectColor} icon={entry.projectIcon} letters={entry.projectLetters} size={14} src={entry.projectIconSrc} strokeWidth={1.7} />
+      <RoomMark entry={entry} />
       <Text numberOfLines={1} style={styles.quietTitle}>{entry.chat.title}</Text>
       <SessionMark agents={agents} chat={entry.chat} />
       <Text style={styles.time}>{time}</Text>
@@ -398,7 +458,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: spacing.md,
   },
-  emptyList: { flexGrow: 1 },
+  // The first row rests clear of the header's scrim.
+  sheetList: { paddingTop: spacing.md },
+  fillList: { flexGrow: 1 },
+  // The line stands in the strip the scaffold keeps free for New session, level with it.
+  settledLineList: { paddingBottom: FOOTER_GAP - TOOLBAR_SPACE },
+  // Down to the foot of a short list, and clear of the last row of a long one.
+  settledFooter: { marginTop: 'auto', paddingTop: spacing.md },
   activeRow: {
     minHeight: 72,
     justifyContent: 'center',
@@ -446,15 +512,16 @@ const styles = StyleSheet.create({
   },
   threadName: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 17, fontWeight: '500', letterSpacing: -0.2 },
   viaThread: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13 },
-  settledHeader: {
-    minHeight: 52,
+  sectionLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
+  // As tall as the New session button beside it, and only as wide as its words.
+  settledLine: {
+    height: TOOLBAR_CONTROL,
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: spacing.sm,
-    marginTop: spacing.md,
     paddingHorizontal: spacing.md,
   },
-  settledLabel: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 15, fontWeight: '500' },
   settledCount: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, fontVariant: ['tabular-nums'] },
   quietRow: {
     minHeight: 46,
@@ -465,6 +532,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     ...squircle,
   },
+  quietRowPressed: { backgroundColor: colors.sheetPressed },
   quietTitle: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 17, lineHeight: 22 },
   toolbarArea: {
     position: 'absolute',
@@ -474,7 +542,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.md,
   },
   toolbar: { width: '100%', maxWidth: 760, alignSelf: 'center', alignItems: 'flex-end' },
-  newSessionContent: { height: 50, justifyContent: 'center', paddingHorizontal: spacing.xl },
+  newSessionContent: { height: TOOLBAR_CONTROL, justifyContent: 'center', paddingHorizontal: spacing.xl },
   newSessionLabel: {
     color: colors.onPrimary,
     fontFamily: fonts.sans,

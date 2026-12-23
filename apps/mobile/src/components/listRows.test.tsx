@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { applyDirectoryPatch, type AgentConfig, type Chat, type DirectoryMessage } from '@manor/contracts'
 import { createListedState, createWorkspaceStore, emptyWorkspace, reduce, type QuietWorkspace } from '@manor/client-runtime/state'
+import FolderOffIcon from '@hugeicons/core-free-icons/FolderOffIcon'
 import type { ComponentType } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
@@ -38,19 +39,37 @@ vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ b
 vi.mock('@hugeicons/react-native', async () => ({ HugeiconsIcon: (await import('@/test/nativeViews')).nativeView('icon') }))
 // The list hands every row a new `renderItem` whenever it renders, as React Native's does.
 vi.mock('@/components/EdgeScrim', () => ({
-  ScrimFlatList: ({ data, keyExtractor, renderItem }: { data: unknown[]; keyExtractor: (item: unknown) => string; renderItem: (info: { item: unknown; index: number }) => React.ReactNode }) =>
-    data.map((item, index) => <section key={keyExtractor(item)}>{renderItem({ item, index })}</section>),
+  ScrimFlatList: ({ data, keyExtractor, renderItem, ListFooterComponent, onEndReached }: { data: unknown[]; keyExtractor: (item: unknown) => string; renderItem: (info: { item: unknown; index: number }) => React.ReactNode; ListFooterComponent?: React.ReactNode; onEndReached?: () => void }) => (
+    <div>
+      {data.map((item, index) => <section key={keyExtractor(item)}>{renderItem({ item, index })}</section>)}
+      {ListFooterComponent}
+      <button onClick={onEndReached} />
+    </div>
+  ),
 }))
+// A native page sheet: its body is there while it is open, and it tells when it is gone.
+vi.mock('@/components/Sheet', async () => {
+  const { useEffect, useRef } = await import('react')
+  return {
+    Sheet: ({ open, title, subtitle, onDismiss, children }: { open: boolean; title: string; subtitle: string; onDismiss: () => void; children: React.ReactNode }) => {
+      const was = useRef(open)
+      useEffect(() => {
+        if (was.current && !open) onDismiss()
+        was.current = open
+      })
+      return open ? <aside aria-label={`${title}, ${subtitle}`}>{children}</aside> : null
+    },
+  }
+})
 vi.mock('@/components/RowInView', () => ({ ItemInView: ({ children }: { children: React.ReactNode }) => children, ROW_VIEWABILITY: {} }))
 vi.mock('@/components/Blobatar', async () => ({ Blobatar: (await import('@/test/nativeViews')).nativeView('face') }))
-vi.mock('@/components/SectionScaffold', () => ({ SectionScaffold: ({ children }: { children: React.ReactNode }) => children }))
+vi.mock('@/components/SectionScaffold', () => ({ TOOLBAR_SPACE: 84, SectionScaffold: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/components/ConnectGate', () => ({ ConnectGate: ({ children }: { children: React.ReactNode }) => children }))
-vi.mock('@/components/DisclosureChevron', () => ({ DisclosureChevron: () => null }))
 vi.mock('@/components/SessionMark', () => ({ SessionMark: () => null }))
-vi.mock('@/components/ProjectMark', () => ({ ProjectMark: () => null }))
+vi.mock('@/components/ProjectMark', async () => ({ ProjectMark: (await import('@/test/nativeViews')).nativeView('project-mark') }))
 vi.mock('@/components/UsageButton', () => ({ UsageButton: () => null }))
 vi.mock('@/components/GlassPressable', () => ({ GlassPressable: () => null }))
-vi.mock('@/components/KeyboardFooter', () => ({ KeyboardFooter: () => null }))
+vi.mock('@/components/KeyboardFooter', () => ({ FOOTER_GAP: 8, KeyboardFooter: () => null }))
 vi.mock('@/lib/bench', () => ({ benchMark: () => undefined, useBenchScreen: () => undefined }))
 
 const START = Date.UTC(2026, 0, 5, 12)
@@ -152,13 +171,19 @@ describe('the Agents list', () => {
 
 describe('the Sessions list', () => {
   const session = (at: number, more: Partial<Chat> = {}) => chat(`s${at}`, { kind: 'project', projectId: 'p1', title: `Session ${at}.`, lastMessageAt: START - (5 + at) * MINUTE, ...more })
+  const thread = chat('thread', { kind: 'project', projectId: 'p1', title: 'House', lastMessageAt: START - 30 * MINUTE })
+  const line = () => host.querySelector<HTMLElement>('native-pressable[data-props*="Settled, "]')
+  const sheet = () => host.querySelector('aside')
+  const openSettled = () => flushSync(() => line()!.click())
   beforeEach(() => open(SessionsScreen, [
-    chat('thread', { kind: 'project', projectId: 'p1', title: 'House', lastMessageAt: START - 30 * MINUTE }),
+    thread,
     ...Array.from({ length: 8 }, (_, at) => session(at)),
     ...Array.from({ length: 4 }, (_, at) => session(at + 8, { settledAt: START - MINUTE })),
   ]))
 
   it('draws only the row whose chat changed, in every section', () => {
+    openSettled()
+    takeDrawn()
     touch('s2', { title: 'Session two' })
     expect(takeDrawn().filter((words) => words.startsWith('Session ') || words === '30m')).toEqual(['Session two'])
     touch('s9', { title: 'Session nine' })
@@ -168,6 +193,7 @@ describe('the Sessions list', () => {
   })
 
   it('ages the time of open, settled and project rows when any chat changes', () => {
+    openSettled()
     vi.setSystemTime(START + 2 * MINUTE)
     touch('s2', { title: 'Session two' })
     expect(rowOf('Session 1.').textContent).toContain('8m')
@@ -176,6 +202,7 @@ describe('the Sessions list', () => {
   })
 
   it('settles and opens the row under the finger after the list moved', () => {
+    openSettled()
     touch('s5', { lastMessageAt: START })
     press('Session 5.', 'dblclick')
     press('Session 1.', 'dblclick')
@@ -186,5 +213,55 @@ describe('the Sessions list', () => {
     touch('s1', { settledAt: START })
     press('Session 1.', 'dblclick')
     expect(workspace.did.at(-1)).toBe('settle s1 false')
+  })
+  it('keeps settled Sessions behind one line, which goes with the last of them', () => {
+    expect(host.textContent).not.toContain('Session 9.')
+    expect(line()!.textContent).toContain('Settled4')
+    openSettled()
+    expect(sheet()!.getAttribute('aria-label')).toBe('Settled, 4 Sessions')
+    for (const at of [8, 9, 10]) touch(`s${at}`, { settledAt: null })
+    expect(line()!.textContent).toContain('Settled1')
+    expect(sheet()!.getAttribute('aria-label')).toBe('Settled, 1 Session')
+    touch('s11', { settledAt: null })
+    expect(line()).toBeNull()
+    expect(sheet()).toBeNull()
+    // A Session settled later brings the line back, not the sheet.
+    touch('s11', { settledAt: START })
+    expect(line()).not.toBeNull()
+    expect(sheet()).toBeNull()
+  })
+
+  it('opens a settled Session once the sheet is gone', () => {
+    openSettled()
+    press('Session 9.')
+    flushSync(() => undefined)
+    expect(sheet()).toBeNull()
+    expect(workspace.did).toEqual(['open s9'])
+  })
+
+  it('loads twenty more settled rows at the end of the scroll', () => {
+    open(SessionsScreen, [thread, ...Array.from({ length: 45 }, (_, at) => session(at, { settledAt: START }))])
+    openSettled()
+    const rows = () => sheet()!.querySelectorAll('section').length
+    const reachEnd = () => flushSync(() => sheet()!.querySelector('button')!.click())
+    expect(rows()).toBe(20)
+    reachEnd()
+    expect(rows()).toBe(40)
+    reachEnd()
+    expect(rows()).toBe(45)
+  })
+
+  it('marks a Session without a project with the crossed-out folder, open or settled', () => {
+    open(SessionsScreen, [thread, session(1), session(2, { projectId: 'home' }), session(3, { settledAt: START }), session(4, { projectId: 'home', settledAt: START })])
+    openSettled()
+    const crossed = (words: string) => {
+      const row = rowOf(words)
+      const icons = [...row.querySelectorAll('native-icon')].map((icon) => (JSON.parse(icon.getAttribute('data-props')!) as { icon: unknown }).icon)
+      return { crossed: icons.some((icon) => JSON.stringify(icon) === JSON.stringify(FolderOffIcon)), project: row.querySelector('native-project-mark') !== null }
+    }
+    expect(crossed('Session 1.')).toEqual({ crossed: false, project: true })
+    expect(crossed('Session 3.')).toEqual({ crossed: false, project: true })
+    expect(crossed('Session 2.')).toEqual({ crossed: true, project: false })
+    expect(crossed('Session 4.')).toEqual({ crossed: true, project: false })
   })
 })

@@ -13,7 +13,7 @@ import { colors, fonts, spacing } from '@/theme'
 /** The header row's height under the status bar. */
 const HEADER_HEIGHT = 76
 /** What a floating toolbar takes above the tab bar: its 50pt control and the air around it. */
-const TOOLBAR_SPACE = 84
+export const TOOLBAR_SPACE = 84
 
 interface SectionScaffoldProps {
   children: ReactNode
