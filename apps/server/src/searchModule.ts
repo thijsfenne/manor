@@ -13,7 +13,7 @@ import {
 } from '@manor/contracts'
 import type { Store } from './store.js'
 import { isDirectoryChat } from './projectModule.js'
-import { listVaultFiles, readVaultFile, type Vault } from './vault.js'
+import { readVaultFile, walkVault, type Vault } from './vault.js'
 
 type SearchMessage = Extract<ClientMessage, { type: 'search' }>
 type FindMessage = Extract<ClientMessage, { type: 'find_in_chat' }>
@@ -126,7 +126,7 @@ export class SearchModule {
   }
 
   private async readCorpus(vault: Vault): Promise<Note[]> {
-    const { files } = await listVaultFiles(vault)
+    const { files } = await walkVault(vault)
     const notes: Note[] = []
     const seen = new Set<string>()
     let next = 0

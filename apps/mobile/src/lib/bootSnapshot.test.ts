@@ -119,6 +119,16 @@ describe('boot snapshot', () => {
     expect(huge.exists).toBe(false)
   })
 
+  it('drops a copy of another format, even one whose messages still fit the contract', async () => {
+    const file = memoryFile()
+    createBootSnapshotStore(file).write([directory('boot.1')], ORIGIN)
+    file.content = file.content!.replace('"format":3', '"format":2')
+    const store = createBootSnapshotStore(file)
+    await store.prefetch()
+    expect(store.take(ORIGIN)).toBeNull()
+    expect(file.exists).toBe(false)
+  })
+
   it('drops a copy from before Cursor became Grok Build, so the Mac sends the moved chats whole', async () => {
     const before = (driver: string) => memoryFile(JSON.stringify({
       format: 3, origin: ORIGIN,

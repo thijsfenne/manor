@@ -267,9 +267,12 @@ export async function composeStructuredMemoryBundle(
   }
   // Selected to fit their budget in `retrieveFiles`, so each arrives whole.
   for (const { filePath, content, kind } of files) sources.push({ path: filePath, content, kind })
+  // The block goes out again whenever its text changed, and a ranker reorders the same
+  // files between questions, so it lists them by path. `sources` keeps the ranking.
+  const listed = [...files].sort((a, b) => a.filePath.localeCompare(b.filePath))
   const retrieved = files.length === 0
     ? undefined
-    : [RETRIEVED_HEADING, ...files.map(({ filePath, content }) => fileBlock(filePath, content))].join('\n\n')
+    : [RETRIEVED_HEADING, ...listed.map(({ filePath, content }) => fileBlock(filePath, content))].join('\n\n')
 
   const text = blocks.length === 1 ? rootRoute.trim() : blocks.join('\n\n') + rootRoute
   return { text, ...(retrieved === undefined ? {} : { retrieved }), sources }

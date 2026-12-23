@@ -297,10 +297,15 @@ const OWED_TITLE = { ready: 'Waits on Confirm', blocked: 'Commit needs you' } as
  * where reaching the goal is heard; it replaces that turn's Done in the same slot.
  */
 function handoffNotices(before: WorkspaceShape, after: WorkspaceShape): AppNotice[] {
-  const statusIn = (state: WorkspaceShape, live: ReturnType<typeof sessionLiveOf>) => (handoff: WorkHandoff | undefined) => {
-    if (handoff === undefined) return undefined
-    const chat = chatOf(state, handoff.workChatId) ?? undefined
-    return sessionStatus(handoff, chat, chat === undefined ? QUIET_SESSION : live(chat.id))
+  const statusIn = (state: WorkspaceShape, live: ReturnType<typeof sessionLiveOf>) => {
+    // This runs on every directory patch, over every Session. The first of a repeated id wins, as in `chatOf`.
+    const chats = new Map<string | null, Chat>()
+    for (const chat of state.chats) if (!chats.has(chat.id)) chats.set(chat.id, chat)
+    return (handoff: WorkHandoff | undefined) => {
+      if (handoff === undefined) return undefined
+      const chat = chats.get(handoff.workChatId)
+      return sessionStatus(handoff, chat, chat === undefined ? QUIET_SESSION : live(chat.id))
+    }
   }
   const liveAfter = sessionLiveOf(after)
   const was = statusIn(before, sessionLiveOf(before))

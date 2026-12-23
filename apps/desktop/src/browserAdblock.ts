@@ -111,7 +111,8 @@ export class BrowserAdblock implements PageAdblock {
     if (this.session?.session === session) return
     this.detach()
     session.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => this.beforeRequest(details, callback))
-    session.webRequest.onHeadersReceived({ urls: ['<all_urls>'] }, (details, callback) => this.headersReceived(details, callback))
+    // Only a document gets a filter policy; every other response skips the trip through this process.
+    session.webRequest.onHeadersReceived({ urls: ['<all_urls>'], types: ['mainFrame', 'subFrame'] }, (details, callback) => this.headersReceived(details, callback))
     const preloadId = session.registerPreloadScript({ type: 'frame', filePath: this.options.preloadPath })
     this.session = { session, preloadId }
   }

@@ -120,7 +120,8 @@ interface KnowledgePanelProps {
   onRename: (requestId: string, path: string, newPath: string, baseRevision: string) => boolean
   /** Moves a note or folder into `folder` (`''` is the top level); see `Manor.moveVaultEntry`. */
   onMove: (requestId: string, path: string, folder: string, notify: boolean) => boolean
-  onOpen: (path: string) => boolean
+  /** `refresh` re-reads the note on screen, which stays as it is until the answer differs. */
+  onOpen: (path: string, refresh?: boolean) => boolean
   onSave: (path: string, content: string, baseRevision: string | null) => boolean
   onClearWrite: () => void
   /** Starts an AI edit of the open note; the answer lands in `vault.noteEdits`. See `Manor.editVaultNote`. */
@@ -377,7 +378,7 @@ export function KnowledgePanel({
       if (window.document.visibilityState !== 'visible') return
       const next = { visible: true as const, ...refreshGate.current }
       if (!canRefreshOpenNote(next)) return
-      onOpen(next.path)
+      onOpen(next.path, true)
     }
     pull()
     const timer = window.setInterval(pull, NOTE_REFRESH_MS)

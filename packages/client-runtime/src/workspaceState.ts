@@ -1012,6 +1012,19 @@ function settledCommitFailures(
   return Object.keys(kept).length === Object.keys(held).length ? failures : { ...failures, [read.chatId]: kept }
 }
 
+function sameFileResult(a: RepoFileResult, b: RepoFileResult): boolean {
+  switch (a.status) {
+    case 'ready':
+      return b.status === 'ready' && a.revision === b.revision && a.content === b.content
+    case 'too_large':
+      return b.status === 'too_large' && a.size === b.size && a.maxSize === b.maxSize
+    case 'binary':
+      return b.status === 'binary' && a.size === b.size
+    case 'unavailable':
+      return b.status === 'unavailable' && a.message === b.message
+  }
+}
+
 /** The open note at its new path after a move or rename, still owning a read in flight for the old one. */
 function followedNote(note: VaultNote, path: string): VaultNote {
   if (path === note.path) return note
@@ -1550,6 +1563,8 @@ export function reduce(
     // top of the one being read now.
     case 'vault_file': {
       const note = state.vault.note
+      // The open note is re-read about every second; an unchanged one must not repaint.
+      if (note?.path === msg.path && note.result !== null && sameFileResult(note.result, msg.result)) return state
       if (note?.path === msg.path) return { ...state, vault: { ...state.vault, note: { path: msg.path, result: msg.result } } }
       if (note === null || note.result !== null || note.requested !== msg.path) return state
       // The read for the old path ran before the move: its text is the moved note's text.

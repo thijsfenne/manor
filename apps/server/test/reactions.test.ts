@@ -112,6 +112,29 @@ describe('emoji reactions in a DM', () => {
     expect(h.turns).toHaveLength(1)
   })
 
+  it('looks for untold reactions once, and again only after the user reacts', async () => {
+    const h = await dmHarness()
+    await h.exchange('First', 'An early answer.')
+    const older = await h.lastReply()
+    await h.exchange('Second', 'A later answer.')
+    const { reactions } = h.orchestrator
+    const reads = vi.spyOn(h.store, 'loadEvents')
+    expect(await reactions.untold(h.dm.id)).toBeUndefined()
+    expect(reads).not.toHaveBeenCalled()
+
+    // One set while the chat is read still reaches the next message.
+    await reactions.setUserReaction(h.dm.id, older.id, '🎉')
+    await reactions.setUserReaction(h.dm.id, older.id, null)
+    reads.mockImplementationOnce(async (chatId) => {
+      const before = await h.store.loadNewestThread(chatId, 200)
+      await reactions.setUserReaction(chatId, older.id, '👍')
+      return before.events
+    })
+    expect(await reactions.untold(h.dm.id)).toBeUndefined()
+    expect((await reactions.untold(h.dm.id))?.lines).toContain('👍')
+    reactions.dispose()
+  })
+
   it('starts no turn for an older message and tells it once, in the next message', async () => {
     const h = await dmHarness()
     await h.exchange('First', 'An early answer that the user liked a lot.')

@@ -332,12 +332,12 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     checkout: checkoutFromMapping((worktreeMap !== undefined ? worktreeMap.get(chat.id) : worktrees.get(chat.id)) ?? []),
   })
   /** Reads the handoffs once and groups them by Session, for a listing that asks for many chats. */
-  const handoffsByChat = (): ((chatId: string) => WorkHandoff[]) => {
+  const handoffsByChat = (read: () => Iterable<WorkHandoff> = () => workHandoffs.values()): ((chatId: string) => WorkHandoff[]) => {
     let grouped: Map<string, WorkHandoff[]> | undefined
     return (chatId) => {
       if (grouped === undefined) {
         grouped = new Map()
-        for (const row of workHandoffs.values()) if (row.workChatId !== null) grouped.set(row.workChatId, [...grouped.get(row.workChatId) ?? [], row])
+        for (const row of read()) if (row.workChatId !== null) grouped.set(row.workChatId, [...grouped.get(row.workChatId) ?? [], row])
       }
       return grouped.get(chatId) ?? []
     }
@@ -365,6 +365,32 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       ...(progress === undefined ? {} : { planProgress: progress }),
       ...(meta?.ended === undefined ? {} : { lastTurnEnding: meta.ended }),
     }
+  }
+  // Newest activity first, the way the database orders it, each chat carrying who
+  // has worked in it — read off the transcript here, off `chat_participants` there.
+  // Batch-loads metadata, worktrees and single pins once instead of per chat.
+  const listedChats = (handoffsOf = handoffsByChat()): Chat[] => {
+    const metaMap = events.allMetadata()
+    const worktreeMap = worktrees.asMap()
+    const singlePinMap = new Map<string, ChatOverride>()
+    for (const row of stmtSinglePins.all(`%${singlePinSuffix}`)) {
+      const key = String(row.key)
+      if (key.endsWith(singlePinSuffix)) {
+        singlePinMap.set(key.slice(0, -singlePinSuffix.length), JSON.parse(String(row.value)) as ChatOverride)
+      }
+    }
+    return [...chats.values()]
+      .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+      // Invited beats spoken: a dm or a group already knows who is in it, so its
+      // avatars are complete from the moment it is made.
+      .map((chat) => {
+        const meta = metaMap.get(chat.id)
+        return withCheckout({
+          ...chat,
+          agentIds: isOpenRoom(chat) ? participantsFromMeta(meta) : [...chat.memberIds],
+          ...transcriptLineFromMeta(chat.id, meta, handoffsOf),
+        }, singlePinMap, worktreeMap)
+      })
   }
   const transcriptLine = (chatId: string) =>
     transcriptLineFromMeta(chatId, events.summary(chatId), handoffsForTarget)
@@ -456,32 +482,10 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       homeFolders = [...repoPaths]
       return undefined
     },
-    // Newest activity first, the way the database orders it, each chat carrying who
-    // has worked in it — read off the transcript here, off `chat_participants` there.
-    // Batch-loads metadata, worktrees and single pins once instead of per chat.
-    listChats: () => {
-      const handoffsOf = handoffsByChat()
-      const metaMap = events.allMetadata()
-      const worktreeMap = worktrees.asMap()
-      const singlePinMap = new Map<string, ChatOverride>()
-      for (const row of stmtSinglePins.all(`%${singlePinSuffix}`)) {
-        const key = String(row.key)
-        if (key.endsWith(singlePinSuffix)) {
-          singlePinMap.set(key.slice(0, -singlePinSuffix.length), JSON.parse(String(row.value)) as ChatOverride)
-        }
-      }
-      return [...chats.values()]
-        .sort((a, b) => b.lastMessageAt - a.lastMessageAt)
-        // Invited beats spoken: a dm or a group already knows who is in it, so its
-        // avatars are complete from the moment it is made.
-        .map((chat) => {
-          const meta = metaMap.get(chat.id)
-          return withCheckout({
-            ...chat,
-            agentIds: isOpenRoom(chat) ? participantsFromMeta(meta) : [...chat.memberIds],
-            ...transcriptLineFromMeta(chat.id, meta, handoffsOf),
-          }, singlePinMap, worktreeMap)
-        })
+    listChats: () => listedChats(),
+    listChatsAndHandoffs: () => {
+      const handoffs = [...workHandoffs.values()]
+      return { chats: listedChats(handoffsByChat(() => handoffs)), workHandoffs: handoffs }
     },
     createProject: (name, repoPaths, icon, color, memoryScope, letters) => addProject(name, repoPaths, icon, color, memoryScope, letters),
     createChat: (draft) => addChat(draft),
@@ -1240,6 +1244,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     loadThreadContinuation: (chatId, request) => events.continuation(chatId, request),
     loadChatUsage: (chatId) => events.usage(chatId),
     loadUserImageRefs: (chatId) => events.userImageRefs(chatId),
+    loadTurnEndings: (chatId) => events.turnEndings(chatId),
     lastEventId: (chatId) => events.lastEventId(chatId),
     loadEventsBefore: (chatId, before, limit) => events.before(chatId, before, limit),
     loadEventsAfter: (chatId, after) => events.after(chatId, after),
@@ -1785,8 +1790,8 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 */
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
-  'getProject', 'chatsForProject', 'listWorkHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
-  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds', 'scratchMentions',
+  'getProject', 'chatsForProject', 'listWorkHandoffs', 'listChatsAndHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
+  'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'loadTurnEndings', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds', 'scratchMentions',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',
   'loadChatOverrides', 'loadChatWorktrees', 'usageRuns', 'searchMessages', 'findInChat', 'listRoutines', 'listRuns', 'getSubagentPolicy',

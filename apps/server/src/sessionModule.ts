@@ -22,7 +22,7 @@ const RELEASED = 'This Session’s folder was removed after its work landed in m
 type SessionMessage = Extract<ClientMessage, { type: 'session_repo' | 'session_diff' | 'commit_session' | 'push_session' | 'open_session_folder' }>
 
 interface SessionModuleOptions {
-  store: Pick<Store, 'getChat' | 'getProject' | 'loadChatWorktrees' | 'loadEvents' | 'workHandoffForTarget'>
+  store: Pick<Store, 'getChat' | 'getProject' | 'loadChatWorktrees' | 'loadTurnEndings' | 'workHandoffForTarget'>
   orchestrator: Pick<Orchestrator, 'tryRunExclusive'>
   /** To every window: a Commit outlives the dialog that started it. */
   broadcast: (message: ServerMessage) => void
@@ -92,7 +92,7 @@ export class SessionModule {
     const project = await store.getProject(chat.projectId)
     if (project === undefined || project.repoPaths.length === 0) return undefined
     const [mapping, events, handoff] = await Promise.all([
-      store.loadChatWorktrees(chatId), store.loadEvents(chatId), store.workHandoffForTarget(chatId),
+      store.loadChatWorktrees(chatId), store.loadTurnEndings(chatId), store.workHandoffForTarget(chatId),
     ])
     const waiting = resultWaits(handoff, chat)
     // A waiting result without Confirm's record of it is an older one; its scope is read live.

@@ -65,6 +65,27 @@ describe('Knowledge table preview', () => {
     expect(tables(state)).toEqual([])
   })
 
+  it('leaves a table inside a quote or a list item as text', () => {
+    const nested = (mark: string, rest: string) => table.split('\n').map((line, index) => (index === 0 ? mark : rest) + line).join('\n')
+    const state = EditorState.create({ doc: `${nested('> ', '> ')}\n\n${nested('- ', '  ')}\n\n${table}`, extensions: livePreviewExtensions() })
+    expect(tables(state)).toEqual([{ from: state.doc.length - table.length, to: state.doc.length, block: true }])
+  })
+
+  it.each<[string, string, { from: number; to?: number; insert?: string }, number]>([
+    ['a fence opened far above takes the table', doc, { from: 0, insert: '```\n' }, 0],
+    ['closing that fence gives it back', `\`\`\`\ncode\n\n${table}`, { from: 8, insert: '\n```' }, 1],
+    ['a delimiter row makes the line above it a header', 'One | Two\n\nAfter', { from: 10, insert: '--- | ---' }, 1],
+    ['a broken delimiter row ends the table', doc, { from: doc.indexOf('---'), to: doc.indexOf('---') + 3, insert: 'a' }, 0],
+    ['a quote mark on the header takes the table into the quote', table, { from: 0, insert: '> ' }, 0],
+    ['an unclosed comment above takes the table', `Text\n\n${table}`, { from: 0, insert: '<!--\n' }, 0],
+  ])('%s', (_name, before, change, count) => {
+    const open = EditorState.create({ doc: before, extensions: livePreviewExtensions() })
+    tables(open)
+    const edited = tables(open.update({ changes: change }).state)
+    expect(edited).toHaveLength(count)
+    expect(edited).toEqual(tables(EditorState.create({ doc: open.update({ changes: change }).state.doc, extensions: livePreviewExtensions() })))
+  })
+
   it('renders columns, alignment, inline formatting and escaped pipes with source positions', () => {
     let renderer!: ReactTestRenderer
     act(() => { renderer = create(<TablePreview source={table} />) })

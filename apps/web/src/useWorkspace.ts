@@ -547,7 +547,7 @@ export interface Manor {
    */
   moveVaultEntry: (requestId: string, path: string, folder: string, notify: boolean) => boolean
   /** Opens one note. Returns false when no request left the browser. */
-  readVaultFile: (path: string) => boolean
+  readVaultFile: (path: string, refresh?: boolean) => boolean
   /**
    * Saves one note. `baseRevision` is the hash the editor read, which the server
    * refuses to write over when disk has moved since; `null` means create, and is
@@ -951,6 +951,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         externalBrowserRef.current = null
         setRepoFileApps([])
         overrideRequests.current.clear()
+        commands.vaultFileRead(null)
         // An answer cannot come over a closed socket, so nothing waiting for one is owed.
         ackToasts.current.clear()
         refusalToasts.current.clear()
@@ -959,6 +960,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       onMessage: (parsed) => {
         browserCursors.receive(parsed)
         workAcceptance.current.receive(parsed)
+        if (parsed.type === 'vault_file') commands.vaultFileRead(parsed.path)
         if (parsed.type === 'link_titles') {
           linkTitles.receive(parsed)
           return
@@ -1146,7 +1148,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
       // mount-time cleanup and never speak again.
       framesRef.current?.flush()
     }
-  }, [url, sessionKey, send])
+  }, [url, sessionKey, send, commands])
 
   const prefetchChat = useCallback((chatId: string) => openerRef.current?.prefetch(chatId), [])
 
@@ -1554,7 +1556,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     return asked
   }, [send])
 
-  const readVaultFile = useCallback((path: string) => commands.readVaultFile(path), [commands])
+  const readVaultFile = useCallback((path: string, refresh?: boolean) => commands.readVaultFile(path, refresh), [commands])
 
   const writeVaultFile = useCallback(
     (path: string, content: string, baseRevision: string | null) => {

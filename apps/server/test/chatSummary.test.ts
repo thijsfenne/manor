@@ -146,6 +146,29 @@ describe('chat summaries', () => {
     })
   })
 
+  it('reads only what follows the held summary, and the whole chat after a /clear', async () => {
+    const store = createMemoryStore({ agents: roster })
+    const { chatId } = await seededChat(store)
+    const generate = vi.fn().mockResolvedValue('Shared current state.')
+    const advance = createChatSummaryUpdater({ store, agents: () => roster, generate, thresholdChars: 50 })
+    const say = (text: string) => store.appendEvent(chatId, { type: 'user_message', text, mentions: [] })
+    await say(`old ${'x'.repeat(60)}`)
+    await advance(chatId)
+
+    const whole = vi.spyOn(store, 'loadEvents')
+    await say(`new ${'y'.repeat(60)}`)
+    await advance(chatId)
+    expect(whole).not.toHaveBeenCalled()
+    expect(generate).toHaveBeenLastCalledWith(expect.objectContaining({ previousSummary: 'Shared current state.', transcript: expect.stringContaining('new yyy') }))
+    expect(generate.mock.lastCall![0].transcript).not.toContain('old xxx')
+
+    await store.appendEvent(chatId, { type: 'system_note', kind: 'info', text: 'Cleared', contextBoundary: { keepEventIds: [] } })
+    await say(`after ${'z'.repeat(60)}`)
+    await advance(chatId)
+    expect(whole).toHaveBeenCalled()
+    expect(generate).toHaveBeenLastCalledWith(expect.objectContaining({ previousSummary: '', transcript: expect.stringContaining('after zzz') }))
+  })
+
   it('keeps the previous row after missing, empty or oversized output and retries the same region later', async () => {
     const store = createMemoryStore({ agents: roster })
     const { chatId } = await seededChat(store)

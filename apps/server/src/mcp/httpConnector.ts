@@ -12,12 +12,15 @@ import {
   type ComposioConnectLink,
   type ConnectOutcome,
 } from './connectLinks.js'
+import type { Listings } from './listings.js'
 import { TURN_ENDED, type JsonRecord } from './stdio.js'
 import { isRecord } from '../isRecord.js'
 
 const UPSTREAM_PROTOCOL_VERSION = '2025-06-18'
 /** How long one request to an upstream may take. A hung upstream would otherwise hold the connector's queue for good. */
 const CALL_TIMEOUT_MS = 120_000
+/** For a request behind an answer already given: no client is left to give up on it, and the first call waits for it. */
+const RENEW_TIMEOUT_MS = 30_000
 /** For the broker's own answers. Approving a call is not one of them: that waits for the user. */
 const BROKER_TIMEOUT_MS = 15_000
 /** A connect card holds its call for up to 45 s before it answers "not yet". */
@@ -166,15 +169,24 @@ export class HttpConnector {
   private capability = ''
   /** Aborts when the turn of the message being handled ends, as `capability` is that message's capability. */
   private closed: AbortSignal | undefined
+  /** How long the upstream may take over the message being handled. */
+  private timeoutMs: number
   private queue: Promise<unknown> = Promise.resolve()
   /** Whether the upstream saw an initialize from this connector. */
   private initialized = false
+  /** What the client said of itself in `initialize`; an upstream may answer each client differently. */
+  private client: string | undefined
+  /** This turn called a tool, so its session's tools may no longer be what another turn gets. */
+  private called = false
 
   /**
    * `emit` takes messages that answer none of the client's requests, such as an
    * Executor's interleaved notifications. `secretEnv` is the env a proxy already
    * took at startup; without it the first message takes it from the broker once.
    * Header and bearer values come only from there, never from the server's env.
+   * With `listings`, `initialize` and `tools/list` are answered from what the row last
+   * said, while the same requests still go upstream behind that answer: they open the
+   * session a call needs, ask for a login that ran out and renew the list for the next turn.
    */
   constructor(
     private readonly upstream: EffectProxyUpstream,
@@ -183,9 +195,11 @@ export class HttpConnector {
     secretEnv?: NodeJS.ProcessEnv,
     private readonly beforeCall?: () => Promise<void>,
     private readonly callTimeoutMs = CALL_TIMEOUT_MS,
+    private readonly listings?: Listings,
   ) {
     if (upstream.url === undefined) throw new Error('HTTP effect proxy has no upstream URL.')
     if (upstream.allowTools !== undefined) throw new Error('A tool allowlist needs a stdio upstream.')
+    this.timeoutMs = callTimeoutMs
     if (secretEnv !== undefined) this.secrets = Promise.resolve(secretEnv)
     this.asksLogin = Object.keys(upstream.httpHeaders).length === 0
     this.executor = upstream.name === 'executor' ? new ExecutorSession(
@@ -208,18 +222,44 @@ export class HttpConnector {
    * already have given its capability to the next turn.
    */
   handle(message: JsonRecord, capability: string, closed?: AbortSignal): Promise<unknown[]> {
+    if (this.listings !== undefined && message.method === 'server/discover') {
+      // Claude asks this first. Manor opens every upstream with `initialize`, so that is the only way in to offer.
+      return Promise.resolve([{ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found.' } }])
+    }
+    const known = closed?.aborted === true ? undefined : this.fromMemory(message)
     const next = this.queue.then(() => {
       if (closed?.aborted === true) return turnEnded(message)
+      // Its `initialize` failed behind a known answer; a call opens the session itself.
+      if (known !== undefined && message.method !== 'initialize' && !this.initialized) return []
       this.capability = capability
       this.closed = closed
+      this.timeoutMs = known === undefined ? this.callTimeoutMs : Math.min(this.callTimeoutMs, RENEW_TIMEOUT_MS)
       return this.handleNow(message, closed)
     })
     this.queue = next.catch(() => undefined)
-    return next
+    return known === undefined ? next : Promise.resolve(known)
+  }
+
+  /** The answer the client need not wait for; undefined when only the upstream can give it. */
+  private fromMemory(message: JsonRecord): unknown[] | undefined {
+    if (this.listings === undefined) return undefined
+    if (message.method === 'notifications/initialized') return []
+    if (message.method === 'initialize') this.client = JSON.stringify(message.params)
+    if (message.method === 'tools/call') this.called = true
+    const listing = this.listingOf(message)
+    const result = listing === undefined ? undefined : this.listings.known(listing)
+    return result === undefined ? undefined : [{ jsonrpc: '2.0', id: message.id, result }]
+  }
+
+  /** The name a message's answer is remembered under, if it may be. */
+  private listingOf({ method, params }: JsonRecord): string | undefined {
+    if (this.listings === undefined || this.client === undefined || this.called) return undefined
+    const whole = method === 'initialize' || (method === 'tools/list' && !(isRecord(params) && params.cursor !== undefined))
+    return whole ? `${method} ${this.client}` : undefined
   }
 
   private async handleNow(message: JsonRecord, closed?: AbortSignal): Promise<unknown[]> {
-    const { upstream, brokerUrl, capability } = this
+    const { upstream, brokerUrl, capability, listings } = this
     const tool = toolCallName(message)
     const managesConnections = upstream.name === COMPOSIO_MCP_NAME && tool === COMPOSIO_MANAGE_CONNECTIONS_TOOL
     const callArguments = isRecord(message.params) ? message.params.arguments : undefined
@@ -240,6 +280,8 @@ export class HttpConnector {
         return [deniedResult(message.id, error instanceof Error ? error.message : 'Connector call denied.')]
       }
     }
+    const listing = this.listingOf(message)
+    const generation = listings?.generation
     try {
       // An upstream may need starting, and only an approved call may do that.
       if (tool !== undefined) await this.beforeCall?.()
@@ -255,15 +297,24 @@ export class HttpConnector {
           ? await withConnectCards(item, callArguments, brokerUrl, capability)
           : item)
       }
+      if (listing !== undefined) {
+        const result = listingResult(message, returned)
+        if (result === undefined) listings?.forget()
+        else listings?.remember(listing, result, generation)
+      }
       return replies
     } catch (error: unknown) {
       if (closed?.aborted === true) return turnEnded(message)
+      if (listing !== undefined) listings?.forget()
       const detail = error instanceof Error ? error.message : 'HTTP connector failed.'
       if (this.asksLogin && !this.loginRequested && detail === `${upstream.name} requires login.`) {
         this.loginRequested = true
         void requestConnect(brokerUrl, capability, { kind: 'mcp_oauth' }).catch(() => undefined)
       }
       return message.id === undefined ? [] : [{ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: detail } }]
+    } finally {
+      // A call may change the tools, such as a new connection, for every later turn.
+      if (tool !== undefined) listings?.forget()
     }
   }
 
@@ -287,8 +338,17 @@ export class HttpConnector {
 
   private async forward(body: string): Promise<unknown[]> {
     this.secrets ??= takeBrokerEnv(this.brokerUrl, this.capability)
-    return forwardHttp(this.upstream, this.session, body, await this.secrets, this.callTimeoutMs, this.closed)
+    return forwardHttp(this.upstream, this.session, body, await this.secrets, this.timeoutMs, this.closed)
   }
+}
+
+/** The result worth remembering: never an error, an empty tool list or one page of a longer list. */
+function listingResult(message: JsonRecord, replies: unknown[]): JsonRecord | undefined {
+  const reply = replies.find((item) => isRecord(item) && item.id === message.id)
+  if (!isRecord(reply) || !isRecord(reply.result)) return undefined
+  const { result } = reply
+  if (message.method === 'initialize') return result
+  return Array.isArray(result.tools) && result.tools.length > 0 && result.nextCursor === undefined ? result : undefined
 }
 
 /** Swaps each Composio sign-in link in the reply for a card and tells the model what became of it. */

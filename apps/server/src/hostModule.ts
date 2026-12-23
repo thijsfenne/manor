@@ -5,7 +5,7 @@ import type { Effort } from '@manor/contracts'
 import path from 'node:path'
 import type { EditNote } from './noteEdit.js'
 import { dataPaths } from './paths.js'
-import { createVaultFolder, deleteVaultEntry, moveVaultEntry, renameVaultFile, notePreview, listVaultFiles, readAttachmentSetting, readVaultFile, saveVaultImage, writeVaultFile, type Vault, type VaultDeleteResult } from './vault.js'
+import { createVaultFolder, deleteVaultEntry, moveVaultEntry, renameVaultFile, notePreview, listVaultFiles, readAttachmentSetting, readVaultFile, saveVaultImage, walkVault, writeVaultFile, type Vault, type VaultDeleteResult } from './vault.js'
 
 type HostMessage = Extract<
   ClientMessage,
@@ -205,7 +205,7 @@ export class HostModule {
         if (vault === undefined) result = { status: 'rejected', message: NO_VAULT.message }
         else if (bytes === undefined) result = { status: 'rejected', message: 'That is not a picture Manor can keep (PNG, JPEG, GIF, WebP or AVIF).' }
         else {
-          result = await saveVaultImage(vault, { notePath: message.notePath, name: message.name, bytes, existingImages: (await listVaultFiles(vault)).images })
+          result = await saveVaultImage(vault, { notePath: message.notePath, name: message.name, bytes, existingImages: (await walkVault(vault)).images })
         }
         reply({ type: 'vault_image_saved', requestId: message.requestId, result })
         if (vault !== undefined && result.status === 'saved') await this.announceListing(vault)

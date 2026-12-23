@@ -1,10 +1,16 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerMessage } from '@manor/contracts'
 import { HostModule } from '../src/hostModule.js'
 import { listVaultFiles, openVault, readAttachmentSetting, saveVaultImage, type Vault } from '../src/vault.js'
+
+const opened: string[] = []
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  return { ...fs, open: (...args: Parameters<typeof fs.open>) => { opened.push(String(args[0])); return fs.open(...args) } }
+})
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24)])
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])
@@ -135,6 +141,17 @@ describe('host module pictures', () => {
     await host.handle({ type: 'save_vault_image', requestId: 'r1', notePath: 'top.md', name: 'shot.png', dataUrl: `data:image/png;base64,${PNG.toString('base64')}` }, (message) => replies.push(message))
     expect(replies).toEqual([{ type: 'vault_image_saved', requestId: 'r1', result: { status: 'saved', path: 'assets/shot.png', name: 'shot.png' } }])
     expect(sent).toEqual([expect.objectContaining({ type: 'vault_files', images: { 'assets/shot.png': '/link/assets/shot.png' }, attachmentFolder: 'assets' })])
+  })
+
+  it('finds the taken names without opening a note', async () => {
+    settings('assets')
+    put('research/shot.png', PNG)
+    const replies: ServerMessage[] = []
+    const host = new HostModule({ vault, imageSrc: (image) => image })
+    opened.length = 0
+    await host.handle({ type: 'save_vault_image', requestId: 'r3', notePath: 'top.md', name: 'shot.png', dataUrl: `data:image/png;base64,${PNG.toString('base64')}` }, (message) => replies.push(message))
+    expect(replies).toEqual([{ type: 'vault_image_saved', requestId: 'r3', result: { status: 'saved', path: 'assets/shot 1.png', name: 'shot 1.png' } }])
+    expect(opened.filter((file) => file.endsWith('.md'))).toEqual([])
   })
 
   it('rejects a data URL whose bytes are not a picture', async () => {

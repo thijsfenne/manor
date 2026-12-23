@@ -1,6 +1,8 @@
 import { contextEvents, summaryInContext, type AgentConfig, type Driver, type ThreadEvent } from '@manor/contracts'
 import { renderCatchUpEvents, SUMMARY_THRESHOLD_CHARS } from './composer.js'
 import type { Store } from './store.js'
+import { eventsAfter } from './chatTail.js'
+import { hasContextBoundary } from './turnContext.js'
 import { INFRASTRUCTURE_COLOR } from './agents.js'
 
 export const CHAT_SUMMARY_MODEL = 'gpt-6-luna'
@@ -277,10 +279,10 @@ export function createChatSummaryUpdater({
   const tails = new Map<string, Promise<boolean>>()
 
   const advanceOnce = async (chatId: string): Promise<boolean> => {
-    const [held, loaded] = await Promise.all([
-      store.getChatSummary(chatId),
-      store.loadEvents(chatId),
-    ])
+    const held = await store.getChatSummary(chatId)
+    // Only what follows the held summary matters, unless a `/clear` came after it.
+    const tail = await eventsAfter(store, chatId, held?.throughEventId)
+    const loaded = held !== undefined && hasContextBoundary(tail) ? await store.loadEvents(chatId) : tail
     // After `/clear` the record starts over, and a summary of what came before stays gone.
     const previous = summaryInContext(held, loaded)
     // `loadEvents` may be a mutable write-through cache. Snapshot both the boundary

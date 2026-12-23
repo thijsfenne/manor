@@ -377,6 +377,8 @@ export interface Store {
   deleteChat(chatId: string): Promise<void>
   /** Published proposals, accepted handoffs and unfinished reservations. */
   listWorkHandoffs(): Promise<WorkHandoff[]>
+  /** `listChats` and `listWorkHandoffs` as one read: the chats count Confirm steps off the same handoffs. */
+  listChatsAndHandoffs(): Promise<{ chats: Chat[]; workHandoffs: WorkHandoff[] }>
   /** The handoffs with a blocked completion, in their current or an earlier round; read after every exchange. */
   blockedWorkHandoffs(): Promise<WorkHandoff[]>
   getWorkHandoff(handoffId: string): Promise<WorkHandoff | undefined>
@@ -534,6 +536,8 @@ export interface Store {
   loadChatUsage(chatId: string): Promise<Record<string, Usage>>
   /** Event ids and image counts for user messages carrying images, without loading text. */
   loadUserImageRefs(chatId: string): Promise<readonly { eventId: string; count: number }[]>
+  /** Every `turn_result` and `system_note` of a chat, oldest first: the events that name changed files. */
+  loadTurnEndings(chatId: string): Promise<readonly ThreadEvent[]>
   /** Newest event id in a chat, or undefined when empty. */
   lastEventId(chatId: string): Promise<string | undefined>
   /**

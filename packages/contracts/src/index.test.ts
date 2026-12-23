@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { isDeepStrictEqual } from 'node:util'
 import { isModelOnlyMessage, modelTextOf, splitUserMessage } from './userMessage.js'
 import { isReactionEmoji } from './reactions.js'
 import { DriverSchema, EffortSchema, EventImageSchema, GoalClaimsSchema, GoalReportSchema, GOAL_CHOICE_QUESTION_MAX, GOAL_POINT_MAX, SystemNoteEventSchema, placeQuotesAfterText, ImageAttachmentSchema, McpServerDraftSchema, SKIPPED_ANSWER, SingleRuntimeSchema, defaultSingleRuntime, isOpenRoom, isSkippedAnswer, isSoloRoom } from './index.js'
@@ -152,7 +153,7 @@ test('a session answer stored under an older word for the user reads as the user
   }
 })
 
-import { applyDirectoryPatch, diffDirectory, directoryMarks, type Chat, type DirectoryMessage, type Project, type SubagentSummary, type WorkHandoff } from './index.js'
+import { applyDirectoryPatch, directoryPatch, type Chat, type DirectoryMessage, type Project, type SubagentSummary, type WorkHandoff } from './index.js'
 
 const listedProject: Project = { id: 'p1', name: 'Manor', icon: 'home', color: '#8A8F98', repoPaths: [], memoryScope: 'project' }
 const listedChat = (id: string, extra: Partial<Chat> = {}): Chat => ({
@@ -179,7 +180,10 @@ const listing: DirectoryMessage = {
   runningTurns: { a: ['t'] },
 }
 const rebuilt = (base: DirectoryMessage, next: DirectoryMessage) => {
-  const patch = diffDirectory(directoryMarks(base), next)
+  const patch = directoryPatch(next, {
+    item: (list, id) => !isDeepStrictEqual(next[list]!.find((item) => item.id === id), base[list]?.find((item) => item.id === id)),
+    order: (list) => !isDeepStrictEqual(next[list]!.map((item) => item.id), (base[list] ?? []).map((item) => item.id)),
+  })
   const whole = applyDirectoryPatch(base, patch)
   assert.deepEqual(whole, next)
   return { patch, whole }

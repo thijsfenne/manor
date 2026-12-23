@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyDirectoryPatch, type Chat, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
-import { createDirectoryChannel, KEPT_LISTINGS, leanHandoff } from '../src/directoryChannel.js'
+import { createDirectoryChannel, leanHandoff } from '../src/directoryChannel.js'
 
 const chat = (id: string, title = id): Chat => ({
   id, projectId: null, kind: 'dm', routineId: null, parentChatId: null, sideModel: null, sideEffort: null,
@@ -68,7 +68,50 @@ describe('directory channel', () => {
     expect(applyDirectoryPatch(held, patch)).toMatchObject(next)
   })
 
-  it('sends the whole listing for a name it does not keep: unknown, from before a restart, or too old', () => {
+  it('patches a client from any listing of this boot, however many it missed', () => {
+    const channel = createDirectoryChannel()
+    const open = {}
+    channel.connect(open, PATCHING)
+    const lists = [
+      [chat('a'), chat('b'), chat('c')],
+      [chat('a'), chat('b', 'Renamed'), chat('c')],
+      [chat('b', 'Renamed'), chat('a'), chat('c')],
+      [chat('b', 'Renamed'), chat('c')],
+      // Back as it was: a client from before it left holds it, one from while it was gone does not.
+      [chat('a'), chat('b', 'Renamed'), chat('c')],
+      ...Array.from({ length: 40 }, (_, index) => [chat('a'), chat('b', 'Renamed'), chat('c', `Title ${index}`)]),
+    ]
+    const whole = JSON.parse(channel.payload(open, listing([])))
+    let last = whole
+    const heard = [whole, ...lists.map((chats) => (last = applyDirectoryPatch(last, JSON.parse(channel.payload(open, listing(chats))))))]
+    const next = listing([chat('a'), chat('b', 'Renamed'), chat('c', 'Now')])
+    for (const base of heard) {
+      const back = {}
+      channel.connect(back, `${PATCHING}&since=${base.listing}`)
+      const patch = JSON.parse(channel.payload(back, next))
+      expect(patch.type).toBe('directory_patch')
+      expect(applyDirectoryPatch(base, patch)).toEqual({ ...next, listing: patch.listing })
+    }
+    const recent = {}
+    channel.connect(recent, `${PATCHING}&since=${heard.at(-3)!.listing}`)
+    expect(JSON.parse(channel.payload(recent, next)).chats).toEqual({ changed: [chat('c', 'Now')] })
+  })
+
+  it('patches children that appeared, and drops the list when it goes', () => {
+    const channel = createDirectoryChannel()
+    const socket = {}
+    channel.connect(socket, PATCHING)
+    const child = { id: 'child', parentChatId: 'a', title: 'Check', agentId: 'sage', turnId: 't', toolCallId: 'call',
+      driver: 'claude' as const, model: 'm', effort: 'high' as const, state: 'running' as const, startedAt: 1, depth: 1 }
+    const none = JSON.parse(channel.payload(socket, listing([chat('a')])))
+    const some = applyDirectoryPatch(none, JSON.parse(channel.payload(socket, { ...listing([chat('a')]), subagents: [child] })))
+    expect(some.subagents).toEqual([child])
+    const gone = applyDirectoryPatch(some, JSON.parse(channel.payload(socket, listing([chat('a')]))))
+    expect('subagents' in gone).toBe(false)
+    expect(applyDirectoryPatch(gone, JSON.parse(channel.payload(socket, { ...listing([chat('a')]), subagents: [child] }))).subagents).toEqual([child])
+  })
+
+  it('sends the whole listing for a name it cannot know: unknown, from before a restart, or not sent yet', () => {
     const before = createDirectoryChannel()
     const socket = {}
     before.connect(socket, PATCHING)
@@ -76,16 +119,9 @@ describe('directory channel', () => {
     const channel = createDirectoryChannel()
     const first = {}
     channel.connect(first, PATCHING)
-    const old = JSON.parse(channel.payload(first, listing([chat('a')]))).listing
-    for (let index = 0; index < KEPT_LISTINGS; index++) channel.payload(first, listing([chat('a', `Title ${index}`)]))
+    const [boot] = JSON.parse(channel.payload(first, listing([chat('a')]))).listing.split('.')
     const next = listing([chat('a', 'Now')])
-    // The oldest listing still kept is patched from, though the reply pushes it out.
-    const oldest = JSON.parse(channel.payload(first, listing([chat('a', 'Oldest kept')]))).listing
-    for (let index = 0; index < KEPT_LISTINGS - 1; index++) channel.payload(first, listing([chat('a', `Later ${index}`)]))
-    const edge = {}
-    channel.connect(edge, `${PATCHING}&since=${oldest}`)
-    expect(JSON.parse(channel.payload(edge, next)).type).toBe('directory_patch')
-    for (const since of ['nonsense', fromLastBoot, old]) {
+    for (const since of ['nonsense', fromLastBoot, boot, `${boot}.0`, `${boot}.1.5`, `${boot}.999`, `${boot}.x`]) {
       const back = {}
       channel.connect(back, `${PATCHING}&since=${since}`)
       expect(JSON.parse(channel.payload(back, next))).toEqual({ ...next, listing: expect.any(String) })

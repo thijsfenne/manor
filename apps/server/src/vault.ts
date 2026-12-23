@@ -54,13 +54,14 @@ export interface VaultListing {
 }
 
 /**
- * Every note in the vault, as `/`-separated paths relative to its root.
+ * Every note in the vault, as `/`-separated paths relative to its root. Opens no note:
+ * a caller that shows the notes' first lines asks `listVaultFiles`.
  *
  * Markdown only, and nothing under a dot-folder. That one rule covers `.obsidian`
  * (Obsidian's own config, not notes) and `.trash` (deleted notes Obsidian is still
  * holding) without a list of special cases to keep in sync with Obsidian's.
  */
-export async function listVaultFiles(vault: Vault): Promise<VaultListing> {
+export async function walkVault(vault: Vault): Promise<Omit<VaultListing, 'previews'>> {
   const files: string[] = []
   const folders: string[] = []
   const images: string[] = []
@@ -96,6 +97,13 @@ export async function listVaultFiles(vault: Vault): Promise<VaultListing> {
   files.sort((left, right) => left.localeCompare(right, 'en'))
   folders.sort((left, right) => left.localeCompare(right, 'en'))
   images.sort((left, right) => left.localeCompare(right, 'en'))
+  return { files, folders, images, truncated }
+}
+
+/** The walk plus every note's first words, for the tree. */
+export async function listVaultFiles(vault: Vault): Promise<VaultListing> {
+  const listing = await walkVault(vault)
+  const { files } = listing
   const previews: Record<string, string> = {}
   let next = 0
   // Bound disk concurrency and bytes. Listing a vault must never read whole notes.
@@ -112,7 +120,7 @@ export async function listVaultFiles(vault: Vault): Promise<VaultListing> {
       finally { await handle?.close() }
     }
   }))
-  return { files, folders, images, previews, truncated }
+  return { ...listing, previews }
 }
 
 /**

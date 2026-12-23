@@ -103,13 +103,14 @@ import { Subagents, type EndedChild } from './subagents.js'
 import type { UserInputContext } from './interactionCapability.js'
 import type { OpenQuestions } from './interactionBroker.js'
 import { lostConnectionNote, type RecoveryInputs } from './turnSweep.js'
-import { CODE_REVIEWER_ID, changedAfterResult, goalReviewBlock, lastAsked, openRequest, sessionChangedFiles, sinceResult } from './goalReview.js'
+import { CODE_REVIEWER_ID, changedAfterResult, decidesRequest, goalReviewBlock, lastAsked, openRequest, sessionChangedFiles, sinceResult } from './goalReview.js'
 import { checkRunTimes, codeChangeTimes, goalEvidenceBlock, NO_SIMULATOR_LIMITATION, OFF_SCREEN_LIMITATION, offScreenLimitation, unmeasuredChanges, unopenedChanges, unseenUi, waiverTimes } from './goalEvidence.js'
 import { VERIFY_OFFER_ID, installVerifySkills, screenshotRoutes, verifyOfferAnswer, visibleOnlyFolders } from './verifySkills.js'
 import { checkoutBranches, leftStartBranch, prepareWorkCompletion } from './workCompletion.js'
 import { liveSessionFiles } from './sessionGit.js'
 import { effectiveRepoPaths } from './worktree.js'
 import type { RuntimeDiagnostics } from './runtimeDiagnostics.js'
+import { eventsAfter, newestEvents } from './chatTail.js'
 import { ReactionRefusal, Reactions, type ReactionNotice } from './reactions.js'
 import { announcesNextStep } from './stalledTurn.js'
 import { CONTINUE_AFTER_LIMIT_INSTRUCTION, continuationKey, localMoment, type UsageContinuation, type UsageLimitDriver } from './usageContinuation.js'
@@ -1785,7 +1786,7 @@ export class Orchestrator {
       // A round nobody reported yet takes the call as it is, in a settled Session too. A
       // wake reports what background work did before it started, which no turn measured.
       const changed = held?.goalReachedAt === undefined || measured.fileChangesFailed === true || (measured.changedFiles?.length ?? 0) > 0 ||
-        (active.backgroundWake === true && await this.requestChangedFiles(context.chatId, await this.options.store.loadEvents(context.chatId), held.id))
+        (active.backgroundWake === true && await this.requestChangedFiles(context.chatId, await this.requestEvents(context.chatId, held.id), held.id))
       if (active.agentId !== SINGLE_CHAT_VOICE.id || !changed) {
         return { error: 'This turn changed no files in the project, so the last result still stands and there is no new one to report. Answer the user normally.' }
       }
@@ -2919,7 +2920,7 @@ export class Orchestrator {
       if (single) {
         if (origin?.source !== 'background_wake' && goalOwner !== undefined && !goalDone && !chat.wakeHold && chat.waiting === 0 &&
           !this.subagents.wakePending(chatId, next.agent.id) && this.options.liveSessions?.info(chatId, next.agent.id) === undefined) {
-          const events = await this.options.store.loadEvents(chatId)
+          const events = await eventsAfter(this.options.store, chatId, userEventId)
           const edited = events.some((event) => 'turnId' in event && event.turnId === turnId &&
             (sessionChangedFiles([event]).length > 0 || ('fileChangesFailed' in event && event.fileChangesFailed === true)))
           if (edited && next.goalNudge !== true) {
@@ -3057,7 +3058,7 @@ export class Orchestrator {
     }
     if (!chat.discarded) {
       if (goalRoom && handoff !== undefined) await this.leaveUnpublished(chatId, unpublished)
-      this.scheduleDailyLog(chat, chatId, text, logged)
+      this.scheduleDailyLog(chat, chatId, userEventId, text, logged)
       await this.options.onExchangeFinished?.(chatId)
     }
   }
@@ -3077,9 +3078,14 @@ export class Orchestrator {
     // The user settled it while the turn ran, which says they are done with it.
     if (settledAt !== null && settledAt !== settledBefore) return false
     if (turn.reported) return true
-    const events = await this.options.store.loadEvents(chatId)
+    const events = await this.requestEvents(chatId, held.id)
     if (settledAt === null && held.goalConfirmedAt === undefined && changedAfterResult(events, held.id)) return true
     return this.requestChangedFiles(chatId, events, held.id)
+  }
+
+  /** As much of the chat's end as `requestChangedFiles` needs. */
+  private requestEvents(chatId: string, handoffId: string): Promise<readonly ThreadEvent[]> {
+    return newestEvents(this.options.store, chatId, (newest) => decidesRequest(newest, handoffId))
   }
 
   /**
@@ -3108,7 +3114,7 @@ export class Orchestrator {
     if (this.subagents.runsUnder(chatId) || this.options.liveSessions?.busyWork().has(chatId) === true) return
     const held = await this.options.store.workHandoffForTarget(chatId)
     if (held === undefined || held.acceptedAt === null || held.goalReachedAt !== undefined) return
-    const changed = await this.requestChangedFiles(chatId, await this.options.store.loadEvents(chatId), held.id)
+    const changed = await this.requestChangedFiles(chatId, await this.requestEvents(chatId, held.id), held.id)
     // An answer in between leaves the reason of the turn that did the work.
     if (!changed && (held.goalUnpublished === undefined || why === 'ended')) return
     const receipt = await this.options.store.leaveWorkUnpublished(held.id, held.version, why)
@@ -3121,12 +3127,12 @@ export class Orchestrator {
    * next message while this runs. The lines land on the chain's last logged turn,
    * which is where the footer shows them.
    */
-  private scheduleDailyLog(chat: ChatRuntime, chatId: string, userText: string, turns: readonly MemoryLogTurn[]): void {
+  private scheduleDailyLog(chat: ChatRuntime, chatId: string, userEventId: string | undefined, userText: string, turns: readonly MemoryLogTurn[]): void {
     const write = this.options.writeDailyLog
     const last = turns.at(-1)
     if (write === undefined || last === undefined) return
     void (async () => {
-      const events = await this.options.store.loadEvents(chatId)
+      const events = await eventsAfter(this.options.store, chatId, userEventId)
       const change = await write({
         key: last.turnId,
         chatId,

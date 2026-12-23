@@ -82,6 +82,14 @@ describe('BrowserAdblock', () => {
     adblock.stop()
   })
 
+  it('hears about every request, but only about the responses that can get a filter CSP', async () => {
+    const { filters } = await fixture()
+    expect(filters).toEqual({
+      before: { urls: ['<all_urls>'] },
+      headers: { urls: ['<all_urls>'], types: ['mainFrame', 'subFrame'] },
+    })
+  })
+
   it('keeps serving the cached lists when a refresh fails, and skips a fresh cache', async () => {
     const { adblock, request, writeEngine, build, directory, log } = await fixture()
     await writeEngine()
@@ -135,10 +143,11 @@ async function fixture(existing?: string) {
     before: null as null | ((details: OnBeforeRequestListenerDetails, callback: (response: CallbackResponse) => void) => void),
     headers: null as null | ((details: OnHeadersReceivedListenerDetails, callback: (response: HeadersReceivedResponse) => void) => void),
   }
+  const filters: Record<string, unknown> = {}
   const session = {
     webRequest: {
-      onBeforeRequest: (_filter: unknown, listener: typeof webRequest.before) => { webRequest.before = listener ?? null },
-      onHeadersReceived: (_filter: unknown, listener: typeof webRequest.headers) => { webRequest.headers = listener ?? null },
+      onBeforeRequest: (filter: unknown, listener: typeof webRequest.before) => { filters.before = filter; webRequest.before = listener ?? null },
+      onHeadersReceived: (filter: unknown, listener: typeof webRequest.headers) => { filters.headers = filter; webRequest.headers = listener ?? null },
     },
     registerPreloadScript: () => 'preload',
     unregisterPreloadScript: () => {},
@@ -173,5 +182,5 @@ async function fixture(existing?: string) {
   function cosmetics(sender: WebContents): unknown {
     return handlers.get('@ghostery/adblocker/inject-cosmetic-filters')!({ sender }, sender.getURL())
   }
-  return { adblock, request, headers, page, writeEngine, build, directory, log, cosmetics, restart: () => fixture(directory) }
+  return { adblock, filters, request, headers, page, writeEngine, build, directory, log, cosmetics, restart: () => fixture(directory) }
 }

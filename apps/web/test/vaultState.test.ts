@@ -1,8 +1,10 @@
 import { deleteKnowledgeDrafts, editorMemory, moveKnowledgeDrafts, renameKnowledgeDrafts } from '../src/components/knowledge/knowledgeDrafts'
+import type { RepoFileResult } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { buildNoteIndex, resolveNote } from '@manor/client-runtime/vault-notes'
 import {
   askVaultFile,
+  askVaultRefresh,
   askVaultWrite,
   clearVaultWrite,
   closeVaultNote,
@@ -56,6 +58,37 @@ describe('vault state', () => {
       result: { status: 'ready', content: 'new', revision: 'r1' },
     })
     expect(landed.vault.note).toEqual({ path: 'b.md', result: { status: 'ready', content: 'new', revision: 'r1' } })
+  })
+
+  it('keeps the state when a re-read of the open note answers the same, in every status', () => {
+    const results: RepoFileResult[] = [
+      { status: 'ready', content: 'text', revision: 'r1' },
+      { status: 'ready', content: 'text', revision: 'r2' },
+      { status: 'ready', content: 'other', revision: 'r2' },
+      { status: 'ready', content: 'other' },
+      { status: 'too_large', size: 9, maxSize: 5 },
+      { status: 'too_large', size: 8, maxSize: 5 },
+      { status: 'binary', size: 9 },
+      { status: 'binary', size: 8 },
+      { status: 'unavailable', message: 'gone' },
+      { status: 'unavailable', message: 'locked' },
+    ]
+    for (const [index, result] of results.entries()) {
+      const open = reduce(askVaultFile(emptyWorkspace, 'a.md'), { type: 'vault_file', path: 'a.md', result })
+      expect(askVaultRefresh(open, 'a.md')).toBe(open)
+      for (const [other, next] of results.entries()) {
+        const answered = reduce(open, { type: 'vault_file', path: 'a.md', result: structuredClone(next) })
+        if (index === other) expect(answered).toBe(open)
+        else expect(answered.vault.note).toEqual({ path: 'a.md', result: next })
+      }
+    }
+  })
+
+  it('re-reads as an opening read when another note is open, one is loading or a save has answered', () => {
+    const open = reduce(askVaultFile(emptyWorkspace, 'a.md'), { type: 'vault_file', path: 'a.md', result: { status: 'ready', content: 'x', revision: 'r1' } })
+    expect(askVaultRefresh(open, 'b.md').vault.note).toEqual({ path: 'b.md', result: null })
+    const saved = reduce(askVaultWrite(open, 'a.md'), { type: 'vault_write', path: 'a.md', result: { status: 'saved', revision: 'r2' } })
+    expect(askVaultRefresh(saved, 'a.md').vault).toMatchObject({ note: { path: 'a.md', result: null }, write: null })
   })
 
   it('opening a note drops the previous save answer, which was about another note', () => {

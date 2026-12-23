@@ -1,6 +1,7 @@
 import { plainNotificationText, plainPreview } from '@manor/client-runtime/plain-preview'
 import { COMPLETION_NOTICE_FLOOR_MS, type AgentConfig, type Chat, type ThreadEvent, type UserInputQuestion } from '@manor/contracts'
 import { z } from 'zod/v4'
+import { newestEvents } from './chatTail.js'
 import { NEW_CHAT_TITLE } from './chatTitle.js'
 import type { DesktopPresence } from './desktopPresence.js'
 import type { Store } from './store.js'
@@ -283,7 +284,7 @@ export async function completionNotice(
   const chat = await store.getChat(chatId)
   if (chat === undefined || chat.kind === 'side' || chat.settledAt !== null) return null
 
-  const events = await store.loadEvents(chatId)
+  const events = await newestEvents(store, chatId, (newest) => newest[0] !== undefined && newest[0].ts < startedAt)
   const result = events.filter((event) => event.type === 'turn_result' && event.ts >= startedAt).at(-1)
   if (result?.type === 'turn_result' && (result.routineOutcome === 'quiet' || result.quiet === true)) return null
   const latest = latestReply(events, startedAt)

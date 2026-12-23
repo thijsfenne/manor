@@ -9,7 +9,7 @@ import MessageMultiple01Icon from '@hugeicons/core-free-icons/MessageMultiple01I
 import SquareIcon from '@hugeicons/core-free-icons/SquareIcon'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react-native'
 import { faviconSource, imageRefSpans, isBareLink, markdownImageSource, mentionSpans, quoteExcerpt, quoteRefSpans, sessionRefSpans, VAULT_IMAGE_PATH, webLinkOrigin, type AgentConfig, type InlineQuote, type SessionMention, type SkillConfig } from '@manor/contracts'
-import { personaOf } from '@manor/client-runtime/state'
+import { personaOf, sameStructure } from '@manor/client-runtime/state'
 import MaskedView from '@react-native-masked-view/masked-view'
 import * as Clipboard from 'expo-clipboard'
 import { Image } from 'expo-image'
@@ -358,7 +358,11 @@ function parseBlocks(source: string, notes = false): MdBlock[] {
   return blocks
 }
 
-function Block({
+/**
+ * Every step of a streamed reply parses the whole text into new blocks, so a block is
+ * compared by what it says: only the ones the new words changed draw again.
+ */
+const Block = memo(function Block({
   block,
   agents,
   bleed,
@@ -443,7 +447,7 @@ function Block({
     case 'table':
       return <Table agents={agents} bleed={bleed} block={block} links={links} />
   }
-}
+}, sameStructure)
 
 /** How far in from a table's edge its hidden columns fade out. */
 const TABLE_FADE = 36

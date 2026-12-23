@@ -230,7 +230,103 @@ describe('BrowserHistoryStore', () => {
     expect(store.addressMatches('nos').sites).toEqual([expect.objectContaining({ url: 'https://nos.nl/' })])
     store.close()
   })
+
+  it('ends a changed import in the rows and order a full rewrite gives', async () => {
+    const root = await fixtureRoot()
+    const changed = new BrowserHistoryStore(path.join(root, 'changed.sqlite'))
+    const rewritten = new BrowserHistoryStore(path.join(root, 'rewritten.sqlite'))
+    let seed = 7
+    const below = (limit: number) => (seed = (seed * 48_271) % 2_147_483_647) % limit
+    const clock = vi.spyOn(Date, 'now')
+    const start = 1_720_000_000_000
+    let pages: Array<[string, string, number, bigint]> = []
+    let next = 0
+    try {
+      for (let round = 0; round < 40; round += 1) {
+        const at = start + round * 1_000
+        // Few distinct times and visit counts, so most of the order hangs on ties.
+        const added = () => [`https://s${below(9)}.example/${next++}`, `Page ${below(5)}`, 1 + below(3), chromiumTime(at - below(4))] as [string, string, number, bigint]
+        pages = round % 13 === 12 ? [] : pages.filter(() => below(12) > 0).map(([url, title, visits, time]) => {
+          const what = below(20)
+          if (what === 0) return [url, title, visits + 1, chromiumTime(at)]
+          if (what === 1) return [url, `Renamed ${round}`, visits, time]
+          if (what === 2) return [url, title, visits + 1, time]
+          return [url, title, visits, time]
+        })
+        for (let count = below(round % 13 === 0 ? 120 : 9); count >= 0; count -= 1) pages.push(added())
+        // Synced from another device: new here, but old.
+        if (below(3) === 0) pages.push([`https://old.example/${next++}`, '', 1, chromiumTime(start - below(500))])
+        const profile = browserImport(root, `round-${round}`, pages)
+        clock.mockReturnValue(at)
+        for (const store of [changed, rewritten]) {
+          store.record(`https://s1.example/${round % 7}`, 'Own')
+          store.record(`https://manor.example/${round}`, 'Page 1')
+        }
+        changed.replaceImported(profile)
+        rewritten.clearImported()
+        rewritten.replaceImported(profile)
+
+        expect(storedRows(root, 'changed')).toEqual(storedRows(root, 'rewritten'))
+        for (const query of ['', 's', 's1.', 'page', 'page 1', 'example', 'own', 'renamed']) {
+          expect(changed.search(query)).toEqual(rewritten.search(query))
+          expect(changed.addressMatches(query)).toEqual(rewritten.addressMatches(query))
+        }
+      }
+    } finally {
+      changed.close()
+      rewritten.close()
+    }
+  })
+
+  it('writes only the pages that changed since the last import', async () => {
+    const root = await fixtureRoot()
+    const store = new BrowserHistoryStore(path.join(root, 'history.sqlite'))
+    const page = (index: number, title = `Page ${index}`, at = index): [string, string, number, bigint] =>
+      [`https://dia.example/${index}`, title, 1, chromiumTime(1_720_000_000_000 + at)]
+    const pages = Array.from({ length: 50 }, (_, index) => page(index))
+    store.replaceImported(browserImport(root, 'first', pages))
+    const other = new DatabaseSync(path.join(root, 'history.sqlite'))
+    other.exec(`
+      CREATE TABLE written (what TEXT, url TEXT);
+      CREATE TRIGGER added AFTER INSERT ON browser_history BEGIN INSERT INTO written VALUES ('added', NEW.url); END;
+      CREATE TRIGGER removed AFTER DELETE ON browser_history BEGIN INSERT INTO written VALUES ('removed', OLD.url); END;
+    `)
+    store.replaceImported(browserImport(root, 'same', pages))
+    expect(other.prepare('SELECT * FROM written').all()).toEqual([])
+    store.replaceImported(browserImport(root, 'second', [...pages.slice(1, 20), page(20, 'Renamed'), ...pages.slice(21), page(60)]))
+    expect(other.prepare("SELECT what || ' ' || url AS line FROM written ORDER BY line").all().map((row) => row.line)).toEqual([
+      'added https://dia.example/20', 'added https://dia.example/60',
+      'removed https://dia.example/0', 'removed https://dia.example/20',
+    ])
+    other.close()
+    store.close()
+  })
+
+  it('keeps the previous import whole when the next one stops halfway', async () => {
+    const root = await fixtureRoot()
+    const store = new BrowserHistoryStore(path.join(root, 'history.sqlite'))
+    const at = chromiumTime(1_720_000_000_000)
+    store.replaceImported(browserImport(root, 'first', [['https://a.example/', 'A', 1, at], ['https://b.example/', 'B', 1, at]]))
+    store.record('https://manor.example/', 'Own')
+    const before = storedRows(root, 'history')
+    // Two spellings of one address, which only the write itself refuses.
+    expect(() => store.replaceImported(browserImport(root, 'second', [
+      ['https://b.example/', 'B', 1, at], ['https://c.example', 'C', 1, at], ['https://c.example/', 'C', 1, at],
+    ]))).toThrow(/UNIQUE constraint failed: browser_history.source, browser_history.url/)
+    expect(storedRows(root, 'history')).toEqual(before)
+    store.close()
+  })
 })
+
+/** Every row in rowid order, which is what breaks a tie in a search. */
+function storedRows(root: string, name: string): unknown[] {
+  const database = new DatabaseSync(path.join(root, `${name}.sqlite`), { readOnly: true })
+  try {
+    return database.prepare('SELECT source, url, title, visit_count, last_visited_at, origin, site FROM browser_history ORDER BY rowid').all()
+  } finally {
+    database.close()
+  }
+}
 
 async function fixtureRoot(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'manor-browser-history-'))

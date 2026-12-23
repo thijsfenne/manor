@@ -200,7 +200,9 @@ export async function startBundledServer(options: {
   while (Date.now() < deadline) {
     if (exited !== undefined) throw new Error(`The Manor server stopped while starting (exit ${exited ?? 'signal'}). See ${path.join(logs, 'manor.err.log')}.`)
     if (await manorAnswers(origin)) return { origin, child, stop: () => { child.kill('SIGTERM') } }
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    // The window waits for this. A port nobody listens on yet refuses at once, and a slow
+    // server is asked again only after it answered or a question timed out.
+    await new Promise((resolve) => setTimeout(resolve, 20))
   }
   child.kill('SIGTERM')
   throw new Error(`The Manor server did not answer in time. See ${path.join(logs, 'manor.err.log')}.`)

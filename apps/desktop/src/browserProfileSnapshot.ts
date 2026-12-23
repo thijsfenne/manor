@@ -252,11 +252,11 @@ export class BrowserProfileSnapshot {
     await mkdir(this.snapshotsPath, { recursive: true, mode: 0o700 })
     try {
       await copyDirectory(source.path, staging)
-      const password = await this.readSafeStoragePassword(browser)
+      const key = chromiumKey(await this.readSafeStoragePassword(browser))
       const cookiePath = firstExisting(COOKIE_FILES.map((file) => path.join(staging, file)))
       if (cookiePath === null) throw new Error(`${name}'s active profile has no Chromium Cookies database.`)
-      const cookies = readCookies(cookiePath, password, name)
-      const logins = readLogins(staging, password, name)
+      const cookies = readCookies(cookiePath, key, name)
+      const logins = readLogins(staging, key, name)
       removeDatabases(staging, [...COOKIE_FILES, ...LOGIN_FILES])
       await rename(staging, destination)
       await this.pruneExcept(generation)
@@ -280,12 +280,12 @@ export class BrowserProfileSnapshot {
     await mkdir(scratch, { recursive: true, mode: 0o700 })
     try {
       await copyDatabases(source.path, scratch, [...COOKIE_FILES, ...LOGIN_FILES, 'History'])
-      const password = await this.readSafeStoragePassword(browser)
+      const key = chromiumKey(await this.readSafeStoragePassword(browser))
       const cookiePath = firstExisting(COOKIE_FILES.map((file) => path.join(scratch, file)))
       if (cookiePath === null) throw new Error(`${name}'s active profile has no Chromium Cookies database.`)
       const manorCookies = firstExisting(COOKIE_FILES.map((file) => path.join(generation, file)))
-      const cookies = readCookies(cookiePath, password, name, manorCookies === null ? new Map() : cookieFreshness(manorCookies))
-      const logins = readLogins(scratch, password, name)
+      const cookies = readCookies(cookiePath, key, name, manorCookies === null ? new Map() : cookieFreshness(manorCookies))
+      const logins = readLogins(scratch, key, name)
       // Electron keeps no History of its own; this file only feeds Manor's history index.
       removeDatabases(generation, ['History', ...LOGIN_FILES])
       await copyDatabases(scratch, generation, ['History'])
@@ -446,7 +446,7 @@ function cookieKey(row: { host_key: string; name: string; path: string }): strin
  */
 function readLogins(
   profilePath: string,
-  password: string,
+  key: Buffer,
   browserName: string,
 ): { logins: ImportedLogin[]; neverSaveOrigins: string[] } {
   const logins = new Map<string, ImportedLogin>()
@@ -472,7 +472,7 @@ function readLogins(
           continue
         }
         if (row.password_value.byteLength === 0) continue
-        const plaintext = decryptChromiumValue(Buffer.from(row.password_value), password, row.signon_realm, false, browserName)
+        const plaintext = decryptChromiumValue(Buffer.from(row.password_value), key, row.signon_realm, false, browserName)
         if (plaintext === '') continue
         const login = {
           origin,
@@ -480,9 +480,9 @@ function readLogins(
           password: plaintext,
           updatedAt: chromiumMilliseconds(row.changed),
         }
-        const key = `${login.origin}\t${login.username}`
-        const existing = logins.get(key)
-        if (existing === undefined || login.updatedAt > existing.updatedAt) logins.set(key, login)
+        const identity = `${login.origin}\t${login.username}`
+        const existing = logins.get(identity)
+        if (existing === undefined || login.updatedAt > existing.updatedAt) logins.set(identity, login)
       }
     } finally {
       database.close()
@@ -521,7 +521,7 @@ function tableColumns(database: InstanceType<typeof DatabaseSync>, table: string
  */
 function readCookies(
   databasePath: string,
-  password: string,
+  key: Buffer,
   browserName: string,
   manorFreshness = new Map<string, bigint>(),
 ): { cookies: CookiesSetDetails[]; skippedPartitioned: number } {
@@ -563,10 +563,11 @@ function readCookies(
       }
       const manorChanged = manorFreshness.get(cookieKey(row))
       if (manorChanged !== undefined && manorChanged >= BigInt(row.changed)) return []
+      // Decrypted before the expiry check: one unreadable value, expired or not, stops the import.
       const encrypted = Buffer.from(row.encrypted_value)
       const value = encrypted.byteLength === 0
         ? row.value
-        : decryptChromiumValue(encrypted, password, row.host_key, schemaVersion >= 24, browserName)
+        : decryptChromiumValue(encrypted, key, row.host_key, schemaVersion >= 24, browserName)
       const host = row.host_key.replace(/^\./, '')
       if (host === '') throw new Error(`${browserName} contains a cookie with an invalid empty host.`)
       const expirationDate = chromiumExpiration(row.expires_utc)
@@ -605,9 +606,14 @@ function cookieSchemaVersion(database: InstanceType<typeof DatabaseSync>, browse
   return version
 }
 
+/** Slow by design, so one import derives it once and drops it with the call that read the Keychain. */
+export function chromiumKey(password: string): Buffer {
+  return pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1')
+}
+
 export function decryptChromiumValue(
   encrypted: Buffer,
-  password: string,
+  key: Buffer,
   scope: string,
   requireScopeHash = false,
   browserName = 'The browser',
@@ -616,7 +622,6 @@ export function decryptChromiumValue(
   if (prefix !== 'v10' && prefix !== 'v11') {
     throw new Error(`${browserName} uses unsupported ${prefix || 'unknown'} credential encryption.`)
   }
-  const key = pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1')
   const decipher = createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20))
   const decrypted = Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()])
   const scopeHash = createHash('sha256').update(scope).digest()

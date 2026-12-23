@@ -60,6 +60,17 @@ export function sinceResult(events: readonly ThreadEvent[], handoffId: string): 
 }
 
 /**
+ * Whether the end of a chat decides what `openRequest`, `sinceResult` and
+ * `changedAfterResult` are asked for. It does from the latest reached note on. Without
+ * that note it does only when the work for the user's last message changed files: a yes
+ * no older event takes back, while a no still needs everything since the result.
+ */
+export function decidesRequest(newest: readonly ThreadEvent[], handoffId: string): boolean {
+  return sinceResult(newest, handoffId) !== undefined ||
+    (lastAsked(newest) !== undefined && sessionChangedFiles(openRequest(newest, handoffId) ?? []).length > 0)
+}
+
+/**
  * Whether a turn changed files, or left a checkout Manor could not measure, after this
  * handoff's reached note. Prose counts too: Confirm commits only the result's own files.
  */

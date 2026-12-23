@@ -113,6 +113,12 @@ export function askVaultFile(state: WorkspaceState, path: string): WorkspaceStat
   return { ...state, vault: { ...state.vault, note: { path, result: null }, write: null } }
 }
 
+/** Marks a re-read of the open note: what is on screen stands until the answer differs. */
+export function askVaultRefresh(state: WorkspaceState, path: string): WorkspaceState {
+  const { note, write } = state.vault
+  return note?.path === path && note.result !== null && write === null ? state : askVaultFile(state, path)
+}
+
 /** Marks the save that left. Until its answer lands the editor says "Saving…". */
 export function askVaultWrite(state: WorkspaceState, path: string): WorkspaceState {
   return { ...state, vault: { ...state.vault, write: { path, result: null } } }

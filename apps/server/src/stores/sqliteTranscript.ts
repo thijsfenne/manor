@@ -81,6 +81,7 @@ export class SqliteTranscript {
   private stmtLastId: StatementSync
   private stmtUsageRows: StatementSync
   private stmtUserImageRows: StatementSync
+  private stmtTurnEndings: StatementSync
   private stmtTail: StatementSync
   private stmtNewestPos: StatementSync
   private stmtStanding: StatementSync
@@ -137,6 +138,8 @@ export class SqliteTranscript {
     this.stmtUserImageRows = db.prepare(`SELECT event_id, json_array_length(json_extract(payload, '$.images')) AS count
       FROM events WHERE chat_id = ? AND json_extract(payload, '$.type') = 'user_message'
       AND json_extract(payload, '$.images') IS NOT NULL`)
+    this.stmtTurnEndings = db.prepare(`SELECT payload FROM events WHERE chat_id = ?
+      AND json_extract(payload, '$.type') IN ('turn_result', 'system_note') ORDER BY seq`)
     this.stmtTail = db.prepare('SELECT payload FROM events WHERE chat_id = ? ORDER BY CAST(substr(event_id, 5) AS INTEGER) DESC LIMIT 1')
     this.stmtNewestPos = db.prepare('SELECT seq, chat_id, event_id FROM events ORDER BY seq DESC LIMIT 1')
     this.stmtStanding = db.prepare('SELECT 1 FROM events WHERE seq = ? AND chat_id = ? AND event_id = ?')
@@ -403,6 +406,13 @@ export class SqliteTranscript {
     const more = rows.length > limit
     const events = rows.slice(0, limit).reverse().map((row) => JSON.parse(String(row.payload)) as ThreadEvent)
     return { events, more, sync: this.sync(chatId) }
+  }
+  /** Every `turn_result` and `system_note`, oldest first, without parsing the tool calls between them. */
+  turnEndings(chatId: string): ThreadEvent[] {
+    this.noticeOutsideWrites()
+    const held = this.cache.get(chatId)?.events
+    if (held !== undefined) return held.filter((event) => event.type === 'turn_result' || event.type === 'system_note')
+    return this.stmtTurnEndings.all(chatId).map((row) => JSON.parse(String(row.payload)) as ThreadEvent)
   }
   /** The newest stored event id in this chat, or undefined when empty. */
   lastEventId(chatId: string): string | undefined {

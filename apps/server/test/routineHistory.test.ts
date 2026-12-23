@@ -1,5 +1,5 @@
 import { ROUTINE_RESULT_MAX_CHARS, type Routine, type ThreadEvent } from '@manor/contracts'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { dmRoutineHistory, routineRuns, runWantsAttention } from '../src/routineHistory.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { roster, seededChat } from './helpers.js'
@@ -167,6 +167,52 @@ describe('dmRoutineHistory', () => {
   })
 })
 
+describe('routineRuns for a DM routine', () => {
+  const seeded = async (fires: number, chatterAfterFirst: number) => {
+    const store = createMemoryStore({ agents: roster })
+    const { chatId } = await seededChat(store)
+    const saved = await store.saveRoutine({
+      projectId: null, chatId, agentId: 'sage', name: 'Mention watch', prompt: 'Check Slack.',
+      cron: '0 7 * * *', timezone: 'Europe/Amsterdam', enabled: true, notify: true, model: null, effort: null,
+    })
+    for (let index = 0; index < fires; index += 1) {
+      await store.appendEvent(chatId, { type: 'user_message', text: 'Check Slack.', mentions: [], source: 'routine', routineId: saved.id })
+      await store.appendEvent(chatId, { type: 'agent_message', agentId: 'sage', turnId: `t${index}`, text: `Answer ${index}` })
+      await store.appendEvent(chatId, { type: 'turn_result', agentId: 'sage', turnId: `t${index}`, routineOutcome: 'publish' })
+      for (let line = 0; index === 0 && line < chatterAfterFirst; line += 1) {
+        await store.appendEvent(chatId, { type: 'user_message', text: `Line ${line}`, mentions: [] })
+      }
+    }
+    const events = await store.loadEvents(chatId)
+    return { store, saved, events, whole: vi.spyOn(store, 'loadEvents'), older: vi.spyOn(store, 'loadEventsBefore') }
+  }
+
+  it('reads only the end of a long chat that holds every run it shows', async () => {
+    const { store, saved, events, whole, older } = await seeded(40, 300)
+    expect(await routineRuns(store, saved)).toEqual(dmRoutineHistory(saved, events))
+    expect(whole).not.toHaveBeenCalled()
+    expect(older).not.toHaveBeenCalled()
+  })
+
+  it('reads back to an unread run and to the first of a few', async () => {
+    const many = await seeded(40, 300)
+    const unread = { ...many.saved, unreadRunIds: [many.events[0]!.id] }
+    const runs = await routineRuns(many.store, unread)
+    expect(runs).toEqual(dmRoutineHistory(unread, many.events))
+    expect(runs.at(-1)?.id).toBe(many.events[0]!.id)
+
+    const few = await seeded(2, 300)
+    expect((await routineRuns(few.store, few.saved)).map((run) => run.result)).toEqual(['Answer 1', 'Answer 0'])
+  })
+
+  it('stops at the point where the routine was made', async () => {
+    const { store, saved, events, older } = await seeded(2, 300)
+    const later = { ...saved, createdAt: events.at(-1)!.ts + 1 }
+    expect(await routineRuns(store, later)).toEqual(dmRoutineHistory(later, events.slice(-200)))
+    expect(older).not.toHaveBeenCalled()
+  })
+})
+
 describe('routineRuns for a project routine', () => {
   it('reads one run per thread, keeps a later reply out, and fails a thread with no prompt', async () => {
     const store = createMemoryStore({ agents: roster })
@@ -181,6 +227,8 @@ describe('routineRuns for a project routine', () => {
     await store.appendEvent(answered.id, { type: 'turn_result', agentId: 'sage', turnId: 't', routineOutcome: 'quiet' })
     await store.appendEvent(answered.id, { type: 'user_message', text: 'Are you sure?', mentions: [] })
     await store.appendEvent(answered.id, { type: 'agent_message', agentId: 'sage', turnId: 't2', text: 'Yes.' })
+    // Runs sort by the millisecond they were made in.
+    await new Promise((resolve) => setTimeout(resolve, 2))
     const broken = await store.createChat({ projectId, kind: 'run', routineId: saved.id, title: 'Triage' })
 
     const runs = await routineRuns(store, saved, Date.now())

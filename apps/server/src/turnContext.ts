@@ -141,8 +141,11 @@ const scanExplicitTargets = (
 const withoutPending = (events: readonly ThreadEvent[]): ThreadEvent[] =>
   events.filter((event) => event.type !== 'user_message' || event.dispatchState !== 'pending')
 
-/** How much of a long chat a resumed turn reads before it falls back to all of it. */
-const RESUMED_TAIL_WINDOW = 200
+/**
+ * How much of a long chat a resumed turn reads before it falls back to all of it. The larger
+ * steps are for a last turn whose tool calls fill the first one.
+ */
+const RESUMED_TAIL_WINDOWS = [200, 800, 3_200]
 
 export interface PreparedTurnContext {
   catchUp: ThreadEvent[]
@@ -320,8 +323,9 @@ export function createTurnContext(options: {
     driver: AgentConfig['driver'],
     overridden: boolean,
     reviewHop: boolean,
+    limit: number,
   ): Promise<readonly ThreadEvent[] | undefined> => {
-    const newest = await options.store.loadNewestThread(chatId, RESUMED_TAIL_WINDOW)
+    const newest = await options.store.loadNewestThread(chatId, limit)
     const oldest = newest.events[0]
     if (!newest.more || oldest === undefined) return newest.events
     if (hasContextBoundary(newest.events)) return undefined
@@ -346,9 +350,12 @@ export function createTurnContext(options: {
     allowComputerTarget = false,
     routineOnly = false,
   ): Promise<{ browserTargetMessageId: string | undefined; computerTargeted: boolean; catchUp: ThreadEvent[]; catchUpSummary?: CatchUpSummary; isFullCatchUp: boolean }> => {
-    const window = override !== undefined || sessionId !== undefined
-      ? await resumeWindow(chatId, agentId, driver, override !== undefined, reviewHop)
-      : undefined
+    let window: readonly ThreadEvent[] | undefined
+    if (override !== undefined || sessionId !== undefined) {
+      for (const limit of RESUMED_TAIL_WINDOWS) {
+        window ??= await resumeWindow(chatId, agentId, driver, override !== undefined, reviewHop, limit)
+      }
+    }
     const [loaded, summary] = await Promise.all([
       window ?? options.store.loadEvents(chatId),
       options.store.getChatSummary(chatId),

@@ -25,6 +25,7 @@ import {
   askMoreMyMindObjects,
   askRepoFile,
   askVaultFile,
+  askVaultRefresh,
   echoChatOverride,
   settleChatOverride,
   withChatSettled,
@@ -236,14 +237,26 @@ export function createWorkspaceCommands(send: Send, update: Update) {
       const mail = change(state.mail)
       return mail === state.mail ? state : { ...state, mail }
     })
+  // The path of the note re-read that is out. The state does not show one, so nothing repaints for it.
+  let refreshing: string | null = null
   return {
     readRepoFile: (projectId: string, path: string, chatId?: string) =>
       ask(
         { type: 'read_repo_file', projectId, path, ...(chatId === undefined ? {} : { chatId }) },
         (state) => askRepoFile(state, projectId, path, chatId),
       ),
-    readVaultFile: (path: string) =>
-      ask({ type: 'read_vault_file', path }, (state) => askVaultFile(state, path)),
+    /** `refresh` re-reads the note already on screen, one at a time: false while the last one is out. */
+    readVaultFile: (path: string, refresh = false) => {
+      if (!refresh) return ask({ type: 'read_vault_file', path }, (state) => askVaultFile(state, path))
+      if (refreshing === path) return false
+      const sent = ask({ type: 'read_vault_file', path }, (state) => askVaultRefresh(state, path))
+      if (sent) refreshing = path
+      return sent
+    },
+    /** A note's answer arrived, or with null the socket closed and none is coming. */
+    vaultFileRead: (path: string | null) => {
+      if (path === null || path === refreshing) refreshing = null
+    },
     listDirs: (path?: string) =>
       ask(path === undefined ? { type: 'list_dirs' } : { type: 'list_dirs', path }, askDirs),
     loadMoreMyMindObjects: (requestId: string) =>

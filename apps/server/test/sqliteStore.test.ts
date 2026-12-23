@@ -934,7 +934,12 @@ describe('durable Work proposals', () => {
     const target = await workModule(store).module.accept(proposal.id)
     const todo = (done: number) => store.appendEvent(target, { type: 'todo_update', agentId: sage.id, turnId: 't1',
       todos: ['One', 'Two', 'Three', 'Four', 'Five'].map((text, at) => ({ text, status: at < done ? 'completed' as const : 'pending' as const })) })
-    const count = async () => (await store.listChats()).find((chat) => chat.id === target)?.planProgress
+    const count = async () => {
+      const { chats, workHandoffs } = await store.listChatsAndHandoffs()
+      // One read, the same answer as the two it stands for.
+      expect({ chats, workHandoffs }).toEqual({ chats: await store.listChats(), workHandoffs: await store.listWorkHandoffs() })
+      return chats.find((chat) => chat.id === target)?.planProgress
+    }
     await todo(5)
     expect(await count()).toEqual({ done: 5, total: 5 })
     await store.reachWorkGoal(proposal.id, { type: 'system_note', kind: 'info', text: 'Ready.', workGoalHandoffId: proposal.id, goalReport: { result: 'Fixed.' } })

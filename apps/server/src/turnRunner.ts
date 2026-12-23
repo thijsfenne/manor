@@ -75,6 +75,7 @@ import {
   parseDmRoutineOutcome,
   GOAL_REACHED_TOOL,
 } from './composer.js'
+import { eventsAfter, newestEvents } from './chatTail.js'
 import { isReactionQuiet } from './reactions.js'
 import { preferencesBlock, projectThreadPaths, readThreadFile, threadFileBody } from './projectFiles.js'
 import { liveProjectThread, threadSessions, threadSessionsBlock, type ProjectThreadReason } from './projectThreads.js'
@@ -108,7 +109,7 @@ import {
   type TurnOutcome,
   type TurnStream,
 } from './turnStream.js'
-import { hasContextBoundary, wantsLiveCompact, type TurnContext } from './turnContext.js'
+import { wantsLiveCompact, type TurnContext } from './turnContext.js'
 import { headroomNote } from './providerUsage.js'
 import { workRuntimesBlock } from './workTool.js'
 import {
@@ -658,6 +659,26 @@ const workHandoffNudge = (answered: boolean): ThreadEvent => ({
   kind: 'info',
   text: answered ? WORK_HANDOFF_ANSWERED_NUDGE : WORK_HANDOFF_NUDGE,
 })
+
+/** How many messages, up to the last one the user sent, say what memory a turn needs. */
+const MEMORY_REQUEST_MESSAGES = 6
+
+/** The user's last message a model may read, and the messages up to and including it that memory is ranked for. */
+export function memoryRequest(events: readonly ThreadEvent[]) {
+  const messages = contextEvents(events).filter((event) =>
+    event.type === 'agent_message' || (event.type === 'user_message' && event.dispatchState !== 'pending'))
+  const latestUser = [...messages].reverse().find((event) => event.type === 'user_message')
+  const end = latestUser === undefined ? 0 : messages.indexOf(latestUser) + 1
+  return { latestUser, messages: messages.slice(Math.max(0, end - MEMORY_REQUEST_MESSAGES), end) }
+}
+
+/** Whether the end of a chat holds all that `memoryRequest` reads: every message it wants, or a `/clear` and all that one kept. */
+export function decidesMemoryRequest(newest: readonly ThreadEvent[]): boolean {
+  if (memoryRequest(newest).messages.length === MEMORY_REQUEST_MESSAGES) return true
+  const cleared = [...newest].reverse().find((event) => event.type === 'system_note' && event.contextBoundary !== undefined)
+  return cleared?.type === 'system_note' && cleared.contextBoundary !== undefined &&
+    cleared.contextBoundary.keepEventIds.every((id) => newest.some((event) => event.id === id))
+}
 
 /**
  * Cumulative processed volume per agent, rebuilt from the transcript rather than
@@ -1228,6 +1249,8 @@ export class TurnRunner {
     const aside = room?.kind === 'side'
     const files = trackTurnFileChanges(repoPaths, mapping, state, !aside)
     files.begin()
+    // What this turn writes comes after this event.
+    const beforeTurn = await this.options.store.lastEventId(chatId)
     const single = room?.mode === 'single'
     // Only a DM shows pre-tool prose as its own bubble, so only a DM is told about it.
     const dmTurn = room?.kind === 'dm'
@@ -1246,23 +1269,12 @@ export class TurnRunner {
     const threadTurn = threadPaths !== undefined && project?.threadChatId === chatId
     const structuredMemoryPromise = !aside && (single || agent.memoryScope || room?.projectId != null)
       ? prep.time('structuredMemory', async () => {
-          const loadRecentEvents = async (): Promise<readonly ThreadEvent[]> => {
-            if (room?.projectId == null) return []
-            const newest = await this.options.store.loadNewestThread(chatId, 200)
-            // The request below reads at most six messages up to the last one the user sent.
-            const enough = !newest.more || (!hasContextBoundary(newest.events) &&
-              newest.events.filter((event) => event.type === 'user_message' && event.dispatchState !== 'pending').length >= 6)
-            return enough ? newest.events : this.options.store.loadEvents(chatId)
-          }
           const [projects, events] = await Promise.all([
             projectsPromise,
-            loadRecentEvents(),
+            room?.projectId == null ? [] : newestEvents(this.options.store, chatId, decidesMemoryRequest),
           ])
-          const messages = contextEvents(events).filter((event) =>
-            event.type === 'agent_message' || (event.type === 'user_message' && event.dispatchState !== 'pending'))
-          const latestUser = [...messages].reverse().find((event) => event.type === 'user_message')
-          const request = messages.slice(0, latestUser === undefined ? 0 : messages.indexOf(latestUser) + 1)
-            .slice(-6)
+          const { latestUser, messages } = memoryRequest(events)
+          const request = messages
             .filter((event) => event.type === 'user_message')
             .map((event) => modelTextOf(event)).join('\n')
           // A folder is no project (2026-11-13): it reads memory the way No project does,
@@ -1828,7 +1840,7 @@ export class TurnRunner {
       cwd, mapping, repoPaths, manorFollowUp, unattended, aside, single, browserRoom, browserSession, isolatedRoutine,
       resolvedMcp, builtInMcp, turnMcpServers, workProjects, household, layered,
       availableSkills, selectedSkills, bundleRoots, pin, runningOn, memoryTraceEnabled, memoryRoots,
-      injectedMemoryReads, structuredMemory, agentNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, offersWork, threadTurn,
+      injectedMemoryReads, structuredMemory, agentNotes, notesPath, notesBefore, noteSkillsUsed, noteSelectedSkillsUsed, files, beforeTurn, offersWork, threadTurn,
       sessionProposes: sessionProposes && workMcp !== undefined,
       proposesWork: threadTurn && allowWorkHandoff && workMcp !== undefined,
       // A Session's own lead: a Single chat in a project that is not the project's thread.
@@ -2691,7 +2703,7 @@ export class TurnRunner {
   ): Promise<TurnResult> {
     const { chat, chatId, agent } = turn
     const { turnId } = state
-    const { injectedMemoryReads, memoryTraceEnabled, structuredMemory, agentNotes, notesPath, notesBefore, files, runningOn } = setup
+    const { injectedMemoryReads, memoryTraceEnabled, structuredMemory, agentNotes, notesPath, notesBefore, files, beforeTurn, runningOn } = setup
     const {
       outcome, answerText, hasReply, carriedUsage, carriedMemoryReads, acting, volatileBlocks, skillChars, mcpServers,
       offered, sessionId, routineOutcome, routineIncomplete, quiet = false,
@@ -2716,7 +2728,7 @@ export class TurnRunner {
     const root = memoryRoot(this.options.memoryTarget)
     const memoryChanges = root === undefined
       ? []
-      : memoryChangesFromEdits(turnEdits(await this.options.store.loadEvents(chatId), turnId), root)
+      : memoryChangesFromEdits(turnEdits(await eventsAfter(this.options.store, chatId, beforeTurn), turnId), root)
     const notesAfter = notesPath === undefined || notesBefore === undefined ? undefined : await readNotesFile(notesPath)
     const notesUpdate = notesBefore === undefined || notesAfter === undefined || state.notesShared === true
       ? undefined

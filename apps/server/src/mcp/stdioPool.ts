@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
@@ -10,6 +9,7 @@ import { calendarMcpDraft } from './calendarRegistration.js'
 import type { EffectProxyUpstream } from './effectProxyAttachment.js'
 import { authorize, deniedResult, toolCallName } from './httpConnector.js'
 import type { McpEndpoint } from './httpHost.js'
+import { RowListings, type Listings } from './listings.js'
 import { mailMcpDraft } from './mailAttachment.js'
 import { derivedRuntimeUnchanged } from './mailRegistration.js'
 import { remindersMcpDraft } from './remindersRegistration.js'
@@ -29,8 +29,6 @@ const CALL_MS = 2 * 60_000
 /** A turn's own upstream may be an `npx` that still has to download its package. */
 const TURN_START_MS = 2 * 60_000
 const UPSTREAM_PROTOCOL_VERSION = '2025-06-18'
-/** How long a listing answers for a process that is not running, so an upgraded connector's new tools appear. */
-const LISTING_MS = 60 * 60_000
 /** Resources and prompts are left out: a connector may read those from one turn's folder. */
 const LISTINGS: ReadonlySet<string> = new Set(['initialize', 'tools/list'])
 
@@ -52,16 +50,6 @@ export function sharesStdioProcess(attached: AttachedMcpServer): boolean {
 
 /** Limits a test shortens. `callMs` and `idleMs` hold for a shared upstream only. */
 interface Timing { idleMs?: number; startMs?: number; callMs?: number }
-
-/**
- * One row's last listings, valid only for the exact command, arguments and secrets in
- * `key`. `results` is kept per working folder: a connector may offer a folder's own tools.
- */
-interface Listings {
-  key: string
-  at: number
-  results: Map<string, JsonRecord>
-}
 
 interface Pending {
   resolve: (reply: JsonRecord) => void
@@ -112,7 +100,7 @@ export class PooledStdio {
   async request(method: string, params: unknown, cancelled?: AbortSignal): Promise<JsonRecord> {
     const whole = LISTINGS.has(method) && !(isRecord(params) && params.cursor !== undefined)
     if (whole && this.child === undefined && !this.closed) {
-      const known = Date.now() - this.listings.at < LISTING_MS ? this.listings.results.get(this.listed(method)) : undefined
+      const known = this.listings.known(this.listed(method))
       if (known !== undefined) return { result: known }
     }
     const initialized = await this.initialize(cancelled)
@@ -121,7 +109,7 @@ export class PooledStdio {
     // A shared upstream answers one call at a time, so only there a stuck call holds up other threads.
     const reply = await this.send(method, params, this.turn === undefined ? this.timing.callMs ?? CALL_MS : undefined, cancelled)
     // After a call the tools may follow what this turn did, such as a project it selected.
-    if (whole && !this.called && isRecord(reply.result) && reply.result.nextCursor === undefined) this.remember(method, reply.result)
+    if (whole && !this.called && isRecord(reply.result) && reply.result.nextCursor === undefined) this.listings.remember(this.listed(method), reply.result)
     return reply
   }
 
@@ -166,7 +154,7 @@ export class PooledStdio {
       }, this.timing.startMs ?? (this.turn === undefined ? START_MS : TURN_START_MS))
       if (!isRecord(reply.result)) throw new Error(`${this.upstream.name} did not initialize.`)
       this.write(child, { jsonrpc: '2.0', method: 'notifications/initialized' })
-      this.remember('initialize', reply.result)
+      this.listings.remember(this.listed('initialize'), reply.result)
       return reply.result
     } catch (error: unknown) {
       if (this.child === child) this.retire(`${this.upstream.name} stopped.`)
@@ -174,15 +162,7 @@ export class PooledStdio {
     }
   }
 
-  /** The first answer of a new hour starts the listings over, so none outlives `LISTING_MS`. */
-  private remember(method: string, result: JsonRecord): void {
-    if (Date.now() - this.listings.at >= LISTING_MS) {
-      this.listings.results.clear()
-      this.listings.at = Date.now()
-    }
-    this.listings.results.set(this.listed(method), result)
-  }
-
+  /** Listings are kept per working folder: a connector may offer a folder's own tools. */
   private listed(method: string): string {
     return `${method} ${this.turn?.cwd ?? ''}`
   }
@@ -278,7 +258,7 @@ export class PooledStdio {
 export class StdioPool {
   private readonly shared = new Map<string, { key: string; pooled: PooledStdio }>()
   private readonly turns = new Set<PooledStdio>()
-  private readonly listings = new Map<string, Listings>()
+  private readonly listings = new RowListings()
   private closed = false
 
   constructor(private readonly timing: Timing = {}) {}
@@ -308,15 +288,8 @@ export class StdioPool {
       const value = secretEnv[key]
       if (value !== undefined) env[key] = value
     }
-    const key = createHash('sha256')
-      .update(JSON.stringify([upstream.command, upstream.args, upstream.envKeys.map((name) => [name, env[name] ?? ''])]))
-      .digest('hex')
-    let listings = this.listings.get(serverId)
-    if (listings?.key !== key) {
-      listings = { key, at: Date.now(), results: new Map() }
-      this.listings.set(serverId, listings)
-    }
-    return { env, listings }
+    const target = [upstream.command, upstream.args, upstream.envKeys.map((name) => [name, env[name] ?? ''])]
+    return { env, listings: this.listings.of(serverId, target) }
   }
 
   /** Final. A replaced upstream still serving a turn is reaped with the other CLI children at shutdown. */
@@ -388,6 +361,8 @@ function gatedEndpoint(pooled: PooledStdio, brokerUrl: string, ownTurn?: Admit):
       return undefined
     }
     if (message.method === 'ping') return { jsonrpc: '2.0', id, result: {} }
+    // Claude asks this first. Passed on, it would start a process only to hear that nobody knows it.
+    if (message.method === 'server/discover') return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found.' } }
     const cancel = new AbortController()
     running.set(id, cancel)
     const stop = AbortSignal.any([closed, cancel.signal])

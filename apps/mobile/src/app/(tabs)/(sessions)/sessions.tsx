@@ -20,12 +20,13 @@ import { markLetters } from '@manor/client-runtime/project-icons'
 import {
   inbox,
   projectThreads,
+  sameStructure,
   type InboxChat,
   type ProjectThreadRow,
 } from '@manor/client-runtime/state'
 import { sessionsListEmpty } from '@manor/client-runtime/session-overview-ui'
 import { router } from 'expo-router'
-import { useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type Ref } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, type ComponentType, type ReactElement, type ReactNode, type Ref } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -124,10 +125,10 @@ function ProjectInbox() {
     setVisibleSettled((count) => Math.min(count + SETTLED_PAGE_SIZE, directory.settled.length))
   }
 
-  const enterChat = (chatId: string) => {
+  const enterChat = useCallback((chatId: string) => {
     openChat(chatId)
     router.push({ pathname: '/chat/[id]', params: { id: chatId } })
-  }
+  }, [openChat])
 
   const empty = hasDirectory
     ? { title: 'No Sessions yet', copy: 'Start one with New session below.' }
@@ -182,7 +183,7 @@ function ProjectInbox() {
             return <EmptyState compact icon={directory.settled.length === 0 || item.projectWorkOpen ? CellsIcon : CircleCheckIcon} title={sessionsListEmpty(directory.settled.length, item.projectWorkOpen)} />
           }
           if (item.kind === 'thread') {
-            return <ThreadRow row={item.row} onPressIn={() => prefetchChat(item.row.chat.id)} onPress={() => enterChat(item.row.chat.id)} />
+            return <ThreadRow row={item.row} time={relativeTime(item.row.lastActivityAt)} onPrefetch={prefetchChat} onEnter={enterChat} />
           }
           if (item.kind === 'settled-header') {
             return (
@@ -200,27 +201,44 @@ function ProjectInbox() {
               </Pressable>
             )
           }
-          const settled = item.kind === 'settled'
-          const row = item.kind === 'settled' ? (
-            <SettledRow agents={agents} entry={item.entry} onPressIn={() => prefetchChat(item.entry.chat.id)} onPress={() => enterChat(item.entry.chat.id)} />
-          ) : (
-            <ActiveRow
+          return (
+            <SessionRow
               agents={agents}
               entry={item.entry}
-              onPressIn={() => prefetchChat(item.entry.chat.id)}
-              onPress={() => enterChat(item.entry.chat.id)}
+              onEnter={enterChat}
+              onPrefetch={prefetchChat}
+              onSettle={setChatSettled}
+              settled={item.kind === 'settled'}
+              time={relativeTime(item.entry.chat.lastMessageAt)}
             />
-          )
-          return (
-            <SettleSwipe settled={settled} onSwipe={() => setChatSettled(item.entry.chat.id, !settled)}>
-              {row}
-            </SettleSwipe>
           )
         }}
       />
     </SectionScaffold>
   )
 }
+
+/**
+ * A Session with its swipe. The list is built again on every change in any chat, so a row
+ * compares what it shows; `time` comes from the list, since a row that keeps still would not age.
+ */
+const SessionRow = memo(function SessionRow({ entry, settled, agents, time, onPrefetch, onEnter, onSettle }: {
+  entry: InboxChat
+  settled: boolean
+  agents: AgentConfig[]
+  time: string
+  onPrefetch: (chatId: string) => void
+  onEnter: (chatId: string) => void
+  onSettle: (chatId: string, settled: boolean) => boolean
+}) {
+  const chatId = entry.chat.id
+  const Row = settled ? SettledRow : ActiveRow
+  return (
+    <SettleSwipe settled={settled} onSwipe={() => onSettle(chatId, !settled)}>
+      <Row agents={agents} entry={entry} onPress={() => onEnter(chatId)} onPressIn={() => onPrefetch(chatId)} time={time} />
+    </SettleSwipe>
+  )
+}, sameStructure)
 
 /**
  * The library types its children against the React 18 typings it ships with, which
@@ -281,11 +299,13 @@ function SwipeAction({ drag, settled }: { drag: SharedValue<number>; settled: bo
 function ActiveRow({
   entry,
   agents,
+  time,
   onPressIn,
   onPress,
 }: {
   entry: InboxChat
   agents: AgentConfig[]
+  time: string
   onPressIn: () => void
   onPress: () => void
 }) {
@@ -306,7 +326,7 @@ function ActiveRow({
           {entry.noProject === true ? 'No project' : entry.projectName || 'Project'}
           {entry.viaThread === true ? <Text style={styles.viaThread}>{' via project thread'}</Text> : null}
         </Text>
-        <Standing entry={entry} />
+        <Standing entry={entry} time={time} />
       </View>
       <View style={styles.titleRow}>
         <Text numberOfLines={1} style={styles.chatTitle}>{entry.chat.title}</Text>
@@ -321,13 +341,13 @@ function ActiveRow({
  * carries the one thing they want: a dot when the user has a move, else the ones running, else
  * when it last spoke.
  */
-function ThreadRow({ row, onPressIn, onPress }: { row: ProjectThreadRow; onPressIn: () => void; onPress: () => void }) {
+const ThreadRow = memo(function ThreadRow({ row, time, onPrefetch, onEnter }: { row: ProjectThreadRow; time: string; onPrefetch: (chatId: string) => void; onEnter: (chatId: string) => void }) {
   return (
     <Pressable
       accessibilityLabel={`Open project thread ${row.project.name}${row.waiting ? ', needs you' : ''}`}
       accessibilityRole="button"
-      onPressIn={onPressIn}
-      onPress={onPress}
+      onPressIn={() => onPrefetch(row.chat.id)}
+      onPress={() => onEnter(row.chat.id)}
       style={({ pressed }) => [styles.threadRow, pressed && styles.rowPressed]}
     >
       <ProjectMark color={row.project.color} icon={row.project.icon} letters={markLetters(row.project)} size={16} src={row.project.repoIconSrc} strokeWidth={1.7} />
@@ -337,24 +357,24 @@ function ThreadRow({ row, onPressIn, onPress }: { row: ProjectThreadRow; onPress
       ) : row.running > 0 ? (
         <Text style={styles.time}>{runningLabel(row.running)}</Text>
       ) : (
-        <Text style={styles.time}>{relativeTime(row.lastActivityAt)}</Text>
+        <Text style={styles.time}>{time}</Text>
       )}
     </Pressable>
   )
-}
+}, sameStructure)
 
 /**
  * The top-right slot: what the chat wants from the user, or when it last spoke.
  * Waiting is the loudest, then Working, then Done for an unread answer.
  */
-function Standing({ entry }: { entry: InboxChat }) {
+function Standing({ entry, time }: { entry: InboxChat; time: string }) {
   if (entry.waiting) return <Text style={styles.waiting}>Waiting</Text>
   if (entry.running) return <Text style={styles.runningText}>Working</Text>
   if (entry.unread) return <Text style={styles.doneText}>Done</Text>
-  return <Text style={styles.time}>{relativeTime(entry.chat.lastMessageAt)}</Text>
+  return <Text style={styles.time}>{time}</Text>
 }
 
-function SettledRow({ entry, agents, onPressIn, onPress }: { entry: InboxChat; agents: AgentConfig[]; onPressIn: () => void; onPress: () => void }) {
+function SettledRow({ entry, agents, time, onPressIn, onPress }: { entry: InboxChat; agents: AgentConfig[]; time: string; onPressIn: () => void; onPress: () => void }) {
   return (
     <Pressable
       accessibilityLabel={`Open settled Session ${entry.chat.title}`}
@@ -366,7 +386,7 @@ function SettledRow({ entry, agents, onPressIn, onPress }: { entry: InboxChat; a
       <ProjectMark color={entry.projectColor} icon={entry.projectIcon} letters={entry.projectLetters} size={14} src={entry.projectIconSrc} strokeWidth={1.7} />
       <Text numberOfLines={1} style={styles.quietTitle}>{entry.chat.title}</Text>
       <SessionMark agents={agents} chat={entry.chat} />
-      <Text style={styles.time}>{relativeTime(entry.chat.lastMessageAt)}</Text>
+      <Text style={styles.time}>{time}</Text>
     </Pressable>
   )
 }

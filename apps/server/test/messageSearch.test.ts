@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { foldForSearch, foldedText, searchExcerpt, searchMatchKind, searchWords, type ServerMessage } from '@manor/contracts'
 import { SQLITE_SCHEMA_VERSION } from '../src/stores/sqliteDatabase.js'
 import { createSqliteStore } from '../src/stores/sqliteStore.js'
@@ -10,6 +10,12 @@ import { messageSearchExpressions } from '../src/stores/sqliteTranscript.js'
 import { noteTitle, readableNote, SearchModule } from '../src/searchModule.js'
 import { openVault } from '../src/vault.js'
 import { sage } from './helpers.js'
+
+const opened: string[] = []
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>()
+  return { ...fs, open: (...args: Parameters<typeof fs.open>) => { opened.push(String(args[0])); return fs.open(...args) } }
+})
 
 const directories: string[] = []
 afterEach(() => {
@@ -276,6 +282,27 @@ describe('search module', () => {
         expect.objectContaining({ path: 'Weekly review.md', title: 'Weekly review', phrase: true, snippet: 'Week Spent the morning on the garden plan with Anna.' }),
       ],
     }])
+  })
+
+  it('opens each note once for its text, and none again while the notes stay as they were', async () => {
+    const { store } = await storeWithChats(1)
+    const root = tempDir('manor-vault-')
+    for (const name of ['a', 'b', 'c']) writeFileSync(path.join(root, `${name}.md`), 'Garden.')
+    const vault = await openVault(root)
+    if (!vault.ok) throw new Error(vault.message)
+    let now = 0
+    const module = new SearchModule({ store, vault: vault.vault, now: () => now })
+    const search = async () => {
+      opened.length = 0
+      const replies: ServerMessage[] = []
+      await module.handle({ type: 'search', requestId: 'r1', query: 'garden' }, (message) => replies.push(message))
+      expect(replies).toEqual([expect.objectContaining({ notes: [expect.anything(), expect.anything(), expect.anything()] })])
+      return opened.map((file) => path.basename(file)).sort()
+    }
+    expect(await search()).toEqual(['a.md', 'b.md', 'c.md'])
+    // Past the time a listing is reused.
+    now = 60_000
+    expect(await search()).toEqual([])
   })
 
   it('keeps an older exact title above twenty newer titles that only start with it', async () => {

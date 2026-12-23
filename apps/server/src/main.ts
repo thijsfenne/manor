@@ -162,6 +162,7 @@ import { effectCapabilityEnvKey, effectProxyAttachment, effectProxyUpstream, nee
 import { StdioPool, sharesStdioProcess, stdioConnectorEndpoint, turnConnectorEndpoint } from './mcp/stdioPool.js'
 import { HttpConnector } from './mcp/httpConnector.js'
 import { McpHttpHost, connectorEndpoint, type McpEndpoint } from './mcp/httpHost.js'
+import { RowListings } from './mcp/listings.js'
 import { USER_INPUT_CAPABILITY_ENV, askModeFor, interactionMcpAttachment } from './mcp/interactionAttachment.js'
 import { interactionMcpServer } from './mcp/interactionServer.js'
 import { answerInstructionsCall, answerInstructionsOffer } from './agentInterview.js'
@@ -687,6 +688,8 @@ async function main(): Promise<void> {
     : (attached, capabilityEnv, create, turnId) => mcpHost.serveBuiltIn(attached, capabilityEnv, create, turnId)
   // Runs the stdio connectors, so a turn starts no proxy process beside them.
   const stdioPool = new StdioPool()
+  // What each remote connector last listed. A save, Test, removal or new Composio connection clears it.
+  const httpListings = new RowListings()
   const paper = {
     listening: paperListening,
     wake: createPaperWaker({ listening: paperListening, start: startPaper }),
@@ -1012,6 +1015,7 @@ async function main(): Promise<void> {
     mcpServers,
     setMcpServers: (next) => {
       registry = [...next]
+      httpListings.clear()
     },
     broadcast,
   })
@@ -1100,7 +1104,9 @@ async function main(): Promise<void> {
       if (upstream.url !== undefined) {
         return serve(isPaperDesktop(item.server)
           ? paperEndpoint(upstream, effectBrokerUrl, secrets, paper)
-          : connectorEndpoint(new HttpConnector(upstream, effectBrokerUrl, () => undefined, secrets)))
+          : connectorEndpoint(new HttpConnector(
+              upstream, effectBrokerUrl, () => undefined, secrets, undefined, undefined, httpListings.of(item.server.id, [upstream, secrets]),
+            )))
       }
       if (sharesStdioProcess(item)) return serve(stdioConnectorEndpoint(stdioPool.lease(item.server.id, upstream, secrets), effectBrokerUrl))
       const own = turnConnectorEndpoint(stdioPool.turn(item.server.id, upstream, secrets, context.cwd), effectBrokerUrl)
@@ -1195,6 +1201,7 @@ async function main(): Promise<void> {
     awaitingInput: () => interactions.pendingAsks(),
     setMcpServers: (next) => {
       registry = [...next]
+      httpListings.clear()
     },
     skills,
     setSkills: (next) => {
@@ -1212,8 +1219,10 @@ async function main(): Promise<void> {
     worktreesRoot: paths.worktrees,
     // The probe spawns a process, so the service takes it as an option rather than
     // importing it: a test can register a server without anything running.
-    probeMcpServer: (draft) =>
-      draft.name === PAPER_MCP_NAME ? probePaperRow(draft) : probeMcpServer(embeddedComputerDraft(draft)),
+    probeMcpServer: (draft) => {
+      httpListings.clear()
+      return draft.name === PAPER_MCP_NAME ? probePaperRow(draft) : probeMcpServer(embeddedComputerDraft(draft))
+    },
     resolveDriver: drivers.resolve,
     liveSessions: drivers.liveSessions,
     ensureScratchDir: (chatId) => scratch.ensure(chatId),
@@ -1448,15 +1457,22 @@ async function main(): Promise<void> {
       },
     }
     let sweeping = false
+    let leftoversCleared = false
     const sweepVerifySpikes = async () => {
       if (sweeping) return
       sweeping = true
       try {
-        const [stopped, leftovers] = await Promise.all([sweepSpikes(spikes), stopUnregisteredSpikes({ startedBefore: bootedAt })])
+        const [stopped, leftovers] = await Promise.all([
+          sweepSpikes(spikes),
+          leftoversCleared ? undefined : stopUnregisteredSpikes({ startedBefore: bootedAt }),
+        ])
+        if (leftovers?.cleared) leftoversCleared = true
         for (const spike of stopped) {
           console.log(`[manor] stopped the verify spike on ${spike.port} (${spike.reason === 'idle' ? 'idle' : 'its Session closed'})`)
         }
-        if (leftovers > 0) console.log(`[manor] stopped ${leftovers} unregistered verify spike ${leftovers === 1 ? 'group' : 'groups'}`)
+        if (leftovers !== undefined && leftovers.stopped > 0) {
+          console.log(`[manor] stopped ${leftovers.stopped} unregistered verify spike ${leftovers.stopped === 1 ? 'group' : 'groups'}`)
+        }
       } finally {
         sweeping = false
       }

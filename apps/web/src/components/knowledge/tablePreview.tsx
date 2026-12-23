@@ -358,18 +358,14 @@ class TableWidget extends WidgetType {
 
 function tableDecorations(state: EditorState): DecorationSet {
   const ranges: Range<Decoration>[] = []
-  syntaxTree(state).iterate({
-    enter(node) {
-      if (node.name !== 'Table') return
-      // Block replacements must occupy whole lines. Nested tables keep their source.
-      if (node.node.parent?.name !== 'Document') return false
-      ranges.push(Decoration.replace({
-        widget: new TableWidget(state.sliceDoc(node.from, node.to), state.readOnly),
-        block: true,
-      }).range(node.from, node.to))
-      return false
-    },
-  })
+  // Block replacements must occupy whole lines. Nested tables keep their source, so only top-level blocks are walked.
+  for (let node = syntaxTree(state).topNode.firstChild; node !== null; node = node.nextSibling) {
+    if (node.name !== 'Table') continue
+    ranges.push(Decoration.replace({
+      widget: new TableWidget(state.sliceDoc(node.from, node.to), state.readOnly),
+      block: true,
+    }).range(node.from, node.to))
+  }
   return Decoration.set(ranges, true)
 }
 

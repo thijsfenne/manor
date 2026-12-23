@@ -145,7 +145,7 @@ describe('server memory, DB, and latency optimizations', () => {
     const dir = makeTempDir('manor-opt-bcast-')
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {
-      const listChats = vi.spyOn(store, 'listChats')
+      const listed = vi.spyOn(store, 'listChatsAndHandoffs')
       const sent: ServerMessage[] = []
       const projects = new ProjectModule({
         store,
@@ -174,7 +174,7 @@ describe('server memory, DB, and latency optimizations', () => {
       })
 
       await Promise.all(Array.from({ length: 5 }, () => projects.broadcast()))
-      expect(listChats).toHaveBeenCalledTimes(1)
+      expect(listed).toHaveBeenCalledTimes(1)
       expect(sent).toHaveLength(1)
     } finally {
       store.close()
@@ -304,6 +304,40 @@ describe('server memory, DB, and latency optimizations', () => {
       }
     } finally {
       try { store.close() } catch { /* already closed */ }
+    }
+  })
+
+  it('reads one step further back when the last turn alone fills the first window', async () => {
+    const dir = makeTempDir('manor-opt-tools-')
+    const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
+    try {
+      const [project] = await store.listProjects()
+      const [agent] = await store.loadRoster()
+      const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Tool heavy', memberIds: [], mode: 'single' })
+      for (let turn = 0; turn < 4; turn += 1) {
+        const turnId = `t_${turn}`
+        await store.appendEvent(chat.id, { type: 'user_message', text: `Turn ${turn}`, mentions: [] })
+        for (let call = 0; call < 120; call += 1) {
+          await store.appendEvent(chat.id, { type: 'tool_use', turnId, agentId: agent!.id, toolCallId: `c_${turn}_${call}`, tool: 'Read', subject: 'a.ts' })
+          // Accepted while that turn worked and never answered, so the next one has to hear it.
+          if (turn === 3 && call === 5) await store.appendEvent(chat.id, { type: 'user_message', text: 'Early addition', mentions: [], dispatchState: 'started' })
+          await store.appendEvent(chat.id, { type: 'tool_result', turnId, agentId: agent!.id, toolCallId: `c_${turn}_${call}`, outcome: 'success' })
+        }
+        await store.appendEvent(chat.id, { type: 'turn_result', turnId, agentId: agent!.id })
+      }
+      await store.appendEvent(chat.id, { type: 'user_message', text: 'Latest question', mentions: [] })
+      const prepare = async (from: typeof store) => createTurnContext({ store: from, agents: () => [agent!] }).prepareAttempt({
+        chatId: chat.id, agentId: agent!.id, driver: agent!.driver, sessionId: 'sess_1', room: await from.getChat(chat.id), cwd: dir,
+      })
+      const loadEvents = vi.spyOn(store, 'loadEvents')
+      const tail = await prepare(store)
+      expect(loadEvents).not.toHaveBeenCalled()
+      const whole = await store.loadEvents(chat.id)
+      const all = await prepare({ ...store, loadNewestThread: async (id: string, limit: number) => ({ ...await store.loadNewestThread(id, limit), events: whole, more: false }) })
+      expect(tail).toEqual(all)
+      expect(tail.catchUp.map((event) => event.type === 'user_message' && event.text)).toEqual(['Early addition', 'Latest question'])
+    } finally {
+      store.close()
     }
   })
 

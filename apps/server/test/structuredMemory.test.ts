@@ -214,6 +214,18 @@ describe('project file retrieval', () => {
     expect(bundle.text.length).toBeLessThanOrEqual(MAX_STRUCTURED_MEMORY_CHARS)
   })
 
+  it('writes the same files the same way whatever their ranking, and keeps the ranking in the sources', async () => {
+    const root = await fixture(['- [Cloud](cloud.md)', '- [Phone](phone.md)'], { 'cloud.md': 'Cloud fact', 'phone.md': 'Phone fact' })
+    const ranked = (scores: number[]) => composeStructuredMemoryBundle(root, 'Manor', 'cloud phone', async () => scores)
+    const contents = (bundle: Awaited<ReturnType<typeof ranked>>) =>
+      bundle.sources.filter((source) => source.kind === 'file').map((source) => source.content)
+    const [cloudFirst, phoneFirst] = [await ranked([0.9, 0.8]), await ranked([0.8, 0.9])]
+    expect(contents(cloudFirst)).toEqual(['Cloud fact', 'Phone fact'])
+    expect(contents(phoneFirst)).toEqual(['Phone fact', 'Cloud fact'])
+    expect(phoneFirst.retrieved).toBe(cloudFirst.retrieved)
+    expect(phoneFirst.retrieved!.indexOf('Cloud fact')).toBeLessThan(phoneFirst.retrieved!.indexOf('Phone fact'))
+  })
+
   it('caps successful reads at four with stable ties', async () => {
     const names = ['a', 'b', 'c', 'd', 'e']
     const root = await fixture(names.map((name) => `- [Cloud](${name}.md)`), Object.fromEntries(names.map((name) => [`${name}.md`, name])))

@@ -6,6 +6,7 @@ import {
   type RoutineRun,
   type ThreadEvent,
 } from '@manor/contracts'
+import { newestEvents } from './chatTail.js'
 import { routineDidNotFinish } from './composer.js'
 import type { Store } from './store.js'
 
@@ -173,13 +174,26 @@ export function dmRoutineHistory(
   return shown(routine, withLease(routine, firesIn(routine, events, chatId), now).reverse())
 }
 
+/** Whether the end of a DM holds every run its history shows: the newest ones and each unread one. */
+function holdsShownRuns(routine: Routine, events: readonly ThreadEvent[]): boolean {
+  if ((events[0]?.ts ?? Infinity) < routine.createdAt) return true
+  const fires = new Set(events.flatMap((event) =>
+    event.type === 'user_message' && event.source === 'routine' && event.routineId === routine.id && event.dispatchState !== 'pending'
+      ? [event.id]
+      : []))
+  return fires.size >= ROUTINE_HISTORY_LIMIT && routine.unreadRunIds.every((id) => fires.has(id))
+}
+
 /**
  * One routine's history, newest first, whichever target it has. A project routine's
  * runs are its threads, one fire each; a thread whose prompt never landed failed
  * before it began, unless the lease says it is only just starting.
  */
 export async function routineRuns(store: Store, routine: Routine, now: number = Date.now()): Promise<RoutineRun[]> {
-  if (routine.chatId !== null) return dmRoutineHistory(routine, await store.loadEvents(routine.chatId), now)
+  if (routine.chatId !== null) {
+    const events = await newestEvents(store, routine.chatId, (tail) => holdsShownRuns(routine, tail))
+    return dmRoutineHistory(routine, events, now)
+  }
   const unread = new Set(routine.unreadRunIds)
   const threads = (await store.listRuns(routine.id))
     .filter((chat, index) => index < ROUTINE_HISTORY_LIMIT || unread.has(chat.id))

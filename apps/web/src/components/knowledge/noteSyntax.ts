@@ -1,6 +1,6 @@
 import { isolateHistory } from '@codemirror/commands'
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
-import type { ChangeSet, EditorState, Line, StateCommand, TransactionSpec } from '@codemirror/state'
+import type { ChangeSet, EditorState, Line, StateCommand, Text, TransactionSpec } from '@codemirror/state'
 
 /**
  * The shared reading of a note's markdown for the formatting commands. Every command
@@ -135,9 +135,22 @@ export function linePrefix(text: string): LinePrefix {
 /** A thematic break, which looks like a list to the prefix reader and is not one. */
 export const isRule = (text: string) => RULE.test(text)
 
-/** The leading `---` block, when the note opens with one. Same rule as the live preview. */
+const frontmatters = new WeakMap<Text, { from: number; to: number } | null>()
+
+/**
+ * The leading `---` block, when the note opens with one. Same rule as the live preview.
+ * Read once per text: an opening `---` that nothing closes is a scan of the whole note.
+ */
 export function frontmatterRange(state: EditorState): { from: number; to: number } | null {
-  const doc = state.doc
+  let found = frontmatters.get(state.doc)
+  if (found === undefined) {
+    found = findFrontmatter(state.doc)
+    frontmatters.set(state.doc, found)
+  }
+  return found
+}
+
+function findFrontmatter(doc: Text): { from: number; to: number } | null {
   if (doc.lines < 2 || doc.line(1).text.trimEnd() !== '---') return null
   for (let n = 2; n <= doc.lines; n += 1) {
     const line = doc.line(n)

@@ -35,6 +35,10 @@ function opening(text: string): string {
   return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : OPENING_MAX)}…`
 }
 
+/** A message a turn may have started with. Going back, the search for a turn's trigger ends here at the latest. */
+export const startsTurn = (event: ThreadEvent): boolean =>
+  event.type === 'user_message' && event.dispatchState !== 'pending' && event.source !== 'project_thread'
+
 /**
  * The message that started turn `turnId`, or one the user added to it: the newest
  * user message after the last reply of an earlier turn. Queued messages wait for a
@@ -45,7 +49,7 @@ function turnTrigger(events: readonly ThreadEvent[], turnId: string): ThreadEven
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event?.type === 'agent_message' && event.turnId !== turnId) return undefined
-    if (event?.type === 'user_message' && event.dispatchState !== 'pending' && event.source !== 'project_thread') return event
+    if (event !== undefined && startsTurn(event)) return event
   }
   return undefined
 }

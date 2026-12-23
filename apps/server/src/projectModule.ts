@@ -963,10 +963,9 @@ export class ProjectModule {
   private async loadDirectory(remember: 'none' | 'merge' | 'replace'): Promise<ServerMessage> {
     // Taken before the read: a child whose end saves meanwhile leaves the set but not these rows.
     const stopping = new Set(this.options.orchestrator.subagents.stoppingIds())
-    const [projects, allChats, allHandoffs] = await Promise.all([
+    const [projects, { chats: allChats, workHandoffs: allHandoffs }] = await Promise.all([
       this.options.store.listProjects(),
-      this.options.store.listChats(),
-      this.options.store.listWorkHandoffs(),
+      this.options.store.listChatsAndHandoffs(),
     ])
     // A card held while it starts stays out with its new Session. Judged as read, since it
     // may be released before this directory goes out.

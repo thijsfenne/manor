@@ -247,6 +247,7 @@ describe('a turn\'s own connector process', () => {
     const listed = (await post(a.capability, list)).reply
     host.closeTurn('turn_a')
     const b = mountOwn('chat_b', 'turn_b')
+    expect((await post(b.capability, { id: 0, method: 'server/discover' })).reply.error).toMatchObject({ code: -32601 })
     await post(b.capability, { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
     expect((await post(b.capability, list)).reply).toEqual(listed)
     expect(b.own.running).toBe(false)

@@ -182,26 +182,38 @@ export function parseElapsed(etime: string): number {
  * the turns that drove them died with the last server. Called on every sweep, so one
  * still young at boot is stopped once it ages. They are recognised by verify-manor's own
  * run folder and daemon path, never by name.
+ *
+ * `cleared`: the server is up longer than `olderThanMs` and nothing from before it is
+ * left that this could stop, now or later. Anything newer is spared for good, so the
+ * caller need not ask again.
  */
-export async function stopUnregisteredSpikes(options: { startedBefore: number; olderThanMs?: number; now?: number }): Promise<number> {
+export async function stopUnregisteredSpikes(options: { startedBefore: number; olderThanMs?: number; now?: number }): Promise<{ stopped: number; cleared: boolean }> {
   const { startedBefore, olderThanMs = SPIKE_IDLE_MS, now = Date.now() } = options
   const { stdout } = await run('ps', ['-axo', 'pid=,pgid=,ppid=,etime=,command='], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
   const groups = new Map<number, (env: string) => boolean>()
+  let cleared = now - startedBefore > olderThanMs
   for (const line of stdout.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
     if (match === null) continue
     const [, pid, pgid, ppid, etime, command] = match
     const age = parseElapsed(etime!)
-    if (age <= olderThanMs || now - age >= startedBefore || !isSignallableGroupPid(Number(pgid)) || groups.has(Number(pgid))) continue
+    // `ps` drops the part of a second, so a start just before boot can read as just after it.
+    if (now - age >= startedBefore + 1000 || !isSignallableGroupPid(Number(pgid)) || groups.has(Number(pgid))) continue
     const server = /@manor\/server start|src\/main\.ts/.test(command!)
     const daemon = command!.includes('/skills/verify-manor/session-daemon.mjs')
-    const orphanBrowser = Number(ppid) === 1 && /chrome-headless-shell|Chromium/.test(command!)
-    if (!daemon && !server && !orphanBrowser) continue
+    const browser = /chrome-headless-shell|Chromium/.test(command!)
+    if (!daemon && !server && !browser) continue
+    const due = age > olderThanMs && now - age < startedBefore && (daemon || server || Number(ppid) === 1)
+    if (!due && !cleared) continue
     const legacy = server ? legacyServer : legacyBrowser
-    if (legacy(await environmentOf(pid!))) groups.set(Number(pgid), legacy)
+    const env = await environmentOf(pid!)
+    if (env !== '' && !legacy(env)) continue
+    // Also one not due yet, such as a browser whose daemon still runs, and one `ps` could not read.
+    cleared = false
+    if (due && env !== '') groups.set(Number(pgid), legacy)
   }
   await Promise.all([...groups].map(([pgid, legacy]) => stopMarkedGroup(pgid, legacy)))
-  return groups.size
+  return { stopped: groups.size, cleared }
 }
 
 const unregistered = (env: string) => !env.includes('MANOR_VERIFY_SPIKE=')

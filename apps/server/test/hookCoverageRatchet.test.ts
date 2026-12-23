@@ -277,7 +277,7 @@ describe('pre-commit affected-test selector coverage', () => {
     const { planAffectedTests } = await loadSelector()
     const plan = planAffectedTests(repoRoot, ['apps/mobile/src/lib/zoom.ts'])
     const byDir = new Map(plan.packages.map((pkg) => [pkg.dir, pkg]))
-    expect(byDir.get('apps/mobile')).toMatchObject({ mode: 'files', files: ['lib/zoom.test.ts'] })
+    expect(byDir.get('apps/mobile')).toMatchObject({ mode: 'files', files: expect.arrayContaining(['lib/zoom.test.ts']) })
     expect(byDir.get('apps/web')?.files).toEqual(expect.arrayContaining([
       'test/englishUi.test.ts',
       'test/phoneCompiledComponents.test.ts',

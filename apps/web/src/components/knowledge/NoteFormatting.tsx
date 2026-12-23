@@ -22,10 +22,11 @@ import {
   Tick02Icon,
   Unlink01Icon,
 } from '@hugeicons/core-free-icons'
+import { syntaxTreeAvailable } from '@codemirror/language'
 import { EditorSelection, type EditorState, type TransactionSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../Icon'
 import { Popover } from '../ui/Popover'
@@ -511,6 +512,10 @@ export function NoteFormatting({ view, version, quote, handle }: NoteFormattingP
   const showBar = view !== null && state !== null && range !== null && slash === null && (
     linkDraft !== null || (!range.empty && (focused || barFocused) && !dragging && !view.composing)
   )
+  // Scrolling and placing the bar render it again on the same state. The parse can still
+  // finish without a new one, and what was read off a partial tree is then read again.
+  const parsed = showBar && state !== null && syntaxTreeAvailable(state)
+  const states = useMemo(() => (showBar && state !== null ? markStates(state) : null), [showBar, state, parsed])
 
   // A selection made with the mouse shows its bar on release, the way Notion does.
   useEffect(() => {
@@ -639,7 +644,7 @@ export function NoteFormatting({ view, version, quote, handle }: NoteFormattingP
     view?.dispatch({ effects: linkDraftEffect.of(null) })
   }
 
-  const toolbar = !showBar || state === null || range === null || view === null ? null : (
+  const toolbar = states === null || state === null || range === null || view === null ? null : (
     <motion.div
       key="note-format-bar"
       ref={bar}
@@ -659,7 +664,7 @@ export function NoteFormatting({ view, version, quote, handle }: NoteFormattingP
     >
       <FormatToolbar
         block={blockKindAt(state, range.from)}
-        {...markStates(state)}
+        {...states}
         link={linkAt(state, range.from, range.to) !== null}
         compact={compact}
         menuPlace={menuPlace}

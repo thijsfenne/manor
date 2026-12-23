@@ -1,7 +1,9 @@
 import { CURRENT_CHECKOUT, type AgentConfig, type Chat, type Project, type ProjectFileWrite, type Routine, type ServerMessage, type WorkHandoff } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 import { createNoticeStore, DONE_FLOOR_MS, doneCount, eventNotices, noticeRoute, pushNotice, unsentPings, type AppNotice, type DonePing } from './notices'
+import { QUIET_SESSION, sessionStatus } from './sessionStatus'
 import { clearRunningTurns, emptyThread, emptyWorkspace, inbox, reduce, setViewedChats, setWindowShown, type WorkspaceState } from './state'
+import { sessionLiveOf, sitsSettled } from './workspaceSelectors'
 
 const agent = (id: string, name: string): AgentConfig =>
   ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
@@ -514,6 +516,48 @@ describe('the in-app notice', () => {
     const directory = (reached: boolean) => ({ type: 'directory', projects: [], chats: [dm, session], workHandoffs: [handoff(reached)] }) as unknown as ServerMessage
     const found = notices(workspace([dm, session]), [directory(false), directory(true), directory(true)], START)
     expect(found.map((notice) => [notice.kind, notice.title, notice.slot, notice.body, notice.sticky])).toEqual([['ready', 'Waits on Confirm', 'chat_s', 'Launch checklist', true]])
+  })
+
+  it('hears the same Sessions come to owe a step as a search through every chat, a repeated or missing id included', () => {
+    let seed = 1
+    const roll = (sides: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % sides }
+    const pick = <T,>(...options: T[]): T => options[roll(options.length)]!
+    const state = (): WorkspaceState => workspace(
+      Array.from({ length: 14 }, () => chat({ id: `chat_${roll(12)}`, title: `T${roll(9)}`, settledAt: pick(null, null, null, 5), archivedAt: pick(null, null, null, 5) })),
+      {
+        relight: null,
+        activity: Object.fromEntries(Array.from({ length: 3 }, () => [`chat_${roll(12)}`, { runningTurns: pick([], ['t1']), awaitingInput: pick([], ['q1']) }])) as unknown as WorkspaceState['activity'],
+        workHandoffs: Array.from({ length: 12 }, (_, index) => {
+          const accepted = roll(3) > 0
+          return {
+            id: `h${roll(4) === 0 ? roll(12) : index}`, version: roll(2), title: `H${index}`, state: 'active', sourceChatId: `chat_${roll(12)}`,
+            workChatId: accepted ? `chat_${roll(14)}` : null, acceptedAt: accepted ? 1 : null,
+            ...pick({}, { goalReport: { result: 'Done.' }, goalReachedAt: 5 }, { goalConfirmedAt: 6, goalCompletion: { status: 'blocked', operation: 'commit', repos: [] } }),
+          } as unknown as WorkHandoff
+        }),
+      },
+    )
+    const statusOf = (from: WorkspaceState, handoff: WorkHandoff | undefined) => {
+      if (handoff === undefined) return undefined
+      const found = from.chats.find((item) => item.id === handoff.workChatId)
+      return sessionStatus(handoff, found, found === undefined ? QUIET_SESSION : sessionLiveOf(from)(found.id))
+    }
+    const heard = new Set<string>()
+    for (let round = 0; round < 400; round += 1) {
+      const [before, after] = [state(), state()]
+      const expected = after.workHandoffs.flatMap((handoff) => {
+        const status = statusOf(after, handoff)
+        if (status !== 'proposed' && status !== 'ready' && status !== 'blocked') return []
+        if (statusOf(before, before.workHandoffs.find((item) => item.id === handoff.id)) === status) return []
+        const shown = after.chats.find((item) => item.id === (status === 'proposed' ? handoff.sourceChatId : handoff.workChatId))
+        if (shown === undefined || sitsSettled(after, shown)) return []
+        heard.add(status)
+        return [[`${status === 'proposed' ? 'proposal' : status}:${handoff.id}:${handoff.version}`, shown.id, status === 'proposed' ? handoff.title : shown.title]]
+      })
+      const found = eventNotices(before, after, { type: 'directory' } as ServerMessage, START)
+      expect(found.map((notice) => [notice.key, notice.chatId, notice.body])).toEqual(expected)
+    }
+    expect([...heard].sort()).toEqual(['blocked', 'proposed', 'ready'])
   })
 
   it('says Merged into its branch once Manor\'s merge after Confirm lands, and nothing for a commit, a stopped merge or a reconnect', () => {

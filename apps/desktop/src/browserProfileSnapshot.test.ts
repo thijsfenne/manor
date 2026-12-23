@@ -3,8 +3,13 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { BrowserProfileSnapshot, decryptChromiumValue } from './browserProfileSnapshot'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BrowserProfileSnapshot, chromiumKey, decryptChromiumValue } from './browserProfileSnapshot'
+
+vi.mock('node:crypto', async (original) => {
+  const crypto = await original<typeof import('node:crypto')>()
+  return { ...crypto, pbkdf2Sync: vi.fn(crypto.pbkdf2Sync) }
+})
 
 const { DatabaseSync } = createRequire(__filename)('node:sqlite') as typeof import('node:sqlite')
 const roots: string[] = []
@@ -271,6 +276,41 @@ describe('BrowserProfileSnapshot', () => {
     await expect(readdir(snapshot.snapshotsPath)).rejects.toThrow()
   })
 
+  it.each([
+    ['24, where every value carries its host digest', 24],
+    ['23, with and without one', 23],
+  ])('reads every value of cookie schema %s, with one key derivation', async (_label, version) => {
+    const { profile, snapshot, password } = await credentialFixture()
+    const cookies = new DatabaseSync(path.join(profile, 'Cookies'))
+    cookies.exec(`DELETE FROM cookies; UPDATE meta SET value = ${version}`)
+    const insert = cookies.prepare("INSERT INTO cookies VALUES (?, ?, '/', ?, ?, ?, 0, 1, 1, '')")
+    const later = (BigInt(Date.now()) + 11_644_473_600_000n + 86_400_000n) * 1_000n
+    for (let index = 0; index < 12; index += 1) {
+      const host = `.site${index}.example`
+      insert.run(host, `c${index}`, '', chromiumEncrypted(`välue ${index}`, password, host, version >= 24 || index % 2 === 0), index % 3 === 0 ? 1 : later)
+    }
+    insert.run('.plain.example', 'plain', 'unencrypted', Buffer.alloc(0), 0)
+    cookies.close()
+
+    vi.mocked(pbkdf2Sync).mockClear()
+    const prepared = await snapshot.enable()
+    expect(pbkdf2Sync).toHaveBeenCalledOnce()
+    // The expired third is left out.
+    expect(prepared.cookies.map(({ name, value }) => [name, value])).toEqual([
+      ...[1, 2, 4, 5, 7, 8, 10, 11].map((index) => [`c${index}`, `välue ${index}`]),
+      ['plain', 'unencrypted'],
+    ])
+    expect(prepared.logins.map((login) => login.password)).toEqual(['saved-password', 'account-password'])
+  })
+
+  it('stops on an unreadable value even when its cookie has expired', async () => {
+    const { profile, snapshot } = await credentialFixture()
+    const cookies = new DatabaseSync(path.join(profile, 'Cookies'))
+    cookies.prepare('UPDATE cookies SET encrypted_value = ?, expires_utc = 1').run(Buffer.from('v20ciphertext'))
+    cookies.close()
+    await expect(snapshot.enable()).rejects.toThrow(/unsupported v20 credential encryption/)
+  })
+
   it('rejects another platform instead of probing a Chrome-shaped path', async () => {
     const root = await fixtureRoot()
     const snapshot = new BrowserProfileSnapshot({
@@ -399,14 +439,14 @@ describe('Chromium credential decryption', () => {
   it('handles the host digest used by current Chromium cookie databases', () => {
     const password = 'safe-storage'
     const encrypted = chromiumEncrypted('cookie', password, '.manor.test')
-    expect(decryptChromiumValue(encrypted, password, '.manor.test', true)).toBe('cookie')
-    expect(() => decryptChromiumValue(encrypted, password, '.other.test', true)).toThrow(
+    expect(decryptChromiumValue(encrypted, chromiumKey(password), '.manor.test', true)).toBe('cookie')
+    expect(() => decryptChromiumValue(encrypted, chromiumKey(password), '.other.test', true)).toThrow(
       /domain hash does not match/,
     )
   })
 
   it('fails explicitly for unsupported app-bound encryption', () => {
-    expect(() => decryptChromiumValue(Buffer.from('v20ciphertext'), 'secret', 'scope')).toThrow(
+    expect(() => decryptChromiumValue(Buffer.from('v20ciphertext'), chromiumKey('secret'), 'scope')).toThrow(
       /unsupported v20 credential encryption/,
     )
   })
@@ -416,6 +456,25 @@ async function fixtureRoot(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'manor-dia-profile-'))
   roots.push(root)
   return root
+}
+
+async function credentialFixture() {
+  const root = await fixtureRoot()
+  const home = path.join(root, 'home')
+  const profile = await fakeDiaProfile(home, 'Default')
+  const password = 'dia-keychain-secret'
+  createCredentialDatabases(
+    profile,
+    chromiumEncrypted('session-value', password, '.example.com'),
+    chromiumEncrypted('saved-password', password, 'https://example.com/'),
+  )
+  const snapshot = new BrowserProfileSnapshot({
+    homeDirectory: home,
+    manorDataDirectory: path.join(root, 'manor'),
+    platform: 'darwin',
+    readSafeStoragePassword: async () => password,
+  })
+  return { profile, snapshot, password }
 }
 
 const fakeDiaProfile = (home: string, active: string) => fakeProfile(home, ['Dia', 'User Data'], active)
@@ -474,13 +533,13 @@ function readCredential(databasePath: string, table: string, column: string): Bu
   }
 }
 
-function chromiumEncrypted(plaintext: string, password: string, scope: string): Buffer {
+function chromiumEncrypted(plaintext: string, password: string, scope: string, hashed = true): Buffer {
   const key = pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1')
   const cipher = createCipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20))
   const digest = createHash('sha256').update(scope).digest()
   return Buffer.concat([
     Buffer.from('v10'),
-    cipher.update(Buffer.concat([digest, Buffer.from(plaintext)])),
+    cipher.update(Buffer.concat([hashed ? digest : Buffer.alloc(0), Buffer.from(plaintext)])),
     cipher.final(),
   ])
 }

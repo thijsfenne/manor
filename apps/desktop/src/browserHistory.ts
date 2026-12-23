@@ -17,6 +17,12 @@ const DAY_MS = 86_400_000
 const CANDIDATES = 200
 // Sorts after every character a host can hold, so `site < prefix + this` ends a prefix range.
 const RANGE_END = '\u{10FFFF}'
+// Rowids left free between imported pages, and before them for the pages visited later.
+const ROW_SPACING = 2 ** 10
+const ROOM_FOR_NEWER = 2 ** 30
+// SQLite's own 2 MB cache is far smaller than the indexes a full rewrite fills, so it would
+// keep writing pages out and reading them back. Only while an import runs; in KiB.
+const IMPORT_CACHE_KIB = 65_536
 const CHROMIUM_TO_UNIX_EPOCH_MS = 11_644_473_600_000n
 
 export interface BrowserHistory {
@@ -30,6 +36,15 @@ export interface BrowserHistory {
   replaceImported(profilePath: string): void
   clearImported(): void
   clearAll(): void
+}
+
+interface ImportedPage {
+  url: string
+  title: string
+  visitCount: number
+  lastVisitedAt: number
+  origin: string
+  site: string
 }
 
 export const emptyBrowserHistory: BrowserHistory = {
@@ -262,21 +277,94 @@ export class BrowserHistoryStore implements BrowserHistory {
   replaceImported(profilePath: string): void {
     const historyPath = path.join(profilePath, 'History')
     const rows = existsSync(historyPath) ? readImportedHistory(historyPath) : []
-    const insert = this.database.prepare(`
-      INSERT INTO browser_history (source, url, title, visit_count, last_visited_at, origin, site)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `)
+    const { cache_size: cacheSize } = this.database.prepare('PRAGMA cache_size').get() as { cache_size: number }
+    this.database.exec(`PRAGMA cache_size = -${IMPORT_CACHE_KIB}`)
+    try {
+      this.writeImported(rows)
+    } finally {
+      this.database.exec(`PRAGMA cache_size = ${cacheSize}`)
+    }
+  }
+
+  private writeImported(rows: ImportedPage[]): void {
     this.database.exec('BEGIN IMMEDIATE')
     try {
-      this.database.prepare('DELETE FROM browser_history WHERE source = ?').run(IMPORTED_SOURCE)
-      for (const row of rows) {
-        const { origin, site } = siteOf(row.url)
-        insert.run(IMPORTED_SOURCE, row.url, row.title, row.visitCount, row.lastVisitedAt, origin, site)
+      if (!this.updateImported(rows)) {
+        this.clearImported()
+        const { last } = this.database.prepare('SELECT COALESCE(MAX(rowid), 0) AS last FROM browser_history').get() as { last: number }
+        this.insertImported(rows.map((row, index) => [last + ROOM_FOR_NEWER + index * ROW_SPACING, row]))
       }
       this.database.exec('COMMIT')
     } catch (error) {
       this.database.exec('ROLLBACK')
       throw error
+    }
+  }
+
+  /**
+   * Writes only what changed since the last import. Searches break ties by rowid, so the
+   * rows end up in the order a full rewrite gives: Manor's own, then the import, newest
+   * first. False, with nothing written yet, when only a full rewrite can do that.
+   */
+  private updateImported(rows: ImportedPage[]): boolean {
+    const stored = this.database.prepare(`
+      SELECT rowid, url, title, visit_count, last_visited_at, origin, site
+      FROM browser_history NOT INDEXED WHERE source = ? ORDER BY rowid
+    `).all(IMPORTED_SOURCE) as Array<{
+      rowid: number
+      url: string
+      title: string
+      visit_count: number
+      last_visited_at: number
+      origin: string
+      site: string
+    }>
+    const first = stored[0]?.rowid
+    if (first === undefined) return false
+    const { before } = this.database.prepare('SELECT COALESCE(MAX(rowid), 0) AS before FROM browser_history WHERE rowid < ?')
+      .get(first) as { before: number }
+    // Recorded since the last import, so they sit after it and have to move in front.
+    const recorded = this.database.prepare('SELECT rowid FROM browser_history WHERE source = ? AND rowid > ? ORDER BY rowid')
+      .all(MANOR_SOURCE, first) as Array<{ rowid: number }>
+    let previous = before + recorded.length
+    if (previous >= first) return false
+
+    const byUrl = new Map(stored.map((row) => [row.url, row]))
+    const kept = new Set<number>()
+    const added: Array<[rowid: number, row: ImportedPage]> = []
+    let waiting: ImportedPage[] = []
+    for (const row of rows) {
+      const old = byUrl.get(row.url)
+      if (old === undefined || old.rowid <= previous || old.title !== row.title || old.visit_count !== row.visitCount
+        || old.last_visited_at !== row.lastVisitedAt || old.origin !== row.origin || old.site !== row.site) {
+        waiting.push(row)
+        continue
+      }
+      const step = Math.min(ROW_SPACING, Math.floor((old.rowid - previous) / (waiting.length + 1)))
+      if (step < 1) return false
+      for (const [index, page] of waiting.entries()) added.push([old.rowid - step * (waiting.length - index), page])
+      waiting = []
+      previous = old.rowid
+      kept.add(old.rowid)
+    }
+    if (kept.size === 0) return false
+    for (const [index, page] of waiting.entries()) added.push([previous + ROW_SPACING * (index + 1), page])
+
+    const remove = this.database.prepare('DELETE FROM browser_history WHERE rowid = ?')
+    for (const { rowid } of stored) if (!kept.has(rowid)) remove.run(rowid)
+    const move = this.database.prepare('UPDATE browser_history SET rowid = ? WHERE rowid = ?')
+    for (const [index, { rowid }] of recorded.entries()) move.run(before + index + 1, rowid)
+    this.insertImported(added)
+    return true
+  }
+
+  private insertImported(rows: Array<[rowid: number, row: ImportedPage]>): void {
+    const insert = this.database.prepare(`
+      INSERT INTO browser_history (rowid, source, url, title, visit_count, last_visited_at, origin, site)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    for (const [rowid, row] of rows) {
+      insert.run(rowid, IMPORTED_SOURCE, row.url, row.title, row.visitCount, row.lastVisitedAt, row.origin, row.site)
     }
   }
 
@@ -324,7 +412,7 @@ export class BrowserHistoryStore implements BrowserHistory {
   }
 }
 
-function readImportedHistory(filePath: string): BrowserHistoryEntry[] {
+function readImportedHistory(filePath: string): ImportedPage[] {
   const database = new DatabaseSync(filePath, { readOnly: true })
   try {
     const rows = database.prepare(`
@@ -346,8 +434,7 @@ function readImportedHistory(filePath: string): BrowserHistoryEntry[] {
       const lastVisitedAt = chromiumTime(row.last_visit_time)
       if (page === null || lastVisitedAt === null) return []
       return [{
-        url: page.url,
-        title: page.title,
+        ...page,
         visitCount: Math.max(1, Number(row.visit_count) || 1),
         lastVisitedAt,
       }]

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { diffDirectory, directoryMarks, type DirectoryMarks, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
-import { setLru } from './setLru.js'
+import { DIRECTORY_LISTS, directoryPatch, type DirectoryList, type DirectoryMessage, type WorkHandoff } from '@manor/contracts'
 
 /** Fast 64-bit string fingerprint (two independent 32-bit FNV/imul hashes plus length). */
 function fastDigest(text: string): string {
@@ -23,10 +22,9 @@ function fastDigest(text: string): string {
  * every listing whole. Every directory frame to a socket goes through `payload`, in
  * send order, so the listing recorded here is always the one that client holds.
  *
- * Each listing carries a name. A patching client that comes back on a new socket sends
- * the name of the listing it holds as `since`, and while the server still keeps that
- * listing's marks its first frame is a patch too. A name from before a restart, or one
- * too old to keep, gets the whole listing.
+ * Each listing carries a name with its number. A patching client that comes back on a new
+ * socket sends the name of the listing it holds as `since`, and its first frame is a patch
+ * too, however many listings it missed. A name from before a restart gets the whole listing.
  *
  * Every socket gets settled Sessions lean (`leanHandoff`).
  */
@@ -51,50 +49,53 @@ export function leanHandoff(handoff: WorkHandoff): WorkHandoff {
   return { ...rest, goalReport: { ...report, ...(commit === undefined ? {} : { commit: { subject: commit.subject } }) } }
 }
 
-/** How many past listings a returning client can still be patched from. */
-export const KEPT_LISTINGS = 16
-
 interface Named {
-  listing: string
+  number: number
   message: DirectoryMessage
-  marks: DirectoryMarks
   whole?: string
-  /** Patch texts to this listing, by the name of the listing they start from. */
-  patches: Map<string, string>
+  /** Patch texts to this listing, by the number of the listing they start from. */
+  patches: Map<number, string>
 }
 
 export function createDirectoryChannel(): DirectoryChannel {
   const boot = randomUUID()
+  /** Listings are numbered from 1; `count` is the newest. */
   let count = 0
   // Per patching socket, the listing it holds: null until its first frame. A socket
   // with no entry asked for whole listings.
-  const held = new WeakMap<object, string | null>()
+  const held = new WeakMap<object, number | null>()
   const named = new WeakMap<DirectoryMessage, Named>()
-  const kept = new Map<string, DirectoryMarks>()
-  // The store builds fresh item objects for every listing, so an item is stamped with a
-  // revision that changes only when its encoding does. Marks hold numbers, and revisions
-  // hold a compact digest rather than every item's full JSON string.
-  let revisions = new Map<string, { hash: string; revision: number }>()
-  let revision = 0
+  // The newest listing alone says what any older one lacks: each item is stamped with the
+  // listing it last changed in, and each list with the one its ids or their order last did.
+  // An item that leaves loses its stamp, so one that returns reads as changed. The store
+  // builds fresh objects for every listing, so an item is compared by a digest of its text.
+  let items = new Map<string, { hash: string; changedIn: number }>()
+  const orders = new Map<DirectoryList, { ids: string; changedIn: number }>()
 
   const name = (listed: DirectoryMessage): Named => {
-    let entry = named.get(listed)
-    if (entry !== undefined) return entry
-    const message = { ...listed, workHandoffs: listed.workHandoffs.map(leanHandoff) }
-    const seen = new Map<string, { hash: string; revision: number }>()
-    const marks = directoryMarks(message, (item, list) => {
-      const key = `${list}\0${item.id}`
-      const hash = fastDigest(JSON.stringify(item))
-      const before = revisions.get(key)
-      const stamp = before?.hash === hash ? before : { hash, revision: ++revision }
-      seen.set(key, stamp)
-      return stamp.revision
-    })
-    revisions = seen
-    const listing = `${boot}.${++count}`
-    entry = { listing, message: { ...message, listing }, marks, patches: new Map() }
+    const known = named.get(listed)
+    if (known?.number === count) return known
+    count += 1
+    const message = { ...listed, workHandoffs: listed.workHandoffs.map(leanHandoff), listing: `${boot}.${count}` }
+    const seen: typeof items = new Map()
+    for (const list of DIRECTORY_LISTS) {
+      const listedItems = message[list]
+      if (listedItems === undefined) {
+        orders.delete(list)
+        continue
+      }
+      for (const item of listedItems) {
+        const key = `${list}\0${item.id}`
+        const hash = fastDigest(JSON.stringify(item))
+        const before = items.get(key)
+        seen.set(key, before?.hash === hash ? before : { hash, changedIn: count })
+      }
+      const ids = fastDigest(listedItems.map((item) => item.id).join('\0'))
+      if (orders.get(list)?.ids !== ids) orders.set(list, { ids, changedIn: count })
+    }
+    items = seen
+    const entry: Named = { number: count, message, patches: new Map() }
     named.set(listed, entry)
-    setLru(kept, listing, marks, KEPT_LISTINGS)
     return entry
   }
 
@@ -102,10 +103,13 @@ export function createDirectoryChannel(): DirectoryChannel {
   // one share that base too, so each encoding is made once and reused by the rest.
   const encodeWhole = (entry: Named) => (entry.whole ??= JSON.stringify(entry.message))
 
-  const encodePatch = (base: string, marks: DirectoryMarks, entry: Named) => {
+  const encodePatch = (base: number, entry: Named) => {
     let text = entry.patches.get(base)
     if (text === undefined) {
-      text = JSON.stringify(diffDirectory(marks, entry.message, entry.marks))
+      text = JSON.stringify(directoryPatch(entry.message, {
+        item: (list, id) => items.get(`${list}\0${id}`)!.changedIn > base,
+        order: (list) => orders.get(list)!.changedIn > base,
+      }))
       entry.patches.set(base, text)
     }
     return text
@@ -116,16 +120,15 @@ export function createDirectoryChannel(): DirectoryChannel {
       const params = new URL(requestUrl ?? '/', 'http://manor.invalid').searchParams
       if (params.get('directory') !== 'patch') return
       const since = params.get('since')
-      held.set(socket, since !== null && kept.has(since) ? since : null)
+      const number = Number(since?.split('.')[1])
+      held.set(socket, Number.isInteger(number) && number >= 1 && number <= count && since === `${boot}.${number}` ? number : null)
     },
     payload(socket, message) {
       const base = held.get(socket)
-      // Read before naming `message`, which may push the base's marks out.
-      const marks = base == null ? undefined : kept.get(base)
       const entry = name(message)
       if (base === undefined) return encodeWhole(entry)
-      held.set(socket, entry.listing)
-      return base === null || marks === undefined ? encodeWhole(entry) : encodePatch(base, marks, entry)
+      held.set(socket, count)
+      return base === null ? encodeWhole(entry) : encodePatch(base, entry)
     },
   }
 }

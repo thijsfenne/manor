@@ -110,7 +110,8 @@ import type { UserInputContext } from './interactionCapability.js'
 import type { OpenQuestions } from './interactionBroker.js'
 import { FileDeliveryError, readDeliverable, readEvidenceImage } from './fileDelivery.js'
 import { usableTimeZone, usageReportFromRuns } from './usageReport.js'
-import { replyLanguageNote } from './replyLanguage.js'
+import { newestEvents } from './chatTail.js'
+import { replyLanguageNote, startsTurn } from './replyLanguage.js'
 import type { RateSnapshot } from './usageRates.js'
 
 export interface ManorServiceOptions {
@@ -1183,7 +1184,7 @@ export class ManorService {
   /** Runs after the tool's write, so a failed read drops the reminder and keeps the result. */
   private async replyLanguage({ chatId, turnId }: { chatId: string; turnId: string }): Promise<string | undefined> {
     try {
-      return replyLanguageNote(await this.options.store.loadEvents(chatId), turnId)
+      return replyLanguageNote(await newestEvents(this.options.store, chatId, (newest) => newest.some(startsTurn)), turnId)
     } catch {
       return undefined
     }

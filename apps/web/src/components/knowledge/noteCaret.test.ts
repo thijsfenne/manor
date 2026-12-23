@@ -1,10 +1,11 @@
 import { history, undo } from '@codemirror/commands'
 import { ensureSyntaxTree } from '@codemirror/language'
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { lineBreakOf } from '../ui/TextEditor'
 import { livePreviewAtoms, livePreviewDecorationSet, livePreviewExtensions } from './livePreview'
 import { caretStep, markerDelete, sealAtoms, skipAtoms } from './noteCaret'
+import { frontmatterRange } from './noteSyntax'
 
 function note(doc: string, at?: number) {
   const state = EditorState.create({ doc, extensions: [history(), ...livePreviewExtensions()] })
@@ -145,6 +146,19 @@ describe('the frontmatter is sealed', () => {
     expect(caret(note(doc, 8))).toBe(body)
     // Left from the body's first character goes nowhere.
     expect(caret(arrow(note(doc, body), false))).toBe(body)
+  })
+
+  it('is looked for once per text, however long the note under an unclosed fence is', () => {
+    const state = EditorState.create({ doc: `---\n${'Line\n'.repeat(500)}` })
+    const line = vi.spyOn(state.doc, 'line')
+    expect(frontmatterRange(state)).toBeNull()
+    const reads = line.mock.calls.length
+    expect(frontmatterRange(state)).toBeNull()
+    expect(line).toHaveBeenCalledTimes(reads)
+    // The closing fence, typed at the end, is another text and seals the block.
+    const closed = state.update({ changes: { from: state.doc.length, insert: '---' } }).state
+    expect(frontmatterRange(closed)).toEqual({ from: 0, to: closed.doc.length })
+    expect(frontmatterRange(state)).toBeNull()
   })
 
   it('keeps the frontmatter when select-all is typed over or cut', () => {

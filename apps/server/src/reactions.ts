@@ -54,6 +54,12 @@ export interface ReactionPorts {
  */
 export class Reactions {
   private readonly timers = new Map<string, NodeJS.Timeout>()
+  /**
+   * DMs with no reaction left to tell. Only `setUserReaction` makes one, so until it does the
+   * next message need not read the whole chat to look for them.
+   */
+  private readonly allTold = new Set<string>()
+  private userReactions = 0
 
   constructor(private readonly ports: ReactionPorts) {}
 
@@ -64,6 +70,8 @@ export class Reactions {
     if (room?.kind !== 'dm') throw new ReactionRefusal('Reactions are only for direct messages.')
     const updated = await this.ports.store.patchEvent(chatId, eventId, (event) => {
       if (event.type !== 'agent_message') return undefined
+      this.userReactions += 1
+      this.allTold.delete(chatId)
       const { reaction: _previous, ...rest } = event
       return emoji === null ? rest : { ...rest, reaction: { emoji, at: Date.now() } }
     })
@@ -103,12 +111,18 @@ export class Reactions {
    * message, and a call that marks them told once that message is stored.
    */
   async untold(chatId: string): Promise<{ lines: string; markTold: () => Promise<unknown> } | undefined> {
+    if (this.allTold.has(chatId)) return undefined
+    const before = this.userReactions
     // A reaction from before the newest `/clear` is gone for the model, like its message.
     const events = contextEvents(await this.ports.store.loadEvents(chatId))
     const untold = events.filter((event): event is AgentMessage =>
       event.type === 'agent_message' && event.reaction !== undefined && event.reaction.seen !== true)
       .slice(-MAX_CONTEXT_LINES)
-    if (untold.length === 0) return undefined
+    if (untold.length === 0) {
+      // One set while the chat was read may not be in what was read.
+      if (this.userReactions === before) this.allTold.add(chatId)
+      return undefined
+    }
     const name = await this.userName()
     const lines = untold.map((event) =>
       `[Manor] Earlier, ${name} reacted ${event.reaction?.emoji ?? ''} to your message: "${reactionExcerpt(event.text)}"\n`).join('')

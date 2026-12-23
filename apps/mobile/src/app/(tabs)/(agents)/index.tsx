@@ -1,7 +1,7 @@
 import BotIcon from '@hugeicons/core-free-icons/BotIcon'
 import { EmptyState } from '@/components/EmptyState'
 import type { AgentConfig } from '@manor/contracts'
-import { chatList, chatListPins, type ChatListRow } from '@manor/client-runtime/state'
+import { chatList, chatListPins, sameStructure, type ChatListRow } from '@manor/client-runtime/state'
 import { Redirect, router, useFocusEffect, useIsFocused } from 'expo-router'
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -176,6 +176,7 @@ function DirectList() {
               onPrefetch={prefetch}
               row={item}
               roster={agents}
+              time={item.lastMessageAt === null ? null : relativeTime(item.lastMessageAt)}
             />
           )}
         </ItemInView>
@@ -217,7 +218,10 @@ function RowFace({ row, agent, size, focused }: { row: ChatListRow; agent: Agent
   )
 }
 
-/** A persona pinned above the list, usually the chief of staff. */
+/**
+ * A persona pinned above the list, usually the chief of staff. The list is built again on
+ * every change in any chat, so this and every row below compare what they show.
+ */
 const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused, onEnter, onPrefetch }: { row: ChatListRow; agent: AgentConfig; compact: boolean; disabled: boolean; focused: boolean; onEnter: (row: ChatListRow) => void; onPrefetch: (row: ChatListRow) => void }) {
   return (
     <Pressable
@@ -244,12 +248,13 @@ const HeadCard = memo(function HeadCard({ row, agent, compact, disabled, focused
       </View>
     </Pressable>
   )
-})
+}, sameStructure)
 
 const ConversationRow = memo(function ConversationRow({
   row,
   agent,
   roster,
+  time,
   disabled,
   focused,
   onEnter,
@@ -258,6 +263,8 @@ const ConversationRow = memo(function ConversationRow({
   row: ChatListRow
   agent: AgentConfig | undefined
   roster: AgentConfig[]
+  /** Its age in words, worked out by the list: a row that keeps still would not age. */
+  time: string | null
   disabled: boolean
   focused: boolean
   onEnter: (row: ChatListRow) => void
@@ -287,23 +294,23 @@ const ConversationRow = memo(function ConversationRow({
           {row.chat === null ? 'No conversation yet.' : row.preview || 'Nothing said yet.'}
         </Text>
       </View>
-      <RowMeta row={row} />
+      <RowMeta row={row} time={time} />
     </Pressable>
   )
-})
+}, sameStructure)
 
 /** Her role, or the nearest true answer when she has none written down. */
 const roleLabel = (agent: AgentConfig) => agent.role || (agent.isCos ? 'Default agent' : agent.driver)
 
-function RowMeta({ row }: { row: ChatListRow }) {
+function RowMeta({ row, time }: { row: ChatListRow; time: string | null }) {
   return (
     <View style={styles.meta}>
       {row.waiting ? (
         <Text style={styles.waiting}>Waiting</Text>
       ) : row.running ? (
         <Text style={styles.running}>Working</Text>
-      ) : row.lastMessageAt === null ? null : (
-        <Text style={styles.time}>{relativeTime(row.lastMessageAt)}</Text>
+      ) : time === null ? null : (
+        <Text style={styles.time}>{time}</Text>
       )}
       {row.unread ? <View style={styles.unreadDot} /> : null}
     </View>

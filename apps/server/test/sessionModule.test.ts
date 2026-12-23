@@ -85,7 +85,7 @@ function harness(root: string, events: ThreadEvent[], completion?: WorkCompletio
       },
       getProject: async () => project,
       loadChatWorktrees: async () => [],
-      loadEvents: async () => events,
+      loadTurnEndings: async () => events,
       workHandoffForTarget: async () => handoff,
     },
     orchestrator: { tryRunExclusive: async (_chatId, fn) => ({ occupied: false as const, value: await fn() }) },

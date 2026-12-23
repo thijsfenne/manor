@@ -135,12 +135,13 @@ export function peekAfterMove({
  * belongs to where the mouse is right now). Collapse and width are chrome state
  * for one browser, so both live in localStorage and never reach the server.
  *
+ * `viewportWidth` comes from the caller, who watches the window for the whole workspace.
  * `shortcutsActive` is off while focus mode hides the sidebar, so ⌘S cannot change it unseen.
  * `foldForPanel` is the open panel region saying it docks only with the sidebar folded:
  * the pinned sidebar then renders folded without its stored choice changing, and comes
  * back as left once the panel closes or the window grows.
  */
-export function useSidebar(phoneLanding = false, shortcutsActive = true, foldForPanel = false) {
+export function useSidebar(viewportWidth: number, phoneLanding = false, shortcutsActive = true, foldForPanel = false) {
   const [pinnedCollapsed, setPinnedCollapsed] = useState(() => readStoredFlag(COLLAPSED_KEY))
   const [width, setWidth] = useState(() => clampSidebarWidth(readStoredWidth(WIDTH_KEY, SIDEBAR_DEFAULT_WIDTH)))
   const [view, setView] = useState(readView)
@@ -161,7 +162,6 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
     setMotion('instant')
     setAvailableState(next)
   }, [])
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
   const { resizing, resizingRef, startResize, finishResize } = useColumnResize()
   const resizeStart = useRef({ x: 0, width: SIDEBAR_DEFAULT_WIDTH })
   /**
@@ -203,12 +203,6 @@ export function useSidebar(phoneLanding = false, shortcutsActive = true, foldFor
     setView('inbox')
     setOverlayOpen(true)
   }, [phoneLanding])
-
-  useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
 
   // A drawer never stays standing open after the window returns to desktop size.
   useEffect(() => {

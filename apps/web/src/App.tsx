@@ -67,6 +67,7 @@ import { useSplitActions, useSplitStage } from './useSplitStage'
 import { subagentChrome } from './subagentChrome'
 import { useSubagentViews } from './useSubagentViews'
 import { useColorThemes, useTheme } from './useTheme'
+import { useStableCallback } from './useStableCallback'
 import { useViewportWidth } from './useViewportWidth'
 import { useWorkspace, type WorkspaceAuth } from './useWorkspace'
 import { useWorkspaceLists } from './useWorkspaceLists'
@@ -156,7 +157,7 @@ function Workspace({
     showView: showSidebarView,
     holdPeek,
     resizeProps,
-  } = useSidebar(phone, !focusRequested, panelFoldsSidebar)
+  } = useSidebar(viewportWidth, phone, !focusRequested, panelFoldsSidebar)
   // The server keeps one notice at a time, so exactly one place on screen may
   // show it. While a registry dialog is up, that place is the dialog.
   const [editingSettings, setEditingSettings] = useState(false)
@@ -627,6 +628,10 @@ function Workspace({
   })
   const { onChatStage, paneSplit, openRight, openPinnedDm, dropLane, splitDrag, sidebarGrab, railGrab } = splitActions
   const { resizing: splitResizing } = stage.ratio
+  // The sidebar is memoized, and these change with every workspace update.
+  const sidebarEditAgent = useStableCallback(editAgent)
+  const sidebarSetAgentPins = useStableCallback(setAgentPins)
+  const sidebarOpenRight = useStableCallback(openRight)
   const draftSide =
     newChatDraft !== null && visibleSplit !== null ? (splitDraftSide ?? visibleSplit.focus) : null
   /**
@@ -932,8 +937,8 @@ function Workspace({
         notice={
           dialogOpen ? null : workspace.notice
         }
-        onEditAgent={editAgent}
-        onSetAgentPins={setAgentPins}
+        onEditAgent={sidebarEditAgent}
+        onSetAgentPins={sidebarSetAgentPins}
         onNewAgent={newAgent}
         onManageAgents={manageAgents}
         onStartChat={startChat}
@@ -943,7 +948,7 @@ function Workspace({
         subagentGroups={sidebarSubagents}
         activeSubagents={Object.fromEntries(Object.entries(activeSubagents).filter(([chatId]) => occupiedChatIds.has(chatId)))}
         onOpenSubagent={openSubagent}
-        {...(dropLane === 'work' ? { onOpenRight: openRight } : {})}
+        {...(dropLane === 'work' ? { onOpenRight: sidebarOpenRight } : {})}
         {...(canSplit && (activeView === 'chat' || activeView === 'new-chat' || activeView === 'empty-chat')
           ? { occupiedChatIds }
           : {})}
