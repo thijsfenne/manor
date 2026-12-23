@@ -108,7 +108,7 @@ export function SessionSections({
 }
 
 /** A titled block of rows, ruled off from the one above it. */
-function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex-none border-t border-line px-1.5 pt-2 pb-1.5 first:border-t-0 first:pt-3">
       <h3 className="m-0 px-2 pb-0.5 text-meta font-medium text-dim">{title}</h3>

@@ -34,7 +34,7 @@ interface ChatAgentsPanelProps {
    * presence renames the card Session; a Single Session shows them without a roster.
    */
   sessionSections?: ReactNode
-  /** The subagents' summary line, always the panel's last section, under Editor. */
+  /** The subagents, always the panel's last section, under Editor. */
   agentsSection?: ReactNode
   /** The phone has no door beside the panel, so a panel without a roster keeps its title bar and close. */
   phone?: boolean
@@ -109,45 +109,49 @@ export function ChatAgentsPanel({
         </div>
       )}
 
-      {/* In the Session panel the roster is its first section, titled like the rest. */}
-      {session && agents.length > 0 ? (
-        <div className="flex flex-none items-center gap-2 px-3.5 pt-3 pb-0.5">
-          <h3 className="m-0 text-meta font-medium text-dim">Agents</h3>
-          <span className="flex-1" />
-          <AgentCounts active={activeCount} total={agents.length} pinned={pinnedCount} />
-        </div>
-      ) : null}
-      {/* The same `role` the composer's popover carries. `RuntimeSections` marks
-          its picks `menuitemradio`, and a radio outside a menu is a role with no
-          parent to belong to. */}
-      {agents.length === 0 ? null : (
-        // In the Session panel Changes and Branch follow the roster directly instead of
-        // sinking to the foot of a tall column.
-        <div role="menu" className={`flex min-h-0 ${session ? 'flex-initial overflow-y-auto' : 'flex-1'} flex-col px-1.5 py-1.5`}>
-          <RuntimeRoster
-            agents={agents}
-            activeAgentIds={activeAgentIds}
-            startedAgentIds={startedAgentIds}
-            overrides={overrides}
-            nav={nav}
-            disabled={!canEdit}
-            onChange={onChange}
-            panel
-          />
-        </div>
-      )}
+      {/* One scroller for every section, so a panel taller than the window reaches its foot. */}
+      <div className="flex min-h-0 flex-auto flex-col overflow-x-hidden overflow-y-auto">
+        {/* In the Session panel the roster is its first section, titled like the rest. */}
+        {session && agents.length > 0 ? (
+          <div className="flex flex-none items-center gap-2 px-3.5 pt-3 pb-0.5">
+            <h3 className="m-0 text-meta font-medium text-dim">Agents</h3>
+            <span className="flex-1" />
+            <AgentCounts active={activeCount} total={agents.length} pinned={pinnedCount} />
+          </div>
+        ) : null}
+        {/* The same `role` the composer's popover carries. `RuntimeSections` marks
+            its picks `menuitemradio`, and a radio outside a menu is a role with no
+            parent to belong to. */}
+        {agents.length === 0 ? null : (
+          // In the Session panel Changes and Branch follow the roster directly instead of
+          // sinking to the foot of a tall column. The list keeps its full height in the
+          // scrolling body; one persona's runtime scrolls inside itself.
+          <div role="menu" className={`flex flex-col px-1.5 py-1.5 ${nav.selectedId === null ? (session ? 'flex-none' : 'flex-[1_0_auto]') : `min-h-0 ${session ? 'flex-initial overflow-y-auto' : 'flex-1'}`}`}>
+            <RuntimeRoster
+              agents={agents}
+              activeAgentIds={activeAgentIds}
+              startedAgentIds={startedAgentIds}
+              overrides={overrides}
+              nav={nav}
+              disabled={!canEdit}
+              onChange={onChange}
+              panel
+            />
+          </div>
+        )}
 
-      {/* Only beside the list: drilled into one persona the panel is about her runtime. */}
-      {nav.selectedId === null ? sessionSections : null}
+        {/* Only beside the list: drilled into one persona the panel is about her runtime. */}
+        {nav.selectedId === null ? sessionSections : null}
 
-      {/* Only while the list is showing: drilled into one persona the panel is about
-          that persona's runtime, and a routine row under it belongs to nothing on
-          screen. */}
-      {nav.selectedId === null ? (
-        <RoutineDisclosure routines={routines} agents={agents} {...(onOpenRoutines === undefined ? {} : { onOpen: onOpenRoutines })} />
-      ) : null}
+        {/* Only while the list is showing: drilled into one persona the panel is about
+            that persona's runtime, and a routine row under it belongs to nothing on
+            screen. */}
+        {nav.selectedId === null ? (
+          <RoutineDisclosure routines={routines} agents={agents} {...(onOpenRoutines === undefined ? {} : { onOpen: onOpenRoutines })} />
+        ) : null}
 
-      {nav.selectedId === null ? agentsSection : null}
+        {nav.selectedId === null ? agentsSection : null}
+      </div>
     </section>
   )
 }

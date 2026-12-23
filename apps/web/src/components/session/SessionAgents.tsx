@@ -12,18 +12,21 @@ import {
 import { useState } from 'react'
 import { elapsedLabel } from '../../turnLabels'
 import { useNowSecond } from '../../useNowSecond'
-import { ProviderMark } from '../ProviderMark'
 import { subagentRuntimeLine } from '../SubagentChildRows'
-import { Fold, FoldChevron } from '../ui/Fold'
+import { SubagentAvatar } from '../SubagentRows'
+import { Branches } from '../ui/Branches'
+import { PANEL_ROW_HOVER } from '../ui/dockPanel'
 import { IconButton } from '../ui/IconButton'
+import { Section } from './SessionSections'
 
-/** How many rows the list shows before it offers more, and how many each click adds. */
-const FIRST_PAGE = 6
-const NEXT_PAGE = 12
-/** The logos the summary line stacks. */
-const STACKED = 3
+/** How many rows show before the last branch offers the rest. */
+const FIRST_ROWS = 6
+/** A row is 36px high, with no gap to the next; the line that shows the rest is 32px. */
+const ROW_STEP = 36
+const ROW_CENTRE = 18
+const MORE_CENTRE = 16
 
-const ROW = 'flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 text-left [font:inherit] hover:bg-surface-2'
+const ROW = `flex w-full min-w-0 cursor-pointer items-center rounded-button-sm border-0 bg-transparent pr-2 text-left text-[13px] [font-family:inherit] ${PANEL_ROW_HOVER}`
 
 interface Listed {
   subagent: ChatSubagent
@@ -31,88 +34,59 @@ interface Listed {
   summary: SubagentSummary | undefined
 }
 
+/** Running first, then failed, then the rest; launch order within each. */
+const RANK: Record<SubagentState, number> = { running: 0, failed: 1, stopped: 2, done: 2 }
+
 /**
- * The last section of the Session panel: the level's subagents as one summary line
- * (logos, "Agents", counts) that unfolds into their rows. It starts folded, and a
- * failure stays in the counts, in the danger colour, until the line is opened.
- * Running ones stand first, then the rest in the order they were launched.
+ * The last section of the Session panel: the level's subagents, a row each. Several hang
+ * from the title on one branching line, the way a project thread lists its Sessions; one
+ * stands without it.
  */
 export function SessionAgents({ subagents, summary, onOpen, onStop }: {
+  /** Newest first, as `chatSubagents` gives them. */
   subagents: readonly ChatSubagent[]
   summary: (childId: string) => SubagentSummary | undefined
   onOpen: (toolCallId: string) => void
   /** False when the request could not be sent. */
   onStop: (toolCallId: string) => boolean
 }) {
-  const [open, setOpen] = useState(false)
-  if (subagents.length === 0) return null
-  const listed = subagents.map((subagent): Listed => {
+  const [all, setAll] = useState(false)
+  const rows = subagents.map((subagent): Listed => {
     const childId = subagent.step.subagent?.childChatId
     return { subagent, state: subagentStateOf(subagent, summary), summary: childId === undefined ? undefined : summary(childId) }
-  })
-  const rows = [...listed.filter((row) => row.state === 'running'), ...listed.filter((row) => row.state !== 'running')]
-  const count = (state: SubagentState) => listed.filter((row) => row.state === state).length
-  const running = count('running')
-  const failed = count('failed')
-  const stopped = count('stopped')
-  const done = count('done')
-  const drivers = rows.flatMap((row) => {
-    const driver = row.summary?.driver ?? launchDriver(row.subagent.step.subagent)
-    return driver === undefined ? [] : [driver]
-  }).slice(0, STACKED)
-  const parts = [
-    running === 0 ? null : <span key="running" className="text-text/85">{running} running</span>,
-    failed === 0 ? null : <span key="failed" className="text-danger">{failed} failed</span>,
-    stopped === 0 ? null : <span key="stopped">{stopped} stopped</span>,
-    done === 0 ? null : <span key="done">{done} done</span>,
-  ].filter((part) => part !== null)
+  }).reverse().sort((a, b) => RANK[a.state] - RANK[b.state])
+  const now = useNowSecond(rows.some((row) => row.state === 'running'))
+  if (rows.length === 0) return null
+  const shown = all ? rows : rows.slice(0, FIRST_ROWS)
+  const hidden = rows.length - shown.length
+  const several = rows.length > 1
+  const inset = several ? 'pl-1' : 'pl-2'
   return (
-    <section aria-label="Agents" className="flex-none border-t border-line px-1.5 pt-2 pb-1.5 first:border-t-0 first:pt-3">
-      <button
-        type="button"
-        className={ROW}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span aria-hidden="true" className="flex flex-none items-center">
-          {drivers.map((driver, index) => (
-            <span key={index} className="-ml-1.5 grid size-[18px] place-items-center rounded-full bg-sidebar text-text first:ml-0">
-              <ProviderMark driver={driver} size={13} />
-            </span>
-          ))}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] text-text">Agents</span>
-        <span className="flex flex-none items-center gap-2 text-meta tabular-nums text-dim">
-          {parts}
-        </span>
-        <span className="flex-none text-dim"><FoldChevron open={open} /></span>
-      </button>
-      <Fold open={open}>
-        <PagedRows rows={rows} active={open} onPick={(toolCallId) => { if (toolCallId !== undefined) onOpen(toolCallId) }} onStop={onStop} />
-      </Fold>
-    </section>
+    <Section title="Agents">
+      <div className={`relative ${several ? 'pl-6.5' : ''}`}>
+        {several ? (
+          // Starts under the title's first letter.
+          <Branches className="left-[7px]" rows={[...shown.map((_, index) => index * ROW_STEP + ROW_CENTRE), ...(hidden === 0 ? [] : [shown.length * ROW_STEP + MORE_CENTRE])]} />
+        ) : null}
+        <ul aria-label="Agents" className="m-0 flex list-none flex-col p-0">
+          {shown.map((row) => <AgentRow key={row.subagent.step.key} row={row} inset={inset} now={now} onOpen={onOpen} onStop={onStop} />)}
+        </ul>
+        {hidden === 0 ? null : (
+          <button type="button" className={`${ROW} ${inset} h-8 text-muted`} onClick={() => setAll(true)}>Show {hidden} more</button>
+        )}
+      </div>
+    </Section>
   )
 }
 
-function PagedRows({ rows, active, onPick, onStop }: { rows: readonly Listed[]; active: boolean; onPick: (toolCallId: string | undefined) => void; onStop: (toolCallId: string) => boolean }) {
-  const [shown, setShown] = useState(FIRST_PAGE)
-  const now = useNowSecond(active && rows.some((row) => row.state === 'running'))
-  const hidden = rows.length - shown
-  return (
-    <>
-      <ul className="m-0 flex max-h-[13.5rem] list-none flex-col overflow-y-auto p-0">
-        {rows.slice(0, shown).map((row) => <AgentRow key={row.subagent.step.key} row={row} now={now} onPick={onPick} onStop={onStop} />)}
-      </ul>
-      {hidden <= 0 ? null : (
-        <button type="button" className={ROW} onClick={() => setShown((value) => value + NEXT_PAGE)}>
-          <span className="min-w-0 flex-1 truncate text-[13px] text-muted">Show {Math.min(hidden, NEXT_PAGE)} more</span>
-        </button>
-      )}
-    </>
-  )
-}
-
-function AgentRow({ row: { subagent, state, summary }, now, onPick, onStop }: { row: Listed; now: number; onPick: (toolCallId: string | undefined) => void; onStop: (toolCallId: string) => boolean }) {
+function AgentRow({ row: { subagent, state, summary }, inset, now, onOpen, onStop }: {
+  row: Listed
+  /** Where the face starts: beside its branch, or under the title without one. */
+  inset: string
+  now: number
+  onOpen: (toolCallId: string) => void
+  onStop: (toolCallId: string) => boolean
+}) {
   const [stopping, setStopping] = useState(false)
   const { step } = subagent
   const title = subagentTask(step)
@@ -131,12 +105,12 @@ function AgentRow({ row: { subagent, state, summary }, now, onPick, onStop }: { 
     <li className="group relative min-w-0">
       <button
         type="button"
-        className={ROW}
+        className={`${ROW} ${inset} h-9 gap-2.5 group-hover:bg-surface-2`}
         title={[title, runtime, SUBAGENT_STATE_LABEL[state]].filter(Boolean).join('\n')}
-        onClick={() => onPick(callId)}
+        onClick={() => { if (callId !== undefined) onOpen(callId) }}
       >
-        {driver === undefined ? null : <ProviderMark driver={driver} size={14} />}
-        <span className="min-w-0 flex-1 truncate text-[13px] text-text/85">{title}</span>
+        <SubagentAvatar driver={driver} state={state} edge="border-sidebar group-hover:border-surface-2" />
+        <span className="min-w-0 flex-1 truncate font-medium text-text">{title}</span>
         <span className={`flex-none text-meta tabular-nums ${failed ? 'text-danger' : 'text-dim'} ${stop === undefined ? '' : 'group-focus-within:opacity-0 group-hover:opacity-0 [@media(hover:none)]:opacity-0'}`}>{trailing}</span>
       </button>
       {stop === undefined ? null : (
@@ -147,7 +121,7 @@ function AgentRow({ row: { subagent, state, summary }, now, onPick, onStop }: { 
           label={`Stop subagent ${title}`}
           title="Stop subagent"
           disabled={stopping}
-          className="absolute top-1 right-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute top-1.5 right-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
           onClick={stop}
         />
       )}

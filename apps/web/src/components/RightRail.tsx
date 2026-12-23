@@ -25,7 +25,7 @@ export interface RailItem {
   icon: ComponentProps<typeof Icon>['icon']
   /** The solid glyph while open, where the door's glyph is not its panel's usual one. */
   activeIcon?: ComponentProps<typeof Icon>['icon']
-  /** A subagent is working behind this door, which the door says with a pulsing dot. */
+  /** A subagent is working behind this door, which the door says with a dot. */
   busy?: boolean
 }
 
@@ -160,7 +160,12 @@ export const offersSideChat = (items: readonly Pick<RailItem, 'id'>[]) => items.
  * and an endless loop on the rail costs energy for as long as the work runs.
  */
 function BusyDot({ className = '' }: { className?: string }) {
-  return <span aria-hidden="true" className={`pointer-events-none size-[7px] rounded-full bg-busy ring-2 ring-bg ${className}`} />
+  return <span aria-hidden="true" className={`pointer-events-none size-[7px] rounded-full bg-busy ${className}`} />
+}
+
+/** On a door's corner, with an edge in the colour under it, like a status dot on its face: the bar, or the door's fill. The door is its `group`. */
+function DoorDot({ filled, still = false }: { filled: boolean; still?: boolean }) {
+  return <BusyDot className={`absolute top-1 right-1 ring-2 ${filled ? 'ring-icon-fill' : `ring-surface ${still ? '' : 'group-hover:ring-icon-fill'}`}`} />
 }
 
 /** A door and the gap after it. */
@@ -219,7 +224,7 @@ export function RightRail({ items, layout, onSelect }: RightRailProps) {
             key={item.id}
             type="button"
             // IconButton's states, so the doors read like the header controls beside them.
-            className={`relative grid h-8 w-8 flex-none place-items-center rounded-button border-0 [font:inherit] ${
+            className={`group relative grid h-8 w-8 flex-none place-items-center rounded-button border-0 [font:inherit] ${
               open
                 ? 'cursor-pointer bg-icon-fill text-text'
                 : blocked
@@ -242,7 +247,7 @@ export function RightRail({ items, layout, onSelect }: RightRailProps) {
           >
             {/* A solid glyph takes no stroke: Icon's default one would fill its cutouts. */}
             <Icon icon={open ? item.activeIcon ?? ACTIVE_ICON[item.id] : item.icon} size={17} {...(open ? { strokeWidth: 0 } : {})} />
-            {item.busy === true ? <BusyDot className="absolute top-1 right-1" /> : null}
+            {item.busy === true ? <DoorDot filled={open} still={blocked} /> : null}
           </button>
         )
       })}
@@ -291,10 +296,10 @@ function MoreDoors({ items, layout, onSelect }: { items: RailItem[]; layout: Pan
 
   return (
     <>
-      <span className="relative block">
+      <span className="group relative block">
         <IconButton ref={trigger} icon={MoreVerticalIcon} iconSize={17} label="More panels" aria-haspopup="menu" aria-expanded={menu.open}
           selected={menu.open} onClick={menu.toggle} />
-        {items.some((item) => item.busy === true) ? <BusyDot className="absolute top-1 right-1" /> : null}
+        {items.some((item) => item.busy === true) ? <DoorDot filled={menu.open} /> : null}
       </span>
       <Menu menu={menu} label="More panels">
         {items.map((item) => {

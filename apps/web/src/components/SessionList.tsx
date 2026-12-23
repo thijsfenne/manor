@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { CellsIcon } from '@hugeicons/core-free-icons'
 import { sessionRuntimeLabel, subscribeOffModels, type SessionRuntime } from '@manor/client-runtime/runtime-choices'
-import { SESSION_MARK_TEXT, foldedSessions, sessionBranches, sessionEntryKey, type SessionListEntry, type SessionListRow } from '../state'
+import { SESSION_MARK_TEXT, foldedSessions, sessionEntryKey, type SessionListEntry, type SessionListRow } from '../state'
 import { EASE_TRAVEL, LATE_MARK, TAB_REORDER, prefersReducedMotion } from '../motion'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
 import { StatusDot } from './StatusDot'
+import { Branches } from './ui/Branches'
 
 const FOCUS = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
@@ -37,9 +38,7 @@ export function SessionList({ row, open, onShowAll, onOpenChat }: {
   const list = (
     <div className={`relative flex w-full min-w-0 flex-col items-start gap-1.5 text-[13px]${several ? ' pl-5.5' : ''}`}>
       {several ? (
-        <svg aria-hidden="true" fill="none" strokeWidth="1.25" className="pointer-events-none absolute top-0 left-0 h-full w-5.5 stroke-dim opacity-60">
-          <path d={sessionBranches([...shown.map((_, index) => index * ROW_STEP + ROW_CENTRE), ...(more === null ? [] : [shown.length * ROW_STEP + MORE_CENTRE])])} />
-        </svg>
+        <Branches rows={[...shown.map((_, index) => index * ROW_STEP + ROW_CENTRE), ...(more === null ? [] : [shown.length * ROW_STEP + MORE_CENTRE])]} />
       ) : null}
       <ul ref={listRef} aria-label="Sessions" className="relative m-0 flex w-full min-w-0 list-none flex-col items-start gap-1.5 p-0">
         {shown.map((session) => (

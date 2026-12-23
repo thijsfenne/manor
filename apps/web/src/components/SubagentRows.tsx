@@ -23,13 +23,12 @@ interface Notice {
 
 const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-/** The provider's mark in a round face with the Session row's dot for where the helper stands. Only a row that opens changes colour on hover. */
-function SubagentAvatar({ step, state, opens }: { step: ToolStep; state: SubagentState; opens: boolean }) {
-  const driver = launchDriver(step.subagent)
+/** The provider's mark in a round face with the Session row's dot for where the helper stands. `edge` is the dot's, see `StatusDot`. */
+export function SubagentAvatar({ driver, state, edge }: { driver: ReturnType<typeof launchDriver>; state: SubagentState; edge: string }) {
   return (
     <span aria-hidden="true" className="relative inline-flex size-6 flex-none items-center justify-center rounded-full border border-line bg-surface-2">
       {driver === undefined ? null : <ProviderMark driver={driver} size={13} />}
-      <StatusDot mark={state === 'running' ? 'working' : state} edge={`border-composer-tray ${opens ? 'group-hover/subagent:border-surface-2' : ''}`} />
+      <StatusDot mark={state === 'running' ? 'working' : state} edge={edge} />
     </span>
   )
 }
@@ -62,7 +61,8 @@ export function SubagentRow({ step, row, notice, onOpen }: {
   const hover = useHoverNote()
   const body = (
     <>
-      <SubagentAvatar step={step} state={state} opens={onOpen !== undefined} />
+      {/* Only a row that opens changes colour on hover. */}
+      <SubagentAvatar driver={launchDriver(step.subagent)} state={state} edge={`border-composer-tray ${onOpen === undefined ? '' : 'group-hover/subagent:border-surface-2'}`} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="min-w-0 truncate font-medium text-text">{row.title}</span>
         {row.detail === undefined ? statusText('min-w-0 truncate text-meta') : (

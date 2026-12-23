@@ -274,7 +274,7 @@ export function ProviderUpdateRailButton({ entries, onUpdate }: { entries: Provi
     <div ref={wrapper} className="relative">
       <button
         type="button"
-        className={`relative grid h-8 w-8 cursor-pointer place-items-center rounded-button border-0 ${
+        className={`group relative grid h-8 w-8 cursor-pointer place-items-center rounded-button border-0 ${
           open ? 'bg-surface-2 text-text' : 'bg-transparent text-muted hover:bg-surface-2 hover:text-text'
         }`}
         title={label}
@@ -286,7 +286,7 @@ export function ProviderUpdateRailButton({ entries, onUpdate }: { entries: Provi
         {waiting ? (
           <span
             aria-hidden
-            className={`absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ring-surface ${hasFailure ? 'bg-danger' : 'bg-warn-fill'}`}
+            className={`absolute top-1.5 right-1.5 size-1.5 rounded-full ring-2 ${open ? 'ring-surface-2' : 'ring-surface group-hover:ring-surface-2'} ${hasFailure ? 'bg-danger' : 'bg-warn-fill'}`}
           />
         ) : null}
       </button>
