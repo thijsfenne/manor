@@ -721,6 +721,36 @@ describe('trace thumbnails', () => {
     expect(pictures([...page, ...shot('g', 6), ended])).toEqual([0])
   })
 
+  // What the server stores for pictures a driver collected from the work folder at the end of the turn.
+  const collected: ThreadEvent = { ...base, id: 'c', ts: 7, type: 'agent_message', messageId: 't:attachments', text: '', images: [{ name: 'c.png', src: '/media/c' }] }
+  const said: ThreadEvent = { ...base, id: 's', ts: 6, type: 'agent_message', messageId: 's', text: 'Here is the page.' }
+  const replies = (events: ThreadEvent[], kind?: 'dm') => rowsOf({ ...emptyThread, events }, kind).flatMap((row) => row.kind === 'turn'
+    ? [row.segments.concat(row.tail).flatMap((segment) => segment.kind === 'reply' ? [`${segment.text}:${segment.images.length}`] : [])] : [])
+
+  it('drops the pictures collected from the work folder from the reply beside a page, in a DM and elsewhere', () => {
+    const page = deliver('page.html', 'text/html', '/media/f')
+    for (const kind of [undefined, 'dm'] as const) {
+      expect(replies([...page, said, collected, ended], kind)).toEqual([['Here is the page.:0']])
+      expect(replies([...page, collected, ended], kind)).toEqual([[]])
+    }
+    // The part of a DM turn after a steer that held only such pictures leaves no empty row.
+    const steer: ThreadEvent = { id: 'u', ts: 6, type: 'user_message', text: 'Go on.', mentions: [], steersTurnId: 't' }
+    expect(replies([...page, said, steer, collected, ended], 'dm')).toHaveLength(1)
+  })
+
+  it('keeps collected pictures without a drawn page, and a picture delivered beside one', () => {
+    const failed: ThreadEvent[] = [
+      { ...base, id: 'd', ts: 5, type: 'tool_use', toolCallId: 'd', tool: 'mcp__manor__deliver_file', detail: '/x/page.html' },
+      { ...base, id: 'd-r', ts: 5, type: 'tool_result', toolCallId: 'd', outcome: 'error', error: 'No such file' },
+    ]
+    for (const rest of [[], failed, deliver('plan.pdf', 'application/pdf', '/media/f')]) {
+      expect(replies([...rest, said, collected, ended]).flat().join()).toContain(':1')
+    }
+    const picture: ThreadEvent = { ...base, id: 'p', ts: 5, type: 'file_delivery', file: { id: 'p', name: 'c.png', mime: 'image/png', size: 9, src: '/media/p' } }
+    const [turn] = rowsOf({ ...emptyThread, events: [...deliver('page.html', 'text/html', '/media/f'), picture, said, collected, ended] })
+    expect(turn?.kind === 'turn' ? turn.files?.map((file) => file.name) : []).toEqual(['page.html', 'c.png'])
+  })
+
   it('keeps the steps themselves in the record', () => {
     const [turn] = rowsOf({ ...emptyThread, events: [...shot('a', 1), ...deliver('page.html', 'text/html', '/media/f'), ended] })
     const step = turn?.kind === 'turn' ? turn.activities[0] : undefined

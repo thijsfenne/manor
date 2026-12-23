@@ -2373,6 +2373,22 @@ function appendSay(turn: TurnRow, event: AgentEvent): void {
 }
 
 /**
+ * For a turn that delivered a page the chat draws. The page is the result; the pictures
+ * the agent checked it with only repeat it. They reach a turn on its calls and, collected
+ * from its work folder at the end, on its replies. A reply that was only those pictures
+ * goes. What the agent delivered on purpose is in `files` and stays.
+ */
+function hideOwnPictures(turn: TurnRow): void {
+  for (const step of turn.activities) {
+    if (step.kind === 'tool' && step.images !== undefined) step.imagesHidden = true
+    if (step.kind === 'say') step.images = NO_IMAGES
+  }
+  const says = (item: TurnTimelineItem) => item.kind !== 'say' || item.text.length > 0
+  turn.activities = turn.activities.filter(says)
+  turn.timeline = turn.timeline.filter(says)
+}
+
+/**
  * An edits segment that only touched the user's memory folder daily log. Matched on the path
  * because it holds for both branches of the memory rule: a local append lands under
  * `.../memory/daily/`, a cloud relay file under `memory/daily/cloud/`.
@@ -3320,6 +3336,9 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
     rows.splice(rows.indexOf(row), 1)
   }
 
+  // By identity, so a DM turn cut at a steer hides them in both of its rows.
+  for (const turn of groups) if (pageTurns.has(turnIdentity(turn.turnId, turn.agentId))) hideOwnPictures(turn)
+
   // A turn that ended without showing anything after its last steer had said it all
   // before: it folds back into the part above, rather than leaving an empty turn below.
   for (const [turn, shown] of shownBefore) {
@@ -3332,11 +3351,6 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   }
   for (const turn of groups) {
     if (sentRelays.has(`${turn.turnId}\0${turn.agentId}`)) turn.hasSentRelay = true
-    // The page is the result; the pictures the agent checked it with only repeat it. By
-    // identity, so a DM turn cut at a steer hides them in both of its rows.
-    if (pageTurns.has(turnIdentity(turn.turnId, turn.agentId))) {
-      for (const step of turn.activities) if (step.kind === 'tool' && step.images !== undefined) step.imagesHidden = true
-    }
   }
   const unfinished = new Map<string, TurnRow>()
   for (const [identity, turn] of open) {

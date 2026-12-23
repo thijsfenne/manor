@@ -1035,6 +1035,8 @@ const snapshots = {
       ...[2, 3, 4, 5].flatMap((index) => read(`ti-p${index}`, ts - 18_000 + index * 2, 'turn-ti4', picture(index))),
       { id: 'ti-n6', ts: ts - 17_000, type: 'agent_message', turnId: 'turn-ti4', agentId, messageId: 'ti-m6', text: 'Hier is de pagina.' },
       { id: 'ti-f4', ts: ts - 16_000, type: 'file_delivery', turnId: 'turn-ti4', agentId, file: deliveredPage(9, 'week-overview.html') },
+      // Its own screenshots, collected from the work folder: the reply leaves them out too.
+      { id: 'ti-a4', ts: ts - 16_000, type: 'agent_message', turnId: 'turn-ti4', agentId, messageId: 'turn-ti4:attachments', text: '', images: [2, 3].map((index) => ({ name: `shot-${index}.png`, src: picture(index).src, width: 1024, height: 1024 })) },
       { id: 'ti-e4', ts: ts - 15_999, type: 'turn_result', turnId: 'turn-ti4', agentId },
     ]
   })(),
