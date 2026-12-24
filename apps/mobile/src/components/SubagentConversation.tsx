@@ -1,13 +1,14 @@
 import ArrowUpLeft01Icon from '@hugeicons/core-free-icons/ArrowUpLeft01Icon'
 import Clock01Icon from '@hugeicons/core-free-icons/Clock01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { LegendList } from '@legendapp/list/react-native'
+import { AnimatedLegendList } from '@legendapp/list/reanimated'
 import type { Row } from '@manor/client-runtime/state'
 import { messageBrief, rowsOf } from '@manor/client-runtime/state'
 import { launchDriver, providerHelperKey, providerHelperThread, subagentBarStatus, subagentRuntime, type ChatSubagent, type SubagentState } from '@manor/client-runtime/turn-trace'
 import type { AgentConfig, SubagentSummary } from '@manor/contracts'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
+import type { SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Badge } from '@/components/Badge'
@@ -40,6 +41,8 @@ interface SubagentConversationProps {
   connected: boolean
   onOpenChild: (toolCallId: string) => void
   onOpenParent: () => void
+  /** Written with how far the conversation is scrolled, for the header's fade. */
+  scrollY: SharedValue<number>
 }
 
 /**
@@ -143,17 +146,18 @@ type ThreadShape = Parameters<typeof rowsOf>[0]
  * frame renders this list and not the screen.
  */
 function Conversation(props: SubagentConversationProps & { thread: ThreadShape; note?: string; top: number; bottom: number }) {
-  const { thread, note, agents, connected, onOpenChild, top, bottom, summary, subagent } = props
+  const { thread, note, agents, connected, onOpenChild, top, bottom, summary, subagent, scrollY } = props
   const role = summary?.role ?? subagent.step.subagent?.role
   const rows = useMemo(() => rowsOf(thread), [thread])
   const last = rows.at(-1)?.key
   const covered = useScreenCovered()
+  const sharedValues = useMemo(() => ({ scrollOffset: scrollY }), [scrollY])
   // What a row draws besides its own data: the list redraws a mounted row only when its
   // item or this changes, so the connection dropping or a newer row has to be named here.
   const rowContext = useMemo(() => ({ agents, connected, last, onOpenChild, role }), [agents, connected, last, onOpenChild, role])
   return (
     <TranscriptCovered.Provider value={covered}>
-    <LegendList
+    <AnimatedLegendList
       contentContainerStyle={[styles.feed, { paddingTop: top, paddingBottom: bottom }]}
       data={rows}
       estimatedItemSize={ESTIMATED_ROW}
@@ -165,6 +169,7 @@ function Conversation(props: SubagentConversationProps & { thread: ThreadShape; 
       maintainScrollAtEnd={covered ? false : { animated: false, on: { dataChange: true, itemLayout: true } }}
       maintainScrollAtEndThreshold={0.15}
       recycleItems={false}
+      sharedValues={sharedValues}
       renderItem={({ item }) => <ChildRow agents={agents} connected={connected} latest={item.key === last} onOpenChild={onOpenChild} role={role} row={item} />}
     />
     </TranscriptCovered.Provider>

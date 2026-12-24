@@ -4,6 +4,8 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- In the Subagents sheet on the phone, Stop now stands inside the card, left of the spinner, so the cards use the full width. The line under the title now names only the model and effort. The phone needs a new build of the app.
+- The first item on a phone screen or sheet is now sharp when you are at the top. The soft fade under the header comes in as you scroll, and then looks as it did. The phone needs a new build of the app.
 - Antigravity models can now review code. Pick them under Settings, Subagents, Review, like any other model, once they are allowed for subagents. Such a reviewer only reads: it runs no commands and changes no files.
 - The Sessions tab on the phone now shows project threads and standalone Sessions as two clear sections: smaller headings close to their rows, tighter rows and a thin line between them. With nothing open, the empty state stands midway above New session. The phone needs a new build of the app. On the Mac and the phone that empty list now reads No active sessions.
 - Settled Sessions no longer fill the Sessions tab on the phone. One line, Settled with its count, ends the list beside New session and opens them in a sheet. A settled Session without a project now shows the crossed-out folder. The phone needs a new build of the app.

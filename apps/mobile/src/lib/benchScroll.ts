@@ -13,10 +13,9 @@ const NOWHERE = 1e9
  * Watches the open thread for `simctl launch … -benchOpen <chatId> -benchScroll 1` while the
  * script swipes it, and posts a `scroll` mark a second: `frames`, when the UI thread drew and
  * where the thread stood; `js`, when JavaScript ran a frame; `shown`, the span of rows the
- * list held at each of those. Returns the offset the list reports into.
+ * list held at each of those. `offset` is where the list reports its scroll.
  */
-function useScrollWatch(listRef: RefObject<LegendListRef | null>, topInset: number): SharedValue<number> | undefined {
-  const offset = useSharedValue(0)
+function useScrollWatch(listRef: RefObject<LegendListRef | null>, topInset: number, offset: SharedValue<number>): void {
   const frames = useSharedValue<number[]>([])
   const watching = String(Settings.get('benchScroll')) === '1'
   useFrameCallback(() => {
@@ -57,7 +56,6 @@ function useScrollWatch(listRef: RefObject<LegendListRef | null>, topInset: numb
       clearInterval(timer)
     }
   }, [frames, listRef, offset, topInset, watching])
-  return offset
 }
 
 /** Nothing outside a bench build: the check folds at bundle time. */

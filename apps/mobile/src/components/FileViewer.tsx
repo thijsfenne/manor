@@ -51,6 +51,8 @@ const THUMB = 52
 const STRIP_GAP = spacing.sm
 /** The caption and strip above their own bottom margin, with room for the fade over them. */
 const FOOTER_REACH = 130
+/** Where a page's own content starts, clear of the floating header and its fade. */
+const contentTop = (inset: number) => Math.max(inset, spacing.lg) + 76
 
 /** As low as the strip can sit: just over the home indicator, which takes less than its inset. */
 const footerBottom = (inset: number) => Math.max(inset - spacing.md, spacing.sm)
@@ -333,7 +335,7 @@ function TextBody({ file, uri, reads, agents, onTap, onUnread }: {
           onTap={onTap}
           // Clear of the floating header above and the caption and strip below,
           // also while those are hidden, so the text never moves when they come and go.
-          style={[styles.textContent, { paddingTop: insets.top + 76, paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: spacing.lg + insets.left, paddingRight: spacing.lg + insets.right }]}
+          style={[styles.textContent, { paddingTop: contentTop(insets.top), paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: spacing.lg + insets.left, paddingRight: spacing.lg + insets.right }]}
         >
           {reads === 'markdown' ? (
             <NoteText agents={agents} links={NOTE_LINKS} path={file.name} text={text} />
@@ -421,7 +423,7 @@ function PageBody({ file, uri, viewport, onZoomedChange }: {
   return (
     <Animated.View
       entering={still ? undefined : FadeIn.duration(120)}
-      style={[styles.textFrame, { paddingTop: insets.top + 76, paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: insets.left + gutter, paddingRight: insets.right + gutter }]}
+      style={[styles.textFrame, { paddingTop: contentTop(insets.top), paddingBottom: footerBottom(insets.bottom) + FOOTER_REACH, paddingLeft: insets.left + gutter, paddingRight: insets.right + gutter }]}
     >
       <View onLayout={measure} onTouchEnd={touched} onTouchStart={touched} style={styles.pageArea}>
         {area === null || area.width === 0 || area.height === 0 ? null : (

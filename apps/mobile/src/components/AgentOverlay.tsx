@@ -138,7 +138,7 @@ export function AgentOverlay({ agent, chatId, open, onOpenChange, progress }: Ag
     ? { opacity: progress.get() }
     : { transform: [{ translateY: (1 - progress.get()) * height }] }))
   const top = insets.top + DM_OVERVIEW_HEADER_HEIGHT
-  const scrimInsets = useMemo(() => ({ top, bottom: insets.bottom }), [top, insets.bottom])
+  const scrimInsets = useMemo(() => ({ top, bottom: insets.bottom, scrollY }), [top, insets.bottom, scrollY])
 
   if (!mounted) return null
   return (
@@ -151,7 +151,7 @@ export function AgentOverlay({ agent, chatId, open, onOpenChange, progress }: Ag
       >
         <ScrimInsetsContext.Provider value={scrimInsets}>
           <View style={[styles.body, { paddingTop: top, paddingBottom: insets.bottom }]}>
-            <AgentPage agent={agent} chatId={chatId} key={agent.id} swipe={{ gesture: scroll, scrollY }} />
+            <AgentPage agent={agent} chatId={chatId} key={agent.id} swipe={scroll} />
           </View>
         </ScrimInsetsContext.Provider>
         <EdgeScrim edge="bottom" height={insets.bottom + SCRIM_REACH} />

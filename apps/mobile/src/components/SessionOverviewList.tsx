@@ -10,10 +10,11 @@ import type { AgentConfig } from '@manor/contracts'
 import type { SessionOverview, SessionOverviewGroup, SessionOverviewRow, ThreadUpdate } from '@manor/client-runtime/state'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { QUIET_PAGE_SIZE, SESSION_OVERVIEW_EMPTY, isQuietSection, projectSessionsEmpty, readSessionOverviewUI, subscribeSessionOverviewUI, updateSessionOverviewUI } from '@manor/client-runtime/session-overview-ui'
-import { Pressable, ScrollView, StyleSheet, View, type ColorValue } from 'react-native'
+import { Pressable, StyleSheet, View, type ColorValue } from 'react-native'
 import Animated, { Easing, LinearTransition, ReduceMotion } from 'react-native-reanimated'
 
 import { DisclosureChevron } from '@/components/DisclosureChevron'
+import { ScrimScrollView } from '@/components/EdgeScrim'
 import { EmptyState } from '@/components/EmptyState'
 import { PlanRing } from '@/components/PlanRing'
 import { SessionMark } from '@/components/SessionMark'
@@ -39,10 +40,8 @@ const TRAVEL = LinearTransition.duration(360).easing(Easing.bezier(0.4, 0, 0.2, 
  * foot, and one rises from there when its first Session arrives, as on the Mac. A Session
  * gone quiet without a result stays under Working with the circle check (2026-11-28).
  */
-export function SessionOverviewList({ threadId, overview, agents, updates, changeable, inset, onOpen, onRevealProposal, onChangeAnswer }: {
+export function SessionOverviewList({ threadId, overview, agents, updates, changeable, onOpen, onRevealProposal, onChangeAnswer }: {
   threadId: string
-  /** Room for the header floating above the list and the tab bar below it. */
-  inset: { top: number; bottom: number }
   overview: SessionOverview
   /** Resolves a Multiple session's faces, the way the home list does. */
   agents: AgentConfig[]
@@ -133,10 +132,7 @@ export function SessionOverviewList({ threadId, overview, agents, updates, chang
 
   // One keyed array, so a fold keeps its view as it changes places and can travel there.
   return (
-    <ScrollView
-      contentContainerStyle={[styles.content, { paddingTop: inset.top, paddingBottom: inset.bottom }]}
-      scrollIndicatorInsets={inset}
-    >
+    <ScrimScrollView contentContainerStyle={styles.content}>
       {[
         ...live.map(section),
         <View key="room" style={styles.room}>
@@ -149,7 +145,7 @@ export function SessionOverviewList({ threadId, overview, agents, updates, chang
           </Animated.View>
         ),
       ]}
-    </ScrollView>
+    </ScrimScrollView>
   )
 }
 
@@ -220,7 +216,7 @@ function UpdatesFold({ threadId, updates, changeable, onChangeAnswer }: {
 }
 
 const styles = StyleSheet.create({
-  content: { flexGrow: 1, gap: spacing.sm, paddingHorizontal: spacing.lg },
+  content: { flexGrow: 1, gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   item: { gap: 2, borderRadius: radius.md, ...squircle, backgroundColor: colors.sheetSurface, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   pressed: { opacity: 0.7 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

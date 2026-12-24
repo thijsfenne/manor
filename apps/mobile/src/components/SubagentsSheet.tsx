@@ -5,8 +5,8 @@ import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02I
 import { HugeiconsIcon } from '@hugeicons/react-native'
 import type { SubagentSummary } from '@manor/contracts'
 import type { ToolStep } from '@manor/client-runtime/state'
-import { isManorSubagent, SUBAGENT_STATE_LABEL, launchDriver, subagentKindLine, subagentState, subagentStateOf, subagentTask, type ChatSubagent, type SubagentState } from '@manor/client-runtime/turn-trace'
-import { useRef, useState } from 'react'
+import { isManorSubagent, SUBAGENT_STATE_LABEL, launchDriver, subagentModelLine, subagentState, subagentStateOf, subagentTask, type ChatSubagent, type SubagentState } from '@manor/client-runtime/turn-trace'
+import { useRef, useState, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet, View, type ColorValue } from 'react-native'
 
 import { DisclosureChevron } from '@/components/DisclosureChevron'
@@ -26,38 +26,45 @@ function StateMark({ state }: { state: SubagentState }) {
 }
 
 /**
- * One helper as a card in the Subagents sheet: the provider's mark, the brief, "Subagent,
- * model, effort" under it and, at the right, a spinner while it works or a check once
- * it is done.
+ * One helper as a card in the Subagents sheet: the provider's mark, the brief, its
+ * model and effort under it and, at the right, a spinner while it works or a check once
+ * it is done. Stop stands left of that spinner.
  */
-function SubagentCard({ step, state = subagentState(step), background = colors.surface, onPress }: {
+function SubagentCard({ step, state = subagentState(step), background = colors.surface, onPress, action }: {
   step: ToolStep
   /** Where the helper stands when the directory knows better than its launch row. */
   state?: SubagentState
   background?: ColorValue
   onPress?: () => void
+  action?: ReactNode
 }) {
   const driver = launchDriver(step.subagent)
   const task = subagentTask(step)
-  const kind = subagentKindLine(step)
+  const model = subagentModelLine(step)
+  // The brief carries the label and not the whole card, or VoiceOver could not reach the action inside it.
   const body = (
     <>
-      {driver === undefined ? null : <View style={styles.mark}><ProviderMark driver={driver} size={18} /></View>}
-      <View style={styles.cardText}>
-        <Text numberOfLines={1} style={styles.cardTask}>{task}</Text>
-        <Text numberOfLines={1} style={styles.cardKind}>{kind}</Text>
+      <View
+        accessibilityLabel={[task, model, SUBAGENT_STATE_LABEL[state]].filter(Boolean).join(', ')}
+        accessible
+        style={styles.brief}
+        {...(onPress === undefined ? {} : { accessibilityHint: 'Opens this subagent', accessibilityRole: 'button' as const })}
+      >
+        {driver === undefined ? null : <View style={styles.mark}><ProviderMark driver={driver} size={18} /></View>}
+        <View style={styles.cardText}>
+          <Text numberOfLines={1} style={styles.cardTask}>{task}</Text>
+          {model === '' ? null : <Text numberOfLines={1} style={styles.cardModel}>{model}</Text>}
+        </View>
       </View>
+      {action}
       <View style={styles.state}><StateMark state={state} /></View>
     </>
   )
-  const label = `${task}, ${kind}, ${SUBAGENT_STATE_LABEL[state]}`
   return onPress === undefined ? (
-    <View accessibilityLabel={label} accessible style={[styles.card, { backgroundColor: background }]}>{body}</View>
+    <View style={[styles.card, { backgroundColor: background }]}>{body}</View>
   ) : (
     <Pressable
-      accessibilityHint="Opens this subagent"
-      accessibilityLabel={label}
-      accessibilityRole="button"
+      accessible={false}
       onPress={onPress}
       style={({ pressed }) => [styles.card, { backgroundColor: background }, pressed && styles.pressed]}
     >
@@ -95,6 +102,7 @@ export function SubagentsSheet({ open, onClose, subagents, summary, onOpen, onSt
   const previous = listed.filter((row) => row.state !== 'running')
   const failed = previous.filter((row) => row.state === 'failed').length
   const stop = (toolCallId: string) => {
+    if (stopping.has(toolCallId)) return
     if (onStop?.(toolCallId)) setStopping((current) => new Set(current).add(toolCallId))
   }
   const leave = (go: () => void) => {
@@ -107,27 +115,26 @@ export function SubagentsSheet({ open, onClose, subagents, summary, onOpen, onSt
     const callId = step.toolCallId
     const stoppable = state === 'running' && callId !== undefined && isManorSubagent(step) && onStop !== undefined
     return (
-      <View key={step.key} style={styles.item}>
-        <View style={styles.cardSlot}>
-          <SubagentCard
-            background={colors.sheetSurface}
-            state={state}
-            step={step}
-            {...(callId === undefined ? {} : { onPress: () => leave(() => onOpen(callId)) })}
-          />
-        </View>
-        {stoppable ? (
+      <SubagentCard
+        key={step.key}
+        action={stoppable ? (
+          // Never `disabled`: a tap on Stopping would then fall through to the card and open it.
           <Pressable
             accessibilityLabel={`Stop subagent ${subagentTask(step)}`}
             accessibilityRole="button"
-            disabled={stopping.has(callId)}
+            accessibilityState={{ disabled: stopping.has(callId) }}
+            hitSlop={spacing.sm}
             onPress={() => stop(callId)}
-            style={styles.stopButton}
+            style={({ pressed }) => [styles.stopButton, pressed && styles.pressed]}
           >
             <Text style={styles.stopText}>{stopping.has(callId) ? 'Stopping' : 'Stop'}</Text>
           </Pressable>
         ) : null}
-      </View>
+        background={colors.sheetSurface}
+        state={state}
+        step={step}
+        {...(callId === undefined ? {} : { onPress: () => leave(() => onOpen(callId)) })}
+      />
     )
   }
   return (
@@ -181,19 +188,18 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   pressed: { opacity: 0.7 },
+  brief: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   mark: { width: 20, alignItems: 'center' },
   cardText: { flex: 1, minWidth: 0, gap: 1 },
   cardTask: { color: colors.text, fontFamily: fonts.sans, fontSize: 15, lineHeight: 20 },
-  cardKind: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
+  cardModel: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   state: { width: 20, alignItems: 'center' },
   content: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.xl },
-  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  cardSlot: { flex: 1, minWidth: 0 },
   empty: { color: colors.dim, fontFamily: fonts.sans, fontSize: 14, lineHeight: 20, paddingVertical: spacing.sm },
   previousHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingHorizontal: spacing.xs },
   previousLabel: { flex: 1, color: colors.muted, fontFamily: fonts.sans, fontSize: 14 },
   failedCount: { color: colors.danger, fontFamily: fonts.sans, fontSize: 13 },
   previousCount: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13 },
-  stopButton: { borderRadius: radius.sm, backgroundColor: colors.surface2, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  stopButton: { borderRadius: radius.sm, backgroundColor: colors.fill, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   stopText: { color: colors.text, fontFamily: fonts.sans, fontSize: 13 },
 })

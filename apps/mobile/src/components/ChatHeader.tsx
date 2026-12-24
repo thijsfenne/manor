@@ -34,6 +34,11 @@ import { colors, fonts, spacing } from '@/theme'
 export const CHAT_HEADER_HEIGHT = 60
 
 interface ChatHeaderProps {
+  /**
+   * How far the transcript is scrolled, so its first message is clear of the fade while it
+   * rests at the top. A DM's shorter fade ends above its first message and never moves.
+   */
+  scrollY?: SharedValue<number>
   title: string
   subtitle: string
   project?: Project
@@ -103,7 +108,7 @@ function sessionsLabel(dot: SessionsDot | null): string {
   return base
 }
 
-export function ChatHeader({ title, subtitle, project, projectThread = false, driver, agentIds: participants, agents, pair, onBack, onAgents, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm }: ChatHeaderProps) {
+export function ChatHeader({ title, subtitle, project, projectThread = false, driver, agentIds: participants, agents, pair, onBack, onAgents, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
   // Only personas who still exist get a face; a room of deleted ones shows the bot mark.
   const agentIds = knownAgentIds(agents, participants)
   const threadMark = projectThread && project !== undefined ? project : undefined
@@ -121,7 +126,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
   if (threadMark !== undefined) {
     return (
       <View pointerEvents="box-none" style={styles.host}>
-        <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} />
+        <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} scrollY={scrollY} />
         <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
           <GlassIconButton accessibilityLabel="Back to Sessions" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />
           <View pointerEvents="box-none" style={styles.centre}>
@@ -181,7 +186,7 @@ export function ChatHeader({ title, subtitle, project, projectThread = false, dr
 
   return (
     <View pointerEvents="box-none" style={styles.host}>
-      <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} />
+      <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} scrollY={scrollY} />
       <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
         {onBack === undefined ? <View style={styles.dmButtonGap} /> : <GlassIconButton accessibilityLabel="Back" icon={ArrowLeft01Icon} onPress={() => onBack?.()} />}
 

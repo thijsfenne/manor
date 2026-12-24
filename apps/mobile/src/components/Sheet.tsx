@@ -2,6 +2,7 @@ import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
 import Cancel01Icon from '@hugeicons/core-free-icons/Cancel01Icon'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Modal, StyleSheet, View } from 'react-native'
+import { useSharedValue } from 'react-native-reanimated'
 
 import { EdgeScrim, SCRIM_REACH, ScrimInsetsContext } from '@/components/EdgeScrim'
 import { GlassIconButton } from '@/components/GlassIconButton'
@@ -40,7 +41,8 @@ export function Sheet({ open, title, subtitle, onClose, onBack, onDismiss, actio
   const insets = useWindowInsets()
   const [headerHeight, setHeaderHeight] = useState(HEADER_ESTIMATE)
   // A sheet has no tab bar, so only its top is scrimmed.
-  const scrimInsets = useMemo(() => ({ top: headerHeight, bottom: 0 }), [headerHeight])
+  const scrollY = useSharedValue(0)
+  const scrimInsets = useMemo(() => ({ top: headerHeight, bottom: 0, scrollY }), [headerHeight, scrollY])
   return (
     <Modal
       animationType="slide"
@@ -53,7 +55,7 @@ export function Sheet({ open, title, subtitle, onClose, onBack, onDismiss, actio
         <ScrimInsetsContext.Provider value={scrimInsets}>
           <View style={[styles.body, { paddingTop: headerHeight, paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>{children}</View>
         </ScrimInsetsContext.Provider>
-        <EdgeScrim edge="top" height={headerHeight + SCRIM_REACH} surface="sheet" />
+        <EdgeScrim edge="top" height={headerHeight + SCRIM_REACH} scrollY={scrollY} surface="sheet" />
         <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)} pointerEvents="box-none" style={styles.header}>
           <GlassIconButton
             accessibilityLabel={onBack === undefined ? 'Close' : 'Back'}

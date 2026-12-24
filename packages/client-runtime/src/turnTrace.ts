@@ -200,16 +200,18 @@ export const isManorSubagent = (step: ToolStep): boolean =>
 export const launchDriver = (launch: SubagentLaunch | undefined) =>
   launch?.driver ?? (launch?.model === undefined ? undefined : driverForModel(launch.model))
 
-/** "Subagent, GPT-6.1 Sol, High", as far as the launch itself reported it. */
-export function subagentKindLine(step: ToolStep): string {
+/** "GPT-6.1 Sol, High", as far as the launch itself reported it; empty when it said neither. */
+export function subagentModelLine(step: ToolStep): string {
   const { model, effort } = step.subagent ?? {}
   const driver = launchDriver(step.subagent)
   return [
-    'Subagent',
     ...(model === undefined ? [] : [driver === undefined ? model : modelLabel(driver, model)]),
     ...(effort === undefined ? [] : [EFFORTS.find((option) => option.value === effort)?.label ?? effort]),
   ].join(', ')
 }
+
+/** The same line where nothing around it says that this is a subagent. */
+const subagentKindLine = (step: ToolStep): string => ['Subagent', subagentModelLine(step)].filter(Boolean).join(', ')
 
 /** What the brief says, or an honest fallback when the provider sent none. */
 export const subagentTask = (step: ToolStep): string => step.subagent?.title ?? step.subject ?? step.detail ?? 'Subagent'

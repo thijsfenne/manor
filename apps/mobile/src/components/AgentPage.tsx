@@ -11,7 +11,7 @@ import { router } from 'expo-router'
 import { useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { GestureDetector, type NativeGesture } from 'react-native-gesture-handler'
-import Animated, { useAnimatedScrollHandler, type SharedValue } from 'react-native-reanimated'
+import Animated from 'react-native-reanimated'
 
 import { useScrimScroll } from '@/components/EdgeScrim'
 import { ProviderMark } from '@/components/ProviderMark'
@@ -29,10 +29,11 @@ interface AgentPageProps {
   agent: AgentConfig
   chatId: string
   /**
-   * For the overview sliding over her DM: its swipe down runs beside this native scroll,
-   * and reads where the page is scrolled so it only pulls the page down from the top.
+   * For the overview sliding over her DM: this native scroll, which its swipe down runs
+   * beside. The swipe reads the offset the scrim insets carry, so it only pulls the page
+   * down from the top.
    */
-  swipe?: { gesture: NativeGesture; scrollY: SharedValue<number> }
+  swipe?: NativeGesture
 }
 
 /**
@@ -54,19 +55,11 @@ export function AgentPage({ agent, chatId, swipe }: AgentPageProps) {
   const tasksOn = holdings.tasks.filter(routineOn).length
   const openList = (list: AgentList) => router.push({ pathname: '/agent/[chatId]/[list]', params: { chatId, list } })
   const scroll = useScrimScroll(styles.page)
-  // Only the shared value goes into the worklet: a gesture object cannot cross to the UI thread.
-  const swipeY = swipe?.scrollY
-  const onScroll = useAnimatedScrollHandler((event) => {
-    swipeY?.set(event.contentOffset.y)
-  })
   const page = (
     <Animated.ScrollView
+      {...scroll}
       bounces={swipe === undefined}
-      contentContainerStyle={scroll.contentContainerStyle}
       keyboardShouldPersistTaps="handled"
-      {...(swipe === undefined ? {} : { onScroll, scrollEventThrottle: 16 })}
-      scrollIndicatorInsets={scroll.scrollIndicatorInsets}
-      style={scroll.style}
     >
       <IdentityFields agent={agent} live={status === 'live'} onSave={(edit) => saveAgent(agent.id, edit)} />
 
@@ -97,7 +90,7 @@ export function AgentPage({ agent, chatId, swipe }: AgentPageProps) {
 
   return (
     <>
-      {swipe === undefined ? page : <GestureDetector gesture={swipe.gesture}>{page}</GestureDetector>}
+      {swipe === undefined ? page : <GestureDetector gesture={swipe}>{page}</GestureDetector>}
 
       <AgentRuntimeSheet
         agent={agent}

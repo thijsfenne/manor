@@ -3,14 +3,14 @@ import { useEffect, useState } from 'react'
 import { DEFAULT_KIND, scheduledSections, type ScheduleKind } from '@manor/client-runtime/scheduled'
 import ArrowDown01Icon from '@hugeicons/core-free-icons/ArrowDown01Icon'
 import { HugeiconsIcon } from '@hugeicons/react-native'
-import { Pressable, SectionList, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated'
 
 import { ConnectGate } from '@/components/ConnectGate'
 import { EmptyState } from '@/components/EmptyState'
 import { RoutineRow, routineOn } from '@/components/RoutineRow'
 import { DisclosureChevron } from '@/components/DisclosureChevron'
-import { useScrimScroll } from '@/components/EdgeScrim'
+import { AnimatedSectionList, useScrimScroll } from '@/components/EdgeScrim'
 import { SectionScaffold } from '@/components/SectionScaffold'
 import { SegmentedControl } from '@/components/SegmentedControl'
 import { useBenchScreen } from '@/lib/bench'
@@ -101,7 +101,7 @@ function RoutinesList() {
   }
 
   return (
-    <SectionList
+    <AnimatedSectionList
       {...scroll}
       sections={sections}
       stickySectionHeadersEnabled={false}

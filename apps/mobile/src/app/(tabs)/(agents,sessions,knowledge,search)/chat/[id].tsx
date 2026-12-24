@@ -1165,6 +1165,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         userBubbleTint={userBubbleTint}
         otherBubbleTint={otherBubbleTint}
         topInset={topInset}
+        scrollOffset={arrivalMotion.scrollOffset}
         keyboardSink={keyboardSink}
         contentInsetEndAdjustment={contentInsetEndAdjustment}
         freeze={freeze}
@@ -1208,6 +1209,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
         subtitle={subtitle}
         {...(chat?.kind === 'project' && project !== undefined && startedBy === undefined ? { project } : {})}
         projectThread={projectThread}
+        scrollY={arrivalMotion.scrollOffset}
         {...(sessionOverview === null || chatId === undefined ? {} : { onSessions: () => setOverviewOpen(true), sessionsDot: sessionsMark })}
         {...(projectThread && project !== undefined ? { onProject: () => setSheet('settings') } : {})}
         {...(chat?.kind === 'project' && !projectThread && chat.archivedAt === null && !sitsSettled(workspace, chat) ? { onSettle: () => setChatSettled(chat.id, true) } : {})}
@@ -1670,6 +1672,8 @@ interface LiveTranscriptProps {
   /** The other person's bubbles in a DM two people write in. */
   otherBubbleTint: BubbleTint | undefined
   topInset: number
+  /** Written with how far the list is scrolled, on the UI thread. */
+  scrollOffset: SharedValue<number>
   keyboardSink: number
   contentInsetEndAdjustment: SharedValue<number>
   freeze: ReturnType<typeof useKeyboardScrollToEnd>['freeze']
@@ -1705,7 +1709,7 @@ interface TranscriptArrival {
  */
 function LiveTranscript({
   chatId, listRef, sessionLive, projectThread, firstKey, whole, onShowWhole, pillAtEnd, openLists, onOpenList, onOpenStack, fronts, onFront, connected, covered, holdsEnd, links, draftActions,
-  repoFiles, userBubbleTint, otherBubbleTint, topInset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onScrollBeginDrag, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
+  repoFiles, userBubbleTint, otherBubbleTint, topInset, scrollOffset, keyboardSink, contentInsetEndAdjustment, freeze, onScroll, onScrollBeginDrag, onContentSizeChange, onOpenAgentRelay, onRejectWork, onReveal,
   onOpenSubagent, onOpenQuoteSource, onReply, onReact, onQuoteSource, arrival, onDmWork,
 }: LiveTranscriptProps) {
   const { workspace } = useWorkspaceData()
@@ -1839,10 +1843,9 @@ function LiveTranscript({
     const timer = setTimeout(() => setArrivals((current) => current.keys === spent ? { ...current, keys: NO_ARRIVALS } : current), ARRIVAL_SPENT_MS)
     return () => clearTimeout(timer)
   }, [arrivals.keys])
-  // The scroll offset the slide follows, on the UI thread.
-  const benchOffset = useBenchScroll(listRef, topInset)
-  const scrollOffset = arrivalMotion?.scrollOffset ?? benchOffset
-  const sharedValues = useMemo(() => scrollOffset === undefined ? undefined : { scrollOffset }, [scrollOffset])
+  useBenchScroll(listRef, topInset, scrollOffset)
+  // A DM's slide and every other chat's header fade follow the offset.
+  const sharedValues = useMemo(() => ({ scrollOffset }), [scrollOffset])
   /**
    * What a row draws from the rows around it and from the thread as a whole. Rows keep
    * their objects across an event that did not change them, so the list would not redraw
@@ -2023,7 +2026,7 @@ function LiveTranscript({
           })
         }
       }}
-      {...(sharedValues === undefined ? {} : { sharedValues })}
+      sharedValues={sharedValues}
       onScrollBeginDrag={() => {
         onScrollBeginDrag?.()
         draggedReplies.current = arrivals.replies

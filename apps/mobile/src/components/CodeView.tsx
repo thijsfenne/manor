@@ -1,8 +1,8 @@
 import { highlight, type Token } from '@manor/client-runtime/highlight'
 import { useMemo } from 'react'
-import { FlatList, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 
-import { useScrimScroll } from '@/components/EdgeScrim'
+import { AnimatedFlatList, useScrimScroll } from '@/components/EdgeScrim'
 import { Text } from '@/components/Text'
 import { colors, fonts, spacing, syntax } from '@/theme'
 
@@ -34,9 +34,8 @@ export function CodeView({ code, language }: { code: string; language: string })
 
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.host, scroll.style]}>
-      <FlatList
-        contentContainerStyle={scroll.contentContainerStyle}
-        scrollIndicatorInsets={scroll.scrollIndicatorInsets}
+      <AnimatedFlatList
+        {...scroll}
         data={lines}
         getItemLayout={(_, index) => ({ length: LINE_HEIGHT, offset: LINE_HEIGHT * index, index })}
         initialNumToRender={48}

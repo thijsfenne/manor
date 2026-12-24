@@ -2,6 +2,7 @@ import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
 import MenuTwoLineIcon from '@hugeicons/core-free-icons/MenuTwoLineIcon'
 import { useMemo, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EdgeScrim, SCRIM_REACH, ScrimInsetsContext } from '@/components/EdgeScrim'
@@ -61,7 +62,8 @@ export function ScrimFrame({ header, headerHeight, tabBar = true, toolbar, toolb
   const insets = useSafeAreaInsets()
   const top = insets.top + headerHeight
   const bottom = insets.bottom + (toolbar === undefined ? 0 : TOOLBAR_SPACE)
-  const scrimInsets = useMemo(() => ({ top, bottom }), [top, bottom])
+  const scrollY = useSharedValue(0)
+  const scrimInsets = useMemo(() => ({ top, bottom, scrollY }), [top, bottom, scrollY])
   const bottomScrim = tabBar ? <EdgeScrim edge="bottom" height={(toolbarFade ? bottom : insets.bottom) + SCRIM_REACH} /> : null
 
   return (
@@ -72,7 +74,7 @@ export function ScrimFrame({ header, headerHeight, tabBar = true, toolbar, toolb
       {toolbar === undefined ? bottomScrim : toolbar(bottomScrim)}
 
       <View pointerEvents="box-none" style={styles.top}>
-        <EdgeScrim edge="top" height={top + SCRIM_REACH} />
+        <EdgeScrim edge="top" height={top + SCRIM_REACH} scrollY={scrollY} />
         <View pointerEvents="box-none" style={{ marginTop: insets.top }}>{header}</View>
       </View>
     </View>

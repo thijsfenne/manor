@@ -1,8 +1,9 @@
 import MaskedView from '@react-native-masked-view/masked-view'
 import { BlurView } from 'expo-blur'
 import { LinearGradient } from 'expo-linear-gradient'
-import { createContext, useContext } from 'react'
-import { FlatList, Platform, ScrollView, StyleSheet, View, type FlatListProps, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
+import { createContext, useContext, useEffect } from 'react'
+import { FlatList, Platform, SectionList, StyleSheet, type FlatListProps, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
+import Animated, { useAnimatedScrollHandler, useAnimatedStyle, type SharedValue } from 'react-native-reanimated'
 
 import { scrims, sheetScrims, useScheme } from '@/theme'
 
@@ -11,6 +12,12 @@ interface EdgeScrimProps {
   height: number
   /** The colour it fades from: the page, or a page sheet's own surface. */
   surface?: 'page' | 'sheet'
+  /**
+   * How far the content under a top scrim is scrolled. At rest the scrim then ends with
+   * the header, so the first item is clear, and it comes down over its `SCRIM_REACH` as
+   * the content goes up. Left out, the scrim always stands at its full height.
+   */
+  scrollY?: SharedValue<number> | undefined
 }
 
 /** How far a scrim reaches past the header or bar it sits behind, so the fade ends in open content. */
@@ -26,6 +33,8 @@ export const SCRIM_REACH = 28
 export interface ScrimInsets {
   top: number
   bottom: number
+  /** Where the scroll view under the header reports its offset, for the frame's top scrim. */
+  scrollY?: SharedValue<number>
 }
 
 export const ScrimInsetsContext = createContext<ScrimInsets>({ top: 0, bottom: 0 })
@@ -35,10 +44,16 @@ const firstNumber = (...values: unknown[]) => values.find((value): value is numb
 /**
  * The props that let a scroll view run under the header and bar: it reaches through
  * the frame's padding to both edges and pads its content by as much again, on top of
- * its own padding, so its ends rest clear and its rows slide under the scrims.
+ * its own padding, so its ends rest clear and its rows slide under the scrims. It also
+ * reports its offset to the top scrim, so the scroll view must be an `Animated` one.
  */
 export function useScrimScroll(contentContainerStyle?: StyleProp<ViewStyle>) {
-  const { top, bottom } = useContext(ScrimInsetsContext)
+  const { top, bottom, scrollY } = useContext(ScrimInsetsContext)
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY?.set(event.contentOffset.y)
+  })
+  // What takes this scroll view's place in the same frame starts at its own top.
+  useEffect(() => () => scrollY?.set(0), [scrollY])
   const own = StyleSheet.flatten(contentContainerStyle) ?? {}
   return {
     style: { marginTop: -top, marginBottom: -bottom },
@@ -47,19 +62,31 @@ export function useScrimScroll(contentContainerStyle?: StyleProp<ViewStyle>) {
       paddingBottom: bottom + firstNumber(own.paddingBottom, own.paddingVertical, own.padding),
     }],
     scrollIndicatorInsets: { top, bottom },
+    onScroll,
+    scrollEventThrottle: 16,
   }
 }
 
+/**
+ * The plain lists, able to take `useScrimScroll`'s handler. Not `Animated.FlatList`, which
+ * wraps every row in an animated view of its own. Reanimated's types drop a list's generics.
+ */
+export const AnimatedFlatList = Animated.createAnimatedComponent(FlatList) as unknown as typeof FlatList
+export const AnimatedSectionList = Animated.createAnimatedComponent(SectionList as never) as unknown as typeof SectionList
+
+/** What `useScrimScroll` sets itself. */
+type ScrimScrollProps = 'scrollIndicatorInsets' | 'onScroll' | 'scrollEventThrottle'
+
 /** A `ScrollView` that runs under the header and bar; reads the insets itself, so it works placed straight inside a `Sheet`. */
-export function ScrimScrollView({ contentContainerStyle, style, ...props }: Omit<ScrollViewProps, 'scrollIndicatorInsets'>) {
+export function ScrimScrollView({ contentContainerStyle, style, ...props }: Omit<ScrollViewProps, ScrimScrollProps>) {
   const scroll = useScrimScroll(contentContainerStyle)
-  return <ScrollView {...props} contentContainerStyle={scroll.contentContainerStyle} scrollIndicatorInsets={scroll.scrollIndicatorInsets} style={[style, scroll.style]} />
+  return <Animated.ScrollView {...props} {...scroll} style={[style, scroll.style]} />
 }
 
 /** A `FlatList` that runs under the header and bar, as `ScrimScrollView` does. */
-export function ScrimFlatList<T>({ contentContainerStyle, style, ...props }: Omit<FlatListProps<T>, 'scrollIndicatorInsets'>) {
+export function ScrimFlatList<T>({ contentContainerStyle, style, ...props }: Omit<FlatListProps<T>, ScrimScrollProps>) {
   const scroll = useScrimScroll(contentContainerStyle)
-  return <FlatList {...props} contentContainerStyle={scroll.contentContainerStyle} scrollIndicatorInsets={scroll.scrollIndicatorInsets} style={[style, scroll.style]} />
+  return <AnimatedFlatList {...props} {...scroll} style={[style, scroll.style]} />
 }
 
 /**
@@ -81,7 +108,7 @@ const LAYERS: readonly { reach: number; intensity: number }[] = [
  * it shows through. Android has no progressive blur worth its frame budget, so it
  * gets the gradient alone.
  */
-export function EdgeScrim({ edge, height, surface = 'page' }: EdgeScrimProps) {
+export function EdgeScrim({ edge, height, surface = 'page', scrollY }: EdgeScrimProps) {
   const scheme = useScheme()
   const stops = scrims[scheme]
   const tone = surface === 'sheet' ? sheetScrims[scheme] : stops
@@ -89,8 +116,13 @@ export function EdgeScrim({ edge, height, surface = 'page' }: EdgeScrimProps) {
   const start = top ? { x: 0.5, y: 0 } : { x: 0.5, y: 1 }
   const end = top ? { x: 0.5, y: 1 } : { x: 0.5, y: 0 }
 
+  // Moved rather than resized or faded: a blur view under an opacity draws flat.
+  const reach = useAnimatedStyle(() => ({
+    transform: [{ translateY: scrollY === undefined ? 0 : Math.min(0, Math.max(0, scrollY.get()) - SCRIM_REACH) }],
+  }))
+
   return (
-    <View pointerEvents="none" style={[styles.host, top ? styles.top : styles.bottom, { height }]}>
+    <Animated.View pointerEvents="none" style={[styles.host, top ? styles.top : styles.bottom, { height }, reach]}>
       {Platform.OS === 'ios'
         ? LAYERS.map((layer) => (
             <MaskedView
@@ -117,7 +149,7 @@ export function EdgeScrim({ edge, height, surface = 'page' }: EdgeScrimProps) {
         start={start}
         style={StyleSheet.absoluteFill}
       />
-    </View>
+    </Animated.View>
   )
 }
 

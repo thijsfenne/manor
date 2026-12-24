@@ -6,11 +6,10 @@ import ArrowLeft01Icon from '@hugeicons/core-free-icons/ArrowLeft01Icon'
 import type { AgentConfig } from '@manor/contracts'
 import type { SessionOverview, ThreadUpdate } from '@manor/client-runtime/state'
 import { StyleSheet, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { CHAT_HEADER_HEIGHT } from '@/components/ChatHeader'
-import { EdgeScrim, SCRIM_REACH } from '@/components/EdgeScrim'
 import { GlassIconButton } from '@/components/GlassIconButton'
+import { ScrimFrame } from '@/components/SectionScaffold'
 import { SessionOverviewList } from '@/components/SessionOverviewList'
 import { Text } from '@/components/Text'
 import { colors, fonts, spacing } from '@/theme'
@@ -30,15 +29,22 @@ export function ProjectSessionsPage({ threadId, projectName, overview, agents, u
   onRevealProposal: (rowKey: string) => void
   onChangeAnswer: (noteId: string) => void
 }) {
-  // Inside a tab stack the bottom inset is the tab bar plus the home indicator.
-  const insets = useSafeAreaInsets()
-
   return (
-    <View style={styles.screen}>
+    <ScrimFrame
+      header={(
+        <View pointerEvents="box-none" style={styles.row}>
+          <GlassIconButton accessibilityLabel="Back to the thread" icon={ArrowLeft01Icon} onPress={onBack} />
+          <View style={styles.heading}>
+            <Text maxFontSizeMultiplier={1.35} numberOfLines={1} style={styles.title}>{projectName === undefined ? 'Sessions' : `Sessions in ${projectName}`}</Text>
+          </View>
+          <View style={styles.side} />
+        </View>
+      )}
+      headerHeight={CHAT_HEADER_HEIGHT}
+    >
       <SessionOverviewList
         agents={agents}
         changeable={changeable}
-        inset={{ top: insets.top + CHAT_HEADER_HEIGHT + spacing.sm, bottom: insets.bottom + spacing.sm }}
         onChangeAnswer={onChangeAnswer}
         onOpen={onOpen}
         onRevealProposal={onRevealProposal}
@@ -46,26 +52,12 @@ export function ProjectSessionsPage({ threadId, projectName, overview, agents, u
         threadId={threadId}
         updates={updates}
       />
-      <EdgeScrim edge="bottom" height={insets.bottom + SCRIM_REACH} />
-      {/* Drawn over the list, as the thread's own header, so rows scroll up softly behind it. */}
-      <View pointerEvents="box-none" style={styles.header}>
-        <EdgeScrim edge="top" height={insets.top + CHAT_HEADER_HEIGHT + SCRIM_REACH} />
-        <View pointerEvents="box-none" style={[styles.row, { paddingTop: insets.top + 6 }]}>
-          <GlassIconButton accessibilityLabel="Back to the thread" icon={ArrowLeft01Icon} onPress={onBack} />
-          <View style={styles.heading}>
-            <Text maxFontSizeMultiplier={1.35} numberOfLines={1} style={styles.title}>{projectName === undefined ? 'Sessions' : `Sessions in ${projectName}`}</Text>
-          </View>
-          <View style={styles.side} />
-        </View>
-      </View>
-    </View>
+    </ScrimFrame>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  header: { position: 'absolute', top: 0, right: 0, left: 0 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg },
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingTop: 6 },
   side: { width: 44, height: 44 },
   heading: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: spacing.sm },
   title: { maxWidth: '100%', color: colors.text, fontFamily: fonts.display, fontSize: 18, letterSpacing: -0.25, textAlign: 'center' },

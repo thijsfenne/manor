@@ -7,6 +7,7 @@ import { chatOf, personaOf, rowsOf, subagentSummaryOf, threadOf, withSessionTitl
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useSharedValue } from 'react-native-reanimated'
 
 import { ConnectGate } from '@/components/ConnectGate'
 import { ChatHeader } from '@/components/ChatHeader'
@@ -99,12 +100,14 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
     router.push({ pathname: '/subagent/[callId]', params: { callId: nextCallId, chatId: childId, rootId } })
   }, [chatId, childId, prepareSubagentRetain, rootId])
 
+  const scrollY = useSharedValue(0)
   const title = subagent === undefined ? 'Subagent' : subagentTask(subagent.step)
   const header = (
     <ChatHeader
       agentIds={[]}
       agents={workspace.agents}
       onBack={openParent}
+      scrollY={scrollY}
       subtitle={connected ? parentLabel : status === 'connecting' ? 'Connecting…' : 'Offline'}
       title={title}
     />
@@ -129,6 +132,7 @@ function SubagentContent({ callId, chatId, rootId }: { callId: string; chatId: s
         connected={connected}
         onOpenChild={openChild}
         onOpenParent={openParent}
+        scrollY={scrollY}
         state={subagentStateOf(subagent, summaryOf)}
         subagent={subagent}
         summary={childId === undefined ? undefined : summaryOf(childId)}
