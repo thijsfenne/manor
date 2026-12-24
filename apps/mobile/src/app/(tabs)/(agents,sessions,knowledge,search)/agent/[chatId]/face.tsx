@@ -20,7 +20,7 @@ import { agentOfDm } from '@/lib/agentOverview'
 import { useWorkspace, useWorkspaceData, type AgentEdit } from '@/providers/WorkspaceProvider'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
-const FINISH_LABELS: Record<AvatarFinish, string> = { clay: 'Clay', flat: 'Flat', fluffy: 'Fluffy' }
+const FINISH_LABELS: Record<AvatarFinish, string> = { clay: 'Clay', flat: 'Flat', fluffy: 'Fluffy', glass: 'Glass' }
 const PREVIEW = 112
 const TILE = 44
 const TILE_FACE = 30

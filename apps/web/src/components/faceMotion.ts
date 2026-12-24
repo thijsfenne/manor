@@ -3,7 +3,7 @@ import { posedEye } from '@manor/client-runtime/busy-face'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
 import type { Expression } from '@manor/blobatar/expression'
 import { useEffect, useLayoutEffect, type RefObject } from 'react'
-import { bodyMiddle, headParts } from './busyFace'
+import { bodyMiddle, headParts, reachOf } from './busyFace'
 import { prefersReducedMotion } from '../motion'
 
 /**
@@ -53,10 +53,10 @@ function startGesture(host: HTMLElement, id: GestureId, passes?: number) {
   const body = host.querySelector<SVGGElement>('.mo-bob > g:not(.mo-eyes)')
   if (outer === null || inner === null || body === null || prefersReducedMotion()) return undefined
 
-  // The head's own parts, never its group: the clay finish adds full-box rects to that,
+  // The head's own parts, never its group: a finish adds full-box layers to that,
   // and a face still walking home from work has its shapes redrawn.
   const parts = headParts(body)
-  const moves = plan(id, frameOf(outlinePoints(parts.filter((part) => typeof part === 'string'), parts.filter((part) => typeof part !== 'string'))))
+  const moves = plan(id, frameOf(outlinePoints(parts.filter((part) => typeof part === 'string'), parts.filter((part) => typeof part !== 'string')), reachOf(body)))
   outer.style.transformOrigin = `${moves.foot[0]}px ${moves.foot[1]}px`
   inner.style.transformOrigin = `${moves.middle[0]}px ${moves.middle[1]}px`
 

@@ -31,6 +31,7 @@ import {
   type Pair,
   type Step,
 } from '@manor/client-runtime/busy-face'
+import { edgePath, type Edge } from '@manor/blobatar'
 import { prefersReducedMotion } from '../motion'
 
 export { MOVE_IDS, moveInfo, type MoveId } from '@manor/client-runtime/busy-face'
@@ -42,7 +43,7 @@ export { MOVE_IDS, moveInfo, type MoveId } from '@manor/client-runtime/busy-face
  *
  * The library's own nodes stay where they are. The head's group takes the body's lean,
  * slide and scale, and its outline is redrawn while the head pitches through its top
- * view, in the library's clip as well, so the clay finish follows. The library's eyes
+ * view, and so is everything a finish draws from it. The library's eyes
  * are hidden while the face works; a pair of rounded rects beside them plays the eyes,
  * moving with the body and cut off at the edge of the head.
  */
@@ -113,8 +114,8 @@ const partOf = (shape: Element): HeadPart =>
 export const headParts = (body: SVGGElement): HeadPart[] => rigged.get(body)?.parts ?? shapesOf(body).map(partOf)
 
 /**
- * The middle of the head's own shapes. The group's box would also count the clay
- * finish, whose full-box rects only show through the silhouette's clip.
+ * The middle of the head's own shapes. The group's box would also count a
+ * finish, whose full-box layers only show through the silhouette's clip.
  */
 export function bodyMiddle(body: SVGGElement): Pair {
   const known = rigged.get(body)
@@ -130,13 +131,16 @@ export function bodyMiddle(body: SVGGElement): Pair {
   return left === Infinity ? [50, 50] : [(left + right) / 2, (top + bottom) / 2]
 }
 
+/** How far a face's finish stands off its outline; see `Finish.reach`. */
+export const reachOf = (body: SVGGElement) => Number(body.querySelector<SVGGElement>('[data-reach]')?.dataset.reach ?? 0)
+
 /** Measuring a face takes a few milliseconds and every face of one silhouette measures the same. */
 const measured = new Map<string, Head | undefined>()
-function headFor(parts: HeadPart[], eyes: string[]) {
-  const key = JSON.stringify([parts, eyes])
+function headFor(parts: HeadPart[], eyes: string[], reach: number) {
+  const key = JSON.stringify([parts, eyes, reach])
   if (!measured.has(key)) {
     if (measured.size >= 64) measured.clear()
-    measured.set(key, measure(parts, eyes))
+    measured.set(key, measure(parts, eyes, reach))
   }
   return measured.get(key)
 }
@@ -147,18 +151,30 @@ const fixed = (value: number) => value.toFixed(3)
 const placed = ([cx, cy]: Pair, key: Pick<Figure, 'fit' | 'x' | 'y' | 'lean' | 'scale'>) =>
   `translate(50px, 50px) scale(${key.fit.toFixed(4)}) translate(${fixed(cx + key.x - 50)}px, ${fixed(cy + key.y - 50)}px) rotate(${fixed(key.lean)}deg) scale(${key.scale.toFixed(4)}) translate(${fixed(-cx)}px, ${fixed(-cy)}px)`
 
-/** One eye as a rect's geometry: a pill, its ends as round as it is narrow. `lower` is the lip's drop. */
-function eyeBox(eye: EyeShape, lower: number) {
-  const least = Math.min(eye.a, eye.b)
+/** Where a layer of an eye lies about the eye itself: how far it is moved, and how much wider it is all round. */
+interface Offset {
+  x: number
+  y: number
+  grow: number
+}
+
+/** One layer of an eye as a rect's geometry: a pill, its ends as round as it is narrow. It closes with the eye. */
+function eyeBox(eye: EyeShape, { x, y, grow }: Offset) {
+  const wider = grow * Math.min(1, eye.a, eye.b)
+  const [a, b] = [eye.a + wider, eye.b + wider]
+  const least = Math.min(a, b)
   return {
-    x: `${fixed(eye.x - eye.a)}px`,
-    y: `${fixed(eye.y + lower - eye.b)}px`,
-    width: `${fixed(2 * eye.a)}px`,
-    height: `${fixed(2 * eye.b)}px`,
+    x: `${fixed(eye.x + x - a)}px`,
+    y: `${fixed(eye.y + y - b)}px`,
+    width: `${fixed(2 * a)}px`,
+    height: `${fixed(2 * b)}px`,
     rx: `${fixed(least)}px`,
     ry: `${fixed(least)}px`,
   }
 }
+
+/** What a finish draws along the outline is worked out anew this many times on the way into the top view: more is not seen. */
+const EDGE_STEPS = 6
 
 /** How far into the melt a face may start to land on a beat's hops, in the plan's seconds, rather than wait a round. */
 const CATCH_UP = 0.25
@@ -392,8 +408,8 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   // One that was walking home on nodes this slot no longer shows has nowhere left to go.
   holding.get(host)?.()
 
-  // Each eye is one shape, drawn up to three times under the clay finish (a lit lip a little
-  // lower, the eye, a sheen). A flat or fluffy eye is the one path.
+  // Each eye is one shape, which a finish may draw a few times: wider and moved a little
+  // under it, and as a sheen over it. The eye itself carries no colour of its own.
   const pairs = [...drawn.querySelectorAll<SVGGElement>('.mo-eye')].map((eye) => {
     const paths = [...eye.querySelectorAll<SVGPathElement>('path')]
     return { paths, main: paths.find((path) => !path.hasAttribute('fill') && !path.hasAttribute('style')) ?? paths[0] }
@@ -403,7 +419,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   const core = shapes[shapes.length - 1]
   if (left?.main === undefined || right?.main === undefined || core === undefined) return undefined
   const parts = shapes.map(partOf)
-  const head = headFor(parts, [left.main.getAttribute('d') ?? '', right.main.getAttribute('d') ?? ''])
+  const head = headFor(parts, [left.main.getAttribute('d') ?? '', right.main.getAttribute('d') ?? ''], reachOf(body))
   if (head === undefined) return undefined
   const middle = bodyMiddle(body)
 
@@ -423,26 +439,24 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
     const lid = node('g')
     lid.style.transformBox = 'fill-box'
     lid.style.transformOrigin = 'center'
-    const centre = (path: SVGPathElement) => {
-      const box = path.getBBox()
-      return box.y + box.height / 2
-    }
+    const box = pair.main!.getBBox()
     const rects = pair.paths.map((path) => {
       const rect = node('rect')
       for (const name of ['style', 'fill', 'opacity', 'stroke', 'stroke-width']) if (path.hasAttribute(name)) rect.setAttribute(name, path.getAttribute(name)!)
       lid.append(rect)
-      return { rect, lower: centre(path) - centre(pair.main!) }
+      const own = path.getBBox()
+      const grow = (own.width - box.width) / 2
+      return { rect, offset: { x: own.x + grow - box.x, y: own.y + grow - box.y, grow } }
     })
     return { lid, rects }
   })
   eyes.append(defs, ...lids.map((each) => each.lid))
 
-  // Everything that follows the outline: the head's shapes, the library's clip that repeats
-  // them for a finish, each pass of the fur's fringe, and the clip of the eyes. A petal is a
+  // Everything that follows the outline: the head's shapes, whatever repeats them for a
+  // finish, what a finish draws along the outline, and the clip of the eyes. A petal is a
   // circle; while the face works it is the same circle as a path, so it can change shape.
-  const repeats = [host.querySelector('.mo-root > defs > clipPath'), ...body.querySelectorAll(':scope > [data-fringe]')]
-    .map((each) => [...(each?.children ?? [])])
-    .filter((each) => each.length === shapes.length)
+  const repeats = [...host.querySelectorAll('.mo-root [data-parts]')].map((each) => [...each.children]).filter((each) => each.length === shapes.length)
+  const edges = [...host.querySelectorAll('.mo-root [data-edge]')].map((path) => ({ path, name: path.getAttribute('data-edge') as Edge, d: path.getAttribute('d') ?? '' }))
   const swapped: Array<[Element, Element]> = []
   const redrawn = (shape: Element | undefined) => {
     if (shape?.tagName !== 'circle') return shape
@@ -462,6 +476,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   edge.setAttribute('d', cores.d)
 
   let top = 0
+  let edged = 0
   const setTop = (value: number) => {
     const next = value < 0.001 ? 0 : value
     if (next === top) return
@@ -469,6 +484,12 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
     const now = next === 0 ? undefined : outline(head, next)
     for (const twin of cores.twins) twin.setAttribute('d', now?.core ?? cores.d)
     outlines.forEach((each, index) => each.twins.forEach((twin) => twin.setAttribute('d', now?.extras[index] ?? each.d)))
+    const step = Math.round(next * EDGE_STEPS)
+    if (step === edged) return
+    edged = step
+    if (edges.length === 0) return
+    const at = step === 0 ? undefined : outline(head, step / EDGE_STEPS)
+    for (const { path, name, d } of edges) path.setAttribute('d', at === undefined ? d : edgePath(name, [...at.extras, at.core]))
   }
 
   for (const part of [body, eyes]) {
@@ -518,11 +539,11 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
     const timing = { id: 'busy', duration: next.seconds * 1000, fill: 'forwards' as const }
     const at = (key: { t: number }) => Math.min(1, key.t / next.seconds)
     const frames = next.body.map((key) => ({ offset: at(key), transform: placed(head.c, key) }))
-    const eye = (keys: readonly EyeKey[], lower: number) => keys.map((key) => ({ offset: at(key), ...eyeBox(key, lower) }))
+    const eye = (keys: readonly EyeKey[], offset: Offset) => keys.map((key) => ({ offset: at(key), ...eyeBox(key, offset) }))
     running = [
       body.animate(frames, timing),
       eyes.animate(frames, timing),
-      ...lids.flatMap((each, index) => each.rects.map(({ rect, lower }) => rect.animate(eye(next.eyes[index]!, lower), timing))),
+      ...lids.flatMap((each, index) => each.rects.map(({ rect, offset }) => rect.animate(eye(next.eyes[index]!, offset), timing))),
     ]
     for (const each of running) {
       each.playbackRate = speed

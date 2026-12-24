@@ -1,9 +1,9 @@
 import { accentHue } from '@manor/client-runtime/accent-hue'
 import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '@manor/client-runtime/blob-shapes'
-import { DOT, DOTS_RATE, WAKE, posedEye, workAction, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type WorkAction } from '@manor/client-runtime/busy-face'
+import { DOT, DOTS_RATE, WAKE, eyeLayer, posedEye, workAction, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type WorkAction } from '@manor/client-runtime/busy-face'
 import { BLINK_SPAN, EYE_MOVE_MS, FACE_LOOK, firstBlinkIn, towardStops, type FaceLook, type FaceState } from '@manor/client-runtime/face-activity'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
-import { CLAY, FUR, PILE, clayTones, furPlan, furTones, palette, pileOpacity, sheenInk, traits as seedTraits, type FurTones, type Glow, type Tones } from '@manor/blobatar'
+import { SHEEN, depthOf, edgePath, finishOf, moved, palette, placed, sheenInk, tonesOf, traits as seedTraits, type Edge, type Finish, type Glow, type Layer as FinishLayer, type Part, type Tones } from '@manor/blobatar'
 import { happy, sad, sleepy, unsure } from '@manor/blobatar/expression'
 import { _parts } from '@manor/blobatar/internal'
 import type { AvatarFinish } from '@manor/contracts'
@@ -32,13 +32,13 @@ import Animated, {
   type CSSStyle,
   type SharedValue,
 } from 'react-native-reanimated'
-import Svg, { Circle, ClipPath, Defs, G, Image as SvgImage, Path, RadialGradient, Rect, Stop } from 'react-native-svg'
+import Svg, { ClipPath, Defs, G, Image as SvgImage, LinearGradient, Path, RadialGradient, Rect, Stop, type PathProps } from 'react-native-svg'
 
 import { useSeen } from '@/components/Seen'
 import { keyOffsets } from '@/lib/busyFrames'
 import { footOf, lowestOf, soleOf, standing, within, type Foot } from '@/lib/faceFoot'
 import { eyeFrames, gestureFrames, type Layer } from '@/lib/faceFrames'
-import { drawnAt, eyeBoxAt, held, meltAt, meltPlan, morphStep, placeAt, rigOf, stepKeys, topAt, walkTo, type Keys, type Melted, type Rig } from '@/lib/loopFrames'
+import { EYE_ITSELF, MORPH_STEPS, drawnAt, eyeBoxAt, held, meltAt, meltPlan, morphStep, placeAt, rigOf, stepKeys, topAt, walkTo, type EyeOffset, type Keys, type Melted, type Rig } from '@/lib/loopFrames'
 import { createWorkPlayer, type Play, type WorkStage } from '@/lib/workPlayer'
 import { colors } from '@/theme'
 
@@ -253,15 +253,15 @@ function faceOf({ name, size, tone, hue, shape, finish, pinned = false, pose }: 
 }
 
 /** A portrait fills its slot as a circle. */
-const PORTRAIT: readonly BodyPart[] = [{ kind: 'circle', cx: BOX / 2, cy: BOX / 2, r: BOX / 2 }]
-const footCache = new WeakMap<readonly BodyPart[], Foot | undefined>()
+const PORTRAIT: readonly Part[] = [{ cx: BOX / 2, cy: BOX / 2, r: BOX / 2 }]
+const footCache = new WeakMap<readonly Part[], Foot | undefined>()
 
 /** Where this face stands on something drawn under it, in hundredths of its slot; see `footOf`. */
 export function faceFootOf({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size }: Pick<BlobatarProps, 'name' | 'color' | 'src' | 'shape' | 'tone' | 'finish' | 'size'>): Foot | undefined {
   const portrait = src !== undefined && src !== ''
   const body = portrait ? PORTRAIT : faceOf({ name, size, tone, hue: accentHue(color), shape, finish })?.body
   if (body === undefined) return undefined
-  if (!footCache.has(body)) footCache.set(body, footOf(body.map((part) => (part.kind === 'path' ? part.d : part))))
+  if (!footCache.has(body)) footCache.set(body, footOf(body))
   const foot = footCache.get(body)
   const lift = portrait ? 0 : (blobShapeOf(name, shape)?.lift ?? 0)
   return foot === undefined || lift === 0 ? foot : { ...foot, seam: foot.seam + lift }
@@ -274,7 +274,7 @@ function rigFor(face: Face): Rig | undefined {
   const [left, right, more] = [...face.eyes].sort((a, b) => a.cx - b.cx)
   const rig = left === undefined || right === undefined || more !== undefined
     ? null
-    : (rigOf(face.body.map((part) => (part.kind === 'path' ? part.d : { cx: part.cx, cy: part.cy, r: part.r })), [left.d, right.d], face.silhouette) ?? null)
+    : (rigOf(face.body, [left.d, right.d], face.silhouette, face.worn?.finish.reach) ?? null)
   rigCache.set(face, rig)
   return rig ?? undefined
 }
@@ -285,10 +285,10 @@ function workingDot(name: string, hue: number | undefined, tone: number): ColorV
   return palette(degrees, true, tone).head ?? colors.muted
 }
 
-type BodyPart = { kind: 'path'; d: string } | { kind: 'circle'; cx: number; cy: number; r: number }
-
 interface Eye {
   d: string
+  /** The layers her finish lays under the eye, in the order of its `socket`. */
+  under: string[]
   /** Which side she is on, -1 or 1; the pose mirrors across it. */
   wrap: number
   /** Her resting tilt in degrees; every scale happens along it. */
@@ -315,24 +315,27 @@ interface Pose {
 const IDLE: Pose = { esx: 1, esy: 1, tilt: 0, edy: 0, edx: 0, esx2: 0, esy2: 0, tilt2: 0, edy2: 0, lock: 0 }
 
 interface Face {
-  /** The slot's side in points, which picks the finish's optical size. */
-  size: number
   bodyFill: string | undefined
-  body: BodyPart[]
-  /** The head's parts as one clip outline; see `silhouette`. */
+  /** The head's shapes in the library's order. */
+  body: Part[]
+  /** The head's shapes for one path; see `silhouette`. */
   silhouette: string[]
   /** The library's ink for this face; absent leaves the path to its own default. */
   eyeFill: string | undefined
   eyes: Eye[]
-  finish: AvatarFinish
-  /** The fur's colours, on a fluffy face with a head colour; every fur layer reads them. */
-  fur: FurTones | undefined
-  /** Whether the eyes wear clay's sheen: dark ink on a clay face past its small size. A fluffy eye is plain ink. */
-  sheen: boolean
+  /** What the head wears, and the colours it is drawn in. A flat face wears nothing. */
+  worn: Worn | undefined
   pose: Pose
   /** The seeded beat of the blink, in milliseconds, straight from the library. */
   blink: number
   blinkPhase: number
+}
+
+interface Worn {
+  finish: Finish
+  tones: Tones
+  /** Whether the eyes wear the sheen: the finish has one, and the ink is dark. */
+  sheen: boolean
 }
 
 const EYE = /<g class="mo-eye" style="([^"]*)">(.*?)<\/g>/g
@@ -356,15 +359,14 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
   const bodyStart = inner.indexOf('<g fill=')
   const bodyMarkup = inner.slice(bodyStart, eyesStart)
   const bodyFill = /^<g fill="([^"]+)"/.exec(bodyMarkup)?.[1]
-  const body: BodyPart[] = []
+  const body: Part[] = []
   for (const match of bodyMarkup.matchAll(PART)) {
     const attrs = match[2] ?? ''
     if (match[1] === 'path') {
       const d = ATTR_D.exec(attrs)?.[1]
-      if (d !== undefined) body.push({ kind: 'path', d })
+      if (d !== undefined) body.push(d)
     } else {
       body.push({
-        kind: 'circle',
         cx: Number(ATTR_CX.exec(attrs)?.[1] ?? 0),
         cy: Number(ATTR_CY.exec(attrs)?.[1] ?? 0),
         r: Number(ATTR_R.exec(attrs)?.[1] ?? 0),
@@ -372,6 +374,14 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
     }
   }
   const eyeFill = /fill="([^"]+)"/.exec(inner.slice(eyesStart, eyesTag))?.[1]
+  const vars = parts.vars ?? {}
+  const num = (key: string, fallback: number) => {
+    const raw = vars[key]
+    return raw === undefined ? fallback : Number.parseFloat(raw)
+  }
+  // The custom properties carry a tinting pose's colours; the markup keeps the resting pair.
+  const head = vars['--mo-head'] ?? bodyFill
+  const worn = finish === 'flat' || head === undefined ? undefined : wornBy(finish, bodyFill ?? head, head, eyeFill, size)
   const eyes: Eye[] = []
   for (const match of inner.slice(eyesStart).matchAll(EYE)) {
     const style = match[1] ?? ''
@@ -379,33 +389,20 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
     const origin = /transform-origin:([\d.-]+)px ([\d.-]+)px/.exec(style)
     eyes.push({
       d,
+      under: worn?.finish.socket.map((layer) => eyeLayer(d, layer)) ?? [],
       wrap: Number(/--mo-wrap:([\d.-]+)/.exec(style)?.[1] ?? 1),
       lean: Number(/--mo-lean:([\d.-]+)/.exec(style)?.[1] ?? 0),
       cx: Number(origin?.[1] ?? BOX / 2),
       cy: Number(origin?.[2] ?? BOX / 2),
     })
   }
-  const vars = parts.vars ?? {}
-  const num = (key: string, fallback: number) => {
-    const raw = vars[key]
-    return raw === undefined ? fallback : Number.parseFloat(raw)
-  }
-  const head = vars['--mo-head'] ?? bodyFill
-  const fur = finish === 'fluffy' && head !== undefined ? furTones(head) : undefined
-  // Under clay's small size its eyes are plain; a flat or fluffy face has no sheen at any size.
-  const shaded = finish === 'clay' && size > CLAY.small
   return {
-    size,
-    // The custom properties carry a tinting pose's colours; the markup keeps the resting pair.
     bodyFill: head,
     body,
     silhouette: silhouette(body),
     eyeFill: vars['--mo-eye'] ?? eyeFill,
     eyes,
-    finish,
-    fur,
-    // The resting ink, as the web's animated markup decides it, so a tinting pose does not toggle it.
-    sheen: shaded && head !== undefined && eyeFill !== undefined && sheenInk(eyeFill),
+    worn,
     pose: {
       esx: num('--mo-esx', IDLE.esx),
       esy: num('--mo-esy', IDLE.esy),
@@ -421,6 +418,16 @@ function takeApart(parts: ReturnType<typeof _parts>, size: number, finish: Avata
     blink: num('--mo-blink', 4800),
     blinkPhase: num('--mo-blink-phase', 0),
   }
+}
+
+/**
+ * A finish on this head, from the list the web draws too. As on the web, what may not move
+ * with an expression is read off the resting colours: the texture, how strong a layer is,
+ * and whether the ink takes a sheen.
+ */
+function wornBy(finish: Exclude<AvatarFinish, 'flat'>, rest: string, head: string, ink: string | undefined, size: number): Worn {
+  const list = finishOf(finish, tonesOf(finish, rest), depthOf(rest), size)
+  return { finish: list, tones: tonesOf(finish, head), sheen: list.sheen && ink !== undefined && sheenInk(ink) }
 }
 
 /** Where `.mo-eye` ends up for a pose: the stylesheet's arithmetic, in box units and degrees. */
@@ -585,7 +592,7 @@ export function PlatedFace({ name, color, shape, tone = DEFAULT_BLOB_TONE, finis
 function Eyes({ face }: { face: Face }) {
   return (
     <G {...(face.eyeFill === undefined ? {} : { fill: face.eyeFill })}>
-      {face.eyes.map((eye) => <EyeInk d={eye.d} face={face} key={eye.wrap} />)}
+      {face.eyes.map((eye) => <EyeInk d={eye.d} face={face} key={eye.wrap} under={eye.under} />)}
     </G>
   )
 }
@@ -593,23 +600,24 @@ function Eyes({ face }: { face: Face }) {
 /**
  * One eye as her finish draws it, inside whatever layer moves the eye, so every layer
  * of it poses and blinks with the eye. `fill` is the ink, absent where a group around
- * it carries the ink. Only a clay eye wears anything over its ink.
+ * it carries the ink.
  */
-function EyeInk({ d, face, fill }: { d: string; face: Face; fill?: string | undefined }) {
+function EyeInk({ d, under, face, fill }: { d: string; under: readonly string[]; face: Face; fill?: string | undefined }) {
+  const { worn } = face
   return (
     <>
+      {worn?.finish.socket.map(({ tone, opacity }, index) => <Path d={under[index]!} fill={worn.tones[tone]!} fillOpacity={opacity} key={index} />)}
       <Path d={d} {...(fill === undefined ? {} : { fill })} />
-      {face.sheen ? <Sheen d={d} /> : null}
+      {worn?.sheen === true ? <Sheen d={d} /> : null}
     </>
   )
 }
 
-/** The soft sheen inside a dark clay eye, in the box of whatever it fills: the web's `CLAY.sheen`. */
+/** The soft sheen inside a dark eye, in the box of whatever it fills. */
 function SheenGlow({ id }: { id: string }) {
-  const { sheen } = CLAY
   return (
-    <RadialGradient cx={sheen.cx} cy={sheen.cy} id={id} r={sheen.r}>
-      <Stop offset={0} stopColor="white" stopOpacity={sheen.opacity} />
+    <RadialGradient cx={SHEEN.cx} cy={SHEEN.cy} id={id} r={SHEEN.r}>
+      <Stop offset={0} stopColor="white" stopOpacity={SHEEN.opacity} />
       <Stop offset={1} stopColor="white" stopOpacity={0} />
     </RadialGradient>
   )
@@ -624,14 +632,6 @@ function Sheen({ d }: { d: string }) {
       </Defs>
       <Path d={d} fill={`url(#${id})`} />
     </>
-  )
-}
-
-function Parts({ body }: { body: readonly BodyPart[] }) {
-  return body.map((part, index) =>
-    part.kind === 'path'
-      ? <Path d={part.d} key={index} />
-      : <Circle cx={part.cx} cy={part.cy} key={index} r={part.r} />,
   )
 }
 
@@ -655,215 +655,96 @@ function clockwise(d: string) {
 }
 
 /**
- * The head's parts for its clip, every one running the same way round. Core Graphics
- * merges a clip's children into one path and fills it by winding, so a petal drawn
- * against the outline's direction cancels it where they overlap and leaves the
- * shading out of that lens. The library's outlines run either way, so each circle
- * becomes an arc that follows its head's outline.
+ * The head's parts for one path, every one running the same way round. That path fills
+ * the head, repeats it in a finish and clips what lies over it, and it is filled by
+ * winding, so a petal drawn against the outline's direction would cancel it where they
+ * overlap. The library's outlines run either way, so each circle becomes an arc that
+ * follows its head's outline.
  */
-function silhouette(body: readonly BodyPart[]) {
-  const outline = body.find((part) => part.kind === 'path')
-  const sweep = outline === undefined || clockwise(outline.d) ? 1 : 0
+function silhouette(body: readonly Part[]) {
+  const outline = body.find((part) => typeof part === 'string')
+  const sweep = outline === undefined || clockwise(outline) ? 1 : 0
   return body.map((part) => {
-    if (part.kind === 'path') return part.d
+    if (typeof part === 'string') return part
     const { cx, cy, r } = part
     return `M${cx + r} ${cy}A${r} ${r} 0 1 ${sweep} ${cx - r} ${cy}A${r} ${r} 0 1 ${sweep} ${cx + r} ${cy}Z`
   })
 }
 
-/**
- * A clay gradient from the library's numbers, turned and stretched to its ellipse in
- * user space, in the head's relit colours. `keep` is what is left of its opacity.
- */
-function ClayGlow({ id, glow, tones, keep = 1 }: { id: string; glow: Glow; tones: Tones; keep?: number }) {
-  return (
-    <RadialGradient cx={0} cy={0} gradientTransform={`translate(${glow.cx} ${glow.cy})${glow.rot ? ` rotate(${glow.rot})` : ''} scale(${glow.rx} ${glow.ry})`} gradientUnits="userSpaceOnUse" id={id} r={1}>
-      {glow.stops.map(([offset, opacity, tone], index) => (
-        <Stop key={index} offset={offset} stopColor={tones[tone]} stopOpacity={opacity * keep} />
-      ))}
-    </RadialGradient>
-  )
-}
+/** What a path is painted with. A path's own opacity costs no layer of its own here, unlike a group's. */
+type Paint = Pick<PathProps, 'fill' | 'fillOpacity' | 'stroke' | 'strokeLinecap' | 'strokeLinejoin' | 'strokeOpacity' | 'strokeWidth'>
 
 /**
- * The head in the finish she wears: clay, flat (the head fill alone), or fluffy. With
- * `morph`, every layer that repeats the head's shapes draws the working face's step.
+ * The head in the finish she wears: the head fill alone, or with the layers of its finish
+ * around it (see `finishOf`, which the web draws from as well). Every layer that repeats
+ * the head is one path of all its parts, so a cloud is shaded as one silhouette. With
+ * `morph`, whatever follows the outline draws the working face's step. The texture and the
+ * light stay where they are, so the outline slides over them.
  */
 function Body({ face, morph }: { face: Face; morph?: Morph }) {
-  if (face.finish === 'clay') return <ClayBody face={face} morph={morph} />
-  if (face.fur !== undefined) return <FurBody face={face} fur={face.fur} morph={morph} />
-  return (
-    <G fill={face.bodyFill ?? colors.muted}>
-      <Shapes face={face} morph={morph} />
-    </G>
-  )
-}
-
-/** The head's parts as they are filled: at rest, or at the step of the morph a working face is on. */
-function Shapes({ face, morph }: { face: Face; morph: Morph | undefined }) {
-  return morph === undefined ? <Parts body={face.body} /> : morph.shapes.map((steps, index) => <MorphPath key={index} step={morph.step} steps={steps} />)
-}
-
-/**
- * The head in fur, from the numbers the web's `fur` draws (see the library's fur.ts),
- * in the same order: the fringe, the flat fill, then inside one clip of all the head's
- * parts the light, the inner shade, the rim and the pile.
- *
- * The fringe is the head's own parts stroked under the fill, whole to feather the edge
- * and dashed into fibres, so a working face morphs every pass with the outline, and the
- * clip follows the way clay's does.
- * The inner shade is clay's stepped one, with no blur. `furPlan` sheds detail on a list
- * face: a mid face drops the loosest pass and takes fewer steps, and a small one is the
- * coarse fringe, the fill and the light alone.
- *
- * The pile image stays in head space while the clip moves, so the outline slides over
- * the fibres rather than dragging them.
- */
-function FurBody({ face, fur, morph }: { face: Face; fur: FurTones; morph: Morph | undefined }) {
   const id = useId().replace(/[^\w-]/g, '')
-  const { small, fringe, steps } = furPlan(face.size)
-  const { light: L, rim: R, inner, comb } = FUR
-  const clip = `url(#${id}k)`
-  const light = <Rect fill={`url(#${id}l)`} height={BOX} width={BOX} />
-  // The lit head through the clip moved by this share of the shade's offset. The rects
-  // are moved back, so the light stays where it is and only the cut travels.
-  const lit = (share: number, cover: number) => (
-    <G key={share} opacity={cover} transform={`translate(${inner.dx * share} ${inner.dy * share})`}>
-      <G clipPath={clip} clipRule="nonzero">
-        <G transform={`translate(${-inner.dx * share} ${-inner.dy * share})`}>
-          <Rect fill={fur.head} height={BOX} width={BOX} />
-          {light}
-        </G>
-      </G>
-    </G>
-  )
+  const { worn } = face
+  const whole = morph?.whole ?? [face.silhouette.join('')]
+  const head = (paint: Paint) => <Outline morph={morph} paint={paint} steps={whole} />
+  const filled = head({ fill: face.bodyFill ?? colors.muted })
+  if (worn === undefined) return filled
+  const { finish, tones } = worn
+  const layer = (each: FinishLayer, index: number) => {
+    const { draw, opacity } = each
+    const colour = each.glow === undefined ? tones[each.tone!]! : `url(#${id}${each.glow})`
+    const paint: Paint = { fill: colour, ...(opacity === undefined ? {} : { fillOpacity: opacity }) }
+    if (draw === 'box') return <Rect height={BOX} key={index} width={BOX} {...paint} />
+    if (draw === 'texture') return <SvgImage height={BOX} href={finish.texture} key={index} opacity={opacity ?? 1} preserveAspectRatio="none" width={BOX} />
+    if (draw === 'parts') return <G key={index} {...(each.move === undefined ? {} : { transform: moved(each.move) })}>{head(paint)}</G>
+    const steps = morph === undefined ? [edgePath(draw, face.body)] : edgeSteps(draw, face.body, morph.shapes)
+    return (
+      <Outline
+        key={index}
+        morph={morph}
+        paint={draw === 'line'
+          ? { fill: 'none', stroke: colour, strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: each.width!, ...(opacity === undefined ? {} : { strokeOpacity: opacity }) }
+          : paint}
+        steps={steps}
+      />
+    )
+  }
   return (
     <>
       <Defs>
-        <ClipPath id={`${id}k`}>
-          {morph === undefined
-            ? face.silhouette.map((d, index) => <Path d={d} key={index} />)
-            : morph.shapes.map((steps, index) => <MorphPath key={index} step={morph.step} steps={steps} />)}
-        </ClipPath>
-        <RadialGradient cx={L.cx} cy={L.cy} gradientUnits="userSpaceOnUse" id={`${id}l`} r={L.r}>
-          <Stop offset={0} stopColor={fur.hi} stopOpacity={L.hi} />
-          <Stop offset={L.from} stopColor={fur.hi} stopOpacity={0} />
-          <Stop offset={L.from} stopColor={fur.shade} stopOpacity={0} />
-          <Stop offset={1} stopColor={fur.shade} stopOpacity={L.lo} />
-        </RadialGradient>
-        {small ? null : (
-          <RadialGradient cx={R.cx} cy={R.cy} gradientUnits="userSpaceOnUse" id={`${id}r`} r={R.r}>
-            <Stop offset={R.from} stopColor={fur.tip} stopOpacity={0} />
-            <Stop offset={1} stopColor={fur.tip} stopOpacity={R.opacity} />
-          </RadialGradient>
-        )}
+        <ClipPath id={`${id}k`}>{head({})}</ClipPath>
+        {Object.entries(finish.glows).map(([name, glow]) => <Gradient glow={glow} id={`${id}${name}`} key={name} tones={tones} />)}
       </Defs>
-      {/* Longest hairs first, so the short dense ones lie over the long loose ones. */}
-      {fringe.slice().reverse().map((pass) => (
-        <G
-          fill="none"
-          key={pass.width}
-          stroke={fur.hair}
-          {...(pass.dash.length === 0 ? {} : { strokeDasharray: pass.dash })}
-          strokeOpacity={pass.opacity}
-          strokeWidth={pass.width}
-          {...(pass.comb === 0 ? {} : { transform: `translate(${comb.dx * pass.comb} ${comb.dy * pass.comb})` })}
-        >
-          <Shapes face={face} morph={morph} />
-        </G>
-      ))}
-      <G fill={fur.head}>
-        <Shapes face={face} morph={morph} />
-      </G>
-      <G clipPath={clip} clipRule="nonzero">
-        {light}
-        {small ? null : (
-          <>
-            <Rect fill={fur.deep} height={BOX} opacity={inner.opacity} width={BOX} />
-            {Array.from({ length: steps }, (_, k) => lit((k + 1) / steps, 1 / (steps - k)))}
-            <Rect fill={`url(#${id}r)`} height={BOX} width={BOX} />
-            <SvgImage height={BOX} href={PILE} opacity={pileOpacity(fur)} preserveAspectRatio="none" width={BOX} />
-          </>
-        )}
+      {finish.under.map(layer)}
+      {filled}
+      <G clipPath={`url(#${id}k)`} clipRule="nonzero">
+        {finish.over.map(layer)}
       </G>
     </>
   )
 }
 
-/** From this size up the shade is drawn in `CLAY_STEPS` steps instead of two. */
-const CLAY_LARGE = 64
-const CLAY_STEPS = 6
+/** One of a finish's gradients, in the units of the head and in this head's colours. */
+function Gradient({ id, glow, tones }: { id: string; glow: Glow; tones: Tones }) {
+  const stops = glow.stops.map(([offset, tone, opacity], index) => <Stop key={index} offset={offset} stopColor={tones[tone]!} stopOpacity={opacity} />)
+  if ('line' in glow) {
+    const [x1, y1, x2, y2] = glow.line
+    return <LinearGradient gradientUnits="userSpaceOnUse" id={id} x1={x1} x2={x2} y1={y1} y2={y2}>{stops}</LinearGradient>
+  }
+  return <RadialGradient cx={0} cy={0} gradientTransform={placed(glow)} gradientUnits="userSpaceOnUse" id={id} r={1}>{stops}</RadialGradient>
+}
 
-/**
- * The head in the library's clay finish, drawn with the same numbers the web draws.
- * Every overlay is a full-box rect inside one clip of all the head's parts, so a pill
- * or a cloud is shaded as one silhouette with no seams where its parts overlap.
- *
- * The web blurs the inner shadow. A blur here is a Core Image pass per face on every
- * mount, which a scrolling list cannot afford. So the shade is laid over the whole
- * lit head and the lit head is drawn again on top in steps, each through the same
- * clip moved a step further toward the light. Step `k` of `n` covers `1 / (n - k + 1)`
- * of what is left, so the shade falls off evenly from the edge to none past the band.
- * A list face takes two steps; a large face takes `CLAY_STEPS`, because two hard steps
- * read as a solid rim once the band is several pixels wide.
- *
- * The optical size follows the web: a small face wears the light alone. Three
- * things the web draws are left out here. The bounce light is a second band, the lip under each eye would have to ride every eye layer,
- * and the larger eyes of a small face would have to be redrawn from the layout;
- * none is worth its cost on a scrolling list.
- *
- * With `morph`, the head's shapes are the working face's: see `MorphPath`.
- */
-function ClayBody({ face, morph }: { face: Face; morph: Morph | undefined }) {
-  const id = useId().replace(/[^\w-]/g, '')
-  const fill = face.bodyFill ?? colors.muted
-  const tones = useMemo(() => (face.bodyFill === undefined ? undefined : clayTones(face.bodyFill)), [face.bodyFill])
-  const { inner } = CLAY
-  const clip = `url(#${id}k)`
-  const small = face.size <= CLAY.small
-  const whites = tones?.dark ? CLAY.dim.dark : 1
-  const light = <Rect fill={`url(#${id}l)`} height={BOX} width={BOX} />
-  // The lit head through the clip moved by this share of the shadow's offset. The
-  // rects are moved back, so the light stays where it is and only the cut travels.
-  const steps = face.size >= CLAY_LARGE ? CLAY_STEPS : 2
-  const lit = (share: number, cover: number) => (
-    <G key={share} opacity={cover} transform={`translate(${inner.dx * share} ${inner.dy * share})`}>
-      <G clipPath={clip} clipRule="nonzero">
-        <G transform={`translate(${-inner.dx * share} ${-inner.dy * share})`}>
-          <Rect fill={fill} height={BOX} width={BOX} />
-          {light}
-        </G>
-      </G>
-    </G>
-  )
-  // A working face draws every shape at the step of the morph it is on, in the clip as well, so the finish follows.
-  const morphing = morph?.shapes.map((steps, index) => <MorphPath key={index} step={morph.step} steps={steps} />)
-  return (
-    <>
-      <Defs>
-        <ClipPath id={`${id}k`}>
-          {morphing ?? face.silhouette.map((d, index) => <Path d={d} key={index} />)}
-        </ClipPath>
-        {tones ? <ClayGlow glow={CLAY.light} id={`${id}l`} tones={tones} /> : null}
-        {tones && !small ? <ClayGlow glow={CLAY.highlight} id={`${id}h`} keep={whites} tones={tones} /> : null}
-      </Defs>
-      <G fill={fill}>
-        {morphing ?? <Parts body={face.body} />}
-      </G>
-      {tones ? (
-        <G clipPath={clip} clipRule="nonzero">
-          {light}
-          {small ? null : (
-            <>
-              <Rect fill={tones[inner.tone]} height={BOX} opacity={inner.opacity} width={BOX} />
-              {Array.from({ length: steps }, (_, k) => lit((k + 1) / steps, 1 / (steps - k)))}
-              <Rect fill={`url(#${id}h)`} height={BOX} width={BOX} />
-            </>
-          )}
-        </G>
-      ) : null}
-    </>
-  )
+/** A path that follows the head's outline: at rest, or at the step of the morph a working face is on. */
+function Outline({ steps, morph, paint }: { steps: string[]; morph: Morph | undefined; paint: Paint }) {
+  return morph === undefined ? <Path d={steps[0]!} {...paint} /> : <MorphPath paint={paint} step={morph.step} steps={steps} />
+}
+
+/** How often what a finish draws along the outline is worked out anew on the way into the top view: more is not seen. */
+const EDGE_STEPS = 4
+
+/** One edge of a finish per step of the morph, from the resting outline to the top view. */
+function edgeSteps(edge: Edge, rest: readonly Part[], shapes: string[][]) {
+  return Array.from({ length: EDGE_STEPS + 1 }, (_, index) =>
+    edgePath(edge, index === 0 ? rest : shapes.map((steps) => steps[(index * MORPH_STEPS) / EDGE_STEPS]!)))
 }
 
 /** How long adopting an expression takes on the web, and its curve. */
@@ -875,7 +756,7 @@ function EyeLayer({ eye, face, size, still }: { eye: Eye; face: Face; size: numb
   // The array form: RN reads the string form's decimals as a third, z component.
   const origin: (string | number)[] = [`${eye.cx}%`, `${eye.cy}%`, 0]
   const stance = eyeStance(eye, face.pose)
-  const d = useMemo(() => posedEye(eye.d, stance.x, stance.y), [eye.d, stance.x, stance.y])
+  const [d, ...under] = useMemo(() => [eye.d, ...eye.under].map((each) => posedEye(each, stance.x, stance.y)), [eye, stance.x, stance.y])
   // Each number eases from wherever it is to where the pose wants it, which is
   // what the stylesheet does with the custom properties this is derived from.
   const posed: Motion = {
@@ -897,7 +778,7 @@ function EyeLayer({ eye, face, size, still }: { eye: Eye; face: Face; size: numb
     <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: origin }, posed]}>
       <Blink at={[eye.cx, eye.cy]} face={face} lean={eye.lean}>
         <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
-          <EyeInk d={d} face={face} fill={face.eyeFill} />
+          <EyeInk d={d!} face={face} fill={face.eyeFill} under={under} />
         </Svg>
       </Blink>
     </Animated.View>
@@ -936,9 +817,8 @@ function busyMotion<V>(keys: readonly Key<V>[], total: number, duration: number,
   }
 }
 
-/** The head's shapes on their way into the top view, and the step of it the face is on; see `morphShapes`. */
-interface Morph {
-  shapes: string[][]
+/** The head's shapes on their way into the top view, apart and as one path, and the step of it the face is on; see `Rig`. */
+interface Morph extends Pick<Rig, 'shapes' | 'whole'> {
   step: SharedValue<number>
 }
 
@@ -946,18 +826,18 @@ const AnimatedPath = Animated.createAnimatedComponent(Path)
 const AnimatedRect = Animated.createAnimatedComponent(Rect)
 
 /**
- * One of the head's shapes at the step of the morph the face is on. The outlines are
- * sampled ahead, so a frame only picks one, and only a frame on which the step changes
- * draws anything.
+ * An outline at the step of the morph the face is on. The outlines are sampled ahead, some
+ * in fewer steps than the morph has, so a frame only picks one, and only a frame on which
+ * the pick changes draws anything.
  */
-function MorphPath({ steps, step }: { steps: string[]; step: SharedValue<number> }) {
-  const drawn = useAnimatedProps(() => ({ d: steps[step.get()] ?? steps[0]! }))
-  return <AnimatedPath animatedProps={drawn} />
+function MorphPath({ steps, step, paint }: { steps: string[]; step: SharedValue<number>; paint?: Paint }) {
+  const drawn = useAnimatedProps(() => ({ d: steps[Math.round((step.get() * (steps.length - 1)) / MORPH_STEPS)] ?? steps[0]! }))
+  return <AnimatedPath animatedProps={drawn} {...paint} />
 }
 
 /**
  * One working eye: a pill in the head's own space, cut off at the edge of the core. It
- * is an SVG of its own, so a frame that moves the eyes redraws two small rects and not
+ * is an SVG of its own, so a frame that moves the eyes redraws a few small rects and not
  * the shaded head under them.
  */
 function WorkEye({ face, size, side, core, step, stage, clock }: {
@@ -971,21 +851,29 @@ function WorkEye({ face, size, side, core, step, stage, clock }: {
   clock: SharedValue<number>
 }) {
   const id = useId().replace(/[^\w-]/g, '')
-  const box = useAnimatedProps(() => eyeBoxAt(stage.get(), side, clock.get()))
+  const { worn } = face
+  const layer = (offset: EyeOffset, paint: Paint, key: string) => <EyeRect clock={clock} key={key} offset={offset} paint={paint} side={side} stage={stage} />
   return (
     <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
       <Defs>
         <ClipPath id={`${id}c`}>
           <MorphPath step={step} steps={core} />
         </ClipPath>
-        {face.sheen ? <SheenGlow id={`${id}s`} /> : null}
+        {worn?.sheen === true ? <SheenGlow id={`${id}s`} /> : null}
       </Defs>
       <G clipPath={`url(#${id}c)`} {...(face.eyeFill === undefined ? {} : { fill: face.eyeFill })}>
-        <AnimatedRect animatedProps={box} />
-        {face.sheen ? <AnimatedRect animatedProps={box} fill={`url(#${id}s)`} /> : null}
+        {worn?.finish.socket.map((each, index) => layer(each, { fill: worn.tones[each.tone]!, fillOpacity: each.opacity }, `under ${index}`))}
+        {layer(EYE_ITSELF, {}, 'ink')}
+        {worn?.sheen === true ? layer(EYE_ITSELF, { fill: `url(#${id}s)` }, 'sheen') : null}
       </G>
     </Svg>
   )
+}
+
+/** One layer of a working eye, where the keys have the eye at this frame. */
+function EyeRect({ stage, clock, side, offset, paint }: { stage: SharedValue<Keys>; clock: SharedValue<number>; side: 0 | 1; offset: EyeOffset; paint: Paint }) {
+  const box = useAnimatedProps(() => eyeBoxAt(stage.get(), side, clock.get(), offset))
+  return <AnimatedRect animatedProps={box} {...paint} />
 }
 
 const shrunk = (scale: number): ViewStyle => ({ transform: [{ scale: Math.max(scale, GONE) }] })
@@ -1159,7 +1047,7 @@ function WorkFace({ face, rig, size, play, action, foot, onHome }: {
     <Animated.View style={[StyleSheet.absoluteFill, placed]}>
       <Animated.View style={[StyleSheet.absoluteFill, about(rig.middle), layers?.body, dotsHeld]}>
         <Svg height={size} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
-          <Body face={face} morph={{ shapes: rig.shapes, step }} />
+          <Body face={face} morph={{ shapes: rig.shapes, whole: rig.whole, step }} />
         </Svg>
       </Animated.View>
       {layers?.dots.map((motion, index) => (
@@ -1229,9 +1117,9 @@ function useArrived() {
 }
 
 const frameOfFace = (face: Face) => frameOf(outlinePoints(
-  face.body.flatMap((part) => (part.kind === 'path' ? [part.d] : [])),
-  face.body.flatMap((part) => (part.kind === 'circle' ? [part] : [])),
-))
+  face.body.filter((part) => typeof part === 'string'),
+  face.body.filter((part) => typeof part !== 'string'),
+), face.worn?.finish.reach)
 
 const about = ([x, y]: readonly [number, number]) => ({ transformOrigin: [`${x}%`, `${y}%`, 0] as (string | number)[] })
 

@@ -68,6 +68,8 @@ export interface Frame {
   pts: ReadonlyArray<Pair>
   foot: Pair
   middle: Pair
+  /** How far the finish stands off the outline, as fur does. The gesture leaves room for it. */
+  reach: number
 }
 
 /**
@@ -106,12 +108,12 @@ export function outlinePoints(paths: readonly string[], circles: ReadonlyArray<{
   return pts
 }
 
-export function frameOf(pts: ReadonlyArray<Pair>): Frame {
-  if (pts.length === 0) return { pts, foot: [BOX / 2, BOX / 2], middle: [BOX / 2, BOX / 2] }
+export function frameOf(pts: ReadonlyArray<Pair>, reach = 0): Frame {
+  if (pts.length === 0) return { pts, foot: [BOX / 2, BOX / 2], middle: [BOX / 2, BOX / 2], reach }
   const xs = pts.map((p) => p[0])
   const ys = pts.map((p) => p[1])
   const middle: Pair = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
-  return { pts, foot: [middle[0], Math.max(...ys)], middle }
+  return { pts, foot: [middle[0], Math.max(...ys)], middle, reach }
 }
 
 /**
@@ -189,11 +191,12 @@ export function margin(frame: Frame, gesture: Gesture, fit: Fit): number {
 
 /** Sizes a gesture for one face: full amplitude where it fits, drawn in where it nearly does, smaller past that. */
 export function fit(frame: Frame, gesture: Gesture): Fit {
+  const clear = Math.max(CLEAR, frame.reach)
   for (const drawIn of [1, 0.96, 0.92, 0.88, 0.84, TIGHT]) {
     const tried = { amount: 1, drawIn }
-    if (margin(frame, gesture, tried) >= CLEAR) return tried
+    if (margin(frame, gesture, tried) >= clear) return tried
   }
-  const amount = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1].find((each) => margin(frame, gesture, { amount: each, drawIn: TIGHT }) >= CLEAR) ?? 0
+  const amount = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1].find((each) => margin(frame, gesture, { amount: each, drawIn: TIGHT }) >= clear) ?? 0
   return { amount, drawIn: TIGHT }
 }
 

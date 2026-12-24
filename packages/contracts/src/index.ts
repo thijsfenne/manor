@@ -333,7 +333,7 @@ export const PERSONA_TOOLS: readonly string[] = [
 ]
 
 /** The finishes a generated face can wear, in the order the face editor offers them. */
-export const AVATAR_FINISHES = ['clay', 'flat', 'fluffy'] as const
+export const AVATAR_FINISHES = ['clay', 'flat', 'fluffy', 'glass'] as const
 export type AvatarFinish = (typeof AVATAR_FINISHES)[number]
 
 export const AgentConfigSchema = z.object({

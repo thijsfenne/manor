@@ -14,7 +14,7 @@ import { Platform } from 'react-native'
 export const NOTIFICATION_FACE_SIZE = 64
 
 /** Bump when the drawing changes, so every face is drawn again. */
-const DRAWING = 2
+const DRAWING = 3
 
 /** The ids the extension accepts as a file name; anything else stays a plain notice. */
 const FILE_SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/

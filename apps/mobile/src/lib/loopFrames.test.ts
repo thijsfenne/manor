@@ -4,7 +4,7 @@ import { MOVE_IDS, WORK, dotsPlan, figure, figureAt, loopPlan, outline, stepSeco
 import { outlinePoints } from '@manor/client-runtime/face-gesture'
 import { describe, expect, it } from 'vitest'
 
-import { MORPH_STEPS, drawnAt, eased, eyeBoxAt, flat, held, meltAt, morphStep, packed, placeAt, rigOf, stepKeys, walkTo } from './loopFrames'
+import { EYE_ITSELF, MORPH_STEPS, drawnAt, eased, eyeBoxAt, flat, held, meltAt, morphStep, packed, placeAt, rigOf, stepKeys, walkTo } from './loopFrames'
 
 const riggedCache = new Map<string, { rig: NonNullable<ReturnType<typeof rigOf>>; still: string[] }>()
 
@@ -101,17 +101,26 @@ describe('a drawing as a view and two rects', () => {
   })
 
   it('draws an eye as a pill with round ends, at work and at home', () => {
-    const pill = eyeBoxAt(keys, 0, 0)
+    const pill = eyeBoxAt(keys, 0, 0, EYE_ITSELF)
     const eye = figureAt(plan, 0).eyes[0]
     expect(pill).toEqual({ x: eye.x - eye.a, y: eye.y - eye.b, width: 2 * eye.a, height: 2 * eye.b, rx: Math.min(eye.a, eye.b), ry: Math.min(eye.a, eye.b) })
-    const home = eyeBoxAt(held(rig.home), 0, 0)
+    const home = eyeBoxAt(held(rig.home), 0, 0, EYE_ITSELF)
     expect([home.rx, home.ry]).toEqual([home.width / 2, home.width / 2])
     expect(home.height / home.width).toBeGreaterThan(1.9)
   })
 
+  it('lays a layer of a finish about its eye, and closes it with the eye', () => {
+    const layer = { grow: 0.5, dx: 0.3, dy: -0.4 }
+    const eye = eyeBoxAt(keys, 0, 0, EYE_ITSELF)
+    const under = eyeBoxAt(keys, 0, 0, layer)
+    close([under.x, under.y, under.width, under.height], [eye.x - 0.2, eye.y - 0.9, eye.width + 1, eye.height + 1])
+    const gone = eyeBoxAt(held(rig.work.with(8, 0).with(9, 0)), 0, 0, layer)
+    expect([gone.width, gone.height]).toEqual([0.01, 0.01])
+  })
+
   it('keeps a speck of an eye that is behind the head, so its box is never empty', () => {
     const turn = packed(loopPlan(rig.head, [{ move: 'turn', rest: 0 }]))
-    const boxes = Array.from({ length: 200 }, (_, i) => eyeBoxAt(turn, 0, (i * turn.seconds) / 200))
+    const boxes = Array.from({ length: 200 }, (_, i) => eyeBoxAt(turn, 0, (i * turn.seconds) / 200, EYE_ITSELF))
     expect(boxes.some((box) => box.width < 0.1)).toBe(true)
     expect(boxes.every((box) => box.width > 0 && box.height > 0)).toBe(true)
   })
@@ -159,6 +168,8 @@ describe('the outline on its way into the top view', () => {
       expect(steps).toHaveLength(MORPH_STEPS + 1)
       expect(steps[0]).toBe(still[index])
     }
+    expect(rig.whole).toHaveLength(MORPH_STEPS + 1)
+    expect(rig.whole[0]).toBe(still.join(''))
     const read = (d: string) => outlinePoints([d], []).map(([x, y]): Pair => [x, y])
     // The core at the last step is the shared plan's top view, point for point.
     const core = rig.shapes[rig.shapes.length - 1]!

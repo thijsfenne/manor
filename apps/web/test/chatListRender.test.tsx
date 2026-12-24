@@ -65,7 +65,8 @@ const render = (
       onDeleteChat={() => {}}
       onSetPins={() => {}}
     />,
-  )
+    // A face is a picture written into its link, which holds any two letters somewhere.
+  ).replace(/ src="data:[^"]*"/g, '')
 }
 
 /** Every face here is an Avatar, and no persona in these fixtures has a picture. */

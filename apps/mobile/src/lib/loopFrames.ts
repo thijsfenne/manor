@@ -130,17 +130,30 @@ export function placeAt(keys: Keys, t: number, c: readonly [number, number], uni
 /** The least an eye's box measures. An eye behind the head has no size, and a box of none has no sheen to place. */
 const SPECK = 0.01
 
+/** A layer of an eye about the eye itself: how much wider it is all round, and how far it is moved. */
+export interface EyeOffset {
+  grow: number
+  dx: number
+  dy: number
+}
+
+/** The eye itself, which lies where it is. */
+export const EYE_ITSELF: EyeOffset = { grow: 0, dx: 0, dy: 0 }
+
 /**
- * One eye at `t` as a rect's geometry in box units: a pill, its
- * ends as round as it is narrow.
+ * One layer of an eye at `t` as a rect's geometry in box units: a pill, its ends as round
+ * as it is narrow. A layer closes with its eye, so none is left when the eye is gone.
  */
-export function eyeBoxAt(keys: Keys, side: 0 | 1, t: number) {
+export function eyeBoxAt(keys: Keys, side: 0 | 1, t: number, { grow, dx, dy }: EyeOffset) {
   'worklet'
-  const [x, y, a, b] = eyeAt(keys, side, t)
+  const eye = eyeAt(keys, side, t)
+  const wider = grow * Math.min(1, eye[2], eye[3])
+  const a = eye[2] + wider
+  const b = eye[3] + wider
   const least = Math.min(a, b)
   return {
-    x: x - a,
-    y: y - b,
+    x: eye[0] + dx - a,
+    y: eye[1] + dy - b,
     width: Math.max(2 * a, SPECK),
     height: Math.max(2 * b, SPECK),
     rx: least,
@@ -251,6 +264,8 @@ export interface Rig {
   head: Head
   /** See `morphShapes`. */
   shapes: string[][]
+  /** All of the shapes as one path per step, which is how the head is filled and clipped. */
+  whole: string[]
   /** The library's own drawing of the face, and the working pose: what a face walks between. */
   home: number[]
   work: number[]
@@ -295,15 +310,17 @@ const rigs = new Map<string, Rig | undefined>()
  * them at rest. Faces of one silhouette share a rig, and with it every move the shared
  * plan has read for it.
  */
-export function rigOf(parts: readonly HeadPart[], eyes: readonly [string, string], still: readonly string[]): Rig | undefined {
-  const key = JSON.stringify([parts, eyes])
+export function rigOf(parts: readonly HeadPart[], eyes: readonly [string, string], still: readonly string[], reach = 0): Rig | undefined {
+  const key = JSON.stringify([parts, eyes, reach])
   if (!rigs.has(key)) {
     if (rigs.size >= 24) rigs.clear()
-    const head = measure(parts, eyes)
+    const head = measure(parts, eyes, reach)
     const work = head === undefined ? undefined : figure(head, WORK)
+    const shapes = head === undefined ? [] : morphShapes(head, still)
     rigs.set(key, head === undefined || work === undefined ? undefined : {
       head,
-      shapes: morphShapes(head, still),
+      shapes,
+      whole: Array.from({ length: MORPH_STEPS + 1 }, (_, step) => shapes.map((steps) => steps[step]!).join('')),
       home: flat({ ...figure(head, WORK, 0), fit: 1 }),
       work: flat(work),
       eyes: [[work.eyes[0].x, work.eyes[0].y], [work.eyes[1].x, work.eyes[1].y]],

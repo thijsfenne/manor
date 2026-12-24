@@ -1,15 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { CLAY, FUR, PILE, _layout, blobatar, clayTones, furTones } from '@manor/blobatar'
+import { crc32, inflateSync } from 'node:zlib'
+import { SHEEN, _layout, blobatar, depthOf, edgePath, finishOf, tonesOf, type Edge, type Part, type Shading } from '@manor/blobatar'
 import { _parts } from '@manor/blobatar/internal'
 import { mad, sad } from '@manor/blobatar/expression'
 import { Blobatar } from '@manor/blobatar/react'
+import { BLOB_FACE_TRAITS, BLOB_SHAPES } from '@manor/client-runtime/blob-shapes'
 import { describe, expect, it } from 'vitest'
 
 const defined = (markup: string) => [...markup.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1])
 const referenced = (markup: string) => [...markup.matchAll(/(?:url\(#|href="#)([^)"]+)/g)].map((match) => match[1])
 const hexes = (markup: string) => new Set(markup.match(/#[0-9a-f]{6}\b/gi))
 
-describe('the clay finish', () => {
+/** The optical sizes: a small face, a list face and a large one. */
+const SIZES = [20, 36, 96]
+const FINISHES: Shading[] = ['clay', 'fluffy', 'glass']
+const eyesOf = (markup: string) => [...markup.slice(markup.lastIndexOf('<g fill=')).matchAll(/ d="([^"]+)"/g)].map((match) => match[1]!)
+const parts = (markup: string): Part[] => [...(/<clipPath[^>]*>(.*?)<\/clipPath>/.exec(markup)?.[1] ?? '').matchAll(/<(?:path d="([^"]+)"|circle cx="([\d.-]+)" cy="([\d.-]+)" r="([\d.-]+)")/g)]
+  .map((match) => match[1] ?? { cx: Number(match[2]), cy: Number(match[3]), r: Number(match[4]) })
+
+describe('every finish', () => {
   it('keeps the flat default output fixed', () => {
     // FNV-1a over fifty default faces, retaken when white, grey, muted and dusk joined the tone bands
     // and moved some seeded tones, when the triangle was redrawn and its eyes sized, when its eyes
@@ -56,105 +65,135 @@ describe('the clay finish', () => {
     expect(hot.inner).toBe(rest.inner)
   })
 
-  it('draws nothing on the ground, and keeps its defs ahead of a still pose', () => {
-    for (const size of [20, 32, 64]) expect(blobatar('Wren', { shading: 'clay', size })).not.toContain('<ellipse')
+  it.each(FINISHES)('gives every reference in %s a target, and draws no filter and nothing on the ground', (shading) => {
+    for (const size of SIZES) {
+      const face = blobatar('Wren', { shading, size, idPrefix: `f${size}` })
+      expect(referenced(face).length).toBeGreaterThan(0)
+      expect(referenced(face).filter((id) => !defined(face).includes(id))).toEqual([])
+      expect(face).not.toMatch(/<filter|<ellipse/)
+    }
+  })
+
+  it('keeps its defs ahead of a still pose', () => {
     const posed = blobatar('Wren', { shading: 'clay', expression: sad })
-    expect(posed).not.toContain('<ellipse')
     expect(posed).toContain('<defs>')
     expect(posed.indexOf('<defs>')).toBeLessThan(posed.indexOf('<g transform='))
   })
 
-  it('relights the finish from the head, so a tint on the head carries the finish with it', () => {
+  it.each(FINISHES)('relights %s from the head, so a tint on the head carries the finish with it', (shading) => {
     // A still face is painted from the palette it wears, the tinted one under a tinting pose.
     const flat = blobatar('Wren', { expression: mad })
-    const { hi, lo, deep } = clayTones(_layout('Wren', { expression: mad }).palette.head!)
-    expect(hexes(blobatar('Wren', { expression: mad, shading: 'clay' }))).toEqual(new Set([...hexes(flat), hi, lo, deep]))
+    const calm = tonesOf(shading, _layout('Wren').palette.head!)
+    const tinted = tonesOf(shading, _layout('Wren', { expression: mad }).palette.head!)
+    const allowed = new Set([...hexes(flat), ...Object.values(tinted)])
+    expect([...hexes(blobatar('Wren', { expression: mad, shading }))].filter((hex) => !allowed.has(hex))).toEqual([])
 
     // An animated face keeps the colours out of its markup and takes them from the pose.
-    const rest = _parts('Wren', { shading: 'clay', idPrefix: 'a', animate: 'always' })
-    const hot = _parts('Wren', { shading: 'clay', idPrefix: 'a', animate: 'always', expression: mad })
-    expect(rest.inner).toContain('var(--mo-hi)')
-    expect(hexes(rest.inner).has(clayTones(_layout('Wren').palette.head!).hi)).toBe(false)
-    expect(hot.vars?.['--mo-hi']).toBe(hi)
-    expect(rest.vars?.['--mo-hi']).not.toBe(hi)
-    expect(_parts('Wren', { animate: 'always' }).vars?.['--mo-hi']).toBeUndefined()
+    const rest = _parts('Wren', { shading, idPrefix: 'a', animate: 'always' })
+    const hot = _parts('Wren', { shading, idPrefix: 'a', animate: 'always', expression: mad })
+    expect(hot.inner).toBe(rest.inner)
+    expect([...hexes(rest.inner)].filter((hex) => !hexes(_parts('Wren', { animate: 'always' }).inner).has(hex) && hex !== '#ffffff')).toEqual([])
+    const named = [...rest.inner.matchAll(/var\((--mo-tone-[a-z]+)\)/g)].map((match) => match[1]!)
+    expect(named.length).toBeGreaterThan(0)
+    for (const name of named) {
+      const tone = Object.keys(tinted).find((each) => name === `--mo-tone-${each.toLowerCase()}`)!
+      expect([rest.vars?.[name], hot.vars?.[name]], name).toEqual([calm[tone], tinted[tone]])
+      expect(calm[tone], name).not.toBe(tinted[tone])
+    }
+    expect(Object.keys(_parts('Wren', { animate: 'always' }).vars ?? {}).filter((name) => name.startsWith('--mo-tone'))).toEqual([])
   })
 
-  it('draws by optical size: the light alone when small, the full finish above', () => {
-    const small = blobatar('Wren', { shading: 'clay', size: CLAY.small })
-    const middle = blobatar('Wren', { shading: 'clay', size: CLAY.small + 4 })
-    const large = blobatar('Wren', { shading: 'clay', size: 96 })
-    // A filter per list row is the costly part of the finish, and haze at that size.
-    expect(small).not.toContain('<filter')
-    expect(middle.match(/<filter/g)).toHaveLength(2)
-    expect(defined(large)).toHaveLength(defined(middle).length)
-    // The light, the soft highlight and the eye sheen; no glint at any size.
-    expect(large.match(/<radialGradient/g)).toHaveLength(3)
+  it.each(FINISHES)('draws %s in fewer layers the smaller the face is', (shading) => {
+    const head = _layout('Wren').palette.head!
+    const [small, list, large] = SIZES.map((size) => {
+      const { under, over, socket } = finishOf(shading, tonesOf(shading, head), depthOf(head), size)
+      return { over: under.length + over.length, socket: socket.length }
+    })
+    expect(small!.over).toBeLessThan(list!.over)
+    expect(list!.over).toBeLessThan(large!.over)
+    expect([small!.socket, list!.socket]).toEqual([0, large!.socket])
   })
 
   it('grows the eyes of a small face and leaves a larger one its own', () => {
-    const eyes = (markup: string) => [...markup.slice(markup.lastIndexOf('<g fill=')).matchAll(/ d="([^"]+)"/g)].map((match) => match[1]!)
     const width = (d: string) => {
       const xs = [...d.matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((pair) => Number(pair[1]))
       return Math.max(...xs) - Math.min(...xs)
     }
     // On the deep swatch, whose dark eyes wear a sheen.
     const deep = { tone: 0.7 }
-    const flat = eyes(blobatar('Wren', deep))
-    const small = eyes(blobatar('Wren', { ...deep, shading: 'clay', size: 20 }))
-    expect(small).toHaveLength(2)
-    expect(width(small[0]!)).toBeGreaterThan(width(flat[0]!) * 1.05)
-    // Past the small size each eye is its own again: the lit lip, the eye, its sheen.
-    const large = eyes(blobatar('Wren', { ...deep, shading: 'clay', size: 64 }))
-    expect(large).toHaveLength(6)
-    expect(large[1]).toBe(flat[0])
-    expect(large[2]).toBe(flat[0])
-    // Light eyes on a dark head get none: white on white is nothing.
-    const ink = blobatar('Wren', { shading: 'clay', size: 64, tone: 0.97 })
-    expect(clayTones(_layout('Wren', { tone: 0.97 }).palette.head!).dark).toBe(true)
-    expect(eyes(ink)).toHaveLength(4)
-  })
-})
-
-describe('the fluffy finish', () => {
-  it('gives every reference a target, and draws no filter at any size', () => {
-    for (const size of [20, 36, 88]) {
-      const face = blobatar('Wren', { shading: 'fluffy', size, idPrefix: `f${size}` })
-      expect(referenced(face).every((id) => defined(face).includes(id))).toBe(true)
-      expect(face).not.toContain('<filter')
+    const [flat] = eyesOf(blobatar('Wren', deep))
+    for (const shading of FINISHES) {
+      const small = eyesOf(blobatar('Wren', { ...deep, shading, size: 20 }))
+      expect(small).toHaveLength(2)
+      expect(width(small[0]!)).toBeGreaterThan(width(flat!) * 1.05)
+      // Past the small size each eye is its own again, over the hollow it sits in.
+      expect(eyesOf(blobatar('Wren', { ...deep, shading, size: 64 }))).toContain(flat)
     }
   })
 
-  it('draws by optical size: a coarse fringe and the light when small, the pile above', () => {
-    const passes = (markup: string) => markup.match(/data-fringe=""/g)?.length ?? 0
-    const small = blobatar('Wren', { shading: 'fluffy', size: FUR.small })
-    const middle = blobatar('Wren', { shading: 'fluffy', size: FUR.mid })
-    const large = blobatar('Wren', { shading: 'fluffy', size: 88 })
-    expect([passes(small), passes(middle), passes(large)]).toEqual([FUR.fringeSmall.length, FUR.fringe.length - 1, FUR.fringe.length])
-    expect(small).not.toContain('<image')
-    expect(large).toContain(`href="${PILE}"`)
-    // A small face is the feathered edge alone: whole strokes, no fibres.
-    expect(small).not.toContain('stroke-dasharray')
-    expect(large.match(/stroke-dasharray/g)?.length).toBe(FUR.fringe.filter((pass) => pass.dash.length > 0).length)
-    // Every pass repeats the head's own parts, so the busy morph can reshape it with them.
-    const cloud = blobatar('Wren', { shading: 'fluffy', size: 88, shape: 'cloud' })
-    const parts = cloud.slice(cloud.indexOf('<clipPath'), cloud.indexOf('</clipPath>')).match(/<(path|circle)/g)?.length
-    for (const pass of cloud.match(/<g data-fringe="".*?<\/g>/g) ?? []) expect(pass.match(/<(path|circle)/g)?.length).toBe(parts)
+  it('gives dark ink a sheen and light ink none', () => {
+    const sheen = `stop-opacity="${SHEEN.opacity}"`
+    const layers = (tone: number, shading: Shading) => eyesOf(blobatar('Wren', { shading, size: 64, tone })).length
+    expect(blobatar('Wren', { shading: 'clay', size: 64, tone: 0.7 })).toContain(sheen)
+    expect(depthOf(_layout('Wren', { tone: 0.97 }).palette.head!).dark).toBe(true)
+    for (const shading of ['clay', 'fluffy'] as const) expect(layers(0.7, shading) - layers(0.97, shading)).toBe(2)
+    expect(layers(0.7, 'glass')).toBe(layers(0.97, 'glass'))
+  })
+})
+
+describe('the texture', () => {
+  it('is a readable picture in the colours of the head', () => {
+    const seen = new Set<string>()
+    for (const shading of ['clay', 'fluffy'] as const) {
+      for (const tone of [0.2, 0.9]) {
+        const href = /<image href="data:image\/png;base64,([^"]+)"/.exec(blobatar('Wren', { shading, size: 96, tone }))![1]!
+        seen.add(href)
+        const file = Buffer.from(href, 'base64')
+        const chunks: Record<string, Buffer> = {}
+        for (let at = 8; at < file.length;) {
+          const length = file.readUInt32BE(at)
+          const type = file.toString('latin1', at + 4, at + 8)
+          const data = file.subarray(at + 8, at + 8 + length)
+          expect(file.readUInt32BE(at + 8 + length), `${type} checksum`).toBe(crc32(file.subarray(at + 4, at + 8 + length)))
+          chunks[type] = Buffer.concat([chunks[type] ?? Buffer.alloc(0), data])
+          at += length + 12
+        }
+        expect(Object.keys(chunks)).toEqual(['IHDR', 'PLTE', 'tRNS', 'IDAT', 'IEND'])
+        const [width, height, depth] = [chunks.IHDR!.readUInt32BE(0), chunks.IHDR!.readUInt32BE(4), chunks.IHDR![8]!]
+        // iOS draws a palette of fewer bits too dark, because it applies the alphas twice.
+        expect(depth).toBe(8)
+        expect(inflateSync(chunks.IDAT!)).toHaveLength(height * (1 + (width * depth) / 8))
+      }
+    }
+    expect(seen.size).toBe(4)
+  })
+})
+
+describe('what a finish draws along the outline', () => {
+  const EDGES: Edge[] = ['line', 'fringe', 'tips', 'fringeMid', 'tipsMid', 'tufts', 'glint', 'glintSmall', 'echo']
+
+  it.each(BLOB_SHAPES.map(({ id }) => id))('stays inside the slot on the %s', (shape) => {
+    const head = parts(blobatar('Wren', { shading: 'clay', shape, traits: BLOB_FACE_TRAITS }))
+    expect(head.length).toBeGreaterThan(0)
+    for (const edge of EDGES) {
+      const numbers = [...edgePath(edge, head).matchAll(/-?[\d.]+/g)].map(Number)
+      expect(numbers.length, edge).toBeGreaterThan(0)
+      expect(Math.min(...numbers), edge).toBeGreaterThanOrEqual(0)
+      expect(Math.max(...numbers), edge).toBeLessThanOrEqual(100)
+    }
   })
 
-  it('draws each eye as plain ink, with nothing round it', () => {
-    const face = blobatar('Wren', { shading: 'fluffy', size: 88, idPrefix: 'e' })
-    const eyes = face.slice(face.lastIndexOf('<g fill='))
-    expect(eyes.match(/<path/g)?.length).toBe(2)
-    expect(eyes).not.toMatch(/url\(|stroke|opacity/)
+  it('runs through where two parts meet without a corner', () => {
+    const droplet = parts(blobatar('Wren', { shading: 'clay', shape: 'droplet', traits: BLOB_FACE_TRAITS }))
+    expect(droplet.length).toBeGreaterThan(1)
+    for (const edge of ['line', 'glint'] as const) expect(edgePath(edge, droplet).match(/M/g), edge).toHaveLength(1)
   })
 
-  it('keeps an animated face free of its colours, which follow the pose', () => {
-    const rest = _parts('Wren', { shading: 'fluffy', idPrefix: 'a', animate: 'always', size: 88 })
-    const hot = _parts('Wren', { shading: 'fluffy', idPrefix: 'a', animate: 'always', size: 88, expression: mad })
-    expect(hot.inner).toBe(rest.inner)
-    expect(rest.inner).toContain('var(--mo-hair)')
-    expect(hexes(rest.inner).has(furTones(_layout('Wren').palette.head!).hair)).toBe(false)
-    expect(hot.vars?.['--mo-hair']).toBe(furTones(_layout('Wren', { expression: mad }).palette.head!).hair)
+  it('leaves out the stretch of a part that lies inside another', () => {
+    const [left, right] = [{ cx: 40, cy: 50, r: 20 }, { cx: 60, cy: 50, r: 20 }]
+    const points = [...edgePath('line', [left, right]).matchAll(/([\d.]+) ([\d.]+)/g)].map((match) => [Number(match[1]), Number(match[2])] as const)
+    const within = ({ cx, cy, r }: typeof left) => points.filter(([x, y]) => Math.hypot(x - cx, y - cy) < r - 0.5)
+    expect(points.length).toBeGreaterThan(50)
+    expect([within(left), within(right)]).toEqual([[], []])
   })
 })

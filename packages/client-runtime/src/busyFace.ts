@@ -515,6 +515,8 @@ export interface Head {
   extras: Array<{ from: Pair[]; to: Pair[] }>
   /** Points the body can reach, for keeping it inside the slot. */
   hull: Pair[]
+  /** How far the finish stands off the outline, as fur does. A pose leaves room for it. */
+  reach: number
   eyes: [EyeBox, EyeBox]
   /**
    * How far the working eyes are drawn in about the middle of the head, sizes and
@@ -590,12 +592,18 @@ export function posedEye(d: string, x: number, y: number): string {
   return pill({ cx: eye.x, cy: eye.y, rx: eye.a, ry: eye.b, scale: [x, y] })
 }
 
+/** A layer a finish lays under a level eye: the eye's own shape, `grow` wider all round and moved. */
+export function eyeLayer(d: string, { grow, dx, dy }: { grow: number; dx: number; dy: number }): string {
+  const eye = boxOf(flatten(d))
+  return pill({ cx: eye.x + dx, cy: eye.y + dy, rx: eye.a + grow, ry: eye.b + grow })
+}
+
 /**
  * Measures the library drawing before motion. `parts` are the head's own shapes in the order the
  * library draws them, the core outline last; `eyes` is the path of the left eye and of
  * the right one. Nothing when the face has no core or no pair of eyes to move.
  */
-export function measureDrawing(parts: readonly HeadPart[], eyes: readonly string[]): Omit<Head, 'snug'> | undefined {
+export function measureDrawing(parts: readonly HeadPart[], eyes: readonly string[]): Omit<Head, 'snug' | 'reach'> | undefined {
   const last = parts[parts.length - 1]
   const [left, right] = eyes.map((d) => flatten(d))
   if (typeof last !== 'string' || left === undefined || right === undefined || left.length === 0 || right.length === 0) return undefined
@@ -645,10 +653,10 @@ export function measureDrawing(parts: readonly HeadPart[], eyes: readonly string
 }
 
 /** Only a working face needs to fit the eyes through every movement. */
-export function measure(parts: readonly HeadPart[], eyes: readonly string[]): Head | undefined {
+export function measure(parts: readonly HeadPart[], eyes: readonly string[], reach = 0): Head | undefined {
   const drawing = measureDrawing(parts, eyes)
   if (!drawing) return undefined
-  const head = { ...drawing, snug: 1 }
+  const head = { ...drawing, reach, snug: 1 }
   head.snug = snug(head)
   return head
 }
@@ -823,7 +831,7 @@ export function figure(head: Head, pose: Pose, work = 1): Figure {
   }
 
   return {
-    fit: Math.min(1, (BOX / 2 - CLEAR) / reach),
+    fit: Math.min(1, (BOX / 2 - Math.max(CLEAR, head.reach)) / reach),
     x,
     y,
     lean: pose.lean,

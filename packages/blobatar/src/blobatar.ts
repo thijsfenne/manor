@@ -2,8 +2,7 @@ import { motionVars, rootClass, type Animate } from "./animate";
 import type { Palette } from "./color";
 import type { Expression } from "./expression";
 import { makeBlobatar, makeParts, resolve, type BlobatarOptions } from "./render";
-import { furVars } from "./fur";
-import { toneVars } from "./shading";
+import { toneVars } from "./finish";
 import { style } from "./styles/blob";
 import type { Layout } from "./styles/compose";
 import type { Traits } from "./traits";
@@ -59,7 +58,7 @@ const motion = (mode: Animate, e?: Expression, shading?: BlobatarOptions["shadin
       "--mo-eye": c.eye!,
       // A finish is relit from the head, so its colours follow the head's into a
       // tinting pose the same way. Only a shaded face pays for them.
-      ...(shading === "clay" ? toneVars(c.head!) : shading === "fluffy" ? furVars(c.head!) : {}),
+      ...(shading ? toneVars(shading, c.head!) : {}),
       ...pose,
     },
   };

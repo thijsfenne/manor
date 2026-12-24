@@ -1,7 +1,7 @@
 import type { Animate } from "./animate";
 import { palette as buildPalette, type Palette } from "./color";
 import type { Expression, Posable } from "./expression";
-import type { Finish } from "./shading";
+import type { Dress, Shading } from "./finish";
 import { superellipse } from "./shape";
 import { traits, type TraitOverrides, type Traits } from "./traits";
 
@@ -97,14 +97,12 @@ export interface BlobatarOptions {
    */
   expression?: Expression;
   /**
-   * A finish over the flat head. `"clay"` models it with light from the top
-   * left, an inner shadow and a matte highlight; see `shading.ts`. `"fluffy"`
-   * dresses it in short pile; see `fur.ts`. Omitted, the output is the flat
-   * default, byte for byte.
+   * A finish over the flat head: matte clay, a teddy's coat, or solid glass; see
+   * `finish.ts`. Omitted, the output is the flat default, byte for byte.
    */
-  shading?: "clay" | "fluffy";
+  shading?: Shading;
   /**
-   * Prefixes the gradient and filter ids that `shading` defines. Ids are
+   * Prefixes the ids of the gradients, the clip and the templates that `shading` defines. Ids are
    * document-wide, so every inline blobatar on a page needs its own; the React
    * adapter passes `useId()`. Omitted, each render takes the next number.
    * Ignored without `shading`.
@@ -122,11 +120,11 @@ export interface Style<L> {
    * `makeParts`.
    */
   /**
-   * `finish` asks for the clay finish and carries its id prefix, absent for the
-   * flat head. `defs` are the finish's gradients, clip and filters, outside any
-   * pose; it is empty without a finish.
+   * `finish` names the finish and carries its id prefix, absent for the flat head.
+   * `defs` is what the finish refers to by id, outside any pose; it is empty
+   * without one.
    */
-  render(l: L, p: Palette, mo?: boolean, finish?: Finish): { defs: string; body: string };
+  render(l: L, p: Palette, mo?: boolean, finish?: Dress): { defs: string; body: string };
   background: boolean | "square" | "circle" | "squircle";
 }
 
@@ -161,9 +159,9 @@ let shaded = 0;
  * The id prefix for a shaded render. Starts with a letter outside hex, so an id
  * never reads as a colour inside a percent-encoded `url(%23…)`.
  */
-const shade = (opts: BlobatarOptions): Finish | undefined =>
+const shade = (opts: BlobatarOptions): Dress | undefined =>
   opts.shading
-    ? { id: `s${opts.idPrefix ?? ++shaded}-`, kind: opts.shading, size: opts.size }
+    ? { id: `s${opts.idPrefix ?? ++shaded}-`, shading: opts.shading, size: opts.size }
     : undefined;
 
 /** Wraps the body in the pose transform, when there is one. */

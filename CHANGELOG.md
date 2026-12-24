@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Agent faces have better materials. Clay is smoother and rounder, with a lit edge and eyes pressed into it. Fluffy is now a coat of long soft strands with hairs that break the outline. Glass is a new finish: solid coloured glass with light gathered low in the head. Small faces wear a simpler version of each. Pick a finish on an agent's face page, on the Mac and the phone. The phone needs a new build of the app. Install it before you give an agent the glass finish, because an older build cannot load a list of agents with glass in it.
 - In the Subagents sheet on the phone, Stop now stands inside the card, left of the spinner, so the cards use the full width. The line under the title now names only the model and effort. The phone needs a new build of the app.
 - The first item on a phone screen or sheet is now sharp when you are at the top. The soft fade under the header comes in as you scroll, and then looks as it did. The phone needs a new build of the app.
 - Antigravity models can now review code. Pick them under Settings, Subagents, Review, like any other model, once they are allowed for subagents. Such a reviewer only reads: it runs no commands and changes no files.

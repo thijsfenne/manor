@@ -4,6 +4,7 @@ import { Blobatar } from '@manor/blobatar/react'
 import { BLOB_FACE_TRAITS, BLOB_SHAPES } from '@manor/client-runtime/blob-shapes'
 import { inside } from '@manor/client-runtime/busy-face'
 import { outlinePoints } from '@manor/client-runtime/face-gesture'
+import type { AvatarFinish } from '@manor/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ROOM, poseOf, spaceOf, startGaze, turnFor } from './faceGaze'
 
@@ -12,7 +13,7 @@ type Point = readonly [number, number]
 const drawnMarkup = new Map<string, string>()
 
 /** A face as the page draws it. */
-function draw(shape: string, finish: 'clay' | 'flat' | 'fluffy', size: number) {
+function draw(shape: string, finish: AvatarFinish, size: number) {
   const key = `${shape}:${finish}:${size}`
   let html = drawnMarkup.get(key)
   if (html === undefined) {
@@ -43,8 +44,8 @@ describe('how far the eyes can go', () => {
   const extraVariants = new Set(['round', 'triangle', 'clover'])
 
   it.each(BLOB_SHAPES)('takes both eyes up to the edge of the $id in every direction, and never past it', ({ id }) => {
-    const variants: ReadonlyArray<readonly ['clay' | 'flat' | 'fluffy', number]> = extraVariants.has(id)
-      ? [['clay', 32], ['clay', 20], ['fluffy', 32], ['flat', 32]]
+    const variants: ReadonlyArray<readonly [AvatarFinish, number]> = extraVariants.has(id)
+      ? [['clay', 32], ['clay', 20], ['fluffy', 32], ['glass', 32], ['flat', 32]]
       : [['clay', 32]]
     for (const [finish, size] of variants) {
       const host = draw(id, finish, size)
@@ -62,7 +63,7 @@ describe('how far the eyes can go', () => {
   })
 
   it.each(BLOB_SHAPES)('keeps the leaning eyes on the $id and the head in its slot in a full turn', ({ id }) => {
-    for (const finish of ['clay', 'fluffy', 'flat'] as const) {
+    for (const finish of ['clay', 'fluffy', 'glass', 'flat'] as const) {
       const host = draw(id, finish, 32)
       const space = spaceOf(host)!
       const eyes = eyePoints(host)

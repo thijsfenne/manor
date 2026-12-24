@@ -17,7 +17,7 @@ const tileClass =
 const pickedClass = 'border-[var(--color-text)] bg-user-bg'
 const unpickedClass = 'border-transparent hover:border-dim'
 
-const FINISH_LABELS: Record<AvatarFinish, string> = { clay: 'Clay', flat: 'Flat', fluffy: 'Fluffy' }
+const FINISH_LABELS: Record<AvatarFinish, string> = { clay: 'Clay', flat: 'Flat', fluffy: 'Fluffy', glass: 'Glass' }
 
 /** One face choice: its label above, its tiles on a card of their own, as the rows of Agent settings sit. */
 function FaceSection({ label, groupLabel, gap = 'gap-1', children }: { label: string; groupLabel: string; gap?: string; children: ReactNode }) {

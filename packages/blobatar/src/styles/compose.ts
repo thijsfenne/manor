@@ -9,8 +9,7 @@
  */
 import type { Palette } from "../color";
 import { pill, superellipse } from "../shape";
-import { fur, furTones } from "../fur";
-import { CLAY, clay, clayTones, paint, sheenInk, type Finish } from "../shading";
+import { SMALL, SMALL_EYES, dress, sheenInk, type Dress } from "../finish";
 import type { Traits } from "../traits";
 import type { Body, Deco, Ellipse, Face, Shape } from "./shapes";
 
@@ -64,7 +63,7 @@ export const faceFit: Fit = (t, b, face) => {
 };
 
 /**
- * The eyes at a small size: grown and spread by `CLAY.eyes`, as far as the face
+ * The eyes at a small size: grown and spread by `SMALL_EYES`, as far as the face
  * region still holds them. Tried at the full amount and then at less, so a tight
  * face keeps the containment `faceFit` gave it.
  */
@@ -73,8 +72,8 @@ function optical(eyes: Eye[], face: Ellipse): Eye[] {
   const held = (e: Eye) =>
     Math.hypot((Math.abs(e.cx - face.cx) + e.rx) / face.rx, (Math.abs(e.cy - face.cy) + e.ry) / face.ry) <= 1;
   for (const k of [1, 0.75, 0.5, 0.25]) {
-    const grow = 1 + (CLAY.eyes.grow - 1) * k;
-    const spread = 1 + (CLAY.eyes.spread - 1) * k;
+    const grow = 1 + (SMALL_EYES.grow - 1) * k;
+    const spread = 1 + (SMALL_EYES.spread - 1) * k;
     const grown = eyes.map(e => ({ ...e, cx: mid + (e.cx - mid) * spread, rx: e.rx * grow, ry: e.ry * grow }));
     if (grown.every(held)) return grown;
   }
@@ -124,58 +123,36 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
     };
   }
 
-  function render(l: ReturnType<typeof layout>, p: Palette, mo?: boolean, finish?: Finish) {
+  function render(l: ReturnType<typeof layout>, p: Palette, mo?: boolean, finish?: Dress) {
     const r2 = (v: number) => Math.round(v * 100) / 100;
-    const small = finish?.size !== undefined && finish.size <= CLAY.small;
-    const eyes = finish && small ? optical(l.eyes, l.face) : l.eyes;
-    const outline = l.draw ? l.draw(l.body) : superellipse(l.body);
-    const shapes =
-      l.petals.map(d => `<circle cx="${r2(d.cx)}" cy="${r2(d.cy)}" r="${r2(d.r)}"/>`).join("") +
-      l.extra.map(d => `<path d="${d}"/>`).join("") +
-      `<path d="${outline}"/>`;
-    const sheen = !!p.eye && sheenInk(p.eye);
-    const plain = (e: Eye) => [`<path d="${pill(e)}"/>`];
-    // A still face is painted from the palette it wears. An animated one reads its
-    // colours from the custom properties, and keeps only what may not move with them.
-    const dressed = finish?.kind === "fluffy" ? fluffy(finish) : finish && clayed(finish);
-    function clayed(finish: Finish) {
-      const tones = clayTones(p.head!);
-      const look = { ...finish, ...(mo ? { dark: tones.dark } : { tones }) };
-      const done = clay(look, shapes);
-      // The lip rides under each eye and the sheen over it, both from the clay numbers.
-      const eye = (e: Eye) => {
-        const d = pill(e);
-        return [
-          ...(small ? [] : [`<path d="${pill({ ...e, cy: e.cy + CLAY.lip.dy })}" ${paint("fill", CLAY.lip.tone, look.tones)} opacity="${CLAY.lip.opacity}"/>`]),
-          `<path d="${d}"/>`,
-          ...(done.sheen && sheen ? [`<path d="${d}" fill="${done.sheen}"/>`] : []),
-        ];
-      };
-      return { defs: done.defs, fringe: "", overlays: done.overlays, eye, cls: "" };
-    }
-    function fluffy(finish: Finish) {
-      const tones = furTones(p.head!);
-      const done = fur({ id: finish.id, size: finish.size, flags: tones, ...(mo ? {} : { tones }) }, shapes);
-      // Marked so the stylesheet can ease the fur's own colours with the head's. The eyes are plain ink.
-      return { ...done, eye: plain, cls: ` class="mo-fur"` };
-    }
+    const small = finish?.size !== undefined && finish.size <= SMALL;
+    const eyes = small ? optical(l.eyes, l.face) : l.eyes;
+    const parts = [
+      ...l.petals.map(d => ({ cx: r2(d.cx), cy: r2(d.cy), r: r2(d.r) })),
+      ...l.extra,
+      l.draw ? l.draw(l.body) : superellipse(l.body),
+    ];
+    const shapes = parts.map(part => typeof part === "string" ? `<path d="${part}"/>` : `<circle cx="${part.cx}" cy="${part.cy}" r="${part.r}"/>`).join("");
+    const dressed = finish && dress(finish, p.head!, parts, shapes, !!mo);
     // The finish's eye layers ride inside the eye's own group, so they pose and travel
     // with it. There they are one child with the eye: the stylesheet blinks each child
     // of an eye about its own centre, and a layer blinking apart from its eye leaves a
     // sliver on a closed one.
     const eye = (e: Eye, i: number) => {
-      const layers = (dressed ? dressed.eye : plain)(e);
+      const d = pill(e);
+      const layers = [
+        ...(dressed?.finish.socket ?? []).map(under =>
+          `<path d="${pill({ ...e, cx: e.cx + under.dx, cy: e.cy + under.dy, rx: e.rx + under.grow, ry: e.ry + under.grow })}" ${dressed!.paint("fill", under.tone)} opacity="${under.opacity}"/>`),
+        `<path d="${d}"/>`,
+        ...(dressed?.finish.sheen && sheenInk(p.eye!) ? [`<path d="${d}" fill="${dressed.sheen}"/>`] : []),
+      ];
       const path = mo && layers.length > 1 ? `<g>${layers.join("")}</g>` : layers.join("");
       return mo
         ? `<g class="mo-eye" style="--mo-wrap:${i ? 1 : -1};--mo-lean:${r2(e.rot)};transform-origin:${r2(e.cx)}px ${r2(e.cy)}px">${path}</g>`
         : path;
     };
     const body =
-      `<g fill="${p.head}"${dressed?.cls ?? ""}>` +
-      (dressed?.fringe ?? "") +
-      shapes +
-      (dressed?.overlays ?? "") +
-      `</g>` +
+      `<g fill="${p.head}">` + (dressed?.under ?? "") + shapes + (dressed?.over ?? "") + `</g>` +
       `<g fill="${p.eye}"${mo ? ` class="mo-eyes"` : ""}>` +
       eyes.map(eye).join("") +
       `</g>`;
