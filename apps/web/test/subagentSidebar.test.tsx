@@ -9,6 +9,7 @@ import {
   litSubagentId,
   rowsHidingActive,
   subagentLines,
+  subagentSiblings,
   toggleSubagentRow,
   visibleSubagentLines,
 } from '../src/subagentCollapse'
@@ -91,6 +92,19 @@ describe('collapsing subagent rows', () => {
 
   it('hides a collapsed row’s children and keeps the row itself', () => {
     expect(visibleSubagentLines(lines, new Set(['a'])).map((line) => line.child.id)).toEqual(['a', 'b'])
+  })
+
+  it('hangs each row under its own parent', () => {
+    const shape = (rows: typeof lines): unknown[] => subagentSiblings(rows).map(({ line, below }) => [line.child.id, shape(below)])
+    expect(shape(lines)).toEqual([['a', [['a1', []], ['a2', []]]], ['b', []]])
+    expect(shape(visibleSubagentLines(lines, new Set(['a'])))).toEqual([['a', []], ['b', []]])
+  })
+
+  it('shimmers the title of a running row only, with no spinner', () => {
+    const done: SubagentGroup = { ...group, children: group.children.map((row) => row.id === 'a' ? { ...row, state: 'done' } : row) }
+    const html = renderToStaticMarkup(<SubagentChildRows group={done} rowKey="session" onOpen={() => {}} />)
+    expect([...html.matchAll(/data-text="([^"]+)"/g)].map((match) => match[1])).toEqual(['Inventory server', 'Inventory web', 'Desktop slice'])
+    expect(html).not.toContain('aria-label="Working"')
   })
 
   it('toggles from the chevron, with its count and label', () => {

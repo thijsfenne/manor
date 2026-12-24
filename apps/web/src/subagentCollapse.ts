@@ -29,6 +29,17 @@ export function visibleSubagentLines(lines: readonly SubagentLine[], collapsed: 
   return shown
 }
 
+/** The rows on the first level of a run, each with the run of rows that hangs below it. */
+export function subagentSiblings(lines: readonly SubagentLine[]): { line: SubagentLine; below: SubagentLine[] }[] {
+  const siblings: { line: SubagentLine; below: SubagentLine[] }[] = []
+  for (const line of lines) {
+    const above = siblings.at(-1)
+    if (above !== undefined && line.depth > above.line.depth) above.below.push(line)
+    else siblings.push({ line, below: [] })
+  }
+  return siblings
+}
+
 /**
  * Every row that must stand open for the active child to be seen: the row the group
  * hangs off (`rowKey`) and each listed ancestor of that child. Empty when it is not here.

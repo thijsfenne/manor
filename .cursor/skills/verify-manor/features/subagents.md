@@ -1,6 +1,6 @@
 # Subagents
 
-A persona can start helpers on other models. Each one shows as a full-width card in a Session's turn (round provider face with a status dot, brief over its live step or answer, status, time, chevron; model and effort on hover), as a one-line row under its parent in the Sessions sidebar while it runs (provider mark, title, spinner, on a dotted rail), and in its own view on the stage. A DM shows no card outside its open trace, and its wake draws no row, so the agent's answer follows without a grey line or gap. The Agents sidebar shows no helper row, so a DM reaches its helpers through the open trace. A child of a child nests one step further in.
+A persona can start helpers on other models. Each one shows as a full-width card in a Session's turn (round provider face with a status dot, brief over its live step or answer, status, time, chevron; model and effort on hover), as a one-line row under its parent in the Sessions sidebar while it runs (provider mark and a title that shimmers, on a branching line), and in its own view on the stage. A DM shows no card outside its open trace, and its wake draws no row, so the agent's answer follows without a grey line or gap. The Agents sidebar shows no helper row, so a DM reaches its helpers through the open trace. A child of a child nests one step further in.
 
 ## Sub-features
 

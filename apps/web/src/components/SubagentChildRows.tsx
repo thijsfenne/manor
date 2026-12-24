@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, type ReactNode } from 'react'
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react'
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import type { SubagentState, SubagentSummary } from '@manor/contracts'
@@ -10,36 +10,28 @@ import {
   litSubagentId,
   rowsHidingActive,
   subagentLines,
+  subagentSiblings,
   toggleSubagentRow,
   useCollapsedSubagentRows,
   visibleSubagentLines,
+  type SubagentLine,
 } from '../subagentCollapse'
 import { Icon } from './Icon'
 import { ProviderMark } from './ProviderMark'
+import { Branches } from './ui/Branches'
 import { SelectionMarker, SIDEBAR_ROW_MARKER } from './ui/SelectionMarker'
-import { Standing } from './inbox/Standing'
-
-/** The Sessions row's title sits at 12px; its children start one level further in. */
-const CHILD_INDENT = 39
-/** How much further in a child's own child starts, so it reads as hanging off the row above. */
-const NEST_STEP = 12
-/**
- * From the rail to where a child's provider mark starts: the 1px rail, the 6px that
- * keeps a row's hover fill from touching it, then the row's own 10px inset. The mark
- * therefore lines up with the parent row's title.
- */
-const RAIL_TO_TEXT = 17
-const ROW_INSET = 10
 
 /**
- * The rail the children hang from, drawn as a repeating gradient rather than
- * `border-l border-dotted`: at the hairline width and alpha a dotted border uses
- * here, the dots close up and read as a slightly paler solid line. Painting them
- * puts the dot and the gap under our control. The rail stops 4px short at both ends
- * so it never runs into the parent row it hangs from.
+ * Every level hangs the same way: a row starts 24px in, 12px past the line, and its
+ * provider mark 5px further. The line of a child's own children therefore drops from the
+ * middle of that child's mark. The first level starts 10px in, so its line drops from
+ * just inside the Session's title. A lone row keeps its branch: it stands as far in as
+ * several do, and without the line it would hang loose.
  */
-const CHILD_RAIL =
-  'pl-[7px] [background-image:repeating-linear-gradient(to_bottom,color-mix(in_srgb,var(--color-dim)_45%,transparent)_0_2px,transparent_2px_5px)] [background-position:left_4px] [background-repeat:no-repeat] [background-size:1px_calc(100%_-_8px)]'
+const FIRST_LEVEL = 'ml-2.5'
+const BRANCHES_LEFT = 'left-[5px]'
+/** A row is 28px high under a 1px gap, which its own piece of the line has to cross. */
+const ROW_CENTRE = 15
 
 const STATE_WORD: Record<SubagentState, string> = {
   running: 'Running',
@@ -59,11 +51,11 @@ export const providerName = (driver: SubagentSummary['driver']): string =>
   PROVIDERS.find((option) => option.value === driver)?.label ?? driver
 
 /**
- * The children one sidebar row has working, hanging from a dotted rail under it,
- * however many there are. One line each: provider mark, title, and the spinner while
+ * The children one sidebar row has working, hanging from a branching line under
+ * it, however many there are. One line each: provider mark and title, which shimmers while
  * it runs; model and effort live on the turn's card and in its view. A child leaves
  * once it and its own children are finished; the parent's Agents list keeps the full
- * record. A child's own children run one step further in along the same rail. A click
+ * record. A child's own children branch from that child, one step further in. A click
  * opens the parent with that child's conversation on the stage.
  *
  * The row it hangs off and any child with children of its own fold away with a
@@ -92,28 +84,41 @@ export function SubagentChildRows({ group, rowKey, activeId, marked = false, onO
   const litId = litSubagentId(rowKey, group, collapsed, activeId)
   const fold = useReducedMotion() ? FOLD_INSTANT : FOLD
   const shown = collapsed.has(rowKey) ? [] : visibleSubagentLines(lines, collapsed)
+  const row = ({ child, descendants }: SubagentLine) => (
+    <ChildBody
+      child={child}
+      active={child.id === litId}
+      marked={marked}
+      hidden={descendants}
+      onOpen={() => onOpen(child.toolCallId)}
+    />
+  )
+  return <Level lines={shown} className={`mb-1 ${FIRST_LEVEL}`} label="Subagents" fold={fold} row={row} />
+}
+
+/**
+ * One level of rows, each with the level below it inside. A row draws its own piece of the
+ * line, down to the next row on its level, so the line follows every fold in between.
+ */
+function Level({ lines, className = '', label, fold, row }: {
+  lines: readonly SubagentLine[]
+  className?: string
+  label: string
+  fold: typeof FOLD | typeof FOLD_INSTANT
+  row: (line: SubagentLine) => ReactNode
+}) {
+  const siblings = subagentSiblings(lines)
   return (
-    <AnimatePresence initial={false}>
-      {shown.length === 0 ? null : (
-        <motion.ul
-          key="children"
-          className={`m-0 mb-1 flex list-none flex-col gap-px overflow-hidden p-0 ${CHILD_RAIL}`}
-          style={{ marginLeft: CHILD_INDENT - RAIL_TO_TEXT }}
-          aria-label="Subagents"
-          {...fold}
-        >
-          {/* Propagates the list's own exit, so a row leaving with it also gives up the light. */}
+    // Propagates the exit of what holds it, so a row leaving with its list also gives up the light.
+    <AnimatePresence initial={false} propagate>
+      {siblings.length === 0 ? null : (
+        <motion.ul key="children" className={`m-0 flex list-none flex-col overflow-hidden p-0 ${className}`} aria-label={label} {...fold}>
           <AnimatePresence initial={false} propagate>
-            {shown.map(({ child, depth, descendants }) => (
-              <motion.li key={child.id} className="m-0 overflow-hidden" {...fold}>
-                <ChildBody
-                  child={child}
-                  inset={ROW_INSET + depth * NEST_STEP}
-                  active={child.id === litId}
-                  marked={marked}
-                  hidden={descendants}
-                  onOpen={() => onOpen(child.toolCallId)}
-                />
+            {siblings.map(({ line, below }, index) => (
+              <motion.li key={line.child.id} className="relative m-0 overflow-hidden pl-6" {...fold}>
+                <Branches className={BRANCHES_LEFT} rows={[ROW_CENTRE]} onward={index < siblings.length - 1} />
+                <div className="pt-px">{row(line)}</div>
+                <Level lines={below} label={`Subagents of ${line.child.title}`} fold={fold} row={row} />
               </motion.li>
             ))}
           </AnimatePresence>
@@ -164,14 +169,13 @@ export function SubagentDisclosure({ rowKey, title, count }: { rowKey: string; t
 }
 
 /**
- * Mark, title, spinner. No face: a child is a model with an effort working for the
- * persona on the row above, not someone in the house. Only a running child spins; a
- * finished one that lingers a moment for its own child shows nothing, never a dot,
+ * Mark and title. No face: a child is a model with an effort working for the persona on
+ * the row above, not someone in the house. Only a running child's title shimmers; a
+ * finished one that lingers a moment for its own child stands still, never with a dot,
  * because a dot here would read as unread.
  */
-function ChildBody({ child, inset, active, marked, hidden, onOpen }: {
+function ChildBody({ child, active, marked, hidden, onOpen }: {
   child: SidebarSubagent
-  inset: number
   active: boolean
   marked: boolean
   /** How many rows hang below this one, which its fold would hide. */
@@ -179,6 +183,7 @@ function ChildBody({ child, inset, active, marked, hidden, onOpen }: {
   onOpen: () => void
 }) {
   const { model, effort } = child
+  const running = child.state === 'running'
   // A row on its way out has left the list: it gives up the light and takes no clicks.
   const present = useIsPresent()
   const lit = active && present
@@ -195,15 +200,20 @@ function ChildBody({ child, inset, active, marked, hidden, onOpen }: {
       {lit && marked ? <SelectionMarker layoutId={SIDEBAR_ROW_MARKER} className="rounded-lg" /> : null}
       <button
         type="button"
-        className="relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent pr-1.5 text-left text-inherit [font:inherit]"
-        style={{ paddingLeft: inset }}
+        className="relative flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent pr-1.5 pl-[5px] text-left text-inherit [font:inherit]"
         aria-label={`${child.title}, ${runsOn}, ${subagentStateWord(child.state)}. Open`}
         aria-current={lit ? 'page' : undefined}
         onClick={onOpen}
       >
         <ProviderMark driver={child.driver} size={14} />
-        <span className="min-w-0 flex-1 truncate text-[13px] text-inherit">{child.title}</span>
-        {child.state === 'running' ? <Standing waiting={false} unread={false} running lastMessageAt={null} now={0} /> : null}
+        {/* The shimmer's copy of the title is cut where the title is, or the letters under
+            the ellipsis would light up through it. */}
+        <span
+          className={`min-w-0 truncate text-[13px] text-inherit ${running ? 'shimmer-text motion-safe:before:overflow-hidden motion-safe:before:text-ellipsis' : ''}`}
+          {...(running ? { 'data-text': child.title } : {})}
+        >
+          {child.title}
+        </span>
       </button>
       {hidden === 0 ? null : <span className="relative"><SubagentDisclosure rowKey={child.id} title={child.title} count={hidden} /></span>}
     </div>
