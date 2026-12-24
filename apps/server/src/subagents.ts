@@ -642,6 +642,7 @@ export class Subagents {
     const parentName = child.agentId === SUBAGENT_VOICE.id ? 'another subagent' : this.options.agentName(child.agentId)
     const delegates = this.mayDelegate(child)
     const policy = this.options.policy()
+    const choices = subagentChoices(policy, this.personaOf(live), this.options.offModels?.() ?? [])
     return {
       id: SUBAGENT_VOICE.id, name: SUBAGENT_VOICE.name, color: SUBAGENT_VOICE.color,
       driver: child.driver, model: child.model, effort: child.effort,
@@ -659,9 +660,9 @@ export class Subagents {
           : 'Nobody can answer questions while you work: make reasonable assumptions and state them in the result.',
         ...(child.advice === true ? [ADVISER_RULE] : onlyReads(child) ? [READING_REVIEWER_RULE] : []),
         delegates
-          ? `You may split off a separable part with delegate_task, within the limits it reports. ${subagentWorkRule(child.driver, subagentChoices(policy, this.personaOf(live), this.options.offModels?.() ?? []))}`
+          ? `You may split off a separable part with delegate_task, within the limits it reports. ${subagentWorkRule(child.driver, choices)}`
           : 'Do not delegate or start other agents.',
-        ...(delegates ? [subagentReviewRule(policy.reviewers), SUBAGENT_ADVICE_RULE] : []),
+        ...(delegates ? [subagentReviewRule(policy.reviewers, choices), SUBAGENT_ADVICE_RULE] : []),
       ].join(' '),
     }
   }

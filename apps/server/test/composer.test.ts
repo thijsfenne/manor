@@ -65,6 +65,7 @@ import {
 } from '../src/composer.js'
 
 const DEFAULT_CHOICES = subagentChoices(DEFAULT_SUBAGENT_POLICY, 'smith')
+const WITH_NEON = [...DEFAULT_CHOICES, { driver: 'antigravity' as const, model: 'antigravity:gemini-4-neon', label: 'Gemini Neon', efforts: ['high' as const] }]
 const routingFor = (lead: DriverName) => ({ reviewers: DEFAULT_SUBAGENT_POLICY.reviewers, lead, choices: DEFAULT_CHOICES })
 const DEFAULT_ROUTING = routingFor('claude')
 const SUBAGENT_RULE = subagentRule(DEFAULT_ROUTING)
@@ -133,24 +134,46 @@ describe('Single subagent guidance', () => {
   it('builds the reviewers, their order and efforts from the subagent settings and keeps the fallback fixed', () => {
     const rule = subagentReviewRule([
       { model: 'claude-opus-5-5', effort: 'max' }, { model: 'gpt-6.1-terra', effort: 'xhigh' }, { model: 'grok-4.6', effort: 'medium' },
-    ])
+    ], DEFAULT_CHOICES)
     expect(rule).toContain('use these reviewers in this order: claude-opus-5-5 at max, then gpt-6.1-terra at xhigh, then grok-4.6 at medium.')
     expect(rule).toContain('Only when none of these reviewers is available, fall back')
     expect(rule).not.toContain('never use a Claude model')
-    const one = subagentReviewRule([{ model: 'grok-4.7', effort: 'xhigh' }])
+    const one = subagentReviewRule([{ model: 'grok-4.7', effort: 'xhigh' }], DEFAULT_CHOICES)
     expect(one).toContain('For code review, use grok-4.7 at xhigh. Start a reviewer with review set to true')
     expect(one).not.toContain('in this order')
-    // Only a list with an Antigravity reviewer says how to hand it the diff, and the fallback still never picks one.
-    expect(rule).not.toContain('An Antigravity reviewer')
-    const gemini = subagentReviewRule([{ model: 'antigravity:gemini-4-neon', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'high' }])
+    const gemini = subagentReviewRule([{ model: 'antigravity:gemini-4-neon', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'high' }], WITH_NEON)
     expect(gemini).toContain('in this order: antigravity:gemini-4-neon at high, then gpt-6.2-sol at high.')
-    expect(gemini).toContain('An Antigravity reviewer reads files but runs no commands: save the full diff')
-    expect(gemini).toContain('Never fall back to GPT Astra, Haiku or an Antigravity model.')
     // The list reaches both the persona and the Single block.
     const agent = agents[0]!
     const grokFirst = [{ model: 'grok-4.7', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'high' }] as const
     expect(withSubagentRule(agent, { ...DEFAULT_ROUTING, reviewers: [...grokFirst] }).character).toContain('in this order: grok-4.7 at high, then gpt-6.2-sol at high')
     expect(withSubagentRule(agent, { ...DEFAULT_ROUTING, reviewers: [...grokFirst] }, true).character).toContain('in this order: grok-4.7 at high, then gpt-6.2-sol at high')
+  })
+
+  it('says how to hand an Antigravity reviewer the diff whenever one may review, on the reviewer list or not', () => {
+    const brief = 'An Antigravity reviewer reads files but runs no commands: save the full diff'
+    const { reviewers } = DEFAULT_SUBAGENT_POLICY
+    const neonFirst = [{ model: 'antigravity:gemini-4-neon', effort: 'high' as const }, ...reviewers]
+    expect(subagentReviewRule(reviewers, WITH_NEON)).toContain(brief)
+    expect(subagentReviewRule(neonFirst, WITH_NEON)).toContain(brief)
+    // Switched off or signed out, it cannot review, so its brief stays out of the prompt.
+    expect(subagentReviewRule(reviewers, DEFAULT_CHOICES)).not.toContain(brief)
+    expect(subagentReviewRule(neonFirst, DEFAULT_CHOICES)).not.toContain(brief)
+  })
+
+  it.each([subagentRule, singleSubagentRule])('puts a model the user names before the order, the bans and the review threshold', (build) => {
+    for (const choices of [DEFAULT_CHOICES, WITH_NEON]) {
+      const rule = build({ ...DEFAULT_ROUTING, choices })
+      for (const line of [
+        'When the user asks for a named model to look at work, start it in that turn, with review set to true to review code changes, or advice for any other question, and report its findings.',
+        'A short name such as "neon" or "sol" means the allowed model it fits; ask only when two really fit.',
+        'also when the model is not a listed reviewer, a review already ran or the change is too small to need one',
+        'If Settings leave that model out or Manor refuses it, give the user the real reason and never present another model\'s answer as the one they asked for.',
+        'Never fall back to GPT Astra, Haiku or an Antigravity model yourself; only the user may name one.',
+      ]) expect(rule).toContain(line)
+      expect(rule.indexOf('When the user asks for a named model')).toBeLessThan(rule.indexOf('For code review, use'))
+    }
+    expect(SINGLE_SUBAGENT_RULE).toContain('without a review child, unless the user asks for one.')
   })
 
   it('keeps working subagents on the lead\'s own provider, with a search, a light and a strong pick', () => {
@@ -182,7 +205,7 @@ describe('Single subagent guidance', () => {
       // Another provider is only named where it judges: the reviewers and the advice paragraph.
       for (const line of rule.split('\n')) {
         if (!foreign.some((model) => line.includes(model))) continue
-        expect(line.startsWith('For code review, use')).toBe(true)
+        expect(line).toContain('For code review, use')
       }
       expect(rule).not.toContain('task map')
       expect(rule).not.toContain('newest allowed')

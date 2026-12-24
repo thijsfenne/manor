@@ -306,7 +306,7 @@ describe('a delegated child', () => {
     expect(driver.turns[0]!.input.mcpServers).toHaveLength(1)
     const character = driver.turns[0]!.input.agent.character
     expect(character).toContain('delegate_task')
-    expect(character).toContain(subagentReviewRule(policy.reviewers))
+    expect(character).toContain(subagentReviewRule(policy.reviewers, subagentChoices(nested, 'smith')))
     // The child is a lead on its own provider now: its work stays there, whatever its parent runs on.
     expect(character).toContain(subagentWorkRule('codex', subagentChoices(nested, 'smith')))
     expect(character).toContain(SUBAGENT_ADVICE_RULE)
@@ -318,7 +318,7 @@ describe('a delegated child', () => {
     expect(nestedMcp).toHaveBeenCalledTimes(1)
     expect(attended.driver.turns[0]!.input.mcpServers).toBeUndefined()
     expect(attended.driver.turns[0]!.input.agent.character).toContain('Do not delegate')
-    expect(attended.driver.turns[0]!.input.agent.character).not.toContain(subagentReviewRule(policy.reviewers))
+    expect(attended.driver.turns[0]!.input.agent.character).not.toContain('For code review, use')
   })
 })
 
@@ -362,6 +362,25 @@ describe('own provider for work, any provider to judge', () => {
     expect(await uses(codexSmith)).toEqual({
       'claude-sonnet-5-5': 'review or advice only', 'gpt-6.1-sol': 'work, review or advice', 'grok-4.6': 'review or advice only',
     })
+  })
+
+  it.each([
+    { lead: 'Claude', parent: claudeSmith }, { lead: 'Codex', parent: codexSmith }, { lead: 'Antigravity', parent: antigravitySmith },
+  ])('starts a review on every model subagent_capabilities lists for a $lead lead, and refuses one Settings switched off', async ({ parent }) => {
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    onTestFinished(() => setAntigravityModels([]))
+    const { subagents, context, driver } = await setup({
+      parent, policy: { ...policy, models: [...policy.models, 'antigravity:pro'], maxConcurrent: 4 }, offModels: () => ['grok-4.6'],
+    })
+    const listed = (await subagents.capabilities(context)).models as { model: string; use: string; efforts: string[] }[]
+    expect(listed.map(({ model }) => model).sort()).toEqual(['antigravity:pro', 'claude-sonnet-5-5', 'gpt-6.1-sol'])
+    const review = (model: string, effort: string) => subagents.delegate(context, { task: 'Review the diff.', model, effort, review: true, wait: false })
+    for (const { model, use, efforts } of listed) {
+      expect(use).toContain('review')
+      await expect(review(model, efforts.at(-1)!)).resolves.toMatchObject({ status: 'running', model })
+    }
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(3))
+    await expect(review('grok-4.6', 'high')).rejects.toThrow(/^grok-4\.6 .*Settings/)
   })
 
   it('still runs a code review on another provider, each reviewer of the Settings order in turn', async () => {

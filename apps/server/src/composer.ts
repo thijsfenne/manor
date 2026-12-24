@@ -7,7 +7,6 @@ import {
   ROUTINE_LATE_AFTER_MS,
   SINGLE_CHAT_VOICE,
   dmReferenceAgents,
-  driverForModel,
   parseMentions,
   modelTextOf,
   userInputAnswerText,
@@ -1092,6 +1091,13 @@ export interface SubagentRouting {
   choices: readonly SubagentChoice[]
 }
 
+/**
+ * A model the user picks for a review or advice (2026-12-24): the reviewer order, the
+ * fallback bans and the Single review threshold only steer the lead's own choice.
+ */
+const NAMED_MODEL_RULE =
+  'When the user asks for a named model to look at work, start it in that turn, with review set to true to review code changes, or advice for any other question, and report its findings. A short name such as "neon" or "sol" means the allowed model it fits; ask only when two really fit. This goes before every other review rule here: also when the model is not a listed reviewer, a review already ran or the change is too small to need one. If Settings leave that model out or Manor refuses it, give the user the real reason and never present another model\'s answer as the one they asked for.'
+
 /** How a lead gets the change to a reviewer that cannot run `git diff` itself. */
 const READING_REVIEWER_BRIEF =
   'An Antigravity reviewer reads files but runs no commands: save the full diff, new files included, to a file in your working folder and give it that absolute path, beside the paths of the code and the review skills. Remove a diff file you put in a linked folder.'
@@ -1105,20 +1111,22 @@ export const READING_REVIEWER_RULE =
  * turns, and the lead sees what delegate_task allows. The reviewers, their order and
  * each one's effort come from Settings by model id, which is what delegate_task takes;
  * the last-resort step (2026-11-13), which lets a one-subscription install still get a
- * review, and its bans stay fixed here.
+ * review, and its bans stay fixed here. `choices` are the models this lead may start: any
+ * of them may review, on the list or not.
  */
-export function subagentReviewRule(reviewers: readonly Reviewer[]): string {
+export function subagentReviewRule(reviewers: readonly Reviewer[], choices: readonly SubagentChoice[]): string {
   if (reviewers.length === 0) throw new Error('a review rule needs at least one reviewer')
   const named = reviewers.map((reviewer) => `${reviewer.model} at ${reviewer.effort}`)
   const order = reviewers.length === 1
     ? `For code review, use ${named[0]}.`
     : `For code review, use these reviewers in this order: ${named.join(', then ')}. Skip one that is unavailable and take the next. Try reviewers from your own provider last, so your work is not reviewed by its own provider first.`
   return [
+    NAMED_MODEL_RULE,
     order,
     'Start a reviewer with review set to true: that is what lets it run on another provider.',
-    ...(reviewers.some((reviewer) => driverForModel(reviewer.model) === 'antigravity') ? [READING_REVIEWER_BRIEF] : []),
+    ...(choices.some((choice) => choice.driver === 'antigravity') ? [READING_REVIEWER_BRIEF] : []),
     'A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit.',
-    'Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Never fall back to GPT Astra, Haiku or an Antigravity model.',
+    'Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Never fall back to GPT Astra, Haiku or an Antigravity model yourself; only the user may name one.',
     'Name the reviewer in your report, and say it was a fallback when it came from one, so the user can weigh it. Report a blocker instead of claiming a review or reporting Done only when no model at all can review.',
     'A reviewer only reviews. A rewrite it calls for is work: do it yourself or hand it to a subagent on your own provider.',
     'Findings are input, not a task list. A reviewer, GPT Sol above all, is over-thorough and reports edge cases that real use will not hit, often under a high label. Judge each finding yourself and fix only a must: a failure that real use can hit, a realistic security or data loss risk, a broken project rule, or a missing requirement of the task. Leave the rest unfixed.',
@@ -1175,7 +1183,7 @@ export function subagentRule({ reviewers, lead, choices }: SubagentRouting): str
     SUBAGENT_GUIDANCE,
     'Start every subagent with delegate_task, never a built-in agent or task tool, so the Settings limits apply and the user sees each child.',
     subagentWorkRule(lead, choices),
-    subagentReviewRule(reviewers),
+    subagentReviewRule(reviewers, choices),
     SUBAGENT_ADVICE_RULE,
     'Write each task as a complete brief with observable done criteria. Keep design decisions, integration and final verification yourself.',
     'A subagent’s result is a claim: check it with the cheapest probe (one grep, one test, one file read) before you build on it. Only report subagent work that actually ran.',
@@ -1202,7 +1210,7 @@ export const SINGLE_REVIEW_LOOP_RULES = [
 export const singleSubagentRule = (routing: SubagentRouting): string => [
   subagentRule(routing).replace(SUBAGENT_GUIDANCE,
     'Default to delegation for broad code search across files you have not opened (file:line hits and searches run) and independent implementation slices with a clear spec, both on the models of your own provider named below, and for code review (the reviewer order below). Keep small lookups with the lead.'),
-  'Review only significant code changes in Single Sessions. Judge the actual final diff against the threshold below. For a non-significant diff, skip review and report Done or call goal_reached without a review child. If no code changed, skip the review.',
+  'Review only significant code changes in Single Sessions. Judge the actual final diff against the threshold below. For a non-significant diff, skip review and report Done or call goal_reached without a review child, unless the user asks for one. If no code changed, skip the review.',
   'A significant change requires one read-only review subagent through delegate_task with review set to true before reporting Done and before calling goal_reached when available. Use that single reviewer for code-review on both the Standards and Spec axes, and anti-slop in after-implementation mode. The single reviewer checks correctness and safety first, then reports anti-slop in a separate section. Significant means any of: more than three files changed, a new module, component or behaviour, a schema or contract change, or roughly 150 or more changed lines. Review again after fixing, and keep going while a must is open that you rank P0, P1 or alarming P2 yourself, whatever the reviewer called it. Other findings end the review instead of starting another round: name what you left in one short line.',
   ...SINGLE_REVIEW_LOOP_RULES,
   `Reviewers cannot load skills by name. Check that each skill file exists, then tell the reviewer to read it first and follow it: ${REVIEW_SKILL_PATHS.codeReview} for code-review, ${REVIEW_SKILL_PATHS.antiSlop} for anti-slop. For this combined review, apply both skills within the same reviewer without starting any subagents, even if a skill asks for parallel reviewers. If a skill file is missing, give that reviewer the generic review below instead and say in your report that the skill file was missing; never skip the review.`,
