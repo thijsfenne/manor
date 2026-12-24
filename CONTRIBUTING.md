@@ -43,6 +43,7 @@ The first builds the app from your tree and opens it on an empty workspace, with
 ## Before you open a pull request
 
 - Run `pnpm check`. It type checks the workspace and runs the tests your change affects, as the commit hook does. The commit skips a test that already passed on exactly the same code.
+- Type checks run on the native TypeScript 7 compiler, installed once at the workspace root. It has no compiler API, so `apps/web` and `apps/mobile` keep an older `typescript` for the tools that need one, and their `typecheck` names the root compiler by path. Do not add `typescript` to another package: its `tsc` would take over that package's type check.
 - A change in server behaviour comes with a focused test for that behaviour.
 - A change in the interface comes with a screenshot or a short recording.
 - Keep the change to one subject. A fix and a refactor are two pull requests.

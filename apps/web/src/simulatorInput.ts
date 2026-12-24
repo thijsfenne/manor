@@ -16,7 +16,7 @@ export function nextOrientation(current: string | undefined): Orientation {
   return ORIENTATIONS[(index + 1) % ORIENTATIONS.length] ?? 'portrait'
 }
 
-export function encodeInput(tag: number, body: object): Uint8Array {
+export function encodeInput(tag: number, body: object): Uint8Array<ArrayBuffer> {
   const json = new TextEncoder().encode(JSON.stringify(body))
   const frame = new Uint8Array(json.length + 1)
   frame[0] = tag

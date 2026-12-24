@@ -15,27 +15,28 @@ export const ALL_SYMBOLS = 'ALL'
 const tsCache = new Map()
 
 /**
- * Loads the workspace's installed `typescript` compiler API, or returns `null` if
- * unavailable so callers can fall back cleanly to whole-file dependency tracing.
+ * Loads the TypeScript compiler API that `apps/web` keeps, or returns `null` if
+ * unavailable so callers can fall back cleanly to whole-file dependency tracing. The
+ * native compiler at the workspace root, which does the type checks, has no such API.
  */
 export function loadTypeScript(root) {
   const key = path.resolve(root)
   if (tsCache.has(key)) return tsCache.get(key)
   const anchors = [
-    path.join(key, 'packages/contracts/package.json'),
-    path.join(key, 'apps/server/package.json'),
-    path.join(key, 'package.json'),
-    new URL('../packages/contracts/package.json', import.meta.url),
+    path.join(key, 'apps/web/package.json'),
+    new URL('../apps/web/package.json', import.meta.url),
   ]
   let loaded = null
   for (const anchor of anchors) {
     try {
       if (typeof anchor === 'string' && !existsSync(anchor)) continue
       const req = createRequire(anchor)
-      loaded = req('typescript')
-      if (loaded) break
+      const found = req('typescript')
+      if (typeof found.createSourceFile !== 'function') continue
+      loaded = found
+      break
     } catch {
-      // Try next workspace package anchor.
+      // Try the next anchor.
     }
   }
   tsCache.set(key, loaded)
