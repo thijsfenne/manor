@@ -388,7 +388,10 @@ test('the reviewers save any model that reviews, each once at an effort it runs,
   assert.equal(valid([]), false)
   assert.equal(valid([{ model: 'grok-4.7', effort: 'high' }, { model: 'grok-4.7', effort: 'low' }]), false)
   assert.equal(valid([{ model: 'grok-4.7', effort: 'max' }]), false)
-  assert.equal(valid([{ model: 'antigravity:gemini-4-neon', effort: 'high' }]), false)
+  // An account's own model stands without its list, as after a restart, and never becomes a default.
+  const neon = { model: 'antigravity:gemini-4-neon', effort: 'xhigh' }
+  assert.equal(valid([neon]), true)
+  assert.deepEqual(normalizeReviewers([neon]), [neon])
   assert.equal(valid([{ model: 'gpt-9-imaginary', effort: 'high' }]), false)
   assert.deepEqual(normalizeReviewers(undefined), DEFAULT_SUBAGENT_POLICY.reviewers)
   // A family saved before 2026-12-10 reads as its newest model; a dropped model leaves.

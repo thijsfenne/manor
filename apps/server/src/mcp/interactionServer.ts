@@ -265,7 +265,7 @@ const subagentTools = (catalog: SubagentToolCatalog) => {
           effort: { type: 'string', enum: efforts, description: 'Must be one the chosen model allows.' },
           title: { type: 'string', maxLength: 200, description: 'Optional short label the user sees; defaults to the first sentence of the task.' },
           wait: { type: 'boolean', description: 'False returns at once with the taskId. Defaults to true.' },
-          review: { type: 'boolean', description: 'True when this child reviews code changes, on any provider that reviews. Single Sessions require review only for significant changes, as defined in their instructions; smaller diffs may report Done without review.' },
+          review: { type: 'boolean', description: 'True when this child reviews code changes, on any provider. Single Sessions require review only for significant changes, as defined in their instructions; smaller diffs may report Done without review.' },
           advice: { type: 'boolean', description: 'True when this child only advises on a decision, on any provider: it reads and answers with its recommendation, changes no files and does not delegate. Never together with review, and never a code review.' },
         },
         required: ['task', 'model', 'effort'],

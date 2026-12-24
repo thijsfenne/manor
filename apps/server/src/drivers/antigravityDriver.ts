@@ -78,7 +78,8 @@ const TURN_COMPACTIONS_MAX = 2
 /** Antigravity answers people. Google's terms leave other uses unclear or rule them out, so Manor starts none. */
 export const ANTIGRAVITY_ATTENDED_ONLY = 'Antigravity in Manor only answers while you are in the conversation. Pick another provider for this.'
 
-export const ANTIGRAVITY_NO_REVIEW = 'Antigravity does not review code in Manor. Pick another model for this agent.'
+/** The review agent's own turns act and approve; only a read-only `delegate_task` reviewer runs here. */
+export const ANTIGRAVITY_NO_REVIEW = 'The review agent does not run on Antigravity in Manor. Pick another model for this agent.'
 
 /**
  * Whether the runtime's own tools may change things. A connector is no reason: each

@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react'
 import { Reorder, useDragControls } from 'motion/react'
 import { Delete02Icon, DragDropVerticalIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import {
+  CATALOG_DRIVERS,
   DEFAULT_REVIEWERS,
   MODELS,
   SUBAGENT_MAX_REVIEWERS,
@@ -9,7 +10,6 @@ import {
   isListedModel,
   modelLabel,
   reviewerAvailability,
-  reviewerDrivers,
   reviewerEffort,
   type Effort,
   type Reviewer,
@@ -27,13 +27,13 @@ const sameReviewers = (left: readonly Reviewer[], right: readonly Reviewer[]) =>
 
 /** A new row's model: the first one on and not in the order yet. A model that may spend paid credit is only ever picked by hand. */
 const nextModel = (listed: readonly Reviewer[], off: readonly string[]): string | undefined =>
-  reviewerDrivers()
+  CATALOG_DRIVERS
     .flatMap((driver) => MODELS[driver].map((option) => option.value))
     .find((model) => !isListedModel(model) && !off.includes(model) && !listed.some((reviewer) => reviewer.model === model))
 
 /**
  * The reviewers in the order a lead tries them. Each row picks a provider, model and
- * effort with the house's runtime picker, so any model of a provider that reviews can be
+ * effort with the house's runtime picker, so any catalog model can be
  * one. A drag on the grip saves on drop, and a focused row moves with Alt and an arrow
  * key. Rows are added and removed down to one. The last-resort fallback is fixed in the
  * agents' rule, so it is not a row here.
@@ -171,6 +171,7 @@ function ReviewerRow({ reviewer, index, policy, off, onDrop, onMove, onPick, onR
           effort={reviewer.effort}
           defaults={DEFAULT_REVIEWERS[index] ?? DEFAULT_REVIEWERS[0]}
           disabled={false}
+          allowedDrivers={CATALOG_DRIVERS}
           // The block ends the page, so there is always room above it.
           drop="up"
           title={`Provider, model and reasoning for reviewer ${index + 1}`}

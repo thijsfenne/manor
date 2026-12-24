@@ -7,6 +7,7 @@ import {
   ROUTINE_LATE_AFTER_MS,
   SINGLE_CHAT_VOICE,
   dmReferenceAgents,
+  driverForModel,
   parseMentions,
   modelTextOf,
   userInputAnswerText,
@@ -1091,6 +1092,14 @@ export interface SubagentRouting {
   choices: readonly SubagentChoice[]
 }
 
+/** How a lead gets the change to a reviewer that cannot run `git diff` itself. */
+const READING_REVIEWER_BRIEF =
+  'An Antigravity reviewer reads files but runs no commands: save the full diff, new files included, to a file in your working folder and give it that absolute path, beside the paths of the code and the review skills. Remove a diff file you put in a linked folder.'
+
+/** What a code reviewer without commands is told, so it does not spend its turn on refused calls. */
+export const READING_REVIEWER_RULE =
+  'You review code changes by reading only. Your file reading and search tools work; commands and edits are refused, so do not try them. Read the diff and the files your task names, then give your findings.'
+
 /**
  * Reviewer choice stays in the prompt: Settings, sign-in and usage limits change between
  * turns, and the lead sees what delegate_task allows. The reviewers, their order and
@@ -1107,6 +1116,7 @@ export function subagentReviewRule(reviewers: readonly Reviewer[]): string {
   return [
     order,
     'Start a reviewer with review set to true: that is what lets it run on another provider.',
+    ...(reviewers.some((reviewer) => driverForModel(reviewer.model) === 'antigravity') ? [READING_REVIEWER_BRIEF] : []),
     'A model is unavailable when Settings does not allow it or has it turned off, its provider is not signed in, or its usage limit is hit.',
     'Only when none of these reviewers is available, fall back: the strongest available model from a provider other than yours reviews; when only your own provider is available, its strongest model reviews (Opus for a Claude lead). Never fall back to GPT Astra, Haiku or an Antigravity model.',
     'Name the reviewer in your report, and say it was a fallback when it came from one, so the user can weigh it. Report a blocker instead of claiming a review or reporting Done only when no model at all can review.',

@@ -140,6 +140,12 @@ describe('Single subagent guidance', () => {
     const one = subagentReviewRule([{ model: 'grok-4.7', effort: 'xhigh' }])
     expect(one).toContain('For code review, use grok-4.7 at xhigh. Start a reviewer with review set to true')
     expect(one).not.toContain('in this order')
+    // Only a list with an Antigravity reviewer says how to hand it the diff, and the fallback still never picks one.
+    expect(rule).not.toContain('An Antigravity reviewer')
+    const gemini = subagentReviewRule([{ model: 'antigravity:gemini-4-neon', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'high' }])
+    expect(gemini).toContain('in this order: antigravity:gemini-4-neon at high, then gpt-6.2-sol at high.')
+    expect(gemini).toContain('An Antigravity reviewer reads files but runs no commands: save the full diff')
+    expect(gemini).toContain('Never fall back to GPT Astra, Haiku or an Antigravity model.')
     // The list reaches both the persona and the Single block.
     const agent = agents[0]!
     const grokFirst = [{ model: 'grok-4.7', effort: 'high' }, { model: 'gpt-6.2-sol', effort: 'high' }] as const

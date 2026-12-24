@@ -5,7 +5,6 @@ import {
   SUBAGENT_TEXT_MAX,
   SUBAGENT_VOICE,
   checkSubagentChoice,
-  isAttendedOnly,
   modelLabel,
   subagentChoices,
   subagentConcurrentCap,
@@ -29,7 +28,7 @@ import {
   type UserInputQuestion,
 } from '@manor/contracts'
 import { attachedMcpEnvironment, redactGrantedEnvValues } from './childEnv.js'
-import { ADVISER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from './composer.js'
+import { ADVISER_RULE, READING_REVIEWER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from './composer.js'
 import type { UserInputContext } from './interactionCapability.js'
 import { mcpEnvironmentKeys } from './mcp/httpHeaders.js'
 import { askModeFor } from './mcp/interactionAttachment.js'
@@ -88,7 +87,7 @@ export interface DelegateRequest {
   title?: string
   /** False starts the child and returns at once; collect it later with `result`. */
   wait?: boolean
-  /** Marks a child as a code reviewer in the Session trace. It may run on any provider that reviews. */
+  /** Marks a child as a code reviewer in the Session trace. It may run on any provider. */
   review?: boolean
   /** A child asked for advice only: any provider, held to reading, and never a code review. */
   advice?: boolean
@@ -213,7 +212,6 @@ export class Subagents {
     if (purpose === 'work' && choice.driver !== lead) {
       throw new SubagentRefusal(`${request.model} runs on another provider than yours, and a subagent that does work stays on your own. ${allowedLine(subagentChoices(policy, personaId, off), lead)}`)
     }
-    if (purpose === 'review' && isAttendedOnly(choice.driver)) throw new SubagentRefusal(`${request.model} does not review. Pick another provider for the review.`)
     const rootChatId = nestedIn?.rootChatId ?? context.chatId
     const running = this.runningIn(rootChatId) + (this.reserved.get(rootChatId) ?? 0)
     const cap = subagentConcurrentCap(policy)
@@ -566,7 +564,7 @@ export class Subagents {
         ...(live.workspace.repoAccess === undefined ? {} : { repoAccess: live.workspace.repoAccess }),
         ...(nestedMcp === undefined ? {} : { mcpServers: [nestedMcp] }),
         catchUp: [catchUp], isFullCatchUp: true, infrastructure: true, delegated: true,
-        ...(child.advice === true ? { readOnly: true as const } : {}),
+        ...(child.advice === true || onlyReads(child) ? { readOnly: true as const } : {}),
       })
       if (live.cancelReason !== undefined) live.handle.stop()
       const outcome = await stream.consume(live.handle, live.turnId)
@@ -659,7 +657,7 @@ export class Subagents {
         this.mayAsk(child)
           ? 'Make reasonable assumptions and state them in the result. Use ask_user only when you cannot go on without the user: it holds you until they answer in the chat that started you.'
           : 'Nobody can answer questions while you work: make reasonable assumptions and state them in the result.',
-        ...(child.advice === true ? [ADVISER_RULE] : []),
+        ...(child.advice === true ? [ADVISER_RULE] : onlyReads(child) ? [READING_REVIEWER_RULE] : []),
         delegates
           ? `You may split off a separable part with delegate_task, within the limits it reports. ${subagentWorkRule(child.driver, subagentChoices(policy, this.personaOf(live), this.options.offModels?.() ?? []))}`
           : 'Do not delegate or start other agents.',
@@ -779,6 +777,12 @@ export function childTools(parentTools: readonly string[], driver: DriverName): 
   }
   return parentTools.includes('Bash') ? ['Bash'] : []
 }
+
+/**
+ * A reviewer on Antigravity is held to reading, since its shell cannot be allowed without
+ * also allowing changes. Reviewers elsewhere keep their tools, to run a probe.
+ */
+const onlyReads = (child: SubagentChild): boolean => child.review === true && child.driver === 'antigravity'
 
 /** What an adviser reads with. Nothing here writes, runs a command or starts an agent. */
 const ADVISER_TOOLS = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']

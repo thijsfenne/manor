@@ -6,6 +6,7 @@ import {
   isAttendedOnly,
   type AgentConfig,
   type ChatOverride,
+  type DriverName,
   type Effort,
 } from '@manor/contracts'
 import { activeEffort, activeModel, effectiveDriver } from '../runtimeChoices'
@@ -47,6 +48,8 @@ interface SideRuntimeMenuProps {
   disabled: boolean
   /** What the menu marks as Default. The side chat's own unless another tool-less job says otherwise. */
   defaults?: RuntimeDefaults
+  /** The providers it offers. A tool-less job keeps the default, without the attended-only ones. */
+  allowedDrivers?: readonly DriverName[]
   /** Which way the menu opens; up unless its row sits high on a page. */
   drop?: 'up' | 'down'
   title?: string
@@ -55,13 +58,13 @@ interface SideRuntimeMenuProps {
 
 /**
  * What the side chat runs on, in its composer's bottom row, and what the note AI, mail
- * reply drafts and automatic titles run on, in Settings: each is a model with an effort and nothing else.
+ * reply drafts, automatic titles and code reviewers run on, in Settings: each is a model with an effort and nothing else.
  *
  * Provider is represented in the shared picker, but remains derived from the chosen
  * model when the side chat stores the result. Speed stays absent because the side-chat
  * runtime has no speed field.
  */
-export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_DEFAULTS, drop = 'up', title = 'Provider, model and reasoning for this side chat', onChange }: SideRuntimeMenuProps) {
+export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_DEFAULTS, allowedDrivers = SIDE_DRIVERS, drop = 'up', title = 'Provider, model and reasoning for this side chat', onChange }: SideRuntimeMenuProps) {
   const voice = voiceOn(defaults)
   const driver = driverOf(model, defaults)
   // The stored runtime has no room for it, so where each provider was lasts as long as the menu.
@@ -91,7 +94,7 @@ export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_
       disabled={disabled}
       layout="split"
       compact
-      allowedDrivers={SIDE_DRIVERS}
+      allowedDrivers={allowedDrivers}
       allowSpeed={false}
       allowAuto={false}
       drop={drop}

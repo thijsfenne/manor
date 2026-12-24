@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- Antigravity models can now review code. Pick them under Settings, Subagents, Review, like any other model, once they are allowed for subagents. Such a reviewer only reads: it runs no commands and changes no files.
 - The Sessions tab on the phone now shows project threads and standalone Sessions as two clear sections: smaller headings close to their rows, tighter rows and a thin line between them. With nothing open, the empty state stands midway above New session. The phone needs a new build of the app. On the Mac and the phone that empty list now reads No active sessions.
 - Settled Sessions no longer fill the Sessions tab on the phone. One line, Settled with its count, ends the list beside New session and opens them in a sheet. A settled Session without a project now shows the crossed-out folder. The phone needs a new build of the app.
 - The status dot on a subagent row now looks the same as the one on a Session row in a project thread: a pulsing blue dot while it works, and a check, cross or dash once it is done, failed or stopped. This is on the Mac, the web and the phone; the phone needs a new build of the app.

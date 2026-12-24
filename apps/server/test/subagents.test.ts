@@ -12,7 +12,7 @@ import {
 } from '@manor/contracts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { AsyncQueue } from '../src/asyncQueue.js'
-import { ADVISER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from '../src/composer.js'
+import { ADVISER_RULE, READING_REVIEWER_RULE, SUBAGENT_ADVICE_RULE, subagentReviewRule, subagentWorkRule } from '../src/composer.js'
 import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { Subagents, SubagentRefusal, adviserTools, childTools, subagentDirectory, waitsOnToolCalls, type ParentWorkspace } from '../src/subagents.js'
 import { smith } from './helpers.js'
@@ -257,12 +257,11 @@ describe('a delegated child', () => {
       .resolves.toMatchObject({ status: 'running', model: 'gpt-6.1-sol' })
   })
 
-  it('runs a child on Antigravity as work the user started, and never as a reviewer', async () => {
+  it('runs a child on Antigravity as work the user started', async () => {
     setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
     try {
       const { subagents, context, driver } = await setup({ policy: { ...policy, models: ['antigravity:pro'] }, parent: antigravitySmith })
       const brief = { task: 'Work.', model: 'antigravity:pro', effort: 'high', wait: false } as const
-      await expect(subagents.delegate(context, { ...brief, review: true })).rejects.toThrow('does not review')
       await subagents.delegate(context, brief)
       await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
       expect(driver.turns[0]!.input).toMatchObject({ infrastructure: true, delegated: true, agent: { driver: 'antigravity', model: 'antigravity:pro' } })
@@ -426,16 +425,38 @@ describe('own provider for work, any provider to judge', () => {
     expect(adviserTools([], true)).toEqual(['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'])
   })
 
-  it('lets an Antigravity model advise a lead on another provider, while it still never reviews or works for it', async () => {
+  it('lets an Antigravity model advise a lead on another provider, while it never works for it', async () => {
     setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
     onTestFinished(() => setAntigravityModels([]))
     const { subagents, context, driver } = await setup({ parent: claudeSmith, policy: { ...policy, models: [...policy.models, 'antigravity:pro'] } })
     const brief = { task: 'Which store fits?', model: 'antigravity:pro', effort: 'high', wait: false } as const
-    await expect(subagents.delegate(context, { ...brief, review: true })).rejects.toThrow('does not review')
     await expect(subagents.delegate(context, brief)).rejects.toThrow('runs on another provider than yours')
     await expect(subagents.delegate(context, { ...brief, advice: true })).resolves.toMatchObject({ status: 'running' })
     await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
     expect(driver.turns[0]!.input).toMatchObject({ readOnly: true, delegated: true, agent: { driver: 'antigravity' } })
+  })
+
+  it('lets an Antigravity model review for a lead on another provider, reading only', async () => {
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    onTestFinished(() => setAntigravityModels([]))
+    const { subagents, context, driver, store } = await setup({ parent: { ...claudeSmith, allowedTools: ['Read', 'Edit', 'Bash'] }, policy: { ...policy, models: [...policy.models, 'antigravity:pro'] } })
+    const brief = { task: 'Review the diff.', model: 'antigravity:pro', effort: 'high', review: true, wait: false } as const
+    const started = await subagents.delegate(context, brief)
+    await vi.waitFor(() => expect(driver.turns).toHaveLength(1))
+    const { input } = driver.turns[0]!
+    expect(input).toMatchObject({ readOnly: true, delegated: true, repoPaths: ['/repo'], agent: { driver: 'antigravity', model: 'antigravity:pro' } })
+    expect(input.agent.character).toContain(READING_REVIEWER_RULE)
+    const child = (await store.getChat(started.taskId))!.subagent!
+    expect(child).toMatchObject({ review: true })
+    expect(child).not.toHaveProperty('advice')
+
+    // Out of quota, the lead hears why; signed out, the account lists nothing. Either way it takes the next reviewer.
+    driver.turns[0]!.queue.push({ type: 'error', message: 'You reached the usage limit of this Google account.' })
+    driver.turns[0]!.queue.close()
+    await expect(subagents.result(context, started.taskId)).resolves.toMatchObject({ status: 'failed', reason: expect.stringContaining('usage limit') })
+    setAntigravityModels([])
+    await expect(subagents.delegate(context, brief)).rejects.toThrow('antigravity:pro is unavailable: its provider is signed out')
+    await expect(subagents.delegate(context, { ...brief, model: 'gpt-6.1-sol' })).resolves.toMatchObject({ status: 'running' })
   })
 })
 

@@ -1,8 +1,8 @@
-import { SIDE_CHAT_DEFAULTS, type Effort } from '@manor/contracts'
+import { SIDE_CHAT_DEFAULTS, setAntigravityModels, type Effort } from '@manor/contracts'
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MenuRow } from '../src/components/RuntimeMenu'
 import { SideRuntimeMenu } from '../src/components/SideRuntimeMenu'
 
@@ -43,7 +43,9 @@ describe('the menu in the composer', () => {
     expect(render(false)).not.toContain('disabled=""')
   })
 
-  it('uses the shared split picker without speed or an explanatory footer', () => {
+  it('uses the shared split picker without speed, an explanatory footer or Antigravity', () => {
+    setAntigravityModels([{ value: 'antigravity:pro', label: 'Gemini Pro', efforts: ['high'] }])
+    onTestFinished(() => setAntigravityModels([]))
     const onChange = vi.fn()
     let tree!: ReactTestRenderer
     act(() => {

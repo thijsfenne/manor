@@ -70,8 +70,9 @@ export type TurnRuntime = z.infer<typeof TurnRuntimeSchema>
 /**
  * A provider Manor runs only for the user: its terms are not clear about unattended use
  * and refuse a raw model backend. Such a provider takes no routine, mail, note or side
- * chat work, talks to no other agent, and never reviews. The driver refuses these turns
- * too; this keeps the choice from being offered.
+ * chat work and talks to no other agent. The driver refuses these turns too; this keeps
+ * the choice from being offered. A lead on the user's turn may still start it as a
+ * subagent, a code reviewer included, which its terms name as allowed use.
  */
 export const isAttendedOnly = (driver: DriverName | undefined): boolean => driver === 'antigravity'
 
@@ -3240,19 +3241,13 @@ export const SUBAGENT_MAX_REVIEWERS = 8
 
 /**
  * The models a lead may hand a code review to, in the order it tries them, each at its
- * own effort. The user picks any model of a provider that can review: Antigravity answers
- * only the user, so it is not one. The last-resort fallback and its bans stay fixed in
- * the composer.
- */
-export const reviewerDrivers = (): DriverName[] => CATALOG_DRIVERS.filter((driver) => !isAttendedOnly(driver))
-
-/**
- * A catalog model of a provider that reviews, run at a level it accepts. One from an
- * account's own list stands while that list is gone, or the whole saved policy would fail.
+ * own effort. The user picks any catalog model; the last-resort fallback and its bans stay
+ * fixed in the composer. This checks one of them at a level the model accepts. A model from
+ * an account's own list stands while that list is gone, or the whole saved policy would fail.
  */
 const runsReview = (model: string, effort: string): boolean => {
   const driver = driverForModel(model)
-  if (driver === undefined || !reviewerDrivers().includes(driver)) return false
+  if (driver === undefined) return false
   return isListedModel(model) || MODELS[driver].some((option) => option.value === model)
     && effortsFor(driver, model).some((option) => option.value === effort)
 }
@@ -3733,7 +3728,9 @@ export function checkSubagentChoice(
   effort: string,
   off: readonly string[] = [],
 ): { ok: true; driver: DriverName; effort: Effort } | { ok: false; reason: string } {
-  if (!isCatalogModel(model)) return { ok: false, reason: `${model} is not a model Manor runs.` }
+  if (!isCatalogModel(model)) {
+    return { ok: false, reason: isListedModel(model) ? `${model} is unavailable: its provider is signed out or its account does not offer it now.` : `${model} is not a model Manor runs.` }
+  }
   const driver = driverForModel(model)!
   if (off.includes(model)) return { ok: false, reason: `${model} is turned off in Settings, Models.` }
   if (!policy.models.includes(model)) return { ok: false, reason: `${model} is not allowed for subagents in Settings.` }

@@ -162,8 +162,15 @@ describe('subagent policy record', () => {
     const reopened = createSqliteStore({ filename })
     opened.push(reopened)
     expect(await reopened.getSubagentPolicy()).toEqual(unlimited)
+    // An Antigravity reviewer comes back too, with no account list read yet.
+    const withGemini = { ...unlimited, reviewers: [{ model: 'antigravity:gemini-4-neon', effort: 'xhigh' as const }, ...unlimited.reviewers] }
+    await reopened.saveSubagentPolicy(withGemini)
+    reopened.close()
+    const again = createSqliteStore({ filename })
+    opened.push(again)
+    expect(await again.getSubagentPolicy()).toEqual(withGemini)
     // Stored as its own explicit value, beside a number that stays in the range older clients accept.
-    expect(new SqliteRecords(reopened.db, 'subagentPolicy').get('current')).toMatchObject({ maxConcurrent: 5, noConcurrentLimit: true })
+    expect(new SqliteRecords(again.db, 'subagentPolicy').get('current')).toMatchObject({ maxConcurrent: 5, noConcurrentLimit: true })
   })
 })
 

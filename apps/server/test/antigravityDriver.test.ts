@@ -481,7 +481,7 @@ describe('an Antigravity turn that does not finish', () => {
 })
 
 describe('what Antigravity is kept out of', () => {
-  it('a code review', async () => {
+  it('the review agent\'s own turn', async () => {
     expect(errors(await play(turn('hi', { review: true })))).toEqual([ANTIGRAVITY_NO_REVIEW])
   })
 
