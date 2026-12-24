@@ -26,7 +26,7 @@ function StateMark({ state }: { state: SubagentState }) {
 }
 
 /**
- * One helper as a card in the Agents sheet: the provider's mark, the brief, "Subagent,
+ * One helper as a card in the Subagents sheet: the provider's mark, the brief, "Subagent,
  * model, effort" under it and, at the right, a spinner while it works or a check once
  * it is done.
  */
@@ -72,9 +72,9 @@ interface Listed {
 }
 
 /**
- * The Agents list of one level, which is a chat or a subagent's own screen. Running ones
+ * The Subagents list of one level, which is a chat or a subagent's own screen. Running ones
  * stand first and keep Stop; the finished ones, failed and stopped alike, fold under
- * Previous agents with their count. A row opens that helper's screen. In a subagent's
+ * Previous subagents with their count. A row opens that helper's screen. In a subagent's
  * screen a first row leads up to where it came from.
  */
 export function SubagentsSheet({ open, onClose, subagents, summary, onOpen, onStop }: {
@@ -140,10 +140,10 @@ export function SubagentsSheet({ open, onClose, subagents, summary, onOpen, onSt
       }}
       open={open}
       subtitle={running.length === 0 ? `${subagents.length} in this chat` : `${running.length} running`}
-      title="Agents"
+      title="Subagents"
     >
       <ScrimScrollView contentContainerStyle={styles.content}>
-        {subagents.length === 0 ? <Text style={styles.empty}>No agents in this chat.</Text> : null}
+        {subagents.length === 0 ? <Text style={styles.empty}>No subagents in this chat.</Text> : null}
         {running.map(row)}
         {previous.length === 0 ? null : (
           <>
@@ -156,7 +156,7 @@ export function SubagentsSheet({ open, onClose, subagents, summary, onOpen, onSt
               <DisclosureChevron open={previousOpen}>
                 <HugeiconsIcon color={colors.dim} icon={ArrowDown01Icon} size={16} strokeWidth={1.8} />
               </DisclosureChevron>
-              <Text style={styles.previousLabel}>Previous agents</Text>
+              <Text style={styles.previousLabel}>Previous subagents</Text>
               {failed === 0 ? null : <Text style={styles.failedCount}>{failed} failed</Text>}
               {previousOpen ? null : <Text style={styles.previousCount}>{previous.length}</Text>}
             </Pressable>

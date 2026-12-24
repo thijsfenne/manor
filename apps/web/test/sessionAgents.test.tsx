@@ -37,11 +37,11 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('the Session panel Agents section', () => {
-  it('lists running, then failed, then the rest in launch order, under a plain title', () => {
-    const html = render({ a: 'done', b: 'cancelled', c: 'failed', d: 'done', e: 'running' })
-    expect(titles(html)).toEqual(['e', 'c', 'a', 'b', 'd'])
-    expect(html).toMatch(/<h3[^>]*>Agents<\/h3>/)
+describe('the Session panel Subagents section', () => {
+  it('lists the newest launch first, whatever the state, under a plain title', () => {
+    const html = render({ a: 'running', b: 'cancelled', c: 'failed', d: 'done', e: 'done' })
+    expect(titles(html)).toEqual(['e', 'd', 'c', 'b', 'a'])
+    expect(html).toMatch(/<h3[^>]*>Subagents<\/h3>/)
     expect(html).not.toContain('aria-expanded')
   })
 
@@ -57,8 +57,8 @@ describe('the Session panel Agents section', () => {
     expect(one).not.toContain('M7 0V')
   })
 
-  it('shows six rows, then the rest behind the last branch', () => {
-    expect(render(many(6))).not.toContain('more')
+  it('shows six rows, and the last branch shows the rest and folds it again', () => {
+    expect(render(many(6))).not.toContain('Show ')
     vi.useFakeTimers()
     act(() => { tree = create(section(many(20))) })
     const rows = () => tree!.root.findAllByType('li').length
@@ -70,8 +70,11 @@ describe('the Session panel Agents section', () => {
     expect(line()).toMatch(/M7 225q0 7 7 7H18$/)
     act(() => more()[0]!.props.onClick())
     expect(rows()).toBe(20)
-    expect(more()).toHaveLength(0)
-    expect(line()).toMatch(/M7 695q0 7 7 7H18$/)
+    expect([more()[0]!.props.children].flat().join('')).toBe('Show less')
+    expect(line()).toMatch(/M7 729q0 7 7 7H18$/)
+    act(() => more()[0]!.props.onClick())
+    expect(rows()).toBe(6)
+    expect(line()).toMatch(/M7 225q0 7 7 7H18$/)
   })
 
   it('renders nothing without subagents', () => {

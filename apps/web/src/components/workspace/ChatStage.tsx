@@ -680,7 +680,8 @@ function StagePanel({ kit, chat, layout, availableWidth, hidden = false, sidebar
     layout={layout}
     availableWidth={availableWidth}
     overlayResizable={visibleSplit !== null}
-    floating={roomThreadOf(chat.id) !== undefined}
+    // Beside its thread a room's Session has no width to give; in full screen it does.
+    floating={roomThreadOf(chat.id) !== undefined && !kit.split.sidebarDetail}
     // Holds the docked editors' window keys, which Settings must not leave live under it.
     // Focus mode hides the region (styles.css) without closing it, so its contents
     // stay mounted; it only gives up the keys and the native browser page meanwhile.

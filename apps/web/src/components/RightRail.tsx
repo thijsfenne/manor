@@ -92,7 +92,7 @@ export function chatRailItems(
      * Session door with its Changes stays, and only where the Session has a repo.
      */
     roomSession?: boolean
-    /** The chat has subagents: its panel then holds their Agents section, repo or not. */
+    /** The chat has subagents: its panel then holds their Subagents section, repo or not. */
     hasHelpers?: boolean
     /** Any of them is working now. */
     helpersRunning?: boolean
@@ -113,7 +113,7 @@ export function chatRailItems(
   if (options.roomSession === true) {
     return [
       ...((options.hasRepo === true && !options.phone) || hasHelpers
-        ? [{ id: 'agents' as const, label: options.hasRepo === true ? 'Session' : 'Agents', icon: SessionListIcon, ...busy }]
+        ? [{ id: 'agents' as const, label: options.hasRepo === true ? 'Session' : 'Subagents', icon: SessionListIcon, ...busy }]
         : []),
       ...canvas,
       ...simulator,
@@ -138,7 +138,7 @@ export function chatRailItems(
       : options.hasRepo === true
         // The whole Session (roster, branch, repository, editor).
         ? [{ id: 'agents' as const, label: 'Session', icon: SessionListIcon, ...busy }]
-        : options.singleChat && !hasHelpers ? [] : [{ id: 'agents' as const, label: 'Agents', icon: SessionListIcon, ...busy }]),
+        : options.singleChat && !hasHelpers ? [] : [{ id: 'agents' as const, label: options.singleChat ? 'Subagents' : 'Agents', icon: SessionListIcon, ...busy }]),
     ...(projectThread || !chatKindOffersSideChat(chat.kind) ? [] : [{ id: 'side' as const, label: 'Side chat', icon: BubbleChatQuestionIcon }]),
     ...(options.canBrowseFiles ? [{ id: 'files' as const, label: 'Files', icon: Folder01Icon }] : []),
     ...(options.hasVault && !projectThread ? [{ id: 'knowledge' as const, label: 'Knowledge', icon: BookOpen01Icon }] : []),

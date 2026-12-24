@@ -23,17 +23,18 @@ const chat = (patch: Partial<Chat>): Chat => ({
   sideModel: null, sideEffort: null, memberIds: [], agentIds: [], createdAt: 1, lastMessageAt: 1,
   lastMessagePreview: null, settledAt: null, archivedAt: null, checkout: CURRENT_CHECKOUT, ...patch,
 })
-const rail = (room: Chat, options: { singleChat: boolean; hasRepo: boolean; hasRoster: boolean }) => chatRailItems(room, {
+const rail = (room: Chat, options: { singleChat: boolean; hasRepo: boolean; hasRoster: boolean; hasHelpers?: boolean }) => chatRailItems(room, {
   phone: false, hasProject: room.projectId !== null, canBrowseFiles: options.hasRepo, hasVault: false, hasBrowser: false,
   ...options,
 }).find((item) => item.id === 'agents')?.label
 
 describe('the Session panel door', () => {
-  it('is named Session where the room has a git folder, Agents elsewhere, and absent in a DM', () => {
+  it('is named Session where the room has a git folder, Agents or Subagents elsewhere, and absent in a DM', () => {
     expect(rail(chat({}), { singleChat: false, hasRepo: true, hasRoster: true })).toBe('Session')
     // A Single Session has no roster, and gets the door only for its Changes and Branch.
     expect(rail(chat({ mode: 'single' }), { singleChat: true, hasRepo: true, hasRoster: false })).toBe('Session')
     expect(rail(chat({ mode: 'single' }), { singleChat: true, hasRepo: false, hasRoster: false })).toBeUndefined()
+    expect(rail(chat({ mode: 'single' }), { singleChat: true, hasRepo: false, hasRoster: false, hasHelpers: true })).toBe('Subagents')
     expect(rail(chat({ kind: 'group', projectId: null }), { singleChat: false, hasRepo: false, hasRoster: true })).toBe('Agents')
     expect(rail(chat({ kind: 'dm', projectId: null }), { singleChat: false, hasRepo: false, hasRoster: true })).toBeUndefined()
   })

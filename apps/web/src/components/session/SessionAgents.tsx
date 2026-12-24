@@ -19,9 +19,9 @@ import { PANEL_ROW_HOVER } from '../ui/dockPanel'
 import { IconButton } from '../ui/IconButton'
 import { Section } from './SessionSections'
 
-/** How many rows show before the last branch offers the rest. */
+/** How many rows show before the last branch offers the rest, and folds them again. */
 const FIRST_ROWS = 6
-/** A row is 36px high, with no gap to the next; the line that shows the rest is 32px. */
+/** A row is 36px high, with no gap to the next; the line that shows or folds the rest is 32px. */
 const ROW_STEP = 36
 const ROW_CENTRE = 18
 const MORE_CENTRE = 16
@@ -34,11 +34,8 @@ interface Listed {
   summary: SubagentSummary | undefined
 }
 
-/** Running first, then failed, then the rest; launch order within each. */
-const RANK: Record<SubagentState, number> = { running: 0, failed: 1, stopped: 2, done: 2 }
-
 /**
- * The last section of the Session panel: the level's subagents, a row each. Several hang
+ * The last section of the Session panel: the level's subagents, a row each, newest first. Several hang
  * from the title on one branching line, the way a project thread lists its Sessions; one
  * stands without it.
  */
@@ -54,25 +51,27 @@ export function SessionAgents({ subagents, summary, onOpen, onStop }: {
   const rows = subagents.map((subagent): Listed => {
     const childId = subagent.step.subagent?.childChatId
     return { subagent, state: subagentStateOf(subagent, summary), summary: childId === undefined ? undefined : summary(childId) }
-  }).reverse().sort((a, b) => RANK[a.state] - RANK[b.state])
+  })
   const now = useNowSecond(rows.some((row) => row.state === 'running'))
   if (rows.length === 0) return null
   const shown = all ? rows : rows.slice(0, FIRST_ROWS)
-  const hidden = rows.length - shown.length
+  const folds = rows.length > FIRST_ROWS
   const several = rows.length > 1
   const inset = several ? 'pl-1' : 'pl-2'
   return (
-    <Section title="Agents">
+    <Section title="Subagents">
       <div className={`relative ${several ? 'pl-6.5' : ''}`}>
         {several ? (
           // Starts under the title's first letter.
-          <Branches className="left-[7px]" rows={[...shown.map((_, index) => index * ROW_STEP + ROW_CENTRE), ...(hidden === 0 ? [] : [shown.length * ROW_STEP + MORE_CENTRE])]} />
+          <Branches className="left-[7px]" rows={[...shown.map((_, index) => index * ROW_STEP + ROW_CENTRE), ...(!folds ? [] : [shown.length * ROW_STEP + MORE_CENTRE])]} />
         ) : null}
-        <ul aria-label="Agents" className="m-0 flex list-none flex-col p-0">
+        <ul aria-label="Subagents" className="m-0 flex list-none flex-col p-0">
           {shown.map((row) => <AgentRow key={row.subagent.step.key} row={row} inset={inset} now={now} onOpen={onOpen} onStop={onStop} />)}
         </ul>
-        {hidden === 0 ? null : (
-          <button type="button" className={`${ROW} ${inset} h-8 text-muted`} onClick={() => setAll(true)}>Show {hidden} more</button>
+        {!folds ? null : (
+          <button type="button" aria-expanded={all} className={`${ROW} ${inset} h-8 text-muted`} onClick={() => setAll(!all)}>
+            {all ? 'Show less' : `Show ${rows.length - FIRST_ROWS} more`}
+          </button>
         )}
       </div>
     </Section>
