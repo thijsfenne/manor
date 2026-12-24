@@ -36,7 +36,7 @@ import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { setLru } from '../setLru.js'
 import { scrubCredentialText } from '../store.js'
 import { readClaudeProviderUsage } from './claudeUsage.js'
-import { describeCommand } from './commands.js'
+import { describeCommand, shellMayWrite } from './commands.js'
 import { describeTool, errorText, redactToolActivity, subagentLaunch, subagentOutput } from './toolActivity.js'
 import { editsFromToolInput, withEditOrigins } from './edits.js'
 import { collectGeneratedImages } from './generatedImages.js'
@@ -84,6 +84,8 @@ export interface ClaudeDriverOptions {
   steeringTimeoutMs?: number
   /** Longest a finished turn waits for its own background tasks; 30 minutes by default. */
   backgroundHoldMs?: number
+  /** How long a foreground wait may run on after the background work it waits for ended. */
+  staleWaitGraceMs?: number
   /** What a live session reports while no turn of its persona runs; see `LiveSessionEvent`. */
   onLiveSession?: (event: LiveSessionEvent) => void
   signalGroup?: SignalGroupFn
@@ -445,6 +447,25 @@ const asNumber = (value: unknown): number | undefined => (typeof value === 'numb
 const startsBackground = (tool: string, input: unknown): boolean =>
   tool === 'Monitor' || (/^(Agent|Task|Bash)$/.test(tool) && isRecord(input) && input['run_in_background'] === true)
 
+/** How long a foreground wait may run on once background work ended; a poll that checks often sees the end itself. */
+const STALE_WAIT_GRACE_MS = 5_000
+
+/**
+ * Is this shell command only waiting for that background task? Either it opens with a
+ * fixed sleep of ten seconds or more, a guess at when the work is done, or it polls the
+ * task by its id. The rest may only read, so moving or stopping it costs no work. A
+ * shorter sleep lets something settle, a sleep between two readings is a measurement,
+ * and a loop that names no ended task may wait for other work.
+ */
+export function waitsForTask(command: string, taskId: string): boolean {
+  const opening = /^\s*(?:cd\s[^;&|\n]+(?:&&|;)\s*)?(?:\/bin\/)?sleep\s+(\d+)/.exec(command)
+  const guesses = Number(opening?.[1] ?? 0) >= 10 && !/\bdo\b/.test(command)
+  if (!guesses && !(command.includes(taskId) && /\bsleep\s+\d/.test(command))) return false
+  return !shellMayWrite(command
+    .replace(/\bfor\s+\w+\s+in\s+(?:\$\(seq [\d ]+\)|[\w.{} ]+)|(?:\/bin\/)?\bsleep\s+[\d.]+|\b(?:done|fi|break|date|uptime)\b/g, 'true')
+    .replace(/(^|[\s;&|])(?:(?:until|while|do|if|then|else|!)\s+)+/g, '$1'))
+}
+
 /**
  * Does this path exist right now? Asked while the tool_use line is being parsed,
  * which is before the CLI has finished carrying the write out — that ordering is
@@ -583,11 +604,17 @@ export class StreamParser {
    */
   readonly backgroundTasks = new Map<string, { title: string; kind: 'agent' | 'command' }>()
   /**
-   * A background task finished and no main request has read its notification yet.
+   * Background tasks that finished while no main request has read their notification yet.
    * The CLI answers it in the running request's next call or, between runs, in a
    * wake run; either starts with a `requesting` status line.
    */
-  unansweredNotification = false
+  private readonly unreadEnds = new Set<string>()
+  /** Foreground shell commands still waiting for their result, by call. */
+  private readonly shellCommands = new Map<string, string>()
+  /** Stale waits moved off the turn, by task id. What they waited for has ended, so their own end tells nothing. */
+  private readonly movedWaits = new Set<string>()
+  /** Background work ended, or a foreground task started, while the agent may be waiting. */
+  onStaleWait: (() => void) | undefined
   /** A main-thread request starts; helpers report none. */
   onMainRequest: (() => void) | undefined
   /**
@@ -712,15 +739,39 @@ export class StreamParser {
     return this.foregroundTasks.size > 0
   }
 
+  get unansweredNotification(): boolean {
+    return this.unreadEnds.size > 0
+  }
+
+  /** Background work whose end the agent still needs. A wait Manor moved aside is not: the turn may end without it. */
+  awaitsBackground(): boolean {
+    return this.unansweredNotification || [...this.backgroundTasks.keys()].some((taskId) => !this.movedWaits.has(taskId))
+  }
+
+  /** Moved waits that still sleep; the turn that ends without them stops them, or their end would start a run. */
+  sleepingWaits(): string[] {
+    return [...this.movedWaits].filter((taskId) => this.backgroundTasks.has(taskId))
+  }
+
+  /** Foreground commands that wait for background work which has already ended. */
+  staleWaits(): string[] {
+    return [...this.foregroundTasks.values()].flatMap(({ toolCallId }) => {
+      const command = this.shellCommands.get(toolCallId)
+      return command !== undefined && [...this.unreadEnds].some((taskId) => waitsForTask(command, taskId)) ? [toolCallId] : []
+    })
+  }
+
   /**
-   * The CLI moved a foreground task to the background (a steer asked for it). From here
-   * it is background work like any `run_in_background` launch: the call's result is a
-   * receipt, the row stays open and settles from the task's notification, and the turn
-   * waits for it. The row goes out again marked background, as the client promotes it.
+   * The CLI moved a foreground task to the background (a steer or a stale wait asked
+   * for it). From here it is background work like any `run_in_background` launch: the
+   * call's result is a receipt, the row stays open and settles from the task's
+   * notification, and the turn waits for it, unless it was a stale wait. The row goes
+   * out again marked background, as the client promotes it.
    */
   private foregroundMoved(taskId: string): RuntimeEvent[] {
     const task = this.foregroundTasks.get(taskId)
     if (task === undefined) return []
+    if (this.staleWaits().includes(task.toolCallId)) this.movedWaits.add(taskId)
     this.foregroundTasks.delete(taskId)
     this.backgroundTasks.set(taskId, { title: task.title, kind: task.agent ? 'agent' : 'command' })
     this.backgroundCalls.add(task.toolCallId)
@@ -827,7 +878,7 @@ export class StreamParser {
     const output = this.subagentToolCalls.delete(toolCallId) && outcome === 'success' && summary !== undefined
       ? summary.slice(0, SUBAGENT_TEXT_MAX)
       : undefined
-    if (task !== undefined) {
+    if (task !== undefined && !this.movedWaits.has(taskId)) {
       this.onBackgroundEnded?.({
         toolCallId, title: task.title,
         state: outcome === 'success' ? 'done' : outcome === 'stopped' ? 'stopped' : 'failed',
@@ -943,12 +994,16 @@ export class StreamParser {
             const agent = asString(parsed['task_type']) === 'local_agent'
             this.foregroundTasks.set(taskId, { toolCallId, title: asString(parsed['description']) ?? taskId, agent })
             this.onForegroundTask?.(toolCallId)
+            this.onStaleWait?.()
           }
           return []
         }
         if (subtype === 'task_notification' && taskId !== undefined) {
           this.foregroundTasks.delete(taskId)
-          if (this.backgroundTasks.has(taskId)) this.unansweredNotification = true
+          if (this.backgroundTasks.has(taskId) && !this.movedWaits.has(taskId)) {
+            this.unreadEnds.add(taskId)
+            this.onStaleWait?.()
+          }
           return this.backgroundEnded(taskId, asString(parsed['tool_use_id']), asString(parsed['status']), asString(parsed['summary']))
         }
         if (subtype === 'task_updated' && taskId !== undefined) {
@@ -969,7 +1024,7 @@ export class StreamParser {
           return []
         }
         if (subtype === 'status' && asString(parsed['status']) === 'requesting') {
-          this.unansweredNotification = false
+          this.unreadEnds.clear()
           this.onMainRequest?.()
         }
         // The CLI's own compaction: a `compacting` status opens it, the boundary closes
@@ -1107,6 +1162,7 @@ export class StreamParser {
           if (SHELL_TOOL.test(tool) && isRecord(block['input'])) {
             const command = asString(block['input']['command'])
             if (command !== undefined && command.trim().length > 0) {
+              if (!background && toolCallId !== undefined) this.shellCommands.set(toolCallId, command)
               events.push({
                 type: 'tool_use',
                 ...(toolCallId === undefined ? {} : { toolCallId }),
@@ -1148,6 +1204,7 @@ export class StreamParser {
           if (reported === undefined) continue
           const toolCallId = this.rowOf(reported)
           this.openCalls.delete(toolCallId)
+          this.shellCommands.delete(toolCallId)
           for (const [taskId, task] of this.foregroundTasks) if (task.toolCallId === toolCallId) this.foregroundTasks.delete(taskId)
           if (this.todoToolCalls.delete(toolCallId) || this.hiddenToolCalls.delete(toolCallId)) continue
           // The receipt of a background launch, not its outcome: the row waits for the task.
@@ -1614,7 +1671,8 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
        */
       let idleWaitingOnBackground = false
       let backgroundCap: NodeJS.Timeout | undefined
-      const waitingOnBackground = () => parser.backgroundTasks.size > 0 || parser.unansweredNotification
+      let staleWait: NodeJS.Timeout | undefined
+      const waitingOnBackground = () => parser.awaitsBackground()
       /** The wait the client was last told about, so each change is sent once. */
       let shownWait = { agents: 0, commands: 0 }
       /** While the turn only waits, the client shows what it waits on instead of Thinking. */
@@ -1669,6 +1727,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         settled = true
         if (resultGrace !== undefined) clearTimeout(resultGrace)
         if (backgroundCap !== undefined) clearTimeout(backgroundCap)
+        if (staleWait !== undefined) clearTimeout(staleWait)
         timers.clear()
         for (const ack of [...steerAcks.values()]) ack.settle('uncertain')
         releaseHeldMessages()
@@ -1736,6 +1795,10 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         queue.push(event)
       }
 
+      const stopSleepingWaits = () => {
+        if (proc !== undefined) for (const taskId of parser.sleepingWaits()) void control(proc, { subtype: 'stop_task', task_id: taskId })
+      }
+
       /**
        * The answer is in and background work this persona started still runs, in a
        * room that wakes: the turn ends now and the process lives on as a live session.
@@ -1747,6 +1810,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
         parkedAway = true
         queue.push(result)
         park(proc)
+        stopSleepingWaits()
         // Images the turn made still come with its answer, as at any other end.
         void settleTerminal()
       }
@@ -1759,6 +1823,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
        */
       const holdForBackground = () => {
         idleWaitingOnBackground = true
+        stopSleepingWaits()
         showWait()
         clock.pause()
         if (backgroundCap !== undefined) return
@@ -1787,6 +1852,16 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
       // Work started after the steer was read is the answer to it and stays in front.
       parser.onForegroundTask = (toolCallId) => {
         if (queuedSteers.size > 0) moveToBackground(toolCallId)
+      }
+      // The CLI hands over the end of background work at its next model request too, so an
+      // agent that sleeps until the work is done learns of it only when the sleep is over.
+      parser.onStaleWait = () => {
+        if (staleWait !== undefined || parser.staleWaits().length === 0) return
+        staleWait = setTimeout(() => {
+          staleWait = undefined
+          for (const toolCallId of parser.staleWaits()) moveToBackground(toolCallId)
+        }, options.staleWaitGraceMs ?? STALE_WAIT_GRACE_MS)
+        staleWait.unref?.()
       }
 
       // `next` waits for a tool boundary in the running run. Without one the CLI ends

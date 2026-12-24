@@ -40,6 +40,30 @@ page.setDefaultTimeout(10_000)
 page.setDefaultNavigationTimeout(30_000)
 // A stand-in for a native bridge, e.g. `stubs/desktop-browser.js` for the Browser tab strip.
 if (process.env.MANOR_VERIFY_INIT_SCRIPT) await page.addInitScript({ path: resolve(process.env.MANOR_VERIFY_INIT_SCRIPT) })
+// What `wait-settle` reads: when the workspace socket last carried something, and the
+// turns running over it. Attached before the first load, or that socket is missed.
+// SETTLE_MS also lets an animation finish. A turn that sends nothing for WAITING_TURN_MS
+// waits on a card or is a slow one on purpose, and its page is what the caller wants.
+const SETTLE_MS = 400
+const WAITING_TURN_MS = 1_000
+const SETTLE_LIMIT_MS = 30_000
+let lastFrameAt = 0
+const runningTurns = new Set()
+page.on('websocket', (socket) => {
+  if (new URL(socket.url()).host !== new URL(ORIGIN).host) return
+  runningTurns.clear()
+  const seen = ({ payload }) => {
+    const text = String(payload)
+    if (text.includes('"type":"heartbeat"')) return
+    lastFrameAt = Date.now()
+    if (!text.startsWith('{"type":"turn_state"')) return
+    const { turnId, state } = JSON.parse(text)
+    if (state === 'running') runningTurns.add(turnId)
+    else runningTurns.delete(turnId)
+  }
+  socket.on('framesent', seen)
+  socket.on('framereceived', seen)
+})
 await page.goto(ORIGIN, { waitUntil: 'domcontentloaded' })
 try {
   await page.getByRole('navigation', { name: 'Destinations' }).waitFor({ timeout: 30_000 })
@@ -304,8 +328,14 @@ async function handle(body) {
   }
   if (cmd === 'wait-settle') {
     await page.waitForLoadState('networkidle').catch(() => {})
-    await page.waitForTimeout(400)
-    return {}
+    const start = Date.now()
+    for (;;) {
+      await page.waitForTimeout(50)
+      const now = Date.now()
+      const quiet = now - Math.max(lastFrameAt, start)
+      const turnRunning = runningTurns.size > 0
+      if (quiet >= (turnRunning ? WAITING_TURN_MS : SETTLE_MS) || now - start >= SETTLE_LIMIT_MS) return { turnRunning }
+    }
   }
   if (cmd === 'shutdown') {
     setTimeout(async () => {

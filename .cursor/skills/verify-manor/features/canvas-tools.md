@@ -63,7 +63,6 @@ Preconditions: the spike launched as usual. A direct message has no panels at al
 - `Design` names two doors, one in `Destinations` and one in `Panels`, and `Hide design` names the door and the panel's own close. Scope every click with `--within navigation --within-name …` or `--within complementary`.
 - `drag` and `click` on the dialog always start at its centre. Draw there, then move the layer with the X and Y fields before the next draw.
 - A Frame drawn inside a frame is white on white, so it shows only while selected or hovered.
-- Give the turn a moment before `wait-settle` (a `sleep 3` after Send), or the snapshot can run before the tool call.
 - A frame's body sits in a shadow root, so `snapshot` lists the caption but not the text inside the frame. Read the frame's content from a screenshot, or from the layer tree in the editor.
 - A design surviving a restart, and old frames becoming designs with their revisions, are proved by `apps/server/test/canvasStore.test.ts` on a real file. The spike's store lives in memory, so `home` keeps it and `launch --fresh` empties it.
 - A side chat and a routine run get no canvas tools, so the phrase does nothing there.

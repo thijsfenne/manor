@@ -1560,7 +1560,7 @@ describe('steering', () => {
   const tick = () => new Promise((resolve) => setImmediate(resolve))
 
   function start(
-    options: { steeringTimeoutMs?: number; backgroundHoldMs?: number; idleTimeoutMs?: number; idleGate?: TurnIdleGate } = {},
+    options: { onLiveSession?: Parameters<typeof createClaudeDriver>[0]['onLiveSession']; steeringTimeoutMs?: number; backgroundHoldMs?: number; staleWaitGraceMs?: number; idleTimeoutMs?: number; idleGate?: TurnIdleGate } = {},
     input: Partial<TurnInput> = {},
   ) {
     const child = new FakeChild()
@@ -1704,9 +1704,9 @@ describe('steering', () => {
     const system = (subtype: string, fields: Record<string, unknown>) => line({ type: 'system', subtype, session_id: 'session-1', ...fields })
     const said = (id: string, text: string) => line({ type: 'assistant', message: { id, content: [{ type: 'text', text }] } })
     /** Claude calls Bash, or a helper, in the foreground and the CLI starts its task. */
-    const runTool = (child: FakeChild, callId: string, taskId: string, tool: 'Bash' | 'Agent' = 'Bash') => {
+    const runTool = (child: FakeChild, callId: string, taskId: string, tool: 'Bash' | 'Agent' = 'Bash', command = 'python3 wait.py') => {
       const input = tool === 'Bash'
-        ? { command: 'python3 wait.py', description: 'Wait a minute' }
+        ? { command, description: 'Wait a minute' }
         : { description: 'Wait a minute', prompt: 'Run python3 wait.py', subagent_type: 'general-purpose' }
       child.stdout.write(line({ type: 'assistant', message: { id: `msg_${callId}`, content: [{ type: 'tool_use', id: callId, name: tool, input }] } }))
       child.stdout.write(system('task_started', { task_id: taskId, tool_use_id: callId, description: 'Wait a minute', is_backgrounded: false,
@@ -1764,6 +1764,123 @@ describe('steering', () => {
         .toEqual([expect.objectContaining({ outcome: 'success', ...(tool === 'Agent' ? { output: 'It printed done.' } : {}) })])
       expect(seen.filter((event) => event.type === 'message').map((event) => event.text)).toEqual(['PINEAPPLE', 'It printed done.'])
       expect(seen.filter((event) => event.type === 'result')).toEqual([expect.objectContaining({ text: 'It printed done.' })])
+    })
+
+    /** Background work `b1` runs while Claude waits in the foreground with `command`, as task `w1`. */
+    const waiting = (child: FakeChild, command: string) => {
+      child.stdout.write(line({ type: 'assistant', message: { id: 'msg_b', content: [
+        { type: 'tool_use', id: 'toolu_b', name: 'Bash', input: { command: 'pnpm test > out.log', run_in_background: true } },
+      ] } }))
+      child.stdout.write(system('task_started', { task_id: 'b1', tool_use_id: 'toolu_b', description: 'Tests', is_backgrounded: true, spawn_depth: 1, task_type: 'local_bash' }))
+      child.stdout.write(line({ type: 'assistant', message: { id: 'msg_w', content: [{ type: 'tool_use', id: 'toolu_w', name: 'Bash', input: { command } }] } }))
+      child.stdout.write(system('task_started', { task_id: 'w1', tool_use_id: 'toolu_w', description: command, is_backgrounded: false, spawn_depth: 1, task_type: 'local_bash' }))
+    }
+    const ended = (taskId: string, callId: string, status = 'completed') => system('task_notification', { task_id: taskId, tool_use_id: callId, status })
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+    it.each([
+      ['a fixed sleep', 'sleep 595', 'completed'],
+      ['a sleep before a read', 'cd "/tmp/Client work" && sleep 400; tail -5 out.log', 'failed'],
+      ['a sleep, by its full path, for work that was stopped', '/bin/sleep 240; cat out.log', 'stopped'],
+      ['a poll of the task itself that misses the failure', 'until grep -q PASSED tasks/b1.output; do sleep 5; done', 'failed'],
+    ])('takes %s off the turn once the background work ended', async (_, command, status) => {
+      const { child, handle, sent, boot } = start({ staleWaitGraceMs: 20 })
+      onTestFinished(() => { handle.stop() })
+      await boot()
+      waiting(child, command)
+      await pause(40)
+      expect(controls(sent)).toEqual([])
+      child.stdout.write(ended('b1', 'toolu_b', status))
+      await vi.waitFor(() => expect(controls(sent).map((message) => message.request)).toEqual([{ subtype: 'background_tasks', tool_use_id: 'toolu_w' }]))
+    })
+
+    it.each([
+      ['a short settle', 'open app; sleep 3; screenshot'],
+      ['a poll for something else', 'for i in $(seq 50); do [ -f other.done ] && break; sleep 10; done'],
+      ['work without a sleep', 'pnpm typecheck'],
+      ['a wait with real work behind it', 'until grep -q ok tasks/b1.output; do sleep 5; done; node drive.mjs cleanup'],
+      ['a wait with real work before it', 'pnpm build && sleep 30; tail build.log'],
+      ['a measurement around a sleep', 'ps -o rss -p 1; sleep 30; ps -o rss -p 1'],
+      ['a script it writes that sleeps', "cat > m.sh <<'E'\nsleep 60\nE\npnpm typecheck"],
+    ])('leaves %s in front when background work ends', async (_, command) => {
+      const { child, handle, sent, boot } = start({ staleWaitGraceMs: 5 })
+      onTestFinished(() => { handle.stop() })
+      await boot()
+      waiting(child, command)
+      child.stdout.write(ended('b1', 'toolu_b'))
+      await pause(60)
+      expect(controls(sent)).toEqual([])
+    })
+
+    it('leaves a wait alone that ends by itself, and one that starts after the agent read the end', async () => {
+      const { child, handle, sent, boot } = start({ staleWaitGraceMs: 30 })
+      onTestFinished(() => { handle.stop() })
+      await boot()
+      waiting(child, 'sleep 20')
+      child.stdout.write(ended('b1', 'toolu_b'))
+      child.stdout.write(ended('w1', 'toolu_w'))
+      child.stdout.write(line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_w', content: '' }] } }))
+      child.stdout.write(system('status', { status: 'requesting' }))
+      runTool(child, 'toolu_n', 'n1', 'Bash', 'sleep 60')
+      await pause(80)
+      expect(controls(sent)).toEqual([])
+    })
+
+    it('takes off a wait the agent chose before it could read the end, and does not count that wait as news', async () => {
+      const { child, handle, sent, boot } = start({ staleWaitGraceMs: 10 })
+      onTestFinished(() => { handle.stop() })
+      await boot()
+      waiting(child, 'pnpm typecheck')
+      child.stdout.write(ended('b1', 'toolu_b'))
+      runTool(child, 'toolu_s', 's1', 'Bash', 'sleep 300')
+      await vi.waitFor(() => expect(controls(sent).map((message) => message.request)).toEqual([{ subtype: 'background_tasks', tool_use_id: 'toolu_s' }]))
+      moved(child, 'toolu_s', 's1')
+      child.stdout.write(system('status', { status: 'requesting' }))
+      runTool(child, 'toolu_t', 't1', 'Bash', 'sleep 60')
+      child.stdout.write(ended('s1', 'toolu_s'))
+      await pause(60)
+      expect(controls(sent)).toHaveLength(1)
+    })
+
+    it.each([true, false])('ends the turn with the answer while a moved wait still sleeps (room that wakes: %s)', async (live) => {
+      const { child, events, boot, inputEnded } = start({ staleWaitGraceMs: 5 }, live ? { live: true } : {})
+      await boot()
+      waiting(child, 'sleep 595')
+      child.stdout.write(ended('b1', 'toolu_b'))
+      await pause(40)
+      moved(child, 'toolu_w', 'w1')
+      child.stdout.write(system('status', { status: 'requesting' }))
+      child.stdout.write(said('msg_2', 'The tests pass.'))
+      child.stdout.write(result('The tests pass.', { input_tokens: 10, output_tokens: 2 }, 0.01))
+      await tick()
+      expect(inputEnded()).toBe(true)
+      child.stdout.end()
+      child.emit('close', 0)
+      const seen = await events
+      expect(seen.filter((event) => event.type === 'result')).toEqual([expect.objectContaining({ text: 'The tests pass.' })])
+      expect(seen.filter((event) => event.type === 'tool_result' && event.toolCallId === 'toolu_w')).toEqual([expect.objectContaining({ outcome: 'stopped' })])
+    })
+
+    it.each([true, false])('stops a moved wait when the turn ends or holds for other background work, without waking for it (room that wakes: %s)', async (live) => {
+      const report = vi.fn()
+      const { child, handle, sent, boot } = start({ staleWaitGraceMs: 5, onLiveSession: report }, live ? { live: true } : {})
+      onTestFinished(() => { handle.stop() })
+      await boot()
+      waiting(child, 'sleep 595')
+      child.stdout.write(system('task_started', { task_id: 'b2', tool_use_id: 'toolu_b2', description: 'Build', is_backgrounded: true, spawn_depth: 1, task_type: 'local_bash' }))
+      child.stdout.write(ended('b1', 'toolu_b'))
+      await pause(40)
+      moved(child, 'toolu_w', 'w1')
+      child.stdout.write(system('status', { status: 'requesting' }))
+      child.stdout.write(said('msg_2', 'The tests pass.'))
+      child.stdout.write(result('The tests pass.', { input_tokens: 10, output_tokens: 2 }, 0.01))
+      await vi.waitFor(() => expect(controls(sent).at(-1)?.request).toEqual({ subtype: 'stop_task', task_id: 'w1' }))
+      child.stdout.write(ended('w1', 'toolu_w', 'stopped'))
+      await pause(20)
+      expect(report).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'wake' }))
+      child.stdout.write(ended('b2', 'toolu_b2'))
+      await pause(20)
+      if (live) expect(report).toHaveBeenCalledWith(expect.objectContaining({ type: 'wake' }))
     })
 
     it('leaves a steer alone when nothing runs, and moves only work started before the steer was read', async () => {

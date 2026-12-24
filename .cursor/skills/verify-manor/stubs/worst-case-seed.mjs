@@ -57,9 +57,13 @@ export const WORST = {
 const socket = new WebSocket(`${origin.replace('http', 'ws')}/ws`)
 const inbox = []
 const waiters = []
+let lastFrameAt = 0
+const runningTurns = new Set()
 socket.addEventListener('message', (event) => {
   const message = JSON.parse(String(event.data))
   inbox.push(message)
+  if (message.type !== 'heartbeat') lastFrameAt = Date.now()
+  if (message.type === 'turn_state') runningTurns[message.state === 'running' ? 'add' : 'delete'](message.turnId)
   if (message.type === 'notice' && message.kind === 'error') console.error(`notice: ${message.text}`)
   for (const waiter of [...waiters]) if (waiter.match(message)) {
     waiters.splice(waiters.indexOf(waiter), 1)
@@ -137,7 +141,12 @@ if (freshRepo) rmSync(join(port === '43180' ? '/tmp/manor-electron-spike' : `/tm
 await projectId(WORST.shortProject, [])
 
 const create = async (fields) => (await request({ type: 'create_chat', ...fields }, 'chat_created')).chatId
-const settle = () => sleep(4_000)
+// The same signal as the driver's `wait-settle`: turns ended and the socket quiet, or a turn that waits.
+const settle = async () => {
+  const start = Date.now()
+  do await sleep(50)
+  while (Date.now() - Math.max(lastFrameAt, start) < (runningTurns.size > 0 ? 1_000 : 400) && Date.now() - start < 30_000)
+}
 
 // Sessions with long, short, URL, compound, CJK and emoji titles, each on a phrase that fills one surface.
 const openings = [
@@ -218,7 +227,7 @@ if (thread) {
     const session = latest('directory').workHandoffs.find((entry) => entry.id === handoff.id)?.workChatId
     if (session) {
       socket.send(JSON.stringify({ type: 'send_message', chatId: session, text: openings[2] }))
-      await sleep(8_000)
+      await settle()
     }
   }
 }

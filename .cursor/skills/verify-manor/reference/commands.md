@@ -27,7 +27,7 @@ Every command goes through `node .cursor/skills/verify-manor/control-manor.mjs <
 | `pick-color <locator> --value #rrggbb [--commit]` | Sends an `<input type="color">` what a native picker sends during a drag: an `input` event, plus `change` with `--commit` as the picker closes. Headless Chromium draws no OS colour panel, so this stands in for one; the page reacts exactly as to the real panel |
 | `drop-files <locator> --file <path>[,<path>…] [--dx <px>] [--dy <px>]` | Drags files from disk through Chromium's own drag pipeline, like a drag from the desktop. The drop fires only when the page accepted the dragover, so check the page state afterwards; a refused drag still exits 0. Lands at the element's centre moved by `dx`, or `dy` below its top |
 | `resize --width <px> [--height 800]` | Viewport size, for narrow-window layouts |
-| `wait-settle` | Quiet network + 400ms |
+| `wait-settle` | Waits until running turns have ended and the page is quiet for 400ms, so no `sleep` after Send. A turn that waits on a card or sends nothing for 1s also ends it, with `turnRunning: true`; so does the 30s limit |
 | `cleanup` | Stop this Session's spike now |
 
 ## Locators
