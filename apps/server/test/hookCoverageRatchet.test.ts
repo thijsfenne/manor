@@ -309,6 +309,11 @@ describe('pre-commit affected-test selector coverage', () => {
     ])
   })
 
+  it.each(['test/setup.ts', 'test/tempFolder.ts'])('runs the whole server suite when its shared %s changes', async (file) => {
+    const { planAffectedTests } = await loadSelector()
+    expect(planAffectedTests(repoRoot, [`apps/server/${file}`]).packages).toMatchObject([{ dir: 'apps/server', mode: 'full' }])
+  })
+
   it('narrows root package.json edits when only non-lifecycle helper scripts change', async () => {
     const { planAffectedTests } = await loadSelector()
     const currentPkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
