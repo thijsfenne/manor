@@ -112,13 +112,13 @@ jobs:
           path: |
             apps/web/node_modules/.cache/react-compiler
             apps/web/node_modules/.cache/compiler-check
-          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm --filter @manor/web exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/cache/save@v5
-        if: github.ref == 'refs/heads/main'
+        if: always()
         with:
           path: |
             apps/web/node_modules/.cache/react-compiler
             apps/web/node_modules/.cache/compiler-check
-          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}-${{ github.run_attempt }}
