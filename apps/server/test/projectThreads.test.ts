@@ -1213,12 +1213,15 @@ describe('project thread sessions', () => {
     const h = await harness()
     await writeFile(h.paths.notes, '# Notes\n\n- [ ] Open task\n')
     await h.threads.prime()
-    const listHandoffs = vi.spyOn(h.store, 'listWorkHandoffs')
+    const readHandoffs = vi.spyOn(h.store, 'workHandoffsFrom')
     try {
       await h.threads.turnStarted('idle_turn')
       await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'idle_turn', editedPaths: [] })
-      expect(listHandoffs).not.toHaveBeenCalled()
-    } finally { listHandoffs.mockRestore() }
+      expect(readHandoffs).not.toHaveBeenCalled()
+      // An idle pass does read them, so the spy watches the right read.
+      await h.threads.idleTick()
+      expect(readHandoffs).toHaveBeenCalled()
+    } finally { readHandoffs.mockRestore() }
   })
 
   it('restores unauthorized checked rows before archiving even with overlapping turns', async () => {
