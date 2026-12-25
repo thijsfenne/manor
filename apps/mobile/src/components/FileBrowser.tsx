@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { TextInput } from '@/components/TextInput'
-import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useReducedMotion } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeOut, SlideInRight, useReducedMotion } from 'react-native-reanimated'
 
 import { CodeView } from '@/components/CodeView'
 import { ScrimFlatList, ScrimScrollView } from '@/components/EdgeScrim'
@@ -82,7 +82,6 @@ interface FileBrowserProps {
  */
 export function FileBrowser({ place, onPlace, files, truncated, preview, live, agents, onRead, emptyText, resolveWikilink, pictures }: FileBrowserProps) {
   const [query, setQuery] = useState('')
-  const [direction, setDirection] = useState<'forward' | 'back'>('forward')
   const still = useReducedMotion()
 
   // The location owns loading, and only the location. That keeps Back, nested Markdown
@@ -107,20 +106,16 @@ export function FileBrowser({ place, onPlace, files, truncated, preview, live, a
     return entriesUnder(all, place.dir)
   }, [files, place.dir, query])
 
-  const go = (next: BrowserPlace, dir: 'forward' | 'back') => {
-    setDirection(dir)
-    onPlace(next)
-  }
   const openEntry = (entry: TreeEntry) => {
     if (entry.kind === 'folder') {
-      go({ dir: entry.path, file: null }, 'forward')
+      onPlace({ dir: entry.path, file: null })
     } else {
-      go({ dir: place.dir, file: entry.path }, 'forward')
+      onPlace({ dir: place.dir, file: entry.path })
     }
   }
 
   if (place.file !== null) {
-    const openFile = (path: string) => go({ dir: dirname(path), file: path, back: place }, 'forward')
+    const openFile = (path: string) => onPlace({ dir: dirname(path), file: path, back: place })
     const links: MarkdownLinks = {
       relative: (href) => {
         const path = resolveRelativeFileLink(place.file ?? '', href)
@@ -154,7 +149,7 @@ export function FileBrowser({ place, onPlace, files, truncated, preview, live, a
     </View>
   )
   return (
-    <Animated.View entering={still ? undefined : direction === 'back' ? SlideInLeft.duration(220) : FadeIn.duration(120)} exiting={still ? undefined : FadeOut.duration(80)} key={place.dir} style={styles.fill}>
+    <Animated.View entering={still ? undefined : FadeIn.duration(120)} exiting={still ? undefined : FadeOut.duration(80)} key={place.dir} style={styles.fill}>
       {!live ? (
         <Empty text="Your Mac is offline." />
       ) : files === null ? (

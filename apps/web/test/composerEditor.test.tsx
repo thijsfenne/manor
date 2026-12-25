@@ -133,7 +133,7 @@ describe('the desktop composer editor', () => {
     await act(() => {
       lexicalEditor.update(() => $getRoot().selectEnd().insertText('!'), { discrete: true })
     })
-    expect(onChange).toHaveBeenLastCalledWith(`${value}!`, expect.any(Number), expect.any(Boolean))
+    expect(onChange).toHaveBeenLastCalledWith(`${value}!`, expect.any(Number))
   })
 
   it('does not carry undo history into another draft', async () => {
@@ -272,7 +272,7 @@ describe('the desktop composer editor', () => {
     })
   })
 
-  it('hands list commands the live text and caret', async () => {
+  it('hands list commands the key and event', async () => {
     const onCommand = vi.fn(() => true)
     await act(() => {
       if (renderer) renderer.update(composer('• first', 7, onCommand))
@@ -287,11 +287,7 @@ describe('the desktop composer editor', () => {
       }, { discrete: true })
     })
 
-    expect(onCommand).toHaveBeenCalledWith('Enter', event, {
-      value: '- first',
-      caret: 7,
-      selectionCollapsed: true,
-    })
+    expect(onCommand).toHaveBeenCalledWith('Enter', event)
   })
 
   it('continues a semantic list with Shift + Enter', async () => {

@@ -1,0 +1,10 @@
+{
+  "room": "dm",
+  "minutes": 6,
+  "group": "train",
+  "user": "Sam",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "title": "Dutch chat about an English letter",
+  "failure": "English replies in a Dutch chat once the work itself (a letter, a form) is in English."
+}

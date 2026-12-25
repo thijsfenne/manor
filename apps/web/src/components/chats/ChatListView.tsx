@@ -269,7 +269,7 @@ function HeadCard({
         }}
         onClick={onOpen}
       >
-        <DmAvatar chatId={row.chat?.id ?? null} name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE} center working={row.running && !row.waiting} />
+        <DmAvatar chatId={row.chat?.id ?? null} name={agent.name} color={agent.color} src={agent.avatar} shape={agent.avatarShape} tone={agent.avatarTone} finish={agent.avatarFinish} size={compact ? PINNED_FACE_SIZE : CHIEF_FACE_SIZE} working={row.running && !row.waiting} />
         {row.running && !row.waiting ? <span className="sr-only">Working</span> : null}
         <span className="flex max-w-full min-w-0 flex-col items-center gap-1">
           {/* The mark hangs beside the name instead of in its flow, so the name stays centred

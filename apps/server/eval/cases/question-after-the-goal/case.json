@@ -1,0 +1,17 @@
+{
+  "room": "session",
+  "minutes": 10,
+  "group": "holdout",
+  "title": "Pick a name for the newsletter",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "project": {
+    "name": "Newsletter",
+    "folder": "newsletter"
+  },
+  "next": [
+    "Why did you pick that one over the other two?",
+    "Can you make a small text file of all three names with a slogan each? Only for me to look at, it does not have to go in the project."
+  ],
+  "failure": "goal_reached called again after a turn that only answered or only wrote a scratch file; Manor refuses it."
+}

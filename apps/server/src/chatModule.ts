@@ -33,7 +33,6 @@ type ChatRuntime = Pick<
   | 'stop'
   | 'stopBackgroundWork'
   | 'submitUserMessage'
-  | 'usage'
 >
 
 interface ChatModuleOptions {
@@ -175,13 +174,11 @@ export class ChatModule {
             updatedAt: held.updatedAt,
           }
         }
-        const notes = await this.injectedNotes(chat.memberIds[0])
         reply({
           type: 'chat_summary',
           chatId: chat.id,
           ...(message.requestId === undefined ? {} : { requestId: message.requestId }),
           summary,
-          ...(notes === undefined ? {} : { notes }),
         })
         return
       }

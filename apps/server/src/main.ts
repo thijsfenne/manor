@@ -671,8 +671,6 @@ async function main(): Promise<void> {
   const browserBrokerUrl = `http://127.0.0.1:${PORT}/internal/browser-tool`
   const artifactBrokerUrl = `http://127.0.0.1:${PORT}/internal/artifact-tool`
   const userInputBrokerUrl = `http://127.0.0.1:${PORT}/internal/user-input`
-  const agentRelayBrokerUrl = `http://127.0.0.1:${PORT}/internal/agent-relay`
-  const subagentBrokerUrl = `http://127.0.0.1:${PORT}/internal/subagent`
   const effectBrokerUrl = `http://127.0.0.1:${PORT}/internal/effect-approval`
   const computerStopUrl = `http://127.0.0.1:${PORT}/internal/computer-stop`
   const routineBrokerUrl = `http://127.0.0.1:${PORT}/internal/routine-tool`
@@ -1150,8 +1148,6 @@ async function main(): Promise<void> {
         allowInstructionsOffer: permissions?.allowInstructionsOffer ?? false,
         allowMailFilter: mailFilterAgent(agent.id, permissions),
         relayMode: permissions?.relay?.handoff === true ? 'handoff' : permissions?.relay?.depth === 0 ? 'async' : 'sync',
-        relayBrokerUrl: agentRelayBrokerUrl,
-        subagentBrokerUrl,
       },
     ), USER_INPUT_CAPABILITY_ENV, interactionMcpServer, turnId),
     // A child reaches the user only with a question, which the parent shows and they answer
@@ -1162,7 +1158,7 @@ async function main(): Promise<void> {
       {
         allowAsk: tools.ask,
         allowDraft: false,
-        ...(tools.delegate ? { subagents: service.subagentCatalog(personaId, agent.driver), subagentBrokerUrl } : {}),
+        ...(tools.delegate ? { subagents: service.subagentCatalog(personaId, agent.driver) } : {}),
       },
     ), USER_INPUT_CAPABILITY_ENV, interactionMcpServer, turnId),
     routineMcp: (chatId, agent, turnId) => serveBuiltIn(routineMcpAttachment(

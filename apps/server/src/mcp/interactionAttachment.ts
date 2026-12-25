@@ -34,14 +34,6 @@ export function interactionMcpAttachment(
   brokerUrl: string,
   capability: string,
   runtime: {
-    draftBrokerUrl?: string
-    relayBrokerUrl?: string
-    subagentBrokerUrl?: string
-    deliverBrokerUrl?: string
-    goalBrokerUrl?: string
-    secretBrokerUrl?: string
-    projectBrokerUrl?: string
-    instructionsBrokerUrl?: string
     allowAsk?: boolean
     /** A turn with the user present, outside a project thread's own decisions: the secret card. */
     allowSecret?: boolean
@@ -83,17 +75,17 @@ export function interactionMcpAttachment(
     relayMode?: 'async' | 'sync' | 'handoff'
   } = {},
 ): AttachedMcpServer {
-  const draftUrl = runtime.draftBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/outbound-draft')
-  const relayUrl = runtime.relayBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/agent-relay')
-  const subagentUrl = runtime.subagentBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/subagent')
+  const draftUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/outbound-draft')
+  const relayUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/agent-relay')
+  const subagentUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/subagent')
   const subagents = runtime.subagents
   const mayStart = subagents !== undefined && subagents.models.length > 0
-  const deliverUrl = runtime.deliverBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/deliver-file')
+  const deliverUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/deliver-file')
   const reactUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/react')
-  const goalUrl = runtime.goalBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/goal-claims')
-  const secretUrl = runtime.secretBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/secret-request')
-  const projectUrl = runtime.projectBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/project-thread')
-  const instructionsUrl = runtime.instructionsBrokerUrl ?? brokerUrl.replace(/\/internal\/user-input$/, '/internal/agent-instructions')
+  const goalUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/goal-claims')
+  const secretUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/secret-request')
+  const projectUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/project-thread')
+  const instructionsUrl = brokerUrl.replace(/\/internal\/user-input$/, '/internal/agent-instructions')
   const enabledTools = [
     ...(runtime.allowAsk === false ? [] : ['ask_user']),
     ...(runtime.allowSecret === true ? ['request_secret'] : []),

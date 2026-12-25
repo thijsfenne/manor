@@ -143,7 +143,7 @@ export async function migrateComposioAccountAliases(
     throw new Error('Composio account migration contains a duplicate account or alias')
   }
 
-  const before = await listComposioGmailAccounts(apiKey, request)
+  const before = await listComposioAccounts(apiKey, request, 'gmail')
   if (!before.some((account) => ids.has(account.id)) && !await composioHoldsAnyAccount(apiKey, [...ids], request)) {
     return { updated: 0 }
   }
@@ -174,7 +174,7 @@ export async function migrateComposioAccountAliases(
   }
 
   if (changed.length > 0) {
-    const after = await listComposioGmailAccounts(apiKey, request)
+    const after = await listComposioAccounts(apiKey, request, 'gmail')
     for (const assignment of assignments) {
       if (after.filter((account) => account.alias === assignment.alias).length !== 1) {
         throw new Error(`Composio did not persist alias ${assignment.alias}`)
@@ -366,13 +366,6 @@ async function composioErrorText(response: Response, fallback: string): Promise<
     // Not JSON; the status says enough.
   }
   return `${fallback} (HTTP ${response.status}).`
-}
-
-async function listComposioGmailAccounts(
-  apiKey: string,
-  request: typeof fetch,
-): Promise<ComposioConnectedAccount[]> {
-  return listComposioAccounts(apiKey, request, 'gmail')
 }
 
 /** Active Composio toolkits on this host, grouped for the capability catalog. */

@@ -14,6 +14,7 @@ import { build } from 'esbuild'
  *   <out>/mcp/*.mjs          the connector servers a provider CLI starts as processes
  *   <out>/sqlite/migrations  the schema
  *   <out>/auto-runtime.json  the default Auto rules
+ *   <out>/agent-shell.sh     the shell options of an agent's commands
  *   <out>/assets             the font that link previews embed
  *   <out>/build-info.json    what this was built from; its presence means "bundled"
  *
@@ -63,6 +64,7 @@ await build({
 
 await cp(resolve(server, 'sqlite/migrations'), resolve(out, 'sqlite/migrations'), { recursive: true })
 await cp(resolve(server, 'auto-runtime.json'), resolve(out, 'auto-runtime.json'))
+await cp(resolve(server, 'agent-shell.sh'), resolve(out, 'agent-shell.sh'))
 await cp(
   createRequire(import.meta.url).resolve('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2'),
   resolve(out, 'assets/geist-latin-wght-normal.woff2'),

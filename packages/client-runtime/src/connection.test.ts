@@ -823,6 +823,41 @@ describe('workspace connection', () => {
       connection.dispose()
     })
 
+    it('forgets a large upload that is long done, whatever message carried it', () => {
+      const { connection, sockets, link, say } = linked()
+      connection.send(createChatMessage({ kind: 'dm', agentId: 'ada' }, { text: 'x'.repeat(500_000), images: [] }))
+      vi.advanceTimersByTime(120_000)
+      link.dead.add(sockets[0]!)
+      say()
+      vi.advanceTimersByTime(ANSWER_MS + 20)
+      expect(sockets).toHaveLength(2)
+      connection.dispose()
+    })
+
+    it('stops waiting for a thread the server never sends', () => {
+      const { connection, sockets, link, say } = linked()
+      connection.send({ type: 'open_chat', chatId: 'chat-1' })
+      vi.advanceTimersByTime(140_000)
+      link.dead.add(sockets[0]!)
+      say()
+      vi.advanceTimersByTime(ANSWER_MS + 20)
+      expect(sockets).toHaveLength(2)
+      connection.dispose()
+    })
+
+    it('keeps a slow socket that still answers the first ping once a fresh one is on its way', () => {
+      const { connection, sockets, link, opened, say } = linked()
+      link.delay = ANSWER_MS - rtt + rtt / 2
+      say()
+      vi.advanceTimersByTime(ANSWER_MS + 5)
+      expect(sockets).toHaveLength(2)
+      vi.advanceTimersByTime(20_000)
+      expect(opened).toHaveLength(1)
+      expect(sockets[0]?.readyState).toBe(1)
+      expect(sockets[0]?.sent.filter((payload) => payload.includes('"ping"'))).toHaveLength(1)
+      connection.dispose()
+    })
+
     it('waits longer while a thread or an older stretch is on its way', () => {
       const { connection, sockets, link, say } = linked()
       connection.send({ type: 'open_chat', chatId: 'chat-1' })

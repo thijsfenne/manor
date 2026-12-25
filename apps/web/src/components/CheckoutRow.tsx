@@ -13,7 +13,7 @@ import { useDismiss } from './ui/useDismiss'
 /** The server's last word on where one chat writes: dirt, git roots, and any leftover. */
 export type CheckoutStatus = Extract<ServerMessage, { type: 'checkout_status' }>
 
-/** Mode and branch as the directory carries them, or as the new-chat draft intends them. */
+/** Mode and branch as the new-chat draft intends them. */
 export interface CheckoutBase {
   mode: 'current' | 'worktree'
   branch: string | null
@@ -21,32 +21,16 @@ export interface CheckoutBase {
 
 export interface CheckoutView {
   mode: 'current' | 'worktree'
-  /** The chip. New chat says what picking it will do. A live isolated chat says
-   *  what it already is, and that name is not a second mode you can switch to. */
+  /** The chip. New chat says what picking it will do. */
   label: string
   /** What picking the worktree option would do, so a leftover branch is never a surprise. */
   worktreeOption: string
   /** The branch on the right, or null when there is nothing true to say about one yet. */
   branch: string | null
   /**
-   * The new-chat stage can still choose current vs worktree. A live chat cannot:
-   * the checkout is chosen once, and switching maps mid-session is how you lose
-   * the files this chat already wrote.
-   */
-  modeEditable: boolean
-  /**
-   * A picker where a pick would not move this chat onto a different map. New chat
-   * always, because that is where isolation is chosen. Live worktree too, because
-   * `git switch` there stays in the same directory. Live current checkout is a
-   * label: picking a name there would isolate, and a live chat does not.
-   */
-  branchEditable: boolean
-  /**
-   * The branches the menu may offer, or null where a name is typed instead. A live
-   * worktree can only be switched onto a branch that already exists, so there the list
-   * is the whole truth. The new-chat stage can name anything, so worktree-intent
-   * gets the field. Current checkout uses the list only while the chat is still a
-   * draft, because a pick there isolates.
+   * The branches the menu may offer, or null where a name is typed instead. The
+   * new-chat stage can name anything, so worktree-intent gets the field. Current
+   * checkout uses the list, because a pick there isolates.
    * Null also covers a server that sends no list, which must not leave an empty menu.
    */
   branchRows: CheckoutBranch[] | null
@@ -59,7 +43,7 @@ export interface CheckoutView {
  * pushed. A status from before a mode change is dropped whole rather than merged, so
  * the row cannot pair the new mode with the old branch for a frame.
  */
-export function checkoutView(base: CheckoutBase, status: CheckoutStatus | null, planned: boolean): CheckoutView {
+export function checkoutView(base: CheckoutBase, status: CheckoutStatus | null): CheckoutView {
   const fresh = status !== null && status.mode === base.mode ? status : null
   // A live status with `branch: null` is a fact (conflict or unreadable HEAD), not a
   // hole to fill from the stored mapping, which would lie.
@@ -68,36 +52,24 @@ export function checkoutView(base: CheckoutBase, status: CheckoutStatus | null, 
   const rows = fresh?.branches ?? []
   return {
     mode: base.mode,
-    label: planned
-      ? base.mode === 'current'
-        ? 'Current checkout'
-        : 'New worktree'
-      : base.mode === 'current'
-        ? 'Local checkout'
-        : (branch ?? 'No shared branch'),
+    label: base.mode === 'current' ? 'Current checkout' : 'New worktree',
     worktreeOption: resume === null ? 'New worktree' : `New worktree, ${resume}`,
     branch,
-    modeEditable: planned,
-    branchEditable: planned || base.mode === 'worktree',
-    branchRows: rows.length > 0 && !(planned && base.mode === 'worktree') ? rows : null,
+    branchRows: rows.length > 0 && base.mode !== 'worktree' ? rows : null,
   }
 }
 
 /**
  * What picking a name in the branch list does. A branch is not a worktree: the list
  * names destinations, and isolation is how Manor reaches one the linked folders are
- * not on. A live chat does not change maps, so `home` and a pick that would isolate
- * stay blocked there. The new-chat stage still uses `home` as return to current
- * checkout when the draft is on a worktree. Occupied in someone else's copy stays
- * blocked either way.
+ * not on. The new-chat stage uses `home` as return to current checkout when the draft
+ * is on a worktree. Occupied in someone else's copy stays blocked.
  */
 export function pickBranch(
   row: CheckoutBranch,
-  current: { mode: 'current' | 'worktree'; branch: string | null },
-  locked = false,
+  current: { branch: string | null },
 ): CheckoutRequest | 'stay' | 'blocked' {
   if (row.name === current.branch) return 'stay'
-  if (locked && (row.home === true || current.mode === 'current')) return 'blocked'
   if (row.home === true) return { mode: 'current' }
   if (row.available) return { mode: 'worktree', branch: row.name }
   return 'blocked'
@@ -105,10 +77,8 @@ export function pickBranch(
 
 interface CheckoutRowProps {
   base: CheckoutBase
-  /** The live answer for this chat. Null on the new-chat stage, and until the first reply. */
+  /** The live answer for this chat. Null until the first reply. */
   status: CheckoutStatus | null
-  /** Nothing is on disk yet, so the row reads as intent rather than as state. */
-  planned: boolean
   disabled: boolean
   /** What leads the tray, ahead of the checkout: the new-Session stage puts its project chip here, and the three then sit together on the left. */
   lead?: ReactNode
@@ -122,23 +92,18 @@ interface CheckoutRowProps {
 /**
  * Where this chat writes, under the composer. One sentence rather than two pickers:
  * the mode on the left, the branch it lands on at the right end, and a menu only
- * once you press. The new-chat stage is where the map is chosen. A live chat does
- * not switch worktrees: isolation reads as the branch name, current as
- * "Local checkout". A live worktree can still `git switch` inside that directory.
+ * once you press. The new-chat stage is where the map is chosen.
  */
-export function CheckoutRow({ base, status, planned, disabled, lead, leadOnly = false, onAsk, onChoose }: CheckoutRowProps) {
+export function CheckoutRow({ base, status, disabled, lead, leadOnly = false, onAsk, onChoose }: CheckoutRowProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState<'mode' | 'branch' | null>(null)
   const [draft, setDraft] = useState('')
   useDismiss(open !== null, () => setOpen(null), { within: [rootRef], escape: true })
 
-  const view = checkoutView(base, status, planned)
+  const view = checkoutView(base, status)
   // A list of branches is a menu; a name being typed is not. The trigger says the same
   // word as the thing it opens, or a screen reader is told about a menu with no items.
   const branchPopup = view.branchRows === null ? 'dialog' : 'menu'
-  // A live chat does not switch worktrees. The checkout chip is a label, not a
-  // menu: no arrow, no hover.
-  const modeMenu = view.modeEditable
 
   const choose = (next: CheckoutRequest) => {
     setOpen(null)
@@ -146,7 +111,6 @@ export function CheckoutRow({ base, status, planned, disabled, lead, leadOnly = 
   }
 
   const openMode = () => {
-    if (!modeMenu) return
     if (open === 'mode') {
       setOpen(null)
       return
@@ -202,36 +166,22 @@ export function CheckoutRow({ base, status, planned, disabled, lead, leadOnly = 
       {leadSlot}
       <div ref={rootRef} className="contents">
         <div className="relative min-w-0">
-          {modeMenu ? (
-            <button
-              type="button"
-              className={chipClass(open === 'mode')}
-              disabled={disabled}
-              aria-haspopup="menu"
-              aria-expanded={open === 'mode'}
-              title="Where this chat writes: the linked folders, or a worktree of its own"
-              onClick={openMode}
-            >
-              <Icon icon={view.mode === 'current' ? Folder01Icon : FolderGitIcon} size={13} />
-              <span className="truncate">{view.label}</span>
-              <ChipArrow open={open === 'mode'} />
-            </button>
-          ) : (
-            <span
-              className={chipLabelClass}
-              title={
-                view.mode === 'current'
-                  ? 'This chat writes in the linked folders'
-                  : 'This chat writes in its own worktree'
-              }
-            >
-              <Icon icon={view.mode === 'current' ? Folder01Icon : FolderGitIcon} size={13} />
-              <span className="truncate">{view.label}</span>
-            </span>
-          )}
+          <button
+            type="button"
+            className={chipClass(open === 'mode')}
+            disabled={disabled}
+            aria-haspopup="menu"
+            aria-expanded={open === 'mode'}
+            title="Where this chat writes: the linked folders, or a worktree of its own"
+            onClick={openMode}
+          >
+            <Icon icon={view.mode === 'current' ? Folder01Icon : FolderGitIcon} size={13} />
+            <span className="truncate">{view.label}</span>
+            <ChipArrow open={open === 'mode'} />
+          </button>
 
           <Popover
-            open={open === 'mode' && modeMenu}
+            open={open === 'mode'}
             className={`absolute bottom-[calc(100%+8px)] left-0 z-[6] w-[264px] ${MENU_SURFACE}`}
             role="menu"
           >
@@ -250,110 +200,91 @@ export function CheckoutRow({ base, status, planned, disabled, lead, leadOnly = 
           </Popover>
         </div>
 
-        {view.branch === null && view.branchRows === null && !view.branchEditable ? null : view.branchEditable ? (
-          <div className="relative min-w-0">
-            <button
-              type="button"
-              className={chipClass(open === 'branch')}
-              disabled={disabled}
-              aria-haspopup={branchPopup}
-              aria-expanded={open === 'branch'}
-              title={
-                view.mode === 'current'
-                  ? 'Pick a branch to isolate this chat. The linked folders stay where they are.'
-                  : 'The branch this worktree is on'
-              }
-              onClick={openBranch}
-            >
-              <Icon icon={GitBranchIcon} size={13} />
-              <span className="max-w-[220px] truncate">
-                {view.branch ??
-                  (view.mode === 'worktree' && !planned
-                    ? 'No shared branch'
-                    : view.mode === 'current'
-                      ? 'Branch'
-                      : 'New branch')}
-              </span>
-              <ChipArrow open={open === 'branch'} />
-            </button>
-
-            <Popover
-              open={open === 'branch'}
-              origin="bottom-right"
-              className={`absolute right-0 bottom-[calc(100%+8px)] z-[6] w-[288px] ${MENU_SURFACE}`}
-              role={branchPopup}
-              aria-label="Branch"
-            >
-              {view.branchRows === null ? (
-                <>
-                  <form onSubmit={submitBranch}>
-                    <input
-                      className={formInputClass}
-                      value={draft}
-                      autoFocus
-                      spellCheck={false}
-                      autoCapitalize="off"
-                      autoCorrect="off"
-                      placeholder="Branch name"
-                      aria-label="Branch name"
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                  </form>
-                  {/* Only where the field would otherwise mislead about what a name
-                      does. What picking a branch means is the chip's own tooltip; a
-                      paragraph under every menu is a warning nobody reads twice. */}
-                  {view.mode === 'current' ? null : (
-                    <p className={hintClass}>
-                      {planned
-                        ? 'Enter to use it. Left empty, Manor names the branch after this chat.'
-                        : 'Enter switches this worktree onto a branch that already exists. To start a new one, discard this worktree first.'}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <>
-                  {/* Scrolls rather than filters: every isolated chat leaves its branch
-                      behind, so this list grows with use, and a filter is the next thing
-                      it needs rather than the first. */}
-                  <div className="max-h-[240px] overflow-y-auto">
-                    {view.branchRows.map((row) => {
-                      const next = pickBranch(row, view, !view.modeEditable)
-                      return (
-                        <MenuRow
-                          key={row.name}
-                          label={row.name}
-                          selected={row.name === view.branch}
-                          isDefault={false}
-                          {...(next === 'blocked'
-                            ? { unavailable: row.reason ?? 'git will not check it out here' }
-                            : {})}
-                          onSelect={() => {
-                            if (next === 'blocked') return
-                            if (next === 'stay') {
-                              setOpen(null)
-                              return
-                            }
-                            choose(next)
-                          }}
-                        />
-                      )
-                    })}
-                  </div>
-                </>
-              )}
-            </Popover>
-          </div>
-        ) : (
-          // A label, never a disabled button: the shared checkout's branch is something
-          // Manor reads off disk, so a control here would promise a move it cannot make.
-          <span
-            className={chipLabelClass}
-            title="This chat writes in the linked folders, on the branch they are on"
+        <div className="relative min-w-0">
+          <button
+            type="button"
+            className={chipClass(open === 'branch')}
+            disabled={disabled}
+            aria-haspopup={branchPopup}
+            aria-expanded={open === 'branch'}
+            title={
+              view.mode === 'current'
+                ? 'Pick a branch to isolate this chat. The linked folders stay where they are.'
+                : 'The branch this worktree is on'
+            }
+            onClick={openBranch}
           >
             <Icon icon={GitBranchIcon} size={13} />
-            <span className="max-w-[220px] truncate">{view.branch}</span>
-          </span>
-        )}
+            <span className="max-w-[220px] truncate">
+              {view.branch ?? (view.mode === 'current' ? 'Branch' : 'New branch')}
+            </span>
+            <ChipArrow open={open === 'branch'} />
+          </button>
+
+          <Popover
+            open={open === 'branch'}
+            origin="bottom-right"
+            className={`absolute right-0 bottom-[calc(100%+8px)] z-[6] w-[288px] ${MENU_SURFACE}`}
+            role={branchPopup}
+            aria-label="Branch"
+          >
+            {view.branchRows === null ? (
+              <>
+                <form onSubmit={submitBranch}>
+                  <input
+                    className={formInputClass}
+                    value={draft}
+                    autoFocus
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    placeholder="Branch name"
+                    aria-label="Branch name"
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                </form>
+                {/* Only where the field would otherwise mislead about what a name
+                    does. What picking a branch means is the chip's own tooltip; a
+                    paragraph under every menu is a warning nobody reads twice. */}
+                {view.mode === 'current' ? null : (
+                  <p className={hintClass}>
+                    Enter to use it. Left empty, Manor names the branch after this chat.
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                {/* Scrolls rather than filters: every isolated chat leaves its branch
+                    behind, so this list grows with use, and a filter is the next thing
+                    it needs rather than the first. */}
+                <div className="max-h-[240px] overflow-y-auto">
+                  {view.branchRows.map((row) => {
+                    const next = pickBranch(row, view)
+                    return (
+                      <MenuRow
+                        key={row.name}
+                        label={row.name}
+                        selected={row.name === view.branch}
+                        isDefault={false}
+                        {...(next === 'blocked'
+                          ? { unavailable: row.reason ?? 'git will not check it out here' }
+                          : {})}
+                        onSelect={() => {
+                          if (next === 'blocked') return
+                          if (next === 'stay') {
+                            setOpen(null)
+                            return
+                          }
+                          choose(next)
+                        }}
+                      />
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </Popover>
+        </div>
       </div>
     </div>
   )
@@ -398,6 +329,3 @@ const chipClass = (open: boolean) =>
   `flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-full border-0 px-2 text-label [font-family:inherit] hover:bg-user-bg hover:text-text disabled:cursor-default disabled:opacity-45 ${
     open ? 'bg-user-bg text-text' : 'bg-transparent text-muted'
   }`
-
-/** Same weight as a chip, no hover, no arrow: a live chat’s checkout is a fact. */
-const chipLabelClass = 'flex h-7 min-w-0 items-center gap-1.5 px-2 text-label text-muted'

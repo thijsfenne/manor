@@ -167,15 +167,13 @@ function PaneHeader(props: WorkspaceHeaderProps) {
 
   return (
     <header
-      // The left gutter grows by the titlebar inset only while the sidebar is away: with
-      // the panel open it is the sidebar's own header that meets the traffic lights, and
-      // this header starts well to their right. Transitioned at the panel's own duration
-      // so the breadcrumb slides with it instead of jumping when it leaves.
+      // The left gutter differs with the sidebar away. Transitioned at the panel's own
+      // duration so the breadcrumb slides with it instead of jumping when it leaves.
       className={`flex min-h-[54px] min-w-0 gap-3 ${overlay ? '' : 'bg-gradient-to-b from-bg via-bg/90 to-transparent '}duration-200 ease-arrive motion-safe:transition-[padding-left] ${
         phoneBack
           ? 'items-center px-[max(12px,env(safe-area-inset-left))] py-2 pr-[max(12px,env(safe-area-inset-right))] pt-[max(8px,env(safe-area-inset-top))]'
           : sidebarCollapsed
-          ? 'items-start pt-[var(--titlebar-row-pad)] pr-[18px] pl-[calc(1rem+var(--titlebar-inset))]'
+          ? 'items-start pt-[var(--titlebar-row-pad)] pr-[18px] pl-4'
           : 'items-center py-2.5 pr-[18px] pl-[18px]'
       } ${overlay ? 'pointer-events-none absolute inset-x-0 top-0 z-[5]' : 'relative'}`}
     >
@@ -187,16 +185,6 @@ function PaneHeader(props: WorkspaceHeaderProps) {
           className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[76px] bg-gradient-to-b from-bg from-45% via-bg/90 via-70% to-transparent"
         />
       ) : null}
-      {/* The window's drag handle while the sidebar is away, over the strip its controls
-          already own. Kept to that strip on purpose: a header-wide drag region would
-          swallow clicks on the messages this one floats over. */}
-      {!sidebarCollapsed || phoneBack ? null : (
-        <div
-          aria-hidden="true"
-          className="drag-region pointer-events-auto absolute top-0 left-0 h-full w-[var(--titlebar-inset)]"
-        />
-      )}
-
       {/* Only while the sidebar is away: with the panel open its own toggle is on
           screen, and two handles for one act is one too many. pointer-events-auto
           for the same reason as the save button below. */}

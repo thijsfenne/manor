@@ -1,11 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckmarkCircle02Icon, FolderOffIcon, HelpCircleIcon, Loading03Icon } from '@hugeicons/core-free-icons'
-import type { AgentConfig } from '@manor/contracts'
 import { ProjectMark } from './ProjectMark'
 import type { SwitcherItem, SwitcherStanding } from '../useChatSwitcher'
 import { Icon } from './Icon'
-import { AgentStack } from './inbox/AgentStack'
 
 /**
  * The badge on the tile's face, the sidebar's Waiting / Working / Done words as
@@ -26,7 +24,6 @@ const STANDING: Record<
 interface ChatSwitcherProps {
   items: readonly SwitcherItem[]
   highlightId: string | null
-  agents: AgentConfig[]
   onHover: (chatId: string) => void
   onPick: (chatId: string) => void
   onCancel: () => void
@@ -45,7 +42,6 @@ interface ChatSwitcherProps {
 export function ChatSwitcher({
   items,
   highlightId,
-  agents,
   onHover,
   onPick,
   onCancel,
@@ -86,9 +82,7 @@ export function ChatSwitcher({
               <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl bg-user-bg" />
             ) : null}
             <span className="relative grid h-11 w-11 flex-none place-items-center">
-              {item.project === null ? (
-                <AgentStack agentIds={[...item.agentIds]} agents={agents} size={34} footprint={44} />
-              ) : item.project.noProject === true ? (
+              {item.project.noProject === true ? (
                 <Icon icon={FolderOffIcon} size={26} className="text-muted" />
               ) : (
                 <ProjectMark icon={item.project.icon} color={item.project.color} src={item.project.iconSrc} letters={item.project.letters} size={26} />
@@ -108,7 +102,7 @@ export function ChatSwitcher({
             {item.standing === null ? null : (
               <span className="sr-only">{`, ${STANDING[item.standing].label}`}</span>
             )}
-            {item.project === null || (item.project.name === '' && item.project.noProject !== true) ? null : (
+            {item.project.name === '' && item.project.noProject !== true ? null : (
               <span className="relative -mt-1 w-full truncate text-center text-meta text-dim">
                 {item.project.noProject === true ? 'No project' : item.project.name}
               </span>

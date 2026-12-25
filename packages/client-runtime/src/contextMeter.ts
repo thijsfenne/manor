@@ -17,20 +17,19 @@ export interface ContextMeter {
  */
 export function latestSessionContext(
   events: readonly ThreadEvent[],
-  agentId = SINGLE_CHAT_VOICE.id,
 ): Partial<ContextMeter> {
   let used: number | undefined
   let window: number | undefined
   let estimate: ContextEstimate | undefined
   for (const event of events) {
     if (event.type === 'system_note' && (event.text === LIVE_COMPACT_DONE || event.text === ROLLOVER_COMPACT_DONE || event.contextBoundary !== undefined)) {
-      if (event.agentId !== undefined && event.agentId !== agentId) continue
+      if (event.agentId !== undefined && event.agentId !== SINGLE_CHAT_VOICE.id) continue
       used = undefined
       window = undefined
       estimate = undefined
       continue
     }
-    if (event.type !== 'turn_result' || event.agentId !== agentId) continue
+    if (event.type !== 'turn_result' || event.agentId !== SINGLE_CHAT_VOICE.id) continue
     if (event.contextTokens === undefined && event.contextEstimate === undefined) continue
     used = event.contextTokens
     window = event.contextWindow
@@ -41,13 +40,6 @@ export function latestSessionContext(
     ...(window === undefined ? {} : { window }),
     ...(estimate === undefined ? {} : { estimate }),
   }
-}
-
-export function latestSessionContextTokens(
-  events: readonly ThreadEvent[],
-  agentId = SINGLE_CHAT_VOICE.id,
-): number | undefined {
-  return latestSessionContext(events, agentId).used
 }
 
 /** Cache write lifetimes the provider names on a turn's usage. */
@@ -79,7 +71,6 @@ export interface PromptCacheReading {
 export function latestPromptCache(
   events: readonly ThreadEvent[],
   runtime?: { driver: string; model: string },
-  agentId = SINGLE_CHAT_VOICE.id,
 ): PromptCacheReading | undefined {
   let reading: PromptCacheReading | undefined
   let messageAt: number | undefined
@@ -94,16 +85,16 @@ export function latestPromptCache(
       continue
     }
     if (event.type === 'tool_result') {
-      if (event.agentId === agentId) toolAt.set(event.turnId, event.ts)
+      if (event.agentId === SINGLE_CHAT_VOICE.id) toolAt.set(event.turnId, event.ts)
       continue
     }
     if (event.type === 'system_note') {
       const compaction = event.text === LIVE_COMPACT_DONE || event.text === ROLLOVER_COMPACT_DONE || event.contextBoundary !== undefined
-      const voiced = event.agentId === undefined || event.agentId === agentId
+      const voiced = event.agentId === undefined || event.agentId === SINGLE_CHAT_VOICE.id
       if (voiced && (compaction || (event.kind !== 'info' && event.trace !== true))) reading = undefined
       continue
     }
-    if (event.type !== 'turn_result' || event.agentId !== agentId) continue
+    if (event.type !== 'turn_result' || event.agentId !== SINGLE_CHAT_VOICE.id) continue
     const parts = event.usage?.breakdown
     // A turn that wrote both keeps the shorter one: past it, part of the prompt is gone.
     const ttlMs = parts === undefined ? undefined
@@ -218,11 +209,10 @@ export function contextProvenance(estimate: ContextEstimate | undefined) {
  */
 export function liveSessionContext(
   liveTurns: readonly LiveTurnShape[],
-  agentId = SINGLE_CHAT_VOICE.id,
 ): LiveContext | undefined {
   for (let index = liveTurns.length - 1; index >= 0; index -= 1) {
     const turn = liveTurns[index]!
-    if (turn.agentId === agentId && turn.state === 'running' && turn.context !== undefined) return turn.context
+    if (turn.agentId === SINGLE_CHAT_VOICE.id && turn.state === 'running' && turn.context !== undefined) return turn.context
   }
   return undefined
 }

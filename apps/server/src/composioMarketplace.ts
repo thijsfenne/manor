@@ -30,10 +30,7 @@ interface ComposioMarketplaceDeps {
   mcpServers: () => readonly McpServerConfig[]
   setMcpServers: (servers: readonly McpServerConfig[]) => void
   broadcast: (message: ServerMessage) => void
-  ttlMs?: number
   now?: () => number
-  /** Waits between account re-reads after a change, when Composio does not answer at once. */
-  retryDelaysMs?: readonly number[]
 }
 
 const errorText = (error: unknown): string => error instanceof Error ? error.message : 'Composio did not answer.'
@@ -59,7 +56,7 @@ export class ComposioMarketplace {
   /** Cached for the TTL; concurrent asks share one fetch, and a failed refresh keeps the last good copy. */
   async catalog(): Promise<ComposioApp[]> {
     const now = this.deps.now ?? Date.now
-    if (this.cached !== undefined && now() - this.cached.at < (this.deps.ttlMs ?? COMPOSIO_CATALOG_TTL_MS)) {
+    if (this.cached !== undefined && now() - this.cached.at < COMPOSIO_CATALOG_TTL_MS) {
       return this.cached.apps
     }
     this.loading ??= this.deps.ports.catalog()
@@ -105,7 +102,7 @@ export class ComposioMarketplace {
    * so a Composio hiccup is retried rather than left until the next page visit.
    */
   async settleAccounts(): Promise<void> {
-    const delays = this.deps.retryDelaysMs ?? [2_000, 10_000, 30_000]
+    const delays = [2_000, 10_000, 30_000]
     for (let attempt = 0; ; attempt += 1) {
       try {
         await this.refreshConnected()

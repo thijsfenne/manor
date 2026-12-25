@@ -308,7 +308,6 @@ export function WorkHandoffCard({
                 override={runtime}
                 fallback={start}
                 standard={start}
-                allowAuto={false}
                 disabled={accepting}
                 onChange={(next) => {
                   const parsed = SingleRuntimeSchema.safeParse(next)

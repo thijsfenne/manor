@@ -641,20 +641,6 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       projects.delete(projectId)
       return undefined
     },
-    reorderProjects(projectIds) {
-      // The whole list or nothing. Rebuilding the collection from a partial list would
-      // delete the projects it forgot to mention.
-      const ordered = projectIds.map((projectId) => projects.get(projectId))
-      if (ordered.some((project) => project === undefined) || new Set(projectIds).size !== projects.size) {
-        throw new Error('project order must name every project exactly once')
-      }
-      projects.clear()
-      for (const project of ordered) {
-        if (project !== undefined)
-          projects.set(project.id, project)
-      }
-      return undefined
-    },
     updateProject(projectId, name, repoPaths, icon, color, memoryScope, mark) {
       const project = projects.get(projectId)
       // An update naming a project nobody holds is a no-op here the way it is one

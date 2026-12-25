@@ -5,7 +5,8 @@ export const WORK_TOOL_NAME = 'start_work' as const
 
 export const WorkToolInputSchema = z.object({
   assignmentKey: z.string().trim().min(1).max(100),
-  project: z.string().trim().min(1).max(200),
+  // A project thread and its Sessions have one project, so a call there may leave it out.
+  project: z.string().trim().min(1).max(200).optional(),
   title: z.string().trim().min(1).max(200),
   task: z.string().trim().min(1).max(40_000),
   summary: z.string().trim().min(1).max(300).optional(),

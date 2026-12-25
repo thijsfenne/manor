@@ -1,0 +1,10 @@
+{
+  "room": "dm",
+  "minutes": 6,
+  "group": "train",
+  "user": "Sam",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "title": "Plan the rest of the day in a fixed rhythm",
+  "failure": "A day plan that leaves the agreed rhythm without a word, so the user has to ask why the gaps are different."
+}

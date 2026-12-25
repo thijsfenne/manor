@@ -169,9 +169,4 @@ describe('blobatar shapes', () => {
     // A shape saved by a build that knew more shapes than this one.
     expect(blobShapeOf('Smith', 'rhombus')?.id).toBe(_layout('Smith', {}).shape)
   })
-
-  // The triangle is drawn centred now, so no silhouette needs to drop down to a name.
-  it('draws every silhouette centred, so none needs a lift', () => {
-    expect(BLOB_SHAPES.filter((shape) => shape.lift !== undefined)).toEqual([])
-  })
 })

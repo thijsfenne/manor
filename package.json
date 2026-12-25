@@ -56,6 +56,7 @@
       "esbuild"
     ],
     "overrides": {
+      "react-native-svg>css-select": "^7.0.0",
       "node-forge@<1.4.1": "^1.4.1",
       "cross-spawn@<7.1.1": "^7.1.1",
       "minimatch@>=11.0.0 <11.0.7": "^11.0.7",
