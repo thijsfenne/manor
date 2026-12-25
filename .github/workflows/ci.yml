@@ -103,4 +103,20 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # React Compiler results, each stored under a hash of all it was made from, so an old one is
+      # never used for changed code. Only main saves them; a pull request starts from main's.
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            apps/web/node_modules/.cache/react-compiler
+            apps/web/node_modules/.cache/compiler-check
+          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm --filter @manor/web exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: actions/cache/save@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: |
+            apps/web/node_modules/.cache/react-compiler
+            apps/web/node_modules/.cache/compiler-check
+          key: react-compiler-${{ matrix.shard }}of${{ strategy.job-total }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
