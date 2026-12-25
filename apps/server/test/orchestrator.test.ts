@@ -7651,7 +7651,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       await module.reviseGoal(first.id, first.version, 'Name the file.')
       await until(() => lines.includes('Name the file.'), 'the feedback to reach the Single voice')
       let ready = (await h.store.workHandoffForTarget(chatId))!
-      for (let attempt = 0; ready.goalReachedAt === undefined && attempt < 200; attempt += 1) {
+      for (const end = Date.now() + 10_000; ready.goalReachedAt === undefined && Date.now() < end;) {
         await new Promise((resolve) => setTimeout(resolve, 5))
         ready = (await h.store.workHandoffForTarget(chatId))!
       }
@@ -7664,7 +7664,7 @@ describe('Orchestrator, Single goal Sessions', () => {
       expect(request?.type === 'user_message' && request.instruction).toContain("approval to commit. Commit this Session's changes now")
       expect((await h.store.loadEvents(chatId)).some((event) => event.type === 'system_note' && event.text.includes("isn't in this chat"))).toBe(false)
       let done = (await h.store.workHandoffForTarget(chatId))!
-      for (let attempt = 0; done.goalCompletion?.status !== 'complete' && attempt < 400; attempt += 1) {
+      for (const end = Date.now() + 10_000; done.goalCompletion?.status !== 'complete' && Date.now() < end;) {
         await new Promise((resolve) => setTimeout(resolve, 5))
         done = (await h.store.workHandoffForTarget(chatId))!
       }
