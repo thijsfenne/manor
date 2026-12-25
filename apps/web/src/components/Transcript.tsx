@@ -1072,7 +1072,7 @@ export function Transcript({
         {...(otherBubbleTint === undefined ? {} : { otherBubbleTint })}
         dm={bubbleReplies}
         quoteAuthors={quoteAuthors}
-        onOpenAgentRelay={onOpenAgentRelay}
+        onOpenAgentRelay={onOpenAgentRelay === undefined ? undefined : stableOpenChat}
         {...(forwardSource === undefined ? {} : { forwardSource })}
         onOpenQuoteSource={stableOpenQuoteSource}
         {...(isolation?.rowKey === row.key ? { isolatedBranch: isolation.branch } : {})}

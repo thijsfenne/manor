@@ -4,7 +4,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { Transcript } from '../src/components/Transcript'
 import { emptyThread, rowsOf } from '../src/state'
 
-const counter = vi.hoisted(() => ({ renders: 0 }))
+const counter = vi.hoisted(() => ({ renders: 0, messages: 0, openSession: undefined as ((chatId: string) => void) | undefined }))
+vi.mock('../src/components/Bubbles', async (original) => ({
+  ...(await original<typeof import('../src/components/Bubbles')>()),
+  UserBubble: ({ onOpenSession }: { onOpenSession?: (chatId: string) => void }) => {
+    counter.messages += 1
+    counter.openSession = onOpenSession
+    return null
+  },
+}))
 vi.mock('../src/components/TurnStatus', () => ({
   TurnStatus: () => { counter.renders += 1; return null },
 }))
@@ -48,6 +56,21 @@ describe('finished transcript rows', () => {
     expect(withNewRoster).toBe(mounted)
     expect(withNewActions).toBe(0)
     expect(withStableActions).toBe(0)
+    act(() => tree.unmount())
+  })
+  it('keep a user message still when the open handler is new, and open through the newest one', () => {
+    const rows = rowsOf({ ...emptyThread, events: [{ id: 'event_ask', ts: 1, type: 'user_message', text: 'Where is the plan?', mentions: [] }] }, 'project')
+    const render = (onOpenAgentRelay: (chatId: string) => void) => (
+      <Transcript rows={rows} agents={agents} skills={skills} hasSnapshot onOpenAgentRelay={onOpenAgentRelay} />
+    )
+    let tree: ReturnType<typeof create>
+    act(() => { tree = create(render(() => {})) })
+    expect(counter.messages).toBe(1)
+    const newest = vi.fn()
+    act(() => { tree.update(render(newest)) })
+    expect(counter.messages).toBe(1)
+    counter.openSession?.('session')
+    expect(newest).toHaveBeenCalledWith('session')
     act(() => tree.unmount())
   })
 })

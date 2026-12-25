@@ -49,6 +49,17 @@ describe('reuseRows', () => {
     expect(reuseRows(undefined, other)).toBe(other)
   })
 
+  it('finds a row without a key of its own through the one it is given', () => {
+    const entry = (id: string, title: string) => ({ chat: { id }, title })
+    const previous = [entry('a', 'one'), entry('b', 'two')]
+    const next = [entry('b', 'two'), entry('a', 'changed')]
+
+    const rows = reuseRows(previous, next, (row) => row.chat.id)
+
+    expect(rows[0]).toBe(previous[1])
+    expect(rows[1]).toBe(next[1])
+  })
+
   it('follows a row that moved, and never puts one object in two places', () => {
     const previous = [row('a', 'one'), row('b', 'two')]
     const moved = reuseRows(previous, [row('b', 'two'), row('a', 'one')])

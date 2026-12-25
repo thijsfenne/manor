@@ -46,7 +46,7 @@ describe('deleting a Session from the overview', () => {
   it('asks in a modal, and deletes only once that is confirmed', () => {
     const onDeleteChat = vi.fn()
     const tree = mount(onDeleteChat)
-    act(() => tree.root.findByType(LiveRow).props.onArm('chat:c1'))
+    act(() => tree.root.findByType(LiveRow.type).props.onArm('chat:c1'))
     const confirm = tree.root.findByType(DeleteChatConfirm)
     expect(confirm.props.title).toBe('Fix the footer')
     expect(onDeleteChat).not.toHaveBeenCalled()
@@ -58,7 +58,7 @@ describe('deleting a Session from the overview', () => {
   it('hands the question to the popover\'s door when it asks elsewhere', () => {
     const onAskDelete = vi.fn()
     const tree = mount(() => {}, onAskDelete)
-    act(() => tree.root.findByType(LiveRow).props.onArm('chat:c1'))
+    act(() => tree.root.findByType(LiveRow.type).props.onArm('chat:c1'))
     expect(onAskDelete).toHaveBeenCalledWith({ id: 'c1', title: 'Fix the footer' })
     expect(tree.root.findAllByType(DeleteChatConfirm)).toHaveLength(0)
   })
