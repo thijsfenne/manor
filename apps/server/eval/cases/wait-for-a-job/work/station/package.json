@@ -1,0 +1,1 @@
+{ "name": "station", "private": true, "scripts": { "report": "node report.mjs" } }

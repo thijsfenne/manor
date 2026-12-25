@@ -652,25 +652,40 @@ export class BrowserTab {
     return withBrowserInput(contents, async (input) => {
       const point = asRecord(await input.evaluate(`(() => {
         const matches = document.querySelectorAll(${JSON.stringify(selector)})
-        if (matches.length !== 1) return null
+        if (matches.length === 0) return { error: 'missing' }
+        if (matches.length > 1) return { error: 'ambiguous', count: matches.length }
         const element = matches[0]
-        if (!(element instanceof HTMLElement) || element.matches(':disabled') ||
-          element.closest('[inert],[aria-disabled="true"]')) return null
-        const style = getComputedStyle(element)
-        if (style.visibility !== 'visible' || style.display === 'none') return null
-        element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
-        const rect = element.getBoundingClientRect()
-        const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right)
-        const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom)
-        if (right <= left || bottom <= top) return null
-        const x = (left + right) / 2, y = (top + bottom) / 2
-        const hit = document.elementFromPoint(x, y)
-        if (hit !== element && !element.contains(hit)) return null
-        return { x, y }
+        if (!(element instanceof HTMLElement)) return { error: 'hidden' }
+        if (element.matches(':disabled') || element.closest('[inert],[aria-disabled="true"]')) return { error: 'disabled' }
+        // A styled checkbox or radio hides its input; its label is what a person clicks.
+        const labels = element.matches('input[type="checkbox"],input[type="radio"]') ? [...element.labels] : []
+        const pointOn = (target) => {
+          const style = getComputedStyle(target)
+          if (style.visibility !== 'visible' || style.display === 'none') return { error: 'hidden' }
+          target.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
+          const rect = target.getBoundingClientRect()
+          const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right)
+          const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom)
+          if (right <= left || bottom <= top) return { error: 'hidden' }
+          const x = (left + right) / 2, y = (top + bottom) / 2
+          const hit = document.elementFromPoint(x, y)
+          if (hit === element || element.contains(hit)) return { x, y }
+          // A link or button inside a label acts by itself instead of on the control.
+          if (labels.some((label) => label === hit || label.contains(hit)) &&
+            !hit.closest('a,button,input,select,textarea')) return { x, y }
+          return { error: 'covered' }
+        }
+        const own = pointOn(element)
+        if (own.error === undefined) return own
+        for (const label of labels) {
+          const point = pointOn(label)
+          if (point.error === undefined) return point
+        }
+        return own
       })()`))
       if (typeof point?.x !== 'number' || typeof point.y !== 'number' ||
         !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-        throw new Error(`No unique, visible, enabled and unobstructed browser element matches ${selector}.`)
+        throw clickRefusal(selector, point)
       }
       const target = { x: point.x, y: point.y }
       await input.showCursor('move', target)
@@ -1711,6 +1726,22 @@ function checkedSelector(raw: string): string {
   const selector = raw.trim()
   if (selector === '' || selector.length > 2_000) throw new Error('Browser selector is invalid.')
   return selector
+}
+
+/** Why a click found nothing to press, with the next step that reason calls for. */
+function clickRefusal(selector: string, outcome: Record<string, unknown> | null | undefined): Error {
+  switch (outcome?.error) {
+    case 'missing':
+      return new Error(`No element matches ${selector}. The page may have changed; take a new browser_snapshot.`)
+    case 'ambiguous':
+      return ambiguousSelectorError(selector, outcome.count)
+    case 'disabled':
+      return new Error(`Element ${selector} is disabled. Complete what the page asks for first.`)
+    case 'covered':
+      return new Error(`Element ${selector} is covered by another element, such as a dialog, banner or menu. Close that first, or click it when it is the target.`)
+    default:
+      return new Error(`Element ${selector} is not visible, so it cannot be clicked. Open the menu or section that holds it, or click the visible element in its place.`)
+  }
 }
 
 function ambiguousSelectorError(selector: string, count: unknown): Error {
