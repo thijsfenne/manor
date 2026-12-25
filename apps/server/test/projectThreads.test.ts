@@ -1055,7 +1055,6 @@ describe('project thread sessions', () => {
       workGoalHandoffId: handoff.id, goalReport: { result: 'CSV export ships.' },
     })
     const ready = (await h.store.workHandoffForTarget(session))!
-    const before = await readFile(h.paths.notes, 'utf8')
     await h.work.confirmGoal(ready.id, undefined, ready.version)
     expect((await h.store.workHandoffForTarget(session))?.goalCompletion?.operation).toBe('commit')
     // Confirm alone does not check the row: the commit has not landed yet.
@@ -1102,7 +1101,6 @@ describe('project thread sessions', () => {
       workGoalHandoffId: handoff.id, goalReport: { result: 'No changes needed.' },
     })
     const ready = (await h.store.workHandoffForTarget(session))!
-    const before = await readFile(h.paths.notes, 'utf8')
     await h.work.confirmGoal(ready.id, undefined, ready.version)
     expect((await h.store.workHandoffForTarget(session))?.goalCompletion?.operation).toBe('none')
     expect(await readFile(h.paths.notes, 'utf8')).not.toContain('Export button:')
@@ -1213,12 +1211,15 @@ describe('project thread sessions', () => {
     const h = await harness()
     await writeFile(h.paths.notes, '# Notes\n\n- [ ] Open task\n')
     await h.threads.prime()
-    const listHandoffs = vi.spyOn(h.store, 'listWorkHandoffs')
+    const readHandoffs = vi.spyOn(h.store, 'workHandoffsFrom')
     try {
       await h.threads.turnStarted('idle_turn')
       await h.threads.turnEnded({ chatId: h.looseChatId, agentId: 'smith', turnId: 'idle_turn', editedPaths: [] })
-      expect(listHandoffs).not.toHaveBeenCalled()
-    } finally { listHandoffs.mockRestore() }
+      expect(readHandoffs).not.toHaveBeenCalled()
+      // An idle pass does read them, so the spy watches the right read.
+      await h.threads.idleTick()
+      expect(readHandoffs).toHaveBeenCalled()
+    } finally { readHandoffs.mockRestore() }
   })
 
   it('restores unauthorized checked rows before archiving even with overlapping turns', async () => {
@@ -1554,6 +1555,14 @@ describe('a running Session proposing separate work', () => {
     // An unknown project name still lands in the Session's own project.
     const result = await fromSession(h, session, { project: 'Somewhere' })
     expect((await h.store.getWorkHandoff(result.workHandoffId))?.projectId).toBe(h.projectId)
+    // So does no name at all, from the Session and from the thread.
+    const unnamed = await fromSession(h, session, { project: undefined, assignmentKey: 'unnamed' }, 'session_turn_2')
+    expect((await h.store.getWorkHandoff(unnamed.workHandoffId))?.projectId).toBe(h.projectId)
+    await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'Add an export button.', mentions: [] })
+    const threadCard = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_unnamed' }, {
+      assignmentKey: 'export', title: 'Export button', task: 'Add an export button.',
+    }) as { workHandoffId: string }
+    expect((await h.store.getWorkHandoff(threadCard.workHandoffId))?.projectId).toBe(h.projectId)
   })
 
   it('refuses from a chat that is not a running Session, and in a project without a thread', async () => {

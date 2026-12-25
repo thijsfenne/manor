@@ -1,10 +1,13 @@
 /// <reference types="vitest/config" />
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { defineConfig } from 'vite'
 import { configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { hugeiconsDeepImports } from './hugeiconsDeepImports'
-import { reactCompilerBabel } from './reactCompiler'
+import { cacheCompiled } from './compilerCache'
+import { REACT_COMPILED_FILES, reactCompilerBabel } from './reactCompiler'
 
 const serverOrigin = (process.env.VITE_MANOR_WS ?? 'ws://localhost:8787/ws')
   .replace(/^ws/, 'http')
@@ -14,6 +17,15 @@ const serverOrigin = (process.env.VITE_MANOR_WS ?? 'ws://localhost:8787/ws')
 // (Profiler timings, fiber durations) and unminified component names.
 const profile = process.env.MANOR_WEB_PROFILE === '1'
 
+const reactPlugins = [react({ babel: reactCompilerBabel(import.meta.dirname) })].flat()
+// Test runs and verify-manor's builds reuse compiled files, a build that ships never does.
+// MANOR_COMPILER_CACHE=0 compiles everything again.
+const compiled = new Set(REACT_COMPILED_FILES.map((file) => path.resolve(import.meta.dirname, file)))
+// What pnpm installed, not what the checkout asks for: the two differ between a pull and an install.
+const installed = '../../node_modules/.pnpm/lock.yaml'
+const cached = (process.env.MANOR_COMPILER_CACHE ?? (process.env.VITEST === undefined ? '0' : '1')) === '1'
+  && existsSync(path.join(import.meta.dirname, installed))
+
 export default defineConfig({
   // Relative assets let the same build load from Electron's file URL and from the
   // Node static server. Manor has no client-side route whose trailing slash can
@@ -21,7 +33,13 @@ export default defineConfig({
   base: './',
   plugins: [
     hugeiconsDeepImports(import.meta.dirname),
-    react({ babel: reactCompilerBabel(import.meta.dirname) }),
+    ...(cached ? cacheCompiled(reactPlugins, {
+      root: import.meta.dirname,
+      dir: path.join(import.meta.dirname, 'node_modules/.cache/react-compiler'),
+      // The lockfile pins Babel, the compiler and the plugin; the other files hold the settings.
+      seed: [installed, 'vite.config.ts', 'reactCompiler.ts', 'compilerCache.ts'].map((file) => readFileSync(path.join(import.meta.dirname, file), 'utf8')).join('\0'),
+      compiles: (id) => compiled.has(id.split('?')[0]!),
+    }) : reactPlugins),
     ...(process.env.VITEST === undefined ? [tailwindcss()] : []),
   ],
   ...(profile ? {

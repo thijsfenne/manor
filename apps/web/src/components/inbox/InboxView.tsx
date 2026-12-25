@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   Archive04Icon,
   ArchiveRestoreIcon,
@@ -16,6 +16,7 @@ import { isArchiveExpired, type Inbox, type InboxChat, type SubagentGroup } from
 import { ProjectBadge } from '../ProjectBadge'
 import { relativeTime } from '../../relativeTime'
 import { useMinuteClock } from '../../useMinuteClock'
+import { useStableCallback } from '../../useStableCallback'
 import { DeleteChatConfirm } from '../Confirm'
 import { Icon } from '../Icon'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
@@ -69,7 +70,6 @@ interface InboxViewProps {
   onDeleteChat: (chatId: string) => void
   onSetSettled: (chatId: string, settled: boolean) => boolean
   onSetArchived: (chatId: string, archived: boolean) => boolean
-  /** Keeps a peeking sidebar on screen for as long as a settled row's card is up. */
   onHoldPeek: (claim: boolean) => void
   /** A project thread has a Session running or waiting, which this list leaves out; its empty state then says so. */
   projectWorkOpen?: boolean
@@ -122,6 +122,8 @@ export function InboxView({
   // changed during those 140 ms is respected rather than pulled back by stale state.
   const setSettled = useRef(onSetSettled)
   setSettled.current = onSetSettled
+  // The workspace hands over a new one with every update, which would redraw every row.
+  const openChat = useStableCallback(onOpenChat)
   const now = useMinuteClock()
   const collapsedSubagents = useCollapsedSubagentRows()
   const { unsettled, settled } = inbox
@@ -234,13 +236,11 @@ export function InboxView({
               agents={agents}
               selected={lit(entry)}
               marked={entry.chat.id === markedChatId}
-              {...(group === undefined ? {} : {
-                disclosure: <SubagentDisclosure rowKey={entry.chat.id} title={entry.chat.title} count={group.children.length} />,
-              })}
+              helpers={group?.children.length}
               motionClass={inboxRowMotionClass(rowMotion, entry.chat.id)}
               now={now}
               onArm={onArm}
-              onOpen={onOpenChat}
+              onOpen={openChat}
               {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
               onOpenRight={onOpenRight}
               occupied={occupiedChatIds?.has(entry.chat.id) === true}
@@ -282,7 +282,7 @@ export function InboxView({
               marked={entry.chat.id === markedChatId}
               now={now}
               onArm={onArm}
-              onOpen={onOpenChat}
+              onOpen={openChat}
               {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
               onOpenRight={onOpenRight}
               occupied={occupiedChatIds?.has(entry.chat.id) === true}
@@ -316,7 +316,7 @@ export function InboxView({
               selected={showChatSelection && entry.selected && activeSubagents?.[entry.chat.id] === undefined}
               now={now}
               onArm={onArm}
-              onOpen={onOpenChat}
+              onOpen={openChat}
               {...(onPrefetchChat === undefined ? {} : { onPrefetch: onPrefetchChat })}
               onSetSettled={moveRow}
               onSetArchived={onSetArchived}
@@ -432,8 +432,8 @@ interface RowProps {
   done?: boolean
   /** The side a quiet row's hover card opens on; the sessions overview asks for the left. */
   cardSide?: 'left' | 'right'
-  /** The fold for the subagents under a live row, on its second line. */
-  disclosure?: ReactNode
+  /** How many subagents hang under a live row, which puts their fold on its second line. */
+  helpers?: number | undefined
 }
 
 
@@ -468,8 +468,11 @@ export const inboxRowMenu = (
  * A chat still wanted: room above, conversation below, who is in it and where it
  * stands on the right. The state at rest crossfades into the one act the row exists
  * for, in the same slot, so nothing moves under the pointer.
+ *
+ * Memoized, like `QuietRow`: the list draws again for every event of any chat, and a row
+ * whose entry kept its identity (`createInboxMemory`) does not.
  */
-export function LiveRow({
+export const LiveRow = memo(function LiveRow({
   entry,
   agents,
   selected,
@@ -487,7 +490,7 @@ export function LiveRow({
   openLabel,
   plan,
   done = false,
-  disclosure,
+  helpers,
 }: RowProps) {
   const { chat, projectName, projectColor, unread, running, waiting } = entry
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
@@ -582,7 +585,7 @@ export function LiveRow({
           ) : (
             <span className="min-w-0 truncate text-[13px] text-dim">{detail}</span>
           )}
-          {disclosure}
+          {helpers === undefined ? null : <SubagentDisclosure rowKey={chat.id} title={chat.title} count={helpers} />}
           <span className="min-w-0 flex-1" />
           <SessionMark chat={chat} agents={agents} onOpen={() => onOpen(chat.id)} />
         </div>
@@ -604,7 +607,7 @@ export function LiveRow({
       )}
     </li>
   )
-}
+})
 
 /**
  * A chat that has been dealt with: one quiet line, and everything the live row shows
@@ -612,7 +615,7 @@ export function LiveRow({
  * list is history and history should not cost as much room as work. Settled and
  * archived wear the same row; only the hover act and the card's actions differ.
  */
-export function QuietRow({
+export const QuietRow = memo(function QuietRow({
   entry,
   agents,
   selected,
@@ -783,4 +786,4 @@ export function QuietRow({
       )}
     </FoldItem>
   )
-}
+})

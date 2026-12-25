@@ -515,9 +515,8 @@ function ImageRefDropPlugin({ imageCount }: { imageCount: number }) {
 }
 
 type CommandKey = 'ArrowDown' | 'ArrowUp' | 'Enter' | 'Escape' | 'Tab'
-type CommandContext = { value: string; caret: number; selectionCollapsed: boolean }
 
-function CommandPlugin({ onCommand }: { onCommand: (key: CommandKey, event: KeyboardEvent, context: CommandContext) => boolean }) {
+function CommandPlugin({ onCommand }: { onCommand: (key: CommandKey, event: KeyboardEvent) => boolean }) {
   const [editor] = useLexicalComposerContext()
   // Registered once per editor; the key handler it calls is always the latest.
   const handle = useStableCallback(onCommand)
@@ -528,11 +527,7 @@ function CommandPlugin({ onCommand }: { onCommand: (key: CommandKey, event: Keyb
         if (!event) return false
         if (key === 'Enter' && (event.isComposing || event.keyCode === 229)) return true
         const selection = $readSelection(nodeLength($getRoot()))
-        const handled = handle(key, event, {
-          value: $composerValue(),
-          caret: selection.caret,
-          selectionCollapsed: selection.collapsed,
-        })
+        const handled = handle(key, event)
         if (handled) {
           event.preventDefault()
           event.stopPropagation()
@@ -593,8 +588,8 @@ interface ComposerEditorProps {
   ariaLabel?: string
   /** False while what was written is on its way, so it cannot change under the send. */
   editable?: boolean
-  onChange: (value: string, caret: number, selectionCollapsed: boolean) => void
-  onCommand: (key: CommandKey, event: KeyboardEvent, context: CommandContext) => boolean
+  onChange: (value: string, caret: number) => void
+  onCommand: (key: CommandKey, event: KeyboardEvent) => boolean
   onPaste: ClipboardEventHandler<HTMLDivElement>
 }
 
@@ -679,7 +674,7 @@ function ComposerEditorInner({ prediction, value, caret, agents, skills, allowBr
       const nextValue = $composerValue()
       const selection = $readSelection(snapshot.current.caret)
       snapshot.current = { value: nextValue, caret: selection.caret }
-      if (!applying.current) onChange(nextValue, selection.caret, selection.collapsed)
+      if (!applying.current) onChange(nextValue, selection.caret)
     })
   }
 

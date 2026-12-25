@@ -122,8 +122,6 @@ interface SlackCredentials {
 type SlackCredentialsLoader = () => Promise<SlackCredentials>
 type SlackFetch = (url: string, init: RequestInit) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>
 
-type JsonRecord = Record<string, unknown>
-
 const defaultSlackCredentials: SlackCredentialsLoader = async () => {
   const raw = await readFile(join(homedir(), '.claude.json'), 'utf8')
   const config: unknown = JSON.parse(raw)

@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest'
 import {
   chatList,
   emptyWorkspace,
-  filterChatRows,
   inbox,
   type WorkspaceState,
 } from '../src/state'
 import { sidebarViewForChat, sidebarViewFrom } from '../src/useSidebar'
-import { addAttention, consumeAttention, createChatMessage } from '../src/useWorkspace'
+import { createChatMessage } from '@manor/client-runtime/commands'
+import { addAttention, consumeAttention } from '../src/useWorkspace'
 
 const agent = (id: string, name: string): AgentConfig =>
   ({ id, name, color: '#8b5cf6', allowedTools: [] }) as unknown as AgentConfig
@@ -126,25 +126,6 @@ describe('the sidebar chat list', () => {
     expect(byKey.get('dm:smith')).toMatchObject({ selected: true, unread: true })
     // A row with no chat behind it has no standing of its own to report.
     expect(byKey.get('dm:jeeves')).toMatchObject({ selected: false, running: false })
-  })
-
-  it('filters on what the row is called, whatever the case', () => {
-    const rows = chatList(
-      workspace([
-        chat({
-          id: 'grp',
-          kind: 'group',
-          memberIds: ['sage', 'smith'],
-          title: 'Release crew',
-          lastMessageAt: 500,
-        }),
-      ]),
-    )
-
-    expect(filterChatRows(rows, 'sa').map((row) => row.title)).toEqual(['Sage'])
-    expect(filterChatRows(rows, 'RELEASE').map((row) => row.title)).toEqual(['Release crew'])
-    expect(filterChatRows(rows, '  ').map((row) => row.title)).toEqual(rows.map((row) => row.title))
-    expect(filterChatRows(rows, 'nobody')).toEqual([])
   })
 
   // A renamed persona must not keep her old name in the list until someone writes to

@@ -81,9 +81,7 @@ export function readWikilink(inner: string, embed = false): Wikilink | null {
 const targetName = (target: string): string =>
   target.replace(/^[^#^]*\//, '').replace(/\.md(?=$|[#^])/i, '').replace(/^[#^]+/, '') || target
 
-// ---------------------------------------------------------------------------
 // Frontmatter
-// ---------------------------------------------------------------------------
 
 /** The four frontmatter fields worth showing. Everything else stays out of the render. */
 export interface NoteFrontmatter {

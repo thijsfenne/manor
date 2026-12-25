@@ -18,8 +18,6 @@ import { ArtifactDetailDialog } from './ArtifactDetailDialog'
 import { artifactBody, artifactContext, artifactContextId, formatDate, kindLabel, plainText } from './artifact'
 import { artifactColumns, columnsFor } from './masonry'
 
-export { artifactContext } from './artifact'
-
 type Filter = 'all' | MyMindArtifactKind | 'spaces' | `space:${string}`
 type ArtifactSection = Exclude<Filter, `space:${string}`>
 

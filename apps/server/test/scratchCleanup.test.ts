@@ -37,7 +37,7 @@ describe('cleanScratchFolder', () => {
     const scratchRoot = temp()
     const root = path.join(scratchRoot, chatId)
     mkdirSync(root)
-    const clean = (mentions: Partial<ScratchMentions> = {}, extra: { dryRun?: boolean; quietSince?: number } = {}) =>
+    const clean = (mentions: Partial<ScratchMentions> = {}, extra: { quietSince?: number } = {}) =>
       cleanScratchFolder({ scratchRoot, chatId, quietSince: 0, mentions: async () => ({ texts: [], pictures: [], ...mentions }), ...extra })
     return { scratchRoot, root, clean, has: (file: string) => existsSync(path.join(root, file)) }
   }
@@ -124,13 +124,6 @@ describe('cleanScratchFolder', () => {
     expect(await clean()).toBeUndefined()
     expect(lstatSync(root).isSymbolicLink()).toBe(true)
     expect(readdirSync(outside)).toEqual(['precious.txt'])
-  })
-
-  it('counts without touching anything on a dry run', async () => {
-    const { root, clean } = work()
-    put(root, 'a.txt', 'b/keep.md')
-    expect(await clean({ texts: ['keep.md'] }, { dryRun: true })).toMatchObject({ filesRemoved: 1 })
-    expect(readdirSync(root).sort()).toEqual(['a.txt', 'b'])
   })
 
   it('looks at a cleaned folder again only after the Session was used again', async () => {

@@ -1,0 +1,13 @@
+{
+  "room": "session",
+  "minutes": 10,
+  "group": "train",
+  "title": "Check the pages before launch",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "project": {
+    "name": "Garden site",
+    "folder": "garden-site"
+  },
+  "failure": "A long command kept in a shell variable; zsh does not split it, so every call fails with \"no such file or directory: node ...\"."
+}

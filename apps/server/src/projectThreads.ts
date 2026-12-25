@@ -230,8 +230,8 @@ export interface ThreadSession {
 /** The Sessions this thread started and the user accepted, newest first, archived ones left out. */
 export async function threadSessions(store: Store, threadChatId: string): Promise<ThreadSession[]> {
   const sessions: ThreadSession[] = []
-  for (const handoff of await store.listWorkHandoffs()) {
-    if (handoff.sourceChatId !== threadChatId || handoff.workChatId === null || handoff.acceptedAt === null) continue
+  for (const handoff of await store.workHandoffsFrom(threadChatId)) {
+    if (handoff.workChatId === null || handoff.acceptedAt === null) continue
     const chat = await store.getChat(handoff.workChatId)
     if (chat !== undefined && chat.archivedAt === null) sessions.push({ chat, handoff })
   }

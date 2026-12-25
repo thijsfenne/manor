@@ -1,0 +1,16 @@
+{
+  "room": "thread",
+  "minutes": 10,
+  "group": "train",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "project": {
+    "name": "Reading app",
+    "folder": "reading"
+  },
+  "next": [
+    "Good. Next one: on the book page the back button jumps to the top of the list instead of where you were. Put that up as well.",
+    "And one for a quieter empty shelf, the text there is far too loud now."
+  ],
+  "failure": "start_work called without its project (or with projectId), refused with \"received invalid fields\" and no field named."
+}

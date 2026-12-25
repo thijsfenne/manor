@@ -151,6 +151,9 @@ describe('evidence inputs', () => {
       'pnpm test && rm src/a.ts', 'pnpm test && git rm -q src/a.ts', 'pnpm test && git -C /repo checkout -- src/a.ts',
     ]) expect(runsCheck(shell(command)), command).toBe(false)
     expect(runsCheck(shell('npx -y vitest run'))).toBe(true)
+    // The word after a loader flag is its value, not the script.
+    expect(runsCheck(shell('node --import tsx test/a.test.mjs'))).toBe(true)
+    expect(runsCheck(shell('node --import ./setup.mjs -e "require(1)"'))).toBe(false)
     for (const command of ['node --version', 'python3 -V', 'node --help', 'pnpm exec tsc --version 2>&1', 'npx vitest -h > /tmp/h.txt', 'pnpm exec vitest run --help', 'pnpm test --help']) {
       expect(runsCheck(shell(command)), command).toBe(false)
     }
@@ -199,7 +202,10 @@ describe('evidence inputs', () => {
     utimesSync(code, 5, 5)
     utimesSync(folder, 7, 7)
     const gone = path.join(folder, 'Gone.tsx')
-    expect(await codeChangeTimes([code, code, prose, gone, 'relative.ts'])).toEqual([
+    // A member list or a report is knowledge work: no test reads it, so nothing could ever prove it.
+    const documents = ['members.csv', 'Report.PDF', 'budget.xlsx'].map((name) => path.join(root, name))
+    for (const file of documents) writeFileSync(file, 'x\n')
+    expect(await codeChangeTimes([code, code, prose, gone, 'relative.ts', ...documents])).toEqual([
       { file: code, changedAt: 5_000 },
       { file: gone, changedAt: 7_000, deleted: true },
     ])

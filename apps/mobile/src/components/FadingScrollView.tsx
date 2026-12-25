@@ -19,7 +19,7 @@ const EDGE_TIMING = { duration: 160, reduceMotion: ReduceMotion.System }
  * `containerStyle` sizes the wrapper (a flex child that must shrink passes
  * `flexShrink: 1`); everything else goes to the ScrollView.
  */
-export function FadingScrollView({ containerStyle, fade = FADE, foot = fade, onScroll, onLayout, onContentSizeChange, children, ...props }: ScrollViewProps & { containerStyle?: StyleProp<ViewStyle>; fade?: number; foot?: number; ref?: Ref<ScrollView> }) {
+export function FadingScrollView({ containerStyle, fade = FADE, foot = fade, children, ...props }: Omit<ScrollViewProps, 'onScroll' | 'onLayout' | 'onContentSizeChange'> & { containerStyle?: StyleProp<ViewStyle>; fade?: number; foot?: number; ref?: Ref<ScrollView> }) {
   // The frame lives in a ref and the edge flags in shared values, so scrolling never
   // re-renders the list; the mask animates on the UI thread when an edge flips.
   // `above`/`below` are the flags last written: a shared value set from JS lands
@@ -51,7 +51,6 @@ export function FadingScrollView({ containerStyle, fade = FADE, foot = fade, onS
   const track = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement, contentSize } = event.nativeEvent
     measure({ offset: contentOffset.y, visible: layoutMeasurement.height, content: contentSize.height })
-    onScroll?.(event)
   }
 
   const { mask, maskClear } = scrims.light
@@ -76,14 +75,8 @@ export function FadingScrollView({ containerStyle, fade = FADE, foot = fade, onS
     >
       <ScrollView
         {...props}
-        onContentSizeChange={(width, height) => {
-          measure({ content: height })
-          onContentSizeChange?.(width, height)
-        }}
-        onLayout={(event) => {
-          measure({ visible: event.nativeEvent.layout.height })
-          onLayout?.(event)
-        }}
+        onContentSizeChange={(_width, height) => measure({ content: height })}
+        onLayout={(event) => measure({ visible: event.nativeEvent.layout.height })}
         onScroll={track}
         scrollEventThrottle={16}
       >

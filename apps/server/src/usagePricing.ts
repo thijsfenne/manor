@@ -94,7 +94,6 @@ export function lookupRate(table: RateTable, model: string): ModelRate | null {
 /** One persona turn's tokens, as much as its driver reported. */
 export interface PricedRun {
   model: string | null
-  inputTokens: number
   outputTokens: number
   /** Null when the driver reported one input total and no cache split. */
   split: { uncached: number; cached: number; cacheWrite: number } | null

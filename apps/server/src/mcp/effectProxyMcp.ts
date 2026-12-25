@@ -6,16 +6,10 @@ import { CODEX_COMPUTER_MCP_NAME, codexAppAccess } from '../computerPolicy.js'
 import type { EffectProxyUpstream } from './effectProxyAttachment.js'
 import { ExecutorSession } from './executorSession.js'
 import { HttpConnector, authorize, deniedResult, takeBrokerEnv, toolCallName, toolResult } from './httpConnector.js'
+import { option } from './stdio.js'
 import { isRecord } from '../isRecord.js'
 
 type JsonRecord = Record<string, unknown>
-
-function option(name: string): string {
-  const at = process.argv.indexOf(name)
-  const value = at === -1 ? undefined : process.argv[at + 1]
-  if (value === undefined || value === '') throw new Error(`Missing ${name}.`)
-  return value
-}
 
 function upstreamOption(): EffectProxyUpstream {
   const parsed: unknown = JSON.parse(Buffer.from(option('--upstream'), 'base64url').toString('utf8'))

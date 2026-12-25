@@ -92,8 +92,6 @@ export async function cleanScratchFolder(options: {
   /** The last sign of life of the chat; a folder already cleaned after it is left alone. */
   quietSince: number
   mentions: () => Promise<ScratchMentions>
-  /** Counts what would go and touches nothing. */
-  dryRun?: boolean
   now?: number
 }): Promise<ScratchCleanup | undefined> {
   const folder = scratchDirectoryName(options.chatId)
@@ -139,7 +137,7 @@ export async function cleanScratchFolder(options: {
       const info = await lstat(target).catch(() => undefined)
       if (info === undefined) continue
       const bytes = info.blocks * 512
-      if (!stays && (options.dryRun === true || await unlink(target).then(() => true, () => false))) {
+      if (!stays && await unlink(target).then(() => true, () => false)) {
         result.filesRemoved += 1
         result.bytesRemoved += bytes
       } else {
@@ -147,12 +145,12 @@ export async function cleanScratchFolder(options: {
         result.bytesKept += bytes
       }
     }
-    if (kept || options.dryRun === true) return kept
+    if (kept) return true
     return rmdir(dir).then(() => false, () => true)
   }
 
   const kept = await walk(root, 'named', false)
-  if (kept && options.dryRun !== true) {
+  if (kept) {
     const day = new Date(options.now ?? Date.now()).toISOString().slice(0, 10)
     await writeFile(path.join(root, MARKER), `Manor cleaned this work folder on ${day}, after its Session had been settled for a while. `
       + 'Files that messages name, pictures from the trace and Git work that was not pushed are still here.\n')

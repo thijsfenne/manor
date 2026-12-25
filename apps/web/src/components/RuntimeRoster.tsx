@@ -54,8 +54,6 @@ interface RuntimeRosterProps {
   disabled?: boolean
   /** Personas whose first turn in this chat has already started. */
   startedAgentIds?: readonly string[]
-  /** When false, the composer strip already owns Auto, so no persona menu offers it. */
-  allowAuto?: boolean
   /** Puts a surface that can be dismissed away as the Auto rule file opens over it. */
   onConfigureAuto?: () => void
   onChange: (agentId: string, override: ChatOverride) => void
@@ -80,7 +78,6 @@ export function RuntimeRoster({
   nav,
   disabled = false,
   startedAgentIds = [],
-  allowAuto = true,
   onConfigureAuto,
   onChange,
   panel = false,
@@ -93,7 +90,7 @@ export function RuntimeRoster({
   const activeIds = activeAgentIds === undefined ? null : new Set(activeAgentIds)
   const startedIds = new Set(startedAgentIds)
   const canEnableAuto = (agent: AgentConfig) =>
-    allowAuto && !startedIds.has(agent.id) && overrides[agent.id]?.autoResolved !== true
+    !startedIds.has(agent.id) && overrides[agent.id]?.autoResolved !== true
   const enterClass =
     nav.direction === 'forward'
       ? 'panel-enter-forward'

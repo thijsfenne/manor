@@ -169,11 +169,6 @@ export function readNote(usage: ProviderUsage, now: number): string | undefined 
 }
 
 /**
- * Optional explanatory copy for provider-specific usage windows.
- */
-export const WINDOW_DETAILS: Partial<Record<ProviderUsage['provider'], Record<string, string>>> = {}
-
-/**
  * The cards' reading order, a house choice rather than the server's probe order.
  * Claude reports the most windows, so its taller card opens the top row. Anything not listed lands at the
  * end, in the order it arrived.

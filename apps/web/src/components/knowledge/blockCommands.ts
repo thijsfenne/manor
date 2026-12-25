@@ -360,7 +360,7 @@ export function insertBlock(kind: InsertKind): NoteTransform {
     const insert = empty ? body : `\n${body}`
     const offset = empty ? 0 : 1
     return {
-      changes: { from, to: empty ? line.to : line.to, insert },
+      changes: { from, to: line.to, insert },
       selection: EditorSelection.cursor(from + offset + caret),
       scrollIntoView: true,
       userEvent: 'input.format',

@@ -1,5 +1,5 @@
 import { accentHue } from '@manor/client-runtime/accent-hue'
-import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '@manor/client-runtime/blob-shapes'
+import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE } from '@manor/client-runtime/blob-shapes'
 import { DOT, DOTS_RATE, WAKE, eyeLayer, posedEye, workAction, type Dot as MeltDot, type DotsPlan, type EyePose, type Key, type WorkAction } from '@manor/client-runtime/busy-face'
 import { BLINK_SPAN, EYE_MOVE_MS, FACE_LOOK, firstBlinkIn, towardStops, type FaceLook, type FaceState } from '@manor/client-runtime/face-activity'
 import { frameOf, outlinePoints, plan, type GestureId } from '@manor/client-runtime/face-gesture'
@@ -143,7 +143,6 @@ export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone =
   const playing: Play | undefined = asked ?? (homing ? 'home' : undefined)
   const plays = playing !== undefined
 
-  const worn = blobShapeOf(name, shape)
   // The working face wears her resting traits, so a turn starting moves the face she has
   // rather than drawing a new one.
   const rest = useMemo(() => (portrait ? null : faceOf({ name, size, tone, hue, shape, finish })), [finish, hue, name, portrait, shape, size, tone])
@@ -169,9 +168,6 @@ export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone =
     )
   }
 
-  // A silhouette that draws its ink high in its viewBox gets a lift to level it with a name.
-  const lift = worn?.lift === undefined ? 0 : (worn.lift / 100) * size
-
   const chosen = work !== undefined ? (
     // Another size or shape is another face at work: it starts over, so one never plays across two rigs.
     <WorkFace action={workAction(state)} face={work.face} foot={foot} key={`${size} ${name} ${shape}`} onHome={() => setHoming(false)} play={work.play} rig={work.rig} size={size} />
@@ -195,7 +191,7 @@ export const Blobatar = memo(function Blobatar({ name, color, src, shape, tone =
   const way = work !== undefined ? 'work' : moment !== undefined ? `state ${state}` : 'live'
 
   return (
-    <View style={[square, lift === 0 ? null : { transform: [{ translateY: lift }] }]}>
+    <View style={square}>
       {full || work !== undefined ? (
         // A face that has just come on screen is simply there; only a change fades.
         <LayoutAnimationConfig skipEntering>
@@ -262,9 +258,7 @@ export function faceFootOf({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, 
   const body = portrait ? PORTRAIT : faceOf({ name, size, tone, hue: accentHue(color), shape, finish })?.body
   if (body === undefined) return undefined
   if (!footCache.has(body)) footCache.set(body, footOf(body))
-  const foot = footCache.get(body)
-  const lift = portrait ? 0 : (blobShapeOf(name, shape)?.lift ?? 0)
-  return foot === undefined || lift === 0 ? foot : { ...foot, seam: foot.seam + lift }
+  return footCache.get(body)
 }
 
 /** The loop's rig for a face: its shapes in the library's order, and its eyes from left to right. */
@@ -573,13 +567,12 @@ export function PlatedFace({ name, color, shape, tone = DEFAULT_BLOB_TONE, finis
     () => _parts(name, { tone, background: 'square', traits: BLOB_FACE_TRAITS, ...(hue === undefined ? {} : { hue }), ...(shape === undefined ? {} : { shape }) }).bg,
     [hue, name, shape, tone],
   )
-  const lift = blobShapeOf(name, shape)?.lift ?? 0
   const inset = (BOX * (1 - PLATE_FIGURE)) / 2
   return (
     <Svg height={size} ref={svgRef} viewBox={`0 0 ${BOX} ${BOX}`} width={size}>
       {plate === undefined ? null : <Path d={plate.d} fill={plate.fill} />}
       {face === null ? null : (
-        <G transform={`translate(${inset} ${inset + lift * PLATE_FIGURE}) scale(${PLATE_FIGURE})`}>
+        <G transform={`translate(${inset} ${inset}) scale(${PLATE_FIGURE})`}>
           <Body face={face} />
           <Eyes face={face} />
         </G>
