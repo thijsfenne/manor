@@ -9,6 +9,7 @@ import {
 import type { AgentConfig, Chat, Project, ProjectIcon, SubagentSummary, ThreadEvent, UserInputAnswers, UserInputQuestion, WorkHandoff } from '@manor/contracts'
 import { IDLE, type ChatActivity } from './activityState'
 import { projectLettersField } from './projectLetters'
+import { reuseRows } from './rowReuse'
 import { backgroundReason, needsUser, sessionGroup, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
 import { emptyThread, type ThreadState } from './threadState'
 import type { WorkspaceState } from './workspaceState'
@@ -473,6 +474,28 @@ export function inbox(state: ListedState, options: { hideThreadSessions?: boolea
     settled: settledItems.map((item) => item.row),
     archived: archivedItems.map((item) => item.row),
     archiveKeepMs: state.houseSettings === null ? ARCHIVE_KEEP_MS : daysToMs(state.houseSettings.archiveRetentionDays),
+  }
+}
+
+const inboxRowKey = (row: InboxChat): string => row.chat.id
+
+/**
+ * One list's inbox across rebuilds. Every stored event of any chat moves that chat's
+ * `lastMessageAt`, so `inbox` builds every row again; a row that says what it said before
+ * is handed back as the same object, and a memoized row then holds still. Hold one per list.
+ */
+export function createInboxMemory(): { reuse(next: Inbox): Inbox } {
+  let previous: Inbox | undefined
+  return {
+    reuse(next) {
+      previous = {
+        ...next,
+        unsettled: reuseRows(previous?.unsettled, next.unsettled, inboxRowKey),
+        settled: reuseRows(previous?.settled, next.settled, inboxRowKey),
+        archived: reuseRows(previous?.archived, next.archived, inboxRowKey),
+      }
+      return previous
+    },
   }
 }
 

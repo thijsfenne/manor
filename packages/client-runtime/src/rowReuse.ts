@@ -58,9 +58,11 @@ export function sameStructure(left: unknown, right: unknown, seen?: Map<object, 
 /**
  * `next` with every row that equals the previous row of its key replaced by that
  * previous object. Returns `previous` itself when nothing changed at all, and `next`
- * itself when nothing could be reused.
+ * itself when nothing could be reused. Rows without a `key` of their own pass `keyOf`.
  */
-export function reuseRows<Row extends Keyed>(previous: readonly Row[] | undefined, next: Row[]): Row[] {
+export function reuseRows<Row extends Keyed>(previous: readonly Row[] | undefined, next: Row[]): Row[]
+export function reuseRows<Row>(previous: readonly Row[] | undefined, next: Row[], keyOf: (row: Row) => string): Row[]
+export function reuseRows<Row>(previous: readonly Row[] | undefined, next: Row[], keyOf: (row: Row) => string = (row) => (row as Keyed).key): Row[] {
   if (previous === undefined || previous.length === 0 || previous === next) return next
   const minLen = Math.min(previous.length, next.length)
   let prefix = 0
@@ -70,7 +72,7 @@ export function reuseRows<Row extends Keyed>(previous: readonly Row[] | undefine
   const held = new Map<string, Row>()
   for (let i = prefix; i < previous.length; i += 1) {
     const row = previous[i]!
-    held.set(row.key, row)
+    held.set(keyOf(row), row)
   }
   let reused = prefix
   let sameAsPrevious = prefix === next.length && prefix === previous.length
@@ -79,14 +81,15 @@ export function reuseRows<Row extends Keyed>(previous: readonly Row[] | undefine
   if (next.length === previous.length) sameAsPrevious = true
   for (let i = prefix; i < next.length; i += 1) {
     const row = next[i]!
-    const before = held.get(row.key)
+    const key = keyOf(row)
+    const before = held.get(key)
     if (before === undefined || (before !== row && !sameStructure(before, row))) {
       rows[i] = row
       sameAsPrevious = false
       continue
     }
     // One object stands in one place: a list keyed by row must never see it twice.
-    held.delete(row.key)
+    held.delete(key)
     reused += 1
     rows[i] = before
     if (sameAsPrevious && before !== previous[i]) sameAsPrevious = false

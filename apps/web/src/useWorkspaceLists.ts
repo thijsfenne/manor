@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { runsByRoutine as groupRunsByRoutine } from './routines'
-import { chatList, inbox, projectThreads, type WorkspaceShape } from './state'
+import { chatList, createInboxMemory, inbox, projectThreads, type WorkspaceShape } from './state'
 import { buildSwitcherItems } from './useChatSwitcher'
 
 /**
@@ -15,12 +15,13 @@ export function useWorkspaceLists(workspace: WorkspaceShape, phone: boolean, sea
     () => chatList(workspace),
     [workspace.chats, workspace.agents, workspace.activity, workspace.subagents, workspace.openChatId, workspace.pendingChatId],
   )
+  const [inboxMemory] = useState(createInboxMemory)
   // `projects` belongs in this one and not in the list above: an inbox row draws its
   // room's name, icon and colour, so a renamed project has to reach the row.
   // Sessions a project thread started stay out of the Mac's list; the phone keeps one
   // list with every session in it (decided 2026-10-10).
   const chatInbox = useMemo(
-    () => inbox(workspace, { hideThreadSessions: !phone }),
+    () => inboxMemory.reuse(inbox(workspace, { hideThreadSessions: !phone })),
     [workspace.chats, workspace.projects, workspace.workHandoffs, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, workspace.openChatId, workspace.pendingChatId, phone],
   )
   // The palette's query also finds the Sessions a project thread started, so it reads the
