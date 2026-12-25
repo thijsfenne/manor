@@ -39,7 +39,7 @@ describe('Notes evidence', () => {
     const handoffs = ['named', 'unnamed', 'aaaaaaaa-first', 'aaaaaaaa-second'].map((id) => handoff(id, { goalConfirmedAt: now }))
     const read: string[] = []
     const store = {
-      listWorkHandoffs: async () => handoffs,
+      workHandoffsFrom: async () => handoffs,
       getChat: async (chatId: string) => { read.push(chatId); return { settledAt: null } },
       getProject: async () => undefined,
       loadChatWorktrees: async () => [],

@@ -375,6 +375,8 @@ export interface Store {
   deleteChat(chatId: string): Promise<void>
   /** Published proposals, accepted handoffs and unfinished reservations. */
   listWorkHandoffs(): Promise<WorkHandoff[]>
+  /** The rows of `listWorkHandoffs` this chat started, in the same order, without parsing any other chat's. */
+  workHandoffsFrom(sourceChatId: string): Promise<WorkHandoff[]>
   /** `listChats` and `listWorkHandoffs` as one read: the chats count Confirm steps off the same handoffs. */
   listChatsAndHandoffs(): Promise<{ chats: Chat[]; workHandoffs: WorkHandoff[] }>
   /** The handoffs with a blocked completion, in their current or an earlier round; read after every exchange. */
