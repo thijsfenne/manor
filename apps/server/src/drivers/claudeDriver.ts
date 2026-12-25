@@ -35,7 +35,7 @@ import {
 import { catchUpStyle, composeCatchUp } from '../composer.js'
 import { setLru } from '../setLru.js'
 import { scrubCredentialText } from '../store.js'
-import { readClaudeProviderUsage } from './claudeUsage.js'
+import { CLAUDE_ISOLATION_ARGS, readClaudeProviderUsage } from './claudeUsage.js'
 import { describeCommand, shellMayWrite } from './commands.js'
 import { describeTool, errorText, redactToolActivity, subagentLaunch, subagentOutput } from './toolActivity.js'
 import { editsFromToolInput, withEditOrigins } from './edits.js'
@@ -384,9 +384,7 @@ export function buildArgs(input: TurnInput): string[] {
     // narrowly in `projectMemory.ts`, which reads the memory files of the linked
     // folders only and puts them in the persona's prompt. Do not re-enable a setting
     // source to get memory back; it brings the ~84k tokens with it.
-    '--strict-mcp-config',
-    '--setting-sources',
-    '',
+    ...CLAUDE_ISOLATION_ARGS,
   ]
   if (input.agent.model !== undefined) args.push('--model', input.agent.model)
   // The CLI takes the same five levels Codex does, so the persona's one effort

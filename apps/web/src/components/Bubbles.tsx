@@ -378,12 +378,13 @@ function MessageMarkdown({ text, agents, skills, images, quotes, quoteAuthors, o
  */
 function documentStatus(document: EventDocument | PendingDocument): { label: string; detail: string } {
   if (!('extraction' in document)) return { label: 'Reading…', detail: 'Manor is extracting the text.' }
-  const { status, pageCount, unreadablePages = [], detail } = document.extraction
+  const { status, pageCount, unreadablePages = [], truncated, detail } = document.extraction
   const pages = pageCount === undefined ? '' : `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`
   const label = status === 'complete'
     ? pages || 'Text read'
     : status === 'partial'
-      ? unreadablePages.length > 0 ? `${pages}, ${unreadablePages.length} unreadable` : 'Partly read'
+      // Past the size cap nobody knows how many pages are unreadable, so no count there.
+      ? unreadablePages.length > 0 && truncated !== true ? `${pages}, ${unreadablePages.length} unreadable` : 'Partly read'
       : status === 'unknown' ? 'Coverage unknown' : 'No readable text'
   return { label, detail: detail ?? 'All text extracted locally. Images and layout were not viewed.' }
 }

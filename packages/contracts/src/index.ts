@@ -1208,7 +1208,10 @@ export const DocumentExtractionSchema = z.object({
   status: z.enum(['complete', 'partial', 'unknown', 'failed']),
   /** PDF only. A Word file has no fixed pages. */
   pageCount: z.number().int().nonnegative().optional(),
-  /** One-based PDF pages that gave no usable text: blank, scanned or image-only. */
+  /**
+   * One-based PDF pages that gave no usable text: blank, scanned or image-only. With
+   * `truncated` it covers only the pages up to where the text stops, never the rest.
+   */
   unreadablePages: z.array(z.number().int().positive()).max(MAX_PDF_PAGES).optional(),
   /** The text stopped at the size cap; `detail` says where. */
   truncated: z.boolean().optional(),

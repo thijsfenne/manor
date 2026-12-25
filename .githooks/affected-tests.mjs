@@ -351,6 +351,7 @@ function isPackageLocalFallback(pkgDir, relPath) {
   return /^vite\.config\./.test(inner)
     || /^vitest\.config\./.test(inner)
     || inner === 'hugeiconsDeepImports.ts'
+    || inner === 'compilerCache.ts'
     || /^test\/setup\.[^/]+$/.test(inner)
 }
 
