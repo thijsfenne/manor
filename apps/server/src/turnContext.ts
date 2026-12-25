@@ -120,6 +120,17 @@ const relaysDuringTurn = (
 export const hasContextBoundary = (events: readonly ThreadEvent[]): boolean =>
   events.some((event) => event.type === 'system_note' && event.contextBoundary !== undefined)
 
+/**
+ * Whether the end of a chat holds all a model may read of it: the newest `/clear` and
+ * every event that one kept. `contextEvents` then gives the same from it as from the
+ * whole chat. A kept event further back, or one that is gone, says no.
+ */
+export const holdsContext = (newest: readonly ThreadEvent[]): boolean => {
+  const cleared = [...newest].reverse().find((event) => event.type === 'system_note' && event.contextBoundary !== undefined)
+  return cleared?.type === 'system_note' && cleared.contextBoundary !== undefined &&
+    cleared.contextBoundary.keepEventIds.every((id) => newest.some((event) => event.id === id))
+}
+
 const scanExplicitTargets = (
   events: readonly ThreadEvent[],
   allowComputerTarget: boolean,
@@ -146,6 +157,9 @@ const withoutPending = (events: readonly ThreadEvent[]): ThreadEvent[] =>
  * steps are for a last turn whose tool calls fill the first one.
  */
 const RESUMED_TAIL_WINDOWS = [200, 800, 3_200]
+
+/** A fresh session is due the whole chat unless a `/clear` lies close by, so it looks once and not far. */
+const FRESH_TAIL_WINDOWS = [200]
 
 export interface PreparedTurnContext {
   catchUp: ThreadEvent[]
@@ -314,21 +328,23 @@ export function createTurnContext(options: {
   }
 
   /**
-   * The newest stretch of the chat, when a resumed turn reads the same from it as from
-   * the whole transcript. Undefined means something it needs may lie further back.
+   * The newest stretch of the chat, when a turn reads the same from it as from the whole
+   * transcript. Undefined means something it needs may lie further back. A fresh session
+   * reads everything since the newest `/clear`, so only a stretch that holds it will do.
    */
-  const resumeWindow = async (
+  const newestWindow = async (
     chatId: string,
     agentId: string,
     driver: AgentConfig['driver'],
+    fresh: boolean,
     overridden: boolean,
     reviewHop: boolean,
     limit: number,
   ): Promise<readonly ThreadEvent[] | undefined> => {
     const newest = await options.store.loadNewestThread(chatId, limit)
     const oldest = newest.events[0]
-    if (!newest.more || oldest === undefined) return newest.events
-    if (hasContextBoundary(newest.events)) return undefined
+    if (!newest.more || oldest === undefined || holdsContext(newest.events)) return newest.events
+    if (fresh || hasContextBoundary(newest.events)) return undefined
     const events = withoutPending(newest.events)
     if (!scanExplicitTargets(events, false).foundStart) return undefined
     if (overridden) return newest.events
@@ -350,11 +366,11 @@ export function createTurnContext(options: {
     allowComputerTarget = false,
     routineOnly = false,
   ): Promise<{ browserTargetMessageId: string | undefined; computerTargeted: boolean; catchUp: ThreadEvent[]; catchUpSummary?: CatchUpSummary; isFullCatchUp: boolean }> => {
+    const overridden = override !== undefined
+    const fresh = !overridden && sessionId === undefined
     let window: readonly ThreadEvent[] | undefined
-    if (override !== undefined || sessionId !== undefined) {
-      for (const limit of RESUMED_TAIL_WINDOWS) {
-        window ??= await resumeWindow(chatId, agentId, driver, override !== undefined, reviewHop, limit)
-      }
+    for (const limit of fresh ? FRESH_TAIL_WINDOWS : RESUMED_TAIL_WINDOWS) {
+      window ??= await newestWindow(chatId, agentId, driver, fresh, overridden, reviewHop, limit)
     }
     const [loaded, summary] = await Promise.all([
       window ?? options.store.loadEvents(chatId),
