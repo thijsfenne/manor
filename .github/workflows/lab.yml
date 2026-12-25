@@ -1,40 +1,13 @@
-name: ci-lab
-
-on:
-  pull_request:
-
-concurrency:
-  group: ci-lab4-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  MAC_TESTS: >-
-    test/apfsClone.test.ts
-    test/backupSqlite.test.ts
-    test/install-backup-agent.test.ts
-    test/install-stable-agent.test.ts
-    test/manorNodeToolchain.test.ts
-    test/memoryRecorder.test.ts
-    test/pdfPreview.test.ts
-
+name: CI
+on: { pull_request: {} }
+permissions: { contents: read }
 jobs:
-  mac-full:
-    name: mac-full w=${{ matrix.workers }} n=${{ matrix.n }}
-    runs-on: macos-latest
+  pool:
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
-        workers: [2, 3]
-        n: [1, 2]
+        os: [macos-latest, macos-14, macos-26, macos-15-intel]
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @manor/server... --filter @manor/web
-      - run: pnpm --filter @manor/contracts --filter @manor/server typecheck
-      - name: test
-        run: pnpm --filter @manor/server exec vitest run --maxWorkers=${{ matrix.workers }}
+      - run: sw_vers; sysctl -n hw.ncpu
