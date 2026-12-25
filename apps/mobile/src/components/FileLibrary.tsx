@@ -18,6 +18,7 @@ import { Sheet } from '@/components/Sheet'
 import { Text } from '@/components/Text'
 import { serverMediaUri } from '@/lib/connection'
 import { fileFailure } from '@/lib/fileSave'
+import { pictureSource } from '@/lib/pictureSource'
 import { relativeTime } from '@/lib/time'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -145,7 +146,7 @@ function FileRow({ file, onOpen, onLongPress }: { file: DmFile; onOpen: () => vo
         {picture === undefined ? (
           <HugeiconsIcon color={colors.muted} icon={dmFileGlyph(file.kind)} size={20} strokeWidth={1.7} />
         ) : (
-          <Image accessibilityIgnoresInvertColors contentFit="cover" source={{ uri: picture }} style={StyleSheet.absoluteFill} />
+          <Image accessibilityIgnoresInvertColors contentFit="cover" source={pictureSource(picture)} style={StyleSheet.absoluteFill} />
         )}
       </View>
       <Text ellipsizeMode="middle" numberOfLines={1} style={styles.name}>{file.name}</Text>

@@ -9,6 +9,7 @@ import {
 import type { AgentConfig, Chat, Project, ProjectIcon, SubagentSummary, ThreadEvent, UserInputAnswers, UserInputQuestion, WorkHandoff } from '@manor/contracts'
 import { IDLE, type ChatActivity } from './activityState'
 import { projectLettersField } from './projectLetters'
+import { reuseRows } from './rowReuse'
 import { backgroundReason, needsUser, sessionGroup, sessionStatus, type SessionLive, type SessionStatus } from './sessionStatus'
 import { emptyThread, type ThreadState } from './threadState'
 import type { WorkspaceState } from './workspaceState'
@@ -250,37 +251,6 @@ export function createListedState(): (state: ListedState) => ListedState {
   }
 }
 
-export interface SidebarProject {
-  project: Project
-  chats: SidebarChat[]
-}
-
-/**
- * Projects in directory order, each with its own chats nested under it, most
- * recently active first. The server hands them over in that order already; sorting
- * again here is what keeps a chat that just got an event on top without waiting for
- * the next directory broadcast.
- */
-export function sidebar(state: WorkspaceShape): SidebarProject[] {
-  const childAsks = subagentAskChats(state.subagents)
-  return state.projects.map((project) => ({
-    project,
-    chats: state.chats
-      .filter((chat) => chat.projectId === project.id && chat.archivedAt === null)
-      .sort((a, b) => orderAt(state, b) - orderAt(state, a))
-      .map((chat) => {
-        const activity = activityOf(state, chat.id)
-        const standing = standingOf(activity)
-        return {
-          chat,
-          selected: selectedChatId(state) === chat.id,
-          ...standing,
-          waiting: standing.waiting || childAsks.has(chat.id),
-        }
-      }),
-  }))
-}
-
 /** One inbox row: the same chat the sidebar knows, plus the room it lives in. */
 export interface InboxChat extends SidebarChat {
   /**
@@ -368,7 +338,7 @@ const isSettledStatus = (status: SessionStatus): boolean => status === 'confirme
 export const withSessionTitle = (chat: Chat): Chat =>
   chat.kind === 'project' && chat.title === 'New chat' ? { ...chat, title: 'New Session' } : chat
 
-export const canUnsettle = (_state: WorkspaceShape, chat: Chat): boolean => chat.kind !== 'run'
+export const canUnsettle = (chat: Chat): boolean => chat.kind !== 'run'
 
 /**
  * Opening a finished run is reading it. The sidebar orb stays green only while
@@ -476,11 +446,33 @@ export function inbox(state: ListedState, options: { hideThreadSessions?: boolea
   }
 }
 
+const inboxRowKey = (row: InboxChat): string => row.chat.id
+
+/**
+ * One list's inbox across rebuilds. Every stored event of any chat moves that chat's
+ * `lastMessageAt`, so `inbox` builds every row again; a row that says what it said before
+ * is handed back as the same object, and a memoized row then holds still. Hold one per list.
+ */
+export function createInboxMemory(): { reuse(next: Inbox): Inbox } {
+  let previous: Inbox | undefined
+  return {
+    reuse(next) {
+      previous = {
+        ...next,
+        unsettled: reuseRows(previous?.unsettled, next.unsettled, inboxRowKey),
+        settled: reuseRows(previous?.settled, next.settled, inboxRowKey),
+        archived: reuseRows(previous?.archived, next.archived, inboxRowKey),
+      }
+      return previous
+    },
+  }
+}
+
 interface HandoffIndex {
   projects: readonly Project[]
   /** The first handoff naming each Session chat, as `workHandoffs.find` would pick it. */
   byWorkChat: ReadonlyMap<string, WorkHandoff>
-  /** The same chats' handoffs, kept only where a project thread started them (`threadStartedHandoff`). */
+  /** The same chats' handoffs, kept only where a project thread started them. */
   threadStarted: ReadonlyMap<string, WorkHandoff>
   /** Unaccepted proposals with no workChat yet, grouped by `sourceChatId`. */
   proposalsBySource: ReadonlyMap<string, readonly WorkHandoff[]>
@@ -1043,17 +1035,6 @@ export function chatList(state: ListedState): ChatListRow[] {
     if (bt === null) return -1
     return bt - at
   })
-}
-
-/**
- * The search field's whole logic: match on what the row is called, because that is
- * the only thing a reader can be looking for by name. Case-insensitive and
- * substring, never fuzzy: a list this short does not need guessing.
- */
-export function filterChatRows(rows: ChatListRow[], query: string): ChatListRow[] {
-  const needle = query.trim().toLowerCase()
-  if (needle === '') return rows
-  return rows.filter((row) => row.title.toLowerCase().includes(needle))
 }
 
 /** How many personas the top of the chat list holds; the form refuses a third. */

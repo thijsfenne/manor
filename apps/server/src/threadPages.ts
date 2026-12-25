@@ -10,12 +10,21 @@ import type { ThreadEvent } from '@manor/contracts'
 
 /** About what the newest stretch may weigh on the wire: a few screens of turns, small enough to parse at once on a busy Mac or a phone. */
 export const NEWEST_BYTES = 64 * 1024
-/** About what each older stretch may weigh; few of them make a long thread whole. */
+/** About the most an older stretch may weigh; few of them make a long thread whole, and each one a client gets redraws the thread. */
 export const OLDER_BYTES = 2 * 1024 * 1024
+/** About what the first older stretch may weigh, and every one on a slow link, where all else waits behind it and one too large never lands. */
+export const OLDER_START_BYTES = 256 * 1024
+/** How long an older stretch may about take, from its sending until the client asks for the next. */
+export const OLDER_PACE_MS = 1_000
 /** How many events the read for an older stretch starts with; it reads further back when they fall short. */
 export const OLDER_WINDOW = 1_000
 /** No stretch goes past this, however its turns fall: half the socket's backlog cap. */
 export const MAX_STRETCH_BYTES = 4 * 1024 * 1024
+
+/** What the stretch after one of about `bytes` may weigh, when the client asked for it `ms` after that one was sent. */
+export function nextOlderBytes(bytes: number, ms: number): number {
+  return Math.min(OLDER_BYTES, Math.max(OLDER_START_BYTES, Math.round(bytes * OLDER_PACE_MS / Math.max(1, ms))))
+}
 
 /** A picture travels as a signed link in its place; this is more than one weighs. */
 const LINK_BYTES = 256

@@ -13,10 +13,7 @@ export type SwitcherStanding = 'waiting' | 'working' | 'done'
 export interface SwitcherItem {
   chatId: string
   title: string
-  /** The invited set, on a group. Empty on a project chat. */
-  agentIds: readonly string[]
-  /** The room, on a project chat only. */
-  project: { name: string; icon: ProjectIcon; iconSrc?: string; letters?: string; color: string; noProject?: true } | null
+  project: { name: string; icon: ProjectIcon; iconSrc?: string; letters?: string; color: string; noProject?: true }
   standing: SwitcherStanding | null
 }
 
@@ -39,7 +36,6 @@ export function buildSwitcherItems(inbox: Inbox): SwitcherItem[] {
     items.push({
       chatId: entry.chat.id,
       title: entry.chat.title,
-      agentIds: [],
       project: { name: entry.projectName, icon: entry.projectIcon, ...(entry.projectIconSrc === undefined ? {} : { iconSrc: entry.projectIconSrc }), ...(entry.projectLetters === undefined ? {} : { letters: entry.projectLetters }), color: entry.projectColor, ...(entry.noProject === true ? { noProject: true as const } : {}) },
       standing: standingOf(entry),
       lastMessageAt: entry.chat.lastMessageAt,
@@ -50,7 +46,6 @@ export function buildSwitcherItems(inbox: Inbox): SwitcherItem[] {
     .map((item) => ({
       chatId: item.chatId,
       title: item.title,
-      agentIds: item.agentIds,
       project: item.project,
       standing: item.standing,
     }))

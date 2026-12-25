@@ -542,7 +542,6 @@ export function NoteFormatting({ view, version, quote, handle }: NoteFormattingP
     }
   }, [showBar, slash === null])
 
-  // A collapsed or replaced selection ends the link edit.
   useEffect(() => {
     if (linkDraft === null || view === null) return
     if (linkDraft.to > view.state.doc.length) setLinkDraft(null)

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { StyleSheet, TouchableWithoutFeedback, View, type AccessibilityRole, type AccessibilityState, type ColorValue, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, TouchableWithoutFeedback, View, type AccessibilityState, type ColorValue, type StyleProp, type ViewStyle } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 
 import { GlassSurface, LIQUID_GLASS_AVAILABLE } from '@/components/GlassSurface'
@@ -7,7 +7,6 @@ import { GlassSurface, LIQUID_GLASS_AVAILABLE } from '@/components/GlassSurface'
 interface GlassPressableProps {
   accessibilityHint?: string
   accessibilityLabel: string
-  accessibilityRole?: AccessibilityRole
   accessibilityState?: AccessibilityState
   children: ReactNode
   disabled?: boolean
@@ -39,7 +38,6 @@ export const MELT_MS = 180
 export function GlassPressable({
   accessibilityHint,
   accessibilityLabel,
-  accessibilityRole = 'button',
   accessibilityState,
   children,
   disabled = false,
@@ -63,7 +61,7 @@ export function GlassPressable({
     <TouchableWithoutFeedback
       accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole={accessibilityRole}
+      accessibilityRole="button"
       accessibilityState={accessibilityState}
       disabled={disabled}
       hitSlop={hitSlop}

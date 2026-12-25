@@ -347,10 +347,10 @@ function Name({
   )
 }
 
-function Stat({ added, removed, className = '' }: { added: number; removed: number; className?: string }) {
+function Stat({ added, removed }: { added: number; removed: number }) {
   if (added === 0 && removed === 0) return null
   return (
-    <span className={`flex flex-none items-center gap-2 tabular-nums ${className}`}>
+    <span className="flex flex-none items-center gap-2 tabular-nums">
       {/* Hidden at zero rather than unmounted, so a count that starts mid-turn pops in too. */}
       <span hidden={added === 0} className="text-ok"><PopDigits value={added} prefix="+" /></span>
       <span hidden={removed === 0} className="text-danger"><PopDigits value={removed} prefix="−" /></span>

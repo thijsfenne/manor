@@ -28,6 +28,7 @@ import { TAP_MS, TAP_SLOP, usePageZoom, ZoomableImage } from '@/components/Zooma
 import { useGlassSettle } from '@/components/useGlassSettle'
 import { serverMediaUri } from '@/lib/connection'
 import { FILE_GONE, fileFailure, saveToShareSheet } from '@/lib/fileSave'
+import { pictureSource } from '@/lib/pictureSource'
 import { colors, fonts, radius, spacing, squircle, useScheme } from '@/theme'
 import { useScreenReader } from '@/lib/useScreenReader'
 import { useKeepPage } from '@/lib/viewerOrientation'
@@ -240,7 +241,7 @@ function StripThumb({ file, selected, onPress }: { file: DmFile; selected: boole
       {uri === undefined ? (
         <HugeiconsIcon color={colors.muted} icon={dmFileGlyph(file.kind)} size={22} strokeWidth={1.7} />
       ) : (
-        <Image accessibilityIgnoresInvertColors contentFit="cover" source={{ uri }} style={StyleSheet.absoluteFill} />
+        <Image accessibilityIgnoresInvertColors contentFit="cover" source={pictureSource(uri)} style={StyleSheet.absoluteFill} />
       )}
     </Pressable>
   )

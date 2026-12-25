@@ -21,6 +21,7 @@ import { useRowInView } from '@/components/RowInView'
 import { Text } from '@/components/Text'
 import { serverMediaUri } from '@/lib/connection'
 import { FILE_GONE, FILE_UNREACHABLE, fileFailure } from '@/lib/fileSave'
+import { pictureSource } from '@/lib/pictureSource'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
 /**
@@ -141,7 +142,7 @@ function FilePreview({ file, uri }: { file: DeliveredFile; uri: string | undefin
           contentFit="cover"
           contentPosition="top"
           onError={() => setFailed(true)}
-          source={{ uri: kind === 'pdf' ? pdfPreviewUrl(uri) : uri }}
+          source={pictureSource(kind === 'pdf' ? pdfPreviewUrl(uri) : uri)}
           style={StyleSheet.absoluteFill}
           transition={150}
         />

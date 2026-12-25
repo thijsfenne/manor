@@ -109,6 +109,10 @@ async function extractPdf(bytes: Uint8Array, maxTextBytes: number): Promise<Extr
         chunks.push(chunk)
         used += utf8(chunk) + 2
         lastIncluded = number
+      } else if (unreadable.length < number) {
+        // Past the cap no later page can add text. Without a readable page so far it
+        // reads on, because only the whole document shows whether it is just a scan.
+        break
       }
       // Parsing is synchronous inside pdf.js; yielding per page keeps every other
       // chat's stream moving while a long document is read.
@@ -125,15 +129,17 @@ async function extractPdf(bytes: Uint8Array, maxTextBytes: number): Promise<Extr
       }
     }
     const truncated = lastIncluded < pageCount
+    // Only the pages the text covers: a list that ran on would read as if the rest had been checked.
+    const blank = unreadable.filter((number) => number <= lastIncluded)
     const problems = [
-      ...(unreadable.length === 0 ? [] : [`${unreadable.length === 1 ? 'Page' : 'Pages'} ${pageRanges(unreadable)} gave no usable text (blank, scanned or image-only).`]),
-      ...(truncated ? [`Text stops after page ${lastIncluded} of ${pageCount} at the size cap.`] : []),
+      ...(blank.length === 0 ? [] : [`${blank.length === 1 ? 'Page' : 'Pages'} ${pageRanges(blank)} gave no usable text (blank, scanned or image-only).`]),
+      ...(truncated ? [`Text stops after page ${lastIncluded} of ${pageCount} at the size cap; nothing after it is covered.`] : []),
     ]
     return {
       extraction: {
         status: problems.length === 0 ? 'complete' : 'partial',
         pageCount,
-        ...(unreadable.length === 0 ? {} : { unreadablePages: unreadable }),
+        ...(blank.length === 0 ? {} : { unreadablePages: blank }),
         ...(truncated ? { truncated: true } : {}),
         ...(problems.length === 0 ? {} : { detail: problems.join(' ') }),
       },

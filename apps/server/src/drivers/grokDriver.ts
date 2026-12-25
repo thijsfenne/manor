@@ -60,9 +60,7 @@ export interface GrokDriverOptions {
   models?: { write: (models: readonly ListedModel[]) => void }
 }
 
-// ---------------------------------------------------------------------------
 // Isolation
-// ---------------------------------------------------------------------------
 
 /**
  * Grok discovers ~/.claude, ~/.agents and ~/.cursor in addition to its own home.
@@ -261,9 +259,7 @@ export async function ensureGrokAgentDir(
   return dir
 }
 
-// ---------------------------------------------------------------------------
 // Argv
-// ---------------------------------------------------------------------------
 
 /**
  * Manor's provider-neutral names to the tool ids `--tools` accepts, checked on grok 1.0.112
@@ -379,9 +375,7 @@ export function buildGrokArgs(input: TurnInput): string[] {
   return args
 }
 
-// ---------------------------------------------------------------------------
 // Turn end
-// ---------------------------------------------------------------------------
 
 const GROK_DONE_STOP = new Set(['end_turn', 'stop_sequence', 'max_tokens', 'refusal'])
 
@@ -491,9 +485,7 @@ function readEventsSince(
   }
 }
 
-// ---------------------------------------------------------------------------
 // Driver
-// ---------------------------------------------------------------------------
 
 export function createGrokDriver(options: GrokDriverOptions): Driver {
   const command = options.command ?? resolveCliCommand('grok')

@@ -46,6 +46,13 @@ describe('WorkToolInputSchema', () => {
   })
 })
 
+describe('start_work', () => {
+  it('names the field that is wrong, before anything is sent', async () => {
+    const server = workMcpServer(['--broker-url', 'http://127.0.0.1:1'])
+    await expect(server.callTool('start_work', { title: 'Work', task: 'Do it.' }, 'capability')).rejects.toThrow(/invalid fields[\s\S]*assignmentKey/)
+  })
+})
+
 describe('proposedRuntime', () => {
   it('refuses a model turned off in Settings and names the ones still on', () => {
     const input = WorkToolInputSchema.parse({

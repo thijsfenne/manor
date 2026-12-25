@@ -251,7 +251,6 @@ async function main() {
         stop: () => {},
         stopBackgroundWork: async () => false,
         submitUserMessage: async () => {},
-        usage: (id) => store.loadChatUsage(id),
       },
       broadcast: () => {},
       broadcastDirectory: async () => {},

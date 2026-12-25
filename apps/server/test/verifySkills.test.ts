@@ -63,6 +63,7 @@ describe('proofRouteBlock', () => {
     expect(proofRouteBlock(['.cursor/skills/verify-manor/SKILL.md'], true)).not.toContain(VERIFY_OFFER_ID)
     expect(proofRouteBlock(['.cursor/skills/create-verification-skill/SKILL.md'], true)).toContain('follow create-verification-skill to make one')
     expect(proofRouteBlock(['.cursor/skills/verify-manor/SKILL.md'], true)).not.toContain('Simulator')
+    expect(proofRouteBlock(['.cursor/skills/verify-manor/SKILL.md'], true)).toContain('Take that one last')
     expect(proofRouteBlock(['.cursor/skills/verify-manor-mobile/SKILL.md'], true, ['/repo/apps/mobile'])).toContain('Under /repo/apps/mobile only a change the user can see or feel on the phone needs one')
     expect(proofRouteBlock([], true)).toContain(VERIFY_OFFER_ID)
     expect(proofRouteBlock([], false)).toContain('Screenshot route: none.')

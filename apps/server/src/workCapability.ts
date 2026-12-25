@@ -25,10 +25,7 @@ export class WorkCapabilities {
   take(token: string | undefined, assignmentKey?: string): WorkToolContext {
     if (token === undefined || token === '') throw new InvalidWorkCapabilityError()
     const held = this.entries.get(token)
-    if (held === undefined) {
-      this.entries.delete(token)
-      throw new InvalidWorkCapabilityError()
-    }
+    if (held === undefined) throw new InvalidWorkCapabilityError()
     if (held.calls >= MAX_WORK_CALLS) throw new Error('Session handoff retry budget exhausted.')
     // Counted before the call runs, so parallel calls cannot slip past the cap; the user's
     // Accept is the real brake, this keeps one turn from flooding the thread.

@@ -344,7 +344,6 @@ export interface Manor {
     checkout?: CheckoutRequest,
     requestId?: string,
   ) => boolean
-  setChatCheckout: (chatId: string, checkout: CheckoutRequest) => boolean
   askCheckoutStatus: (chatId: string) => boolean
   /** The Session panel's Changes and Branch for one chat; the answer lands in `sessionRepos`. */
   askSessionRepo: (chatId: string) => boolean
@@ -602,18 +601,6 @@ export interface Manor {
    */
   setChatOverride: (agentId: string, override: ChatOverride, chatId?: string) => boolean
 }
-
-/**
- * The create as it goes on the wire. Pure, because the three targets differ only in
- * these few fields and getting one of them wrong is invisible until the server
- * refuses it: a project chat carries no `kind`, and a home chat carries no
- * `projectId` at all rather than a null one.
- *
- * A DM's chat is made here, by its first send, and not by the click that opened the
- * stage: the server keeps one DM per persona, so an opening message is what turns a
- * name in the list into a conversation.
- */
-export { createChatMessage } from '@manor/client-runtime/commands'
 
 /** The request prefix that marks a create as a Browser session, which must not take the stage. */
 /** How long a hidden window may hold a message back while the notch status shows its state. */
@@ -1029,13 +1016,13 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         if (parsed.type === 'browser_tool_request') {
           // The request and its result bracket exactly the moment the page is not
           // The user's, which is the same moment the desktop host holds its input.
-          const { chatId, actor, tool, turnId } = parsed
+          const { chatId, actor, turnId } = parsed
           const stillUsing = browserCursors.begin(chatId, actor.id, turnId)
-          setBrowserUse((current) => ({ ...current, [chatId]: { agentId: actor.id, agentName: actor.name, tool } }))
+          setBrowserUse((current) => ({ ...current, [chatId]: { agentId: actor.id, agentName: actor.name } }))
           // Agents browse in the background: nothing here opens the panel, the turn's Browsing line offers it.
           setBrowserActivity((current) => ({
             ...current,
-            [chatId]: { agentId: actor.id, agentName: actor.name, tool },
+            [chatId]: { agentId: actor.id, agentName: actor.name },
           }))
           void (async () => {
             const browser = desktopBrowser()
@@ -1634,11 +1621,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
-  const setChatCheckout = useCallback(
-    (chatId: string, checkout: CheckoutRequest) => send({ type: 'set_chat_checkout', chatId, checkout }),
-    [send],
-  )
-
   const askCheckoutStatus = useCallback(
     (chatId: string) => sendRead({ type: 'checkout_status', chatId }),
     [sendRead],
@@ -1993,7 +1975,6 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     readOutboundThread,
     createProject,
     createChat,
-    setChatCheckout,
     askCheckoutStatus,
     askSessionRepo,
     askSessionDiff,

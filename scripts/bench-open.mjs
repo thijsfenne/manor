@@ -394,7 +394,6 @@ function seedFixture(runDir) {
     </body></html>`,
   )
 
-  // Real valid 640x420 solid PNG (small compressed size, real image decode)
   const seeder = `
 import { createSqliteStore } from ${JSON.stringify(join(REPO, 'apps/server/src/stores/sqliteStore.ts'))}
 import { SqliteRecords } from ${JSON.stringify(join(REPO, 'apps/server/src/stores/sqliteDatabase.ts'))}
@@ -924,7 +923,7 @@ function memoryFreePercent() {
 
 /** Start the selected load profile; returns a cleanup handle + metadata. */
 async function startLoadProfile(kind, fixture) {
-  if (kind === 'quiet') return { kind, loadStart: loadavg(), stop: async () => {} }
+  if (kind === 'quiet') return { stop: async () => {} }
   const loadChildren = []
   let bgWs = null
   let streamTimer = null
@@ -986,8 +985,6 @@ async function startLoadProfile(kind, fixture) {
     await startBgStreaming()
     await sleep(1000)
     return {
-      kind,
-      loadStart: loadavg(),
       stop: async () => {
         stopA(); stopB()
         clearInterval(streamTimer); clearInterval(dirTimer)
@@ -1019,9 +1016,7 @@ async function startLoadProfile(kind, fixture) {
   }
 
   return {
-    kind,
     skipped,
-    loadStart: loadavg(),
     stop: async () => {
       clearInterval(streamTimer); clearInterval(dirTimer)
       try { bgWs?.close() } catch {}

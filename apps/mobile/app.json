@@ -19,7 +19,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#08090A",
+        "backgroundColor": "#1D1D1D",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "package": "com.thijsfenne.manor",
@@ -39,7 +39,7 @@
           "imageWidth": 96,
           "dark": {
             "backgroundColor": "#000000",
-            "image": "./assets/images/splash-icon.png"
+            "image": "./assets/images/splash-icon-dark.png"
           }
         }
       ],

@@ -19,6 +19,7 @@ import { useBubbleTint } from '@/components/bubbleTint'
 import { Text } from '@/components/Text'
 import { ViewerModal } from '@/components/ViewerModal'
 import { usePageZoom, ZoomableImage } from '@/components/ZoomableImage'
+import { pictureSource } from '@/lib/pictureSource'
 import { useKeepPage } from '@/lib/viewerOrientation'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -81,10 +82,11 @@ export function Attachments({ images, files = [], documents = [], size = 120, nu
  */
 function documentLabel(document: EventDocument | PendingDocument): string {
   if (!('extraction' in document)) return 'Reading…'
-  const { status, pageCount, unreadablePages = [] } = document.extraction
+  const { status, pageCount, unreadablePages = [], truncated } = document.extraction
   const pages = pageCount === undefined ? '' : `${pageCount} ${pageCount === 1 ? 'page' : 'pages'}`
   if (status === 'complete') return pages || 'Text read'
-  if (status === 'partial') return unreadablePages.length > 0 ? `${pages}, ${unreadablePages.length} unreadable` : 'Partly read'
+  // Past the size cap nobody knows how many pages are unreadable, so no count there.
+  if (status === 'partial') return unreadablePages.length > 0 && truncated !== true ? `${pages}, ${unreadablePages.length} unreadable` : 'Partly read'
   return status === 'unknown' ? 'Coverage unknown' : 'No readable text'
 }
 
@@ -171,7 +173,7 @@ export function AttachmentThumbnail({ image, onOpen, size, width = size, corner 
             {...(top ? { contentPosition: 'top' as const } : {})}
             onError={() => setState('failed')}
             onLoad={() => setState('loaded')}
-            source={{ uri }}
+            source={pictureSource(uri)}
             style={StyleSheet.absoluteFill}
           />
           {state === 'loading' ? <ActivityIndicator color={colors.muted} size="small" /> : null}

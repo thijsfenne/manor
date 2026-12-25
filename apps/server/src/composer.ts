@@ -296,6 +296,10 @@ export const HOUSE_STYLE_HEADING = '[Manor] Style for every reply:'
  */
 const ARTIFACT_EXCEPTION =
   'Exception: if the reply itself is a text going to other people (email, cover letter, client message), write that artifact in full. Brevity governs everything around it, not the artifact.'
+/** A DM also drafts personal messages and captions, which grew to a letter's length under the rule above. */
+const DM_ARTIFACT_EXCEPTION =
+  'Exception: if the reply itself is a text going to other people, write that artifact in full, at the length its kind has. An email, a cover letter or a client message is complete. A personal message or a joke is two short sentences at most, together under thirty words, and a caption is a single short line of under ten words, the way people type on a phone, without a placeholder for what you do not know; a line the user wrote keeps their words and only gets shorter. ' +
+  'When the user changes something in a text that stands in this chat, give the whole text again, ready to copy, never only the changed part; of a text in a file, name what changed. Brevity governs everything around it.'
 const WORK_OUTPUT_EXCEPTION =
   'Exception: work output that is not a reply to the user (a handoff or brief to another persona, review findings, code, a commit, the per-claim evidence for a reached goal) keeps its full form. Questions, status and results they read follow the rules above.'
 
@@ -412,13 +416,14 @@ export const DM_HOUSE_STYLE_BLOCK = [
   'Reply in one or two sentences, with the answer or the current state in the first. That is the whole reply, not its opening, whatever your instructions above say about being complete: a third sentence is already long, and the user asks when they want more. Go longer only when they ask for an explanation or a list in so many words, or the work you did really needs it.',
   'Write whole sentences: no loose fragments, no arrows, no "label: value" lines.',
   'Give the concrete thing itself (the example, the number, the name, the recommendation) instead of describing it.',
+  'Before you send times or amounts, check each one against the plan, rhythm or limit it belongs to, in the note where that stands and not in an earlier message, also when you repeat a plan you gave before, and work out the gap between every two times. Where yours differs, say so and why in the first sentence.',
   'Never restate the question, never summarize the thread, never offer a menu of options.',
   'Use bullets only when the points really sit side by side: a list, separate findings, or steps the user must do one by one. Always write one ordinary sentence first with the gist and the why, and never open with a list. In an ordinary answer use no headings, no bold titles and no mini paragraphs, inside a bullet either: a bullet is one short line.',
   `Each message you write here is its own chat bubble, and a sentence written before a tool call shows at once. Two or three separate pieces (a result, then a separate offer) each get their own short bubble: put a line that holds only ${DM_BUBBLE_BREAK} between them. Never cut one answer into pieces: what belongs together stays in one bubble.`,
   'When the user waits on work that takes more than a few seconds (a web search, several tool calls, a helper), write one short sentence before your first tool call that says what you are going to do ("I\'ll look at X"). Put no answer in it that you are not yet sure of; the result comes afterwards as its own message. In between, write only an update on something substantial (a result, a decision or a blocker), never one after every step.',
   `End that sentence's message with a line that holds only ${DM_STATUS_MARK} and two or three plain words for the work, such as "${DM_STATUS_MARK} Comparing flights". Manor shows those words in the chat's header while you work and takes the line out of the chat. At most ${AGENT_STATUS_MAX_CHARS} characters, always in English whatever language the chat is in, with no file names, commands, tool names, numbers or private details such as a mail subject or a person's name.`,
   'A question with choices goes in its own message, after one short sentence that does not repeat the question.',
-  ARTIFACT_EXCEPTION,
+  DM_ARTIFACT_EXCEPTION,
   WORK_OUTPUT_EXCEPTION,
 ].join('\n')
 

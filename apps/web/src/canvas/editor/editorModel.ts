@@ -7,7 +7,6 @@ export type Draft = { title: string; width: number; height: number; style: strin
 /** One frame of the edited design, where it stands on the design's canvas. */
 export type EditorFrame = Draft & { id: string; x: number; y: number }
 
-/** What the editor stores: every frame of the design. */
 /** A design as the editor holds it; `background` is the canvas colour behind the frames, absent for the app's own. */
 export type DesignDraft = { frames: readonly EditorFrame[]; background?: string | undefined }
 

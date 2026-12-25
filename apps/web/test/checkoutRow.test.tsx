@@ -20,25 +20,17 @@ const status = (partial: Partial<CheckoutStatus>): CheckoutStatus => ({
 })
 
 describe('what the row reads', () => {
-  it('names the shared checkout and still offers its branch as a picker', () => {
-    const planned = checkoutView({ mode: 'current', branch: 'main' }, null, true)
-    const live = checkoutView({ mode: 'current', branch: 'main' }, null, false)
+  it('names the shared checkout and its branch', () => {
+    const planned = checkoutView({ mode: 'current', branch: 'main' }, null)
 
     expect(planned.label).toBe('Current checkout')
-    expect(live.label).toBe('Local checkout')
     expect(planned.branch).toBe('main')
-    expect(planned.modeEditable).toBe(true)
-    // New chat: picking a different name isolates. A live chat does not switch maps.
-    expect(planned.branchEditable).toBe(true)
-    expect(live.modeEditable).toBe(false)
-    expect(live.branchEditable).toBe(false)
   })
 
   it('names the branch a leftover still holds on the option that would resume it', () => {
     const view = checkoutView(
       { mode: 'current', branch: 'main' },
       status({ leftover: { branch: 'manor/ab12cd34', dirty: false } }),
-      false,
     )
 
     expect(view.worktreeOption).toBe('New worktree, manor/ab12cd34')
@@ -48,7 +40,6 @@ describe('what the row reads', () => {
     const view = checkoutView(
       { mode: 'worktree', branch: 'manor/ab12cd34' },
       status({ mode: 'worktree', branch: null }),
-      false,
     )
 
     expect(view.branch).toBeNull()
@@ -61,7 +52,6 @@ describe('what the row reads', () => {
     const view = checkoutView(
       { mode: 'worktree', branch: 'manor/ab12cd34' },
       status({ mode: 'current', branch: 'main', leftover: { branch: 'old', dirty: true } }),
-      false,
     )
 
     expect(view.branch).toBe('manor/ab12cd34')
@@ -75,18 +65,11 @@ describe('what the row reads', () => {
     const isolated = checkoutView(
       { mode: 'worktree', branch: 'manor/ab12cd34' },
       status({ mode: 'worktree', branch: 'manor/ab12cd34', branches }),
-      false,
     )
-    // A live worktree can only be switched onto a branch that already exists, so the
-    // list is the whole truth there. The new-chat stage may name anything.
-    expect(isolated.branchRows).toEqual(branches)
-    expect(checkoutView({ mode: 'worktree', branch: null }, null, true).branchRows).toBeNull()
-    expect(checkoutView({ mode: 'current', branch: 'main' }, status({ branches }), true).branchRows).toEqual(
-      branches,
-    )
-    // Live current checkout still receives the list, but the chip is a label so it
-    // is never opened. Isolation is chosen on the new-chat stage, not mid-session.
-    expect(checkoutView({ mode: 'current', branch: 'main' }, status({ branches }), false).branchRows).toEqual(
+    // The new-chat stage may name anything, so worktree-intent gets the field.
+    expect(isolated.branchRows).toBeNull()
+    expect(checkoutView({ mode: 'worktree', branch: null }, null).branchRows).toBeNull()
+    expect(checkoutView({ mode: 'current', branch: 'main' }, status({ branches })).branchRows).toEqual(
       branches,
     )
   })
@@ -95,19 +78,16 @@ describe('what the row reads', () => {
     // An older server sends no list at all. A menu with no rows is a dead end; the
     // field still works, and the server refuses a name it cannot honour.
     const view = checkoutView(
-      { mode: 'worktree', branch: 'manor/ab12cd34' },
-      status({ mode: 'worktree', branch: 'manor/ab12cd34', branches: [] }),
-      false,
+      { mode: 'current', branch: 'main' },
+      status({ branches: [] }),
     )
 
     expect(view.branchRows).toBeNull()
   })
 
   it('reads as intent on the new-chat stage, where nothing is on disk to discard', () => {
-    const view = checkoutView({ mode: 'worktree', branch: null }, null, true)
-    const live = checkoutView({ mode: 'worktree', branch: 'manor/ab12cd34' }, null, false)
+    const view = checkoutView({ mode: 'worktree', branch: null }, null)
 
-    expect(live.label).toBe('manor/ab12cd34')
     expect(view.label).toBe('New worktree')
     expect(view.worktreeOption).toBe('New worktree')
     expect(view.branch).toBeNull()
@@ -120,7 +100,6 @@ describe('the row on screen', () => {
       <CheckoutRow
         base={{ mode: 'current', branch: 'main' }}
         status={null}
-        planned={false}
         disabled={false}
         onChoose={() => {}}
         {...props}
@@ -129,7 +108,6 @@ describe('the row on screen', () => {
 
   it('gives current checkout a branch menu, not a dim label', () => {
     const html = render({
-      planned: true,
       status: status({
         branches: [
           { name: 'main', available: false, reason: 'already checked out in Manor' },
@@ -144,47 +122,8 @@ describe('the row on screen', () => {
     expect(html.match(/aria-haspopup/g)).toHaveLength(2)
   })
 
-  it('locks a live current checkout so a pick cannot isolate mid-session', () => {
-    const html = render({
-      status: status({
-        branches: [
-          { name: 'main', available: false, reason: 'already checked out in Manor' },
-          { name: 'topic', available: true },
-        ],
-      }),
-    })
-
-    expect(html).toContain('Local checkout')
-    expect(html).toContain('main')
-    expect(html.match(/aria-haspopup/g)).toBeNull()
-  })
-
-  it('gives an isolated chat its branch as the second half of the sentence', () => {
-    const html = render({
-      base: { mode: 'worktree', branch: 'manor/ab12cd34' },
-      status: status({ mode: 'worktree', branch: 'manor/ab12cd34' }),
-    })
-
-    // Live isolation is the worktree's name, not the word "worktree".
-    expect(html).not.toContain('Local worktree')
-    expect(html).not.toContain('New worktree')
-    expect(html).toContain('manor/ab12cd34')
-    expect(html).not.toContain('Discard')
-    expect(html.match(/aria-haspopup/g)).toHaveLength(1)
-  })
-
-  it('says the worktrees do not share a branch when status has none', () => {
-    const html = render({
-      base: { mode: 'worktree', branch: 'manor/ab12cd34' },
-      status: status({ mode: 'worktree', branch: null }),
-    })
-
-    expect(html).toContain('No shared branch')
-    expect(html).not.toContain('manor/ab12cd34')
-  })
-
   it('says what the branch will be called before there is a worktree to name', () => {
-    const html = render({ base: { mode: 'worktree', branch: null }, planned: true })
+    const html = render({ base: { mode: 'worktree', branch: null } })
 
     expect(html).toContain('New worktree')
     expect(html).toContain('New branch')
@@ -197,18 +136,10 @@ describe('picking a branch', () => {
     const topic = { name: 'topic', available: true }
     const occupied = { name: 'other', available: false, reason: 'already checked out in another-app' }
 
-    expect(pickBranch(home, { mode: 'worktree', branch: 'topic' })).toEqual({ mode: 'current' })
-    expect(pickBranch(home, { mode: 'current', branch: 'main' })).toBe('stay')
-    expect(pickBranch(topic, { mode: 'current', branch: 'main' })).toEqual({ mode: 'worktree', branch: 'topic' })
-    expect(pickBranch(occupied, { mode: 'worktree', branch: 'topic' })).toBe('blocked')
-    // A live chat does not change maps. `home` stays grey, a pick that would isolate
-    // is blocked, and a pick inside an existing worktree still switches the branch.
-    expect(pickBranch(home, { mode: 'worktree', branch: 'topic' }, true)).toBe('blocked')
-    expect(pickBranch(topic, { mode: 'current', branch: 'main' }, true)).toBe('blocked')
-    expect(pickBranch(topic, { mode: 'worktree', branch: 'other' }, true)).toEqual({
-      mode: 'worktree',
-      branch: 'topic',
-    })
+    expect(pickBranch(home, { branch: 'topic' })).toEqual({ mode: 'current' })
+    expect(pickBranch(home, { branch: 'main' })).toBe('stay')
+    expect(pickBranch(topic, { branch: 'main' })).toEqual({ mode: 'worktree', branch: 'topic' })
+    expect(pickBranch(occupied, { branch: 'topic' })).toBe('blocked')
   })
 })
 

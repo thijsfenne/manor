@@ -330,7 +330,6 @@ function scriptedReply(message: string): string | undefined {
   return typeof reply === 'string' ? reply : undefined
 }
 
-/** Last thing the human said in the catch-up, so the scripted reply looks responsive. */
 /**
  * "mock stall" ends on an announced next step and carries it out once Manor continues
  * the turn; "mock offer" ends on a question, which Manor leaves alone.

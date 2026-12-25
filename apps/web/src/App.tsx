@@ -148,7 +148,6 @@ function Workspace({
     overlay: sidebarOverlay,
     width: sidebarWidth,
     view: sidebarView,
-    peeking,
     resizing: sidebarResizing,
     motion,
     toggle: toggleSidebar,
@@ -897,9 +896,8 @@ function Workspace({
         className="relative grid h-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] overflow-hidden bg-bg"
       >
       {/* The room a pinned sidebar takes up. The panel itself floats above this
-          rather than filling it, so a peek slides in over the chat instead of
-          reflowing it — and the chat always lands in the second track, never in
-          this one when the sidebar is away. */}
+          rather than filling it, and the chat always lands in the second track,
+          never in this one when the sidebar is away. */}
       <div
         className={`h-full bg-bg ${sidebarResizing || motion === 'instant' ? '' : 'duration-200 ease-arrive motion-safe:transition-[width]'}`}
         style={{ width: sidebarCollapsed || sidebarOverlay || focusMode ? 0 : sidebarWidth }}
@@ -924,7 +922,6 @@ function Workspace({
         // Folded, not toggled: leaving focus mode finds the sidebar as it was.
         collapsed={sidebarCollapsed || focusMode}
         overlay={sidebarOverlay}
-        peeking={peeking && !focusMode}
         resizing={sidebarResizing}
         motion={motion}
         resizeProps={resizeProps}

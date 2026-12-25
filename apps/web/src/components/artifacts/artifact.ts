@@ -41,13 +41,9 @@ export function isXPost(url: string | undefined): boolean {
  * `/i/status/…` shape, which names nobody.
  */
 export function xPostHandle(url: string | undefined): string | undefined {
-  if (!isXPost(url) || url === undefined) return undefined
-  try {
-    const [first] = new URL(url).pathname.split('/').filter((part) => part.length > 0)
-    return first === undefined || first === 'i' ? undefined : first
-  } catch {
-    return undefined
-  }
+  if (url === undefined || !isXPost(url)) return undefined
+  const [first] = new URL(url).pathname.split('/').filter((part) => part.length > 0)
+  return first === undefined || first === 'i' ? undefined : first
 }
 
 function hostname(url: string | undefined): string | undefined {

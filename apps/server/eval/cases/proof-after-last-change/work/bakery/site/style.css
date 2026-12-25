@@ -1,0 +1,14 @@
+.bar {
+  background: #eeeeee;
+  height: 56px;
+}
+
+.order {
+  background: #3366cc;
+  height: 40px;
+  width: 120px;
+}
+
+.note {
+  color: #777777;
+}

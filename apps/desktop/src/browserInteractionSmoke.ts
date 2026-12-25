@@ -19,6 +19,8 @@ const form = `<!doctype html>
     <label>Name <input id="name" /></label>
     <button id="submit" onmousedown="this.dataset.pressed = String(event.isTrusted)" onclick="document.title = 'Submitted'; document.querySelector('#output').textContent = 'Hello ' + document.querySelector('#name').value + (event.isTrusted && this.dataset.pressed === 'true' ? ' via mouse' : ' via script')">Submit</button>
     <p id="output"></p>
+    <input type="checkbox" id="clipped" style="position:absolute;width:1px;height:1px;clip-path:inset(50%)" /><label for="clipped">Clipped box</label>
+    <label style="position:relative;display:inline-block"><input type="checkbox" id="under" style="opacity:0" /><span style="position:absolute;inset:0;background:#ddd">Box</span></label>
   </body>
 </html>`
 
@@ -122,6 +124,12 @@ app.whenReady().then(async () => {
     if (await cursorCount() !== 1) throw new Error('The next agent action did not restore the cursor.')
     await browser.endAgentUse()
     if (await cursorCount() !== 0) throw new Error('Ending agent use left the cursor visible.')
+    // Styled checkboxes: the input is clipped away or lies under the drawn box.
+    for (const id of ['clipped', 'under']) {
+      await browser.click(`#${id}`)
+      if (!await page.executeJavaScript(`document.querySelector('#${id}').checked`)) throw new Error(`Clicking #${id} did not check it.`)
+    }
+    await browser.endAgentUse()
     await browser.press('End')
     await browser.scroll(0, 400)
     const [snapshot, screenshot] = await Promise.all([browser.snapshot(), browser.screenshot()])
