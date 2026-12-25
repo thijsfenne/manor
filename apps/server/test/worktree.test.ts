@@ -59,6 +59,8 @@ function repo(prefix: string, files: Record<string, string> = { 'README.md': 'hi
     template = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-tpl-'))
     repoTemplates.set(key, template)
     git(template, 'init', '--quiet', '-b', 'main')
+    // Keeps Git's detached maintenance from changing `.git/objects` while the template is copied.
+    git(template, 'config', 'gc.auto', '0')
     for (const [relative, content] of Object.entries(files)) {
       const target = path.join(template, relative)
       mkdirSync(path.dirname(target), { recursive: true })

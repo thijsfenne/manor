@@ -35,6 +35,8 @@ function fixture() {
   if (templatePair === undefined) {
     const remote = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-session-remote-tpl-')))
     git(remote, 'init', '--bare', '-b', 'main')
+    // Keeps Git's detached maintenance from changing `.git/objects` while the template is copied.
+    git(remote, 'config', 'gc.auto', '0')
     const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'manor-session-tpl-')))
     git(root, 'init', '-b', 'main')
     git(root, 'config', 'user.name', 'Test')
