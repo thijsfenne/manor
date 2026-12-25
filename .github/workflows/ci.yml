@@ -24,8 +24,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # Server tests import client-runtime sources, so the server needs the full workspace too.
-      - run: pnpm install --frozen-lockfile
+      # The server, the workspace packages it depends on, and web for the TypeScript that the
+      # commit hook's tests load from it. The phone app's packages are most of the workspace and
+      # slow to link on a Mac runner.
+      - run: pnpm install --frozen-lockfile --filter @manor/server... --filter @manor/web
       - run: pnpm --filter @manor/contracts typecheck
       - run: pnpm --filter @manor/server typecheck
       - run: pnpm --filter @manor/contracts test
