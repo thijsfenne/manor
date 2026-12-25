@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { reactCompilerOptions } from '../reactCompiler'
 
@@ -40,21 +40,22 @@ interface Verdict { compiled: string[]; skipped: string[] }
 
 /**
  * What the compiler said about a file, kept for the next run on the same source. The
- * compiler reads that one file and nothing else, so the key is its text and name, and the
- * three files that pin the compiler's version, its settings and what is recorded here.
+ * compiler reads that one file and nothing else, so the key is its text and name, its
+ * options, and the files that pin the compiler's version, its settings and what is
+ * recorded here. The version is what pnpm installed, not what the checkout asks for: the
+ * two differ between a pull and an install. Without it nothing is kept.
  * It sits in node_modules: a fresh install, as on CI, compiles everything.
  */
 const web = path.resolve(import.meta.dirname, '..')
 const verdicts = path.join(web, 'node_modules/.cache/compiler-check')
 const MAX_VERDICTS = 500
-let pinned: string | undefined
+const installed = path.join(web, '../../node_modules/.pnpm/lock.yaml')
+const pinned = existsSync(installed)
+  ? [installed, path.join(web, 'reactCompiler.ts'), import.meta.filename].map((file) => readFileSync(file, 'utf8')).join('\0')
+  : undefined
 
-function verdictFile(filename: string, source: string, options: CompileOptions) {
-  pinned ??= ['../../pnpm-lock.yaml', 'reactCompiler.ts', 'test/compilerCheck.ts']
-    .map((file) => readFileSync(path.join(web, file), 'utf8')).join('\0')
-  const key = createHash('sha256').update(JSON.stringify([pinned, options.target, path.relative(web, filename), source])).digest('hex')
-  return path.join(verdicts, `${key}.json`)
-}
+export const verdictKey = (pins: string, options: CompileOptions, filename: string, source: string) =>
+  createHash('sha256').update(JSON.stringify([pins, options, path.relative(web, filename), source])).digest('hex')
 
 /** Drops the older half once there are too many. Another run may be doing the same. */
 function prune() {
@@ -67,19 +68,24 @@ function prune() {
 
 export async function compile(filename: string, options: CompileOptions): Promise<Verdict> {
   const source = readFileSync(filename, 'utf8')
-  const file = verdictFile(filename, source, options)
+  if (pinned === undefined) return runCompiler(filename, source, options)
+  const file = path.join(verdicts, `${verdictKey(pinned, options, filename, source)}.json`)
   try {
     return JSON.parse(readFileSync(file, 'utf8')) as Verdict
   } catch {
     // Not compiled before.
   }
   const verdict = await runCompiler(filename, source, options)
-  mkdirSync(verdicts, { recursive: true })
-  // Renamed into place, so a run beside this one never reads half a verdict.
-  const staged = `${file}.${process.pid}`
-  writeFileSync(staged, JSON.stringify(verdict))
-  renameSync(staged, file)
-  prune()
+  try {
+    mkdirSync(verdicts, { recursive: true })
+    // Renamed into place, so a run beside this one never reads half a verdict.
+    const staged = `${file}.${process.pid}`
+    writeFileSync(staged, JSON.stringify(verdict))
+    renameSync(staged, file)
+    prune()
+  } catch {
+    // Not kept, for instance because an install just replaced the folder: compiled again next time.
+  }
   return verdict
 }
 
