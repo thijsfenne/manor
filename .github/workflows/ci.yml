@@ -89,7 +89,8 @@ jobs:
       # commit hook's tests load from it. The phone app's packages are most of the workspace and
       # slow to link on a Mac runner.
       - run: pnpm install --frozen-lockfile --filter @manor/server... --filter @manor/web
-      - run: pnpm --filter @manor/server exec vitest run ${{ github.event_name == 'pull_request' && env.MAC_TESTS || '' }}
+      # Vitest leaves one of the runner's three cores idle by default.
+      - run: pnpm --filter @manor/server exec vitest run --maxWorkers=3 ${{ github.event_name == 'pull_request' && env.MAC_TESTS || '' }}
 
   clients:
     runs-on: ubuntu-latest
