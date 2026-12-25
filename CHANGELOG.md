@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- The phone no longer downloads the pictures you sent and the files an agent handed you again each time Manor on the Mac restarts. Screenshots beside an agent's activity lines still load again, because those files can change. The phone needs a new build of the app.
 - A long chat stays quick while an agent works in it. Each step the agent took made Manor go through the whole chat again; now it only updates the running reply. You notice it most in chats with hundreds of messages. The phone needs a new build of the app.
 - On a slower computer, Manor stays more responsive while Sessions are working. The sidebar now redraws only the Session where something happened, instead of the whole list each time.
 - A message sent just after the connection died, such as when you walk from Wi-Fi to mobile, no longer waits up to 45 seconds for a new connection: Manor now notices within seconds, and on a slow link within about 10. A message that did not arrive still has to be sent again by hand. This is on the Mac, the web and the phone; the phone needs a new build of the app.

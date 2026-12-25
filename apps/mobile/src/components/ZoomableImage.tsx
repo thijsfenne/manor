@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withDecay, withSpring } from 'react-native-reanimated'
 
+import { pictureSource } from '@/lib/pictureSource'
 import { rubberBand } from '@/lib/rubberBand'
 import { clamp, clampPan, DOUBLE_TAP_ZOOM, fittedSize, MAX_ZOOM, MIN_PINCH, panLimit, zoomAround } from '@/lib/zoom'
 
@@ -194,7 +195,7 @@ export function ZoomableImage({ uri, name, page, active, width, height, onZoomed
               setAspect(event.source.width / event.source.height)
               onLoad()
             }}
-            source={{ uri }}
+            source={pictureSource(uri)}
             style={StyleSheet.absoluteFill}
           />
           {children}
