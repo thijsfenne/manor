@@ -2484,7 +2484,7 @@ describe('Orchestrator', () => {
     expect(
       sent.filter((message) => message.type === 'delta').map((message) => message.messageId),
     ).toEqual(['attempt_1:before', 'attempt_1:after'])
-    expect(await orchestrator.usage(chatId)).toEqual({ sage: { inputTokens: 20, outputTokens: 8 } })
+    expect(await store.loadChatUsage(chatId)).toEqual({ sage: { inputTokens: 20, outputTokens: 8 } })
   })
 
   it('persists todo snapshots without treating planning as completed tool work', async () => {
@@ -2921,7 +2921,7 @@ describe('Orchestrator', () => {
 
   it('advances the per-agent cursor and accumulates usage across turns', async () => {
     const seen: TurnInput[] = []
-    const { orchestrator, chatId, sent } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
+    const { store, orchestrator, chatId, sent } = await harness(recording(createMockDriver({ deltaDelayMs: 0 }), seen))
 
     await orchestrator.submitUserMessage(chatId, '@Sage first question')
     await orchestrator.submitUserMessage(chatId, '@Sage second question')
@@ -2938,7 +2938,7 @@ describe('Orchestrator', () => {
       inputTokens: 240, outputTokens: 90, costUsd: 0.0024,
       breakdown: { freshInputTokens: 36, cacheWrite5mTokens: 12, cacheWrite1hTokens: 0, cacheReadTokens: 192, apiPricedInputEquivalent: 70 },
     }
-    expect(await orchestrator.usage(chatId)).toEqual({ sage: summed })
+    expect(await store.loadChatUsage(chatId)).toEqual({ sage: summed })
     expect(sent.filter((message) => message.type === 'usage').at(-1)).toEqual({ type: 'usage', chatId, perAgent: { sage: summed } })
   })
 
@@ -2984,7 +2984,7 @@ describe('Orchestrator', () => {
       usage: { inputTokens: 50, outputTokens: 10, costUsd: 0.0005 },
     })
 
-    expect(await orchestrator.usage(chatId)).toEqual({ sage: { inputTokens: 150, outputTokens: 30, costUsd: 0.0015 } })
+    expect(await store.loadChatUsage(chatId)).toEqual({ sage: { inputTokens: 150, outputTokens: 30, costUsd: 0.0015 } })
   })
 
   it('adds up the cost breakdown across turns', async () => {
@@ -3006,7 +3006,7 @@ describe('Orchestrator', () => {
       })
     }
 
-    expect((await orchestrator.usage(chatId))['sage']?.breakdown).toEqual({
+    expect((await store.loadChatUsage(chatId))['sage']?.breakdown).toEqual({
       freshInputTokens: 20,
       cacheWrite5mTokens: 0,
       cacheWrite1hTokens: 200,
@@ -3047,7 +3047,7 @@ describe('Orchestrator', () => {
       usage: { inputTokens: 40, outputTokens: 5 },
     })
 
-    const total = (await orchestrator.usage(chatId))['sage']
+    const total = (await store.loadChatUsage(chatId))['sage']
     expect(total?.inputTokens).toBe(1150)
     expect(total?.breakdown).toBeUndefined()
   })
@@ -3118,7 +3118,7 @@ describe('Orchestrator', () => {
     ])
     expect(types(await store.loadEvents(second))).toEqual(['user_message', 'agent_message', 'turn_result'])
     // Usage and sessions stay per chat.
-    expect(await orchestrator.usage(second)).toEqual({ sage: { inputTokens: 10, outputTokens: 4 } })
+    expect(await store.loadChatUsage(second)).toEqual({ sage: { inputTokens: 10, outputTokens: 4 } })
     expect(await sessionIdIn(store, second, 'sage')).toBe(`session-${second}-sage`)
     expect(await sessionIdIn(store, first, 'smith')).toBe(`session-${first}-smith`)
   })

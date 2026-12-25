@@ -234,14 +234,12 @@ export interface RemoteImages {
 export function createRemoteImages(options: {
   allowPrivateHosts?: boolean
   maxBytes?: number
-  timeoutMs?: number
   /** Tests name a site that resolves to their loopback upstream. */
   lookup?: typeof dnsLookup
 } = {}): RemoteImages {
   const lookup = options.lookup ?? dnsLookup
   const allowPrivate = options.allowPrivateHosts === true
   const maxBytes = options.maxBytes ?? REMOTE_IMAGE_MAX_BYTES
-  const timeoutMs = options.timeoutMs ?? TIMEOUT_MS
   const known = new Map<string, true>()
   const sites = new Map<string, true>()
   const icons = new Map<string, { fetched: Fetched; until: number }>()
@@ -326,7 +324,7 @@ export function createRemoteImages(options: {
     const timer = setTimeout(() => {
       request.destroy()
       finish({ status: 'failed' })
-    }, timeoutMs)
+    }, TIMEOUT_MS)
   })
 
   const fetchShared = (url: string, profile: Profile) => {

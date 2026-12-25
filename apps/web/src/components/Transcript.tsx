@@ -8,7 +8,7 @@ import type { WorkAcceptanceOptions } from '@manor/client-runtime/commands'
 import type { BubbleTint } from '@manor/client-runtime/avatar-bubble'
 import { createPortal } from 'react-dom'
 import { CellsIcon, GitBranchIcon } from '@hugeicons/core-free-icons'
-import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type ChatKind, type CheckoutRequest, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
+import { isLostConnectionNote, isModelOnlyMessage, searchMatches, type AgentConfig, type ChatKind, type EventImage, type FileAttachment, type MessageQuote, type MessageReply, type Project, type SkillConfig } from '@manor/contracts'
 import { attachTimeReveal } from '../timeReveal'
 import { turnChangedFiles } from '../changedFiles'
 import { useLiveThread } from '../liveThread'
@@ -1516,7 +1516,7 @@ function RelayMarker({
   /** Set when this marker stands for the agent's whole exchange: "N messages with". */
   exchange?: RelayExchange
   agents: AgentConfig[]
-  onOpen?: (chatId: string, checkout?: CheckoutRequest) => Promise<void> | void
+  onOpen?: (chatId: string) => Promise<void> | void
 }) {
   const peer = personaOf(agents, event.peerAgentId)
   const action = relayMarkerAction(event.phase, exchange)

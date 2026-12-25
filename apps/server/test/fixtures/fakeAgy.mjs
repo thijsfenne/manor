@@ -213,7 +213,6 @@ const prompt = async ({ sessionId, prompt: blocks }) => {
     say(sessionId, 'Error 403, Message: Verify your account to continue, Status: PERMISSION_DENIED')
     return { stopReason: 'end_turn' }
   }
-  if (has('FAKE signed out')) throw error(-32000, 'Authentication required')
   if (has('FAKE wait')) {
     say(sessionId, 'Waiting')
     if (has('stubborn')) return new Promise(() => {})

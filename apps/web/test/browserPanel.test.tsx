@@ -125,7 +125,7 @@ describe('the shared browser panel', () => {
       stageControl: <button type="button" aria-label="Hide chat" /> })
     expect(stage.indexOf('aria-label="Show sidebar"')).toBeLessThan(stage.indexOf('aria-label="New tab"'))
     expect(stage.indexOf('aria-label="New tab"')).toBeLessThan(stage.indexOf('aria-label="Hide chat"'))
-    expect(stage).toContain('pl-[calc(4px+var(--titlebar-inset))]')
+    expect(stage).toContain('pl-1')
     expect(panel({ stageLeadingControl: <button type="button" aria-label="Show sidebar" /> }))
       .not.toContain('aria-label="Show sidebar"')
   })
@@ -157,7 +157,7 @@ describe('the shared browser panel', () => {
 
   it('names the agent that has the page while its action runs', () => {
     const markup = panel({
-      activity: { agentId: 'sage', agentName: 'Sage', tool: 'browser_click' },
+      activity: { agentId: 'sage', agentName: 'Sage' },
     })
     expect(markup).toContain('aria-label="Sage is using the browser"')
     expect(markup).toContain('Sage')
@@ -217,7 +217,7 @@ describe('the shared browser panel', () => {
     expect(control(idle, 'Address')).not.toContain('disabled=""')
     expect(control(idle, 'New tab')).not.toContain('disabled=""')
 
-    const acting = panel({ activity: { agentId: 'sage', agentName: 'Sage', tool: 'browser_type' } })
+    const acting = panel({ activity: { agentId: 'sage', agentName: 'Sage' } })
     expect(control(acting, 'Address')).toContain('disabled=""')
     expect(control(acting, 'New tab')).toContain('disabled=""')
   })
@@ -303,7 +303,7 @@ describe('browserActorLabel', () => {
   })
 
   it('names the persona, never the tool', () => {
-    expect(browserActorLabel({ agentId: 'smith', agentName: 'Smith', tool: 'browser_scroll' })).toBe(
+    expect(browserActorLabel({ agentId: 'smith', agentName: 'Smith' })).toBe(
       'Smith is using the browser',
     )
   })

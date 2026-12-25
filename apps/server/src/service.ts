@@ -1613,7 +1613,6 @@ export class ManorService {
       case 'checkout_status':
       case 'set_chat_archived':
       case 'set_chat_members':
-      case 'reorder_projects':
       case 'update_project':
       case 'find_repo_icon':
       {

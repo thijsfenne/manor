@@ -66,8 +66,6 @@ export interface ProviderConnectionOptions {
   broadcast: (message: ServerMessage) => void
   /** Starts a provider command, the sign-in or the installer. Injected by tests. */
   startSignIn?: StartSignIn
-  signInTimeoutMs?: number
-  installTimeoutMs?: number
   /** A sign-in or sign-out ended, so what was read of this account before may be another's. */
   onAccountChange?: (provider: Provider) => void
 }
@@ -202,7 +200,7 @@ export class ProviderConnectionService {
     }
     if (this.signingIn.has(provider)) return
     const process: ProviderSignInRun = command == null ? driver!.startSignIn!() : (this.options.startSignIn ?? startSignInProcess)(command)
-    const timer = setTimeout(() => process.stop(), this.options.signInTimeoutMs ?? SIGN_IN_TIMEOUT_MS)
+    const timer = setTimeout(() => process.stop(), SIGN_IN_TIMEOUT_MS)
     timer.unref?.()
     this.signingIn.set(provider, { process, timer })
     process.onExit(() => {
@@ -255,7 +253,7 @@ export class ProviderConnectionService {
     }
     if (this.installing.has(provider)) return
     const process = (this.options.startSignIn ?? startSignInProcess)(command)
-    const timer = setTimeout(() => process.stop(), this.options.installTimeoutMs ?? INSTALL_TIMEOUT_MS)
+    const timer = setTimeout(() => process.stop(), INSTALL_TIMEOUT_MS)
     timer.unref?.()
     this.installing.set(provider, { process, timer })
     process.onExit(() => {

@@ -624,13 +624,13 @@ export function BrowserPanel({
       {/* Nothing in the chrome may paint outside the panel. At the narrow end a row
           that cannot fit would otherwise spill over the rail beside it, which is the
           one place a panel must never reach. No z-index here: raised, the whole chrome
-          painted over the peeking sidebar and sliding rails. The history list clears
+          painted over the sidebar and sliding rails. The history list clears
           the page layer by leaving for the body. */}
       {/* The rule under the chrome closes off the device toolbar; without one the page
           meets the address row directly, and a line there sits on the site's top edge. */}
       <div className={`relative min-w-0 ${deviceMode ? 'border-b border-line' : ''}`}>
         <div className={`flex min-w-0 items-center gap-1 ${stage && stageLeadingControl
-          ? 'pr-2 pl-[calc(4px+var(--titlebar-inset))] pt-[var(--titlebar-row-pad)]'
+          ? 'pr-2 pl-1 pt-[var(--titlebar-row-pad)]'
           : 'px-2 pt-2'}`}>
           {stage ? stageLeadingControl : null}
           {bridge === undefined ? (
@@ -923,7 +923,7 @@ function OverPage({ frame, layer, children }: { frame: RefObject<HTMLDivElement>
 }
 
 /** Typing and suggestions update only this field, leaving the surrounding chrome idle. */
-function BrowserAddressField({ addressRef, bridge, url, locked, consumeFocus, otherTabs, onSelectTab, onNavigate, onError, searchEngine, trailing, trailingButtons = 1 }: {
+function BrowserAddressField({ addressRef, bridge, url, locked, consumeFocus, otherTabs, onSelectTab, onNavigate, onError, searchEngine, trailing, trailingButtons }: {
   addressRef: RefObject<HTMLInputElement>
   bridge: DesktopBrowserBridge
   url: string
@@ -937,9 +937,9 @@ function BrowserAddressField({ addressRef, bridge, url, locked, consumeFocus, ot
   onError(reason: unknown): void
   searchEngine: BrowserSearchEngine
   /** Sits inside the field at its end: the saved-passwords key, if any, and the bookmark star. */
-  trailing?: ReactNode
+  trailing: ReactNode
   /** How many 24px buttons `trailing` holds, so the resting site label stops before them. */
-  trailingButtons?: number
+  trailingButtons: number
 }) {
   const listId = useId()
   const historyRequest = useRef(0)
@@ -1122,9 +1122,8 @@ function BrowserAddressField({ addressRef, bridge, url, locked, consumeFocus, ot
       onSubmit={open} onBlur={closeHistoryOnBlur}>
       {site === null ? null : (
         <span ref={siteBox} aria-hidden
-          style={trailing === undefined ? undefined : { right: 4 + 24 * trailingButtons }}
-          className={`pointer-events-none absolute inset-y-0 left-3 flex items-center overflow-hidden whitespace-pre text-label text-text ${
-            trailing === undefined ? 'right-3' : ''} ${locked ? 'opacity-60' : ''}`}>
+          style={{ right: 4 + 24 * trailingButtons }}
+          className={`pointer-events-none absolute inset-y-0 left-3 flex items-center overflow-hidden whitespace-pre text-label text-text ${locked ? 'opacity-60' : ''}`}>
           <motion.span className="flex flex-none" initial={false}
             animate={{ x: resting ? siteShift.x : 0, opacity: resting && siteShift.ready ? 1 : 0 }}
             transition={{

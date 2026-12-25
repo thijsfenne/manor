@@ -42,7 +42,6 @@ export interface ProviderUsageOptions {
   now?: () => number
   debounceMs?: number
   refreshMs?: number
-  failureLimit?: number
   history?: ProviderUsageHistory
   /** The provider said whether this account still has a subscription. */
   onSubscription?: (provider: UsageProvider, subscription: 'active' | 'ended') => void
@@ -84,7 +83,6 @@ export class ProviderUsageService {
       now: Date.now,
       debounceMs: DEBOUNCE_MS,
       refreshMs: REFRESH_MS,
-      failureLimit: FAILURE_LIMIT,
       ...options,
     }
     this.capable = (Object.keys(options.drivers) as UsageProvider[]).filter(
@@ -294,7 +292,7 @@ export class ProviderUsageService {
       // the moment it was true. Only a run of them means the provider is really
       // unreachable, and then the panel says so instead of showing an old number
       // forever.
-      if (state.failures >= this.options.failureLimit || state.last === undefined) state.last = usage
+      if (state.failures >= FAILURE_LIMIT || state.last === undefined) state.last = usage
     }
 
     this.options.broadcast(this.message())

@@ -157,6 +157,9 @@ describe('readClaudeProviderUsage', () => {
     expect(request).toMatchObject({ type: 'control_request', request: { subtype: 'get_usage' } })
     expect(args).toContain('--input-format')
     expect(args).toContain('stream-json')
+    // Without these two the CLI starts every connector and hook the user has, for one question.
+    expect(args).toContain('--strict-mcp-config')
+    expect(args[args.indexOf('--setting-sources') + 1]).toBe('')
 
     const requestId = (request as { request_id: string }).request_id
     // Real sessions print hook lines first; only one line in the stream is ours.

@@ -127,7 +127,7 @@ export function AccountPopover({ name, photo, providerUsage, connections, theme,
 
         <div className="flex h-9 items-center gap-2.5 pr-1 pl-2.5">
           <span className="flex-1 text-[14px] text-text">Theme</span>
-          <ThemeChoice choice={theme} show="icons" onChange={onTheme} />
+          <ThemeChoice choice={theme} onChange={onTheme} />
         </div>
 
         <div className="mx-1 my-1 h-px bg-line" aria-hidden="true" />

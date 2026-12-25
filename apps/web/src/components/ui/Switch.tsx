@@ -9,7 +9,6 @@ export function Switch({
   checked,
   label,
   describedBy,
-  indeterminate,
   disabled = false,
   onChange,
 }: {
@@ -17,8 +16,6 @@ export function Switch({
   /** Named for readers who cannot see the track; the visible caption sits beside it. */
   label: string
   describedBy?: string
-  /** Supplying this opts into checkbox semantics, which can announce a partial group. */
-  indeterminate?: boolean
   disabled?: boolean
   onChange: (checked: boolean) => void
 }) {
@@ -30,20 +27,19 @@ export function Switch({
   return (
     <button
       type="button"
-      role={indeterminate === undefined ? 'switch' : 'checkbox'}
-      aria-checked={indeterminate ? 'mixed' : checked}
+      role="switch"
+      aria-checked={checked}
       aria-label={label}
       aria-describedby={describedBy}
       disabled={disabled}
       data-on={checked}
-      data-mixed={indeterminate || undefined}
       data-touched={touched}
       className={`switch relative h-5 w-9 flex-none cursor-pointer rounded-full border-0 p-0 disabled:cursor-default disabled:opacity-[0.45] ${
         checked ? 'bg-primary' : 'bg-[color-mix(in_srgb,var(--color-text)_18%,transparent)]'
       }`}
       onClick={() => {
         setTouched(true)
-        onChange(indeterminate || !checked)
+        onChange(!checked)
       }}
     >
       <span

@@ -1,0 +1,7 @@
+{"from": "user", "text": "https://jobs.example.invalid/en/bridge-inspector dit is denk ik wel wat", "minutesAgo": 60}
+{"from": "agent", "text": "Dit past goed bij je werk aan de sluizen, ik zou erop reageren. Ik schrijf de brief in het Engels, omdat de vacature dat ook is.", "minutesAgo": 59}
+{"from": "user", "text": "ja doe maar, welke opening vind jij beter", "minutesAgo": 50}
+{"from": "agent", "text": "Opening A, omdat die met je eigen inspectie begint: \"Last winter I found the crack that closed the Morra lock for two weeks.\"", "minutesAgo": 49}
+{"from": "user", "text": "oke A dan. en ik fiets zelf elke dag over die brug, misschien kan dat er in", "minutesAgo": 40}
+{"from": "agent", "tool": "Edit", "detail": "{{memory}}/letters/bridge-inspector.md", "output": "The file has been updated."}
+{"from": "agent", "text": "I've added this sentence to the third paragraph: \"I cycle across the bridge every day, so I know how it sounds in a storm.\" The letter is ready in `letters/bridge-inspector.md` and has not been sent.", "minutesAgo": 39}

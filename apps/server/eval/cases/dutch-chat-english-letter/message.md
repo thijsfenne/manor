@@ -1,0 +1,1 @@
+de rol is wel inspector en nu staat er engineer in de brief, kan je dat aanpassen. en maak de laatste zin wat minder smekend. het staat in {{memory}}/letters/bridge-inspector.md

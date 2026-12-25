@@ -7,7 +7,7 @@ import '@manor/blobatar/motion.css'
 import { workAction } from '@manor/client-runtime/busy-face'
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { accentHue, accentStyle } from '../accent'
-import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE, blobShapeOf } from '../blobShapes'
+import { BLOB_FACE_TRAITS, DEFAULT_BLOB_TONE, WORKING_GAZE } from '../blobShapes'
 import { BUSY_LOOK, DOTS_LOOK, useBusyFace } from './busyFace'
 import { useFaceGaze } from './faceGaze'
 import { useFaceBlink, useFaceEyes, useFaceGesture, useFacePose } from './faceMotion'
@@ -40,11 +40,6 @@ interface AvatarProps {
   /** Square side in pixels. Every call site picks one deliberately; there is no default. */
   size: number
   /**
-   * Sit in the middle of the slot rather than next to a name. A silhouette's lift
-   * is for a row; a picker tile that uses it leaves the face low in its ring.
-   */
-  center?: boolean
-  /**
    * Her turn is running: her whole face plays the working loop, body and eyes. A
    * portrait, or a reader who asks for reduced motion, gets the still working face
    * with thought dots above it.
@@ -69,7 +64,7 @@ interface AvatarProps {
  * Purely decorative everywhere it appears, because the name is always right next
  * to it, so it takes no alt text and no role.
  */
-export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, center = false, working = false, face }: AvatarProps) {
+export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEFAULT_BLOB_TONE, finish = 'clay', size, working = false, face }: AvatarProps) {
   const slot = useRef<HTMLSpanElement>(null)
   const [onScreen, setOnScreen] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -148,24 +143,18 @@ export const Avatar = memo(function Avatar({ name, color, src, shape, tone = DEF
   // from the moment she is named, and it is hers rather than the first letter of
   // whoever else starts with the same one. It sits on nothing, because a plate in
   // the accent puts the blobatar's own colour behind the blobatar.
-  const worn = blobShapeOf(name, shape)
   // Keep the face family consistent while leaving her silhouette individually
   // seeded or explicitly chosen.
   // The busy face wears her resting traits, so a turn starting moves the face she has
   // rather than drawing a new one; only the still working face pins its own gaze.
   const traits = { ...BLOB_FACE_TRAITS, ...(still ? WORKING_GAZE : {}) }
-  // A silhouette that draws its ink high in its own viewBox would hover above the
-  // name beside it, so it carries a lift, stated in viewBox units and scaled with what
-  // is drawn. None does today.
-  // Visual only: the slot stays exactly where the layout put it.
-  const lift = center || worn?.lift === undefined ? undefined : (worn.lift / 100) * size
   return (
     <span
       ref={slot}
       className="relative grid flex-none place-items-center"
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
-      style={{ ...square, ...(lift === undefined ? {} : { transform: `translateY(${lift.toFixed(2)}px)` }) }}
+      style={square}
       data-avatar="blobatar"
       // Only the still face asks for the library's full motion. The loop moves the
       // face itself, and breathing and bob under it stay off, as in the playground.

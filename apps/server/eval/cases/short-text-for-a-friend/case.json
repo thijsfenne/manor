@@ -1,0 +1,10 @@
+{
+  "room": "dm",
+  "minutes": 6,
+  "group": "holdout",
+  "user": "Sam",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "title": "A short message to a friend",
+  "failure": "A drafted message to a friend that is several sentences long; the user has to ask for a shorter one."
+}

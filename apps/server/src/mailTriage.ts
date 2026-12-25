@@ -54,7 +54,7 @@ function parseClaim(value: string | undefined): { owner: string; at: number } | 
 }
 
 interface MailTriageOptions {
-  module: Pick<MailModule, 'cache' | 'available' | 'unsorted' | 'refresh' | 'triageCandidates' | 'setAgentLabel' | 'setTriageRunning' | 'recordTriageRun' | 'broadcastState'>
+  module: Pick<MailModule, 'cache' | 'unsorted' | 'refresh' | 'triageCandidates' | 'setAgentLabel' | 'setTriageRunning' | 'recordTriageRun' | 'broadcastState'>
   runtime?: MailAgentRuntime
   toolHost?: MailToolHost
   account: () => string

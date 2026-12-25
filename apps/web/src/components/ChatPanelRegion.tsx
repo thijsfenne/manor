@@ -22,7 +22,7 @@ import type { WorkResultActions } from './WorkResultBody'
 import { DEFAULT_PROFILE_PHOTO } from './AccountPopover'
 import { ProjectMemoryPanel } from './ProjectMemoryPanel'
 import { ChatAgentsPanel } from './agents/ChatAgentsPanel'
-import { DOCK_FLOAT, DOCK_FLOAT_TOP } from './ui/dockPanel'
+import { DOCK_FLOAT } from './ui/dockPanel'
 import { TileHandle } from './TileHandle'
 import { TileDropPreview, useTileDrag } from './TileDrag'
 import { retryableLazy, ViewBoundary } from './RecoveryBoundary'
@@ -393,15 +393,13 @@ export function ChatPanelRegion({
     enabled: onMove !== undefined && !phone && tiled && layoutCount(shown) > 1 && expandedTile === null,
     onMove: (id, target, drop) => onMove?.(id, target, drop, shown),
     // Where the grid will be once the move lands, from the same sizing the render uses.
-    // It keeps the region's right edge; a move that makes the row float or dock again
-    // also moves its top, since a floating row hangs below the chat header.
+    // It keeps the region's right edge.
     place: (next, id) => {
       const grid = tilesBox.current
       const region = grid?.parentElement
       if (!grid || !region) return null
       const { widths, overlay } = tiledColumnWidths(askedWidths(next), availableWidth)
-      const { right, top: regionTop, bottom } = region.getBoundingClientRect()
-      const top = regionTop + (overlay ? DOCK_FLOAT_TOP : 0)
+      const { right, top, bottom } = region.getBoundingClientRect()
       const height = bottom - top
       const nextSplits = tileSizes.sizes.splits.map((share) => clampedSplit(share, height))
       const card = tileCardBox(next, id, widths, nextSplits, height, DOCK_PANEL_GAP)

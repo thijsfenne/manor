@@ -33,7 +33,6 @@ import {
   sitsSettled,
   threadOf,
   waitingOnYou,
-  withSessionTitle,
   type TurnRow,
 } from '../../state'
 import type { useFloatingBrowser } from '../../useBrowserPlace'
@@ -153,21 +152,9 @@ export function ChatStage({
   // The header names a draft's project only while the bar does: the home room stays under the hood.
   const headerProject = draftProject === undefined ? openProject : draftNamedProject
   const draftAgent = workspace.agents.find((agent) => agent.id === dialogs.draftAgentId)
-  const singleChat = open?.mode === 'single'
-  // A Single Session has an agents door only for its subagents.
-  const agentsDoor = kit.railItems.find((item) => item.id === 'agents')
-  const phoneAgentsDoor = agentsDoor !== undefined
-  const phoneAgentsBusy = agentsDoor?.busy === true
   /** The persona an open DM is addressed to; a DM has no agents panel to set her in. */
   const dmAgent =
     open?.kind === 'dm' ? workspace.agents.find((agent) => agent.id === open.memberIds[0]) : undefined
-  const pairAgents = newChatDraft === null && open?.kind === 'pair'
-    ? open.memberIds.flatMap((id) => {
-        const agent = workspace.agents.find((candidate) => candidate.id === id)
-        return agent === undefined ? [] : [agent]
-      })
-    : []
-  const pairTitle = pairAgents.map((agent) => agent.name).join(' and ')
   const headerAgent = draftAgent ?? dmAgent
   // A DM not written to yet has no chat, so no pin to replace.
   const draftRuntime = newChatDraft?.target.kind === 'dm' && namesDmRuntime(draftAgent) ? (
@@ -371,29 +358,16 @@ export function ChatStage({
         </div>
       ) : (
       <>
-      {/* Names the chat the stage is about, which is the one that was clicked. No
-          second "opening…" label beside it any more: the title is already that
-          chat's, and a thread that is still on its way says so in its own space. */}
       <WorkspaceHeader
-        title={newChatDraft === null ? (open?.kind === 'pair' ? pairTitle : (open === null ? 'No chat open' : withSessionTitle(open).title)) : newChatDraft.target.kind === 'dm' ? 'New chat' : ''}
+        title={newChatDraft === null ? 'No chat open' : newChatDraft.target.kind === 'dm' ? 'New chat' : ''}
         persona={headerAgent}
-        {...(pairAgents.length === 0 ? {} : { pairPersonas: pairAgents })}
         {...(draftRuntime === undefined ? {} : { runtime: draftRuntime })}
-        project={newChatDraft === null ? (singleChat && open?.routineId != null ? undefined : headerProject) : newChatDraft.target.kind === 'dm' ? headerProject : undefined}
-        {...(newChatDraft === null && singleChat && open?.routineId != null
-          ? { section: 'routines' as const, parent: { label: 'Scheduled tasks', onClick: nav.openRoutines } }
-          : {})}
+        project={newChatDraft === null ? headerProject : newChatDraft.target.kind === 'dm' ? headerProject : undefined}
         status={status}
         overlay
         sidebarCollapsed={sidebarCollapsed}
         phoneBack={phone}
         onToggleSidebar={toggleSidebar}
-        trailing={
-          !phone || open === null || open.kind === 'pair' || (singleChat && !phoneAgentsDoor) || newChatDraft !== null ? undefined : (
-            <PhoneAgentsButton className="pointer-events-auto relative block" running={running.length > 0 || phoneAgentsBusy}
-              selected={layoutHas(activeLayout, 'agents')} onClick={() => rightPanel.show('agents')} />
-          )
-        }
         {...(!phone && headerProject !== undefined && !isHomeRoom(headerProject.id) && !isFolder(headerProject)
           ? {
               onEditProject: () =>
@@ -627,7 +601,6 @@ export function StageChatPane({
     changeSessionAnswer={manor.changeSessionAnswer}
     setChatOverride={manor.setChatOverride}
     saveAgent={manor.saveAgent}
-    setChatCheckout={manor.setChatCheckout}
     askCheckoutStatus={manor.askCheckoutStatus}
     askProjectCheckout={manor.askProjectCheckout}
     listRepoFiles={manor.listRepoFiles}

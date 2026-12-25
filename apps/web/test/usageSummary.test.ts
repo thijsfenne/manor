@@ -51,10 +51,10 @@ describe('summarizeUsage', () => {
     expect(summary.daily.get('2026-10-01')?.byProvider.get('codex')).toEqual({ costUsd: 4, totalTokens: 1100, costUnknown: false })
   })
 
-  it('splits per provider in reading order, with cost and token shares', () => {
-    expect(summary.providers.map((entry) => [entry.provider, entry.costShare, entry.tokenShare, entry.costUnknown])).toEqual([
-      ['codex', 0.4, 1100 / 2100, false],
-      ['claude', 0.6, 1000 / 2100, false],
+  it('splits per provider in reading order, with cost shares', () => {
+    expect(summary.providers.map((entry) => [entry.provider, entry.costShare, entry.costUnknown])).toEqual([
+      ['codex', 0.4, false],
+      ['claude', 0.6, false],
     ])
     const unpriced = summarizeUsage(report([row({ provider: 'codex', inputTokens: 10, unpricedResponses: 1 })]))
     expect(unpriced.providers[0]?.costUnknown).toBe(true)
