@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { canRefreshOpenNote } from './KnowledgePanel'
 
 const idle = {
-  visible: true,
   live: true,
   path: 'career/note.md',
   fresh: null,
@@ -24,9 +23,5 @@ describe('canRefreshOpenNote', () => {
 
   it('does not stack on a read already in flight', () => {
     expect(canRefreshOpenNote({ ...idle, reading: true })).toBe(false)
-  })
-
-  it('does not poll in the background', () => {
-    expect(canRefreshOpenNote({ ...idle, visible: false })).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import type { ProjectIcon } from '@manor/contracts'
 import { isTileRepoIcon, projectIcon, projectTileRadius, repoIconInset, repoTileRadius } from '../projectAppearance'
 import { Icon } from './Icon'
@@ -12,7 +12,6 @@ interface ProjectMarkProps {
   letters?: string | undefined
   size: number
   className?: string
-  style?: CSSProperties
 }
 
 /**
@@ -22,7 +21,7 @@ interface ProjectMarkProps {
  * glyph in the project's colour. A file deleted from the repo answers 404, and the glyph
  * takes its place without a broken image.
  */
-export function ProjectMark({ icon, color, src, letters, size, className = '', style }: ProjectMarkProps) {
+export function ProjectMark({ icon, color, src, letters, size, className = '' }: ProjectMarkProps) {
   const [failed, setFailed] = useState<string | null>(null)
   if (src !== undefined && failed !== src) {
     const tile = isTileRepoIcon(src)
@@ -42,7 +41,6 @@ export function ProjectMark({ icon, color, src, letters, size, className = '', s
           ...(tile ? { borderRadius: projectTileRadius(size, plate) } : {}),
           // Cut the margin, shadow included, then grow what is left back to the full size.
           ...(inset > 0 ? { clipPath: `inset(${inset * 100}%)`, transform: `scale(${1 / (1 - 2 * inset)})` } : {}),
-          ...style,
         }}
         onError={() => setFailed(src)}
       />
@@ -53,11 +51,11 @@ export function ProjectMark({ icon, color, src, letters, size, className = '', s
       <span
         aria-hidden
         className={`grid flex-none select-none place-items-center font-medium leading-none tracking-[-0.02em] ${className}`}
-        style={{ width: size, height: size, borderRadius: projectTileRadius(size), fontSize: size * 0.5, color, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)`, ...style }}
+        style={{ width: size, height: size, borderRadius: projectTileRadius(size), fontSize: size * 0.5, color, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
       >
         {letters}
       </span>
     )
   }
-  return <Icon icon={projectIcon(icon)} size={size} className={`flex-none ${className}`} style={{ color, ...style }} />
+  return <Icon icon={projectIcon(icon)} size={size} className={`flex-none ${className}`} style={{ color }} />
 }

@@ -162,7 +162,7 @@ export async function loadNotesEvidence(
   cachedSources?: ReturnType<typeof legacyNoteSources>,
 ) {
   // Proposals count too: their row exists from start_work on, and Reject or a newer version closes it.
-  const proposals = (await store.listWorkHandoffs()).filter((handoff) => handoff.sourceChatId === threadChatId && handoff.version > 0 && handoff.state !== 'deleted')
+  const proposals = (await store.workHandoffsFrom(threadChatId)).filter((handoff) => handoff.version > 0 && handoff.state !== 'deleted')
   const handoffs = proposals.filter((handoff) => handoff.workChatId !== null && handoff.acceptedAt !== null)
   const sessions: NoteSession[] = proposals.filter((handoff) => handoff.acceptedAt === null).map((handoff) => ({ handoff, settled: false }))
   const lines = content.split('\n')

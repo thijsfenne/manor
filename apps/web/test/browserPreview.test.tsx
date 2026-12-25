@@ -15,7 +15,7 @@ function setup(manual = false) {
   const bridge = { webviews: {}, hide: vi.fn(async () => {}), show: vi.fn(async () => {}), startPreview, stopPreview, endAgentUse,
     onPreview: (listener: (update: BrowserPreviewUpdate) => void) => { listeners.push(listener); return unsubscribe },
   } as unknown as DesktopBrowserBridge
-  const props = { manual, chatId: 'one', bridge, activity: manual ? undefined : { agentId: 'wren', agentName: 'Wren', tool: 'browser_click' },
+  const props = { manual, chatId: 'one', bridge, activity: manual ? undefined : { agentId: 'wren', agentName: 'Wren' },
     sidebarOpen: false, onOpen: vi.fn(), onStop: vi.fn(), onDismiss: vi.fn(),
     turns: [{ agentId: 'wren', turnId: 'wren-turn' }, { agentId: 'smith', turnId: 'smith-turn' }],
   }
@@ -52,7 +52,7 @@ describe('live browser preview', () => {
     expect(startPreview).toHaveBeenCalledWith('one', expect.any(String), 'manual')
     expect(tree.root.findByProps({ role: 'status' }).children).toContain('Waiting for the browser…')
     emit()
-    act(() => tree.update(<BrowserPreview {...props} activity={{ agentId: 'wren', agentName: 'Wren', tool: 'browser_click' }} />))
+    act(() => tree.update(<BrowserPreview {...props} activity={{ agentId: 'wren', agentName: 'Wren' }} />))
     act(() => tree.update(<BrowserPreview {...props} />))
     expect(startPreview).toHaveBeenCalledOnce()
     expect(stopPreview).not.toHaveBeenCalled()
@@ -143,7 +143,7 @@ describe('live browser preview', () => {
 describe('browser preview dismissal', () => {
   it('releases the live slot and subscription without stopping either persona, and only reopens explicitly', async () => {
     const { tree, props, emit, startPreview, stopPreview, endAgentUse, unsubscribe } = setup(true)
-    const activity = { agentId: 'wren', agentName: 'Wren', tool: 'browser_click' }
+    const activity = { agentId: 'wren', agentName: 'Wren' }
     act(() => tree.update(<BrowserPreview {...props} activity={activity} />))
     emit()
     act(() => tree.root.findByProps({ 'aria-label': 'Hide browser preview' }).props.onClick())
@@ -156,7 +156,7 @@ describe('browser preview dismissal', () => {
     expect(props.onStop).not.toHaveBeenCalled()
     expect(endAgentUse).not.toHaveBeenCalled()
     emit({ screenshot: 'late' })
-    act(() => tree.update(<BrowserPreview {...props} manual={false} dismissed activity={{ agentId: 'smith', agentName: 'Smith', tool: 'browser_type' }} />))
+    act(() => tree.update(<BrowserPreview {...props} manual={false} dismissed activity={{ agentId: 'smith', agentName: 'Smith' }} />))
     expect(tree.toJSON()).toBeNull()
     expect(startPreview).toHaveBeenCalledOnce()
     act(() => tree.update(<BrowserPreview {...props} dismissed={false} />))

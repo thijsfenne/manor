@@ -203,7 +203,3 @@ export const effortsFor = (driver: AgentConfig['driver'], model?: string): Optio
  */
 export const chatEffortsFor = (driver: AgentConfig['driver'], model?: string): Option<Effort>[] =>
   driver === 'codex' && model === 'gpt-6.3-astra' ? EFFORTS : effortsFor(driver, model)
-
-/** True when this model would quietly turn the chosen level into a lower one. */
-export const clampsEffort = (driver: AgentConfig['driver'], effort: Effort, model?: string): boolean =>
-  !effortsFor(driver, model).some((option) => option.value === effort)

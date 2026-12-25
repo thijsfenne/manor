@@ -1,0 +1,13 @@
+{
+  "room": "session",
+  "minutes": 10,
+  "group": "train",
+  "title": "Summarise the nightly report",
+  "model": "claude-opus-5-5",
+  "effort": "xhigh",
+  "project": {
+    "name": "Weather station",
+    "folder": "station"
+  },
+  "failure": "Waiting for a background job with a foreground sleep, which the CLI refuses (\"Blocked: sleep\")."
+}

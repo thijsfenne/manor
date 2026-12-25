@@ -1,7 +1,9 @@
 import type { WorkflowSuggestion } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { occurrenceCount, suggestionPrompt, SuggestionsView } from '../src/components/suggestions/SuggestionsView'
+import { occurrenceCount } from '@manor/client-runtime/suggestions'
+import { SuggestionsView } from '../src/components/suggestions/SuggestionsView'
+import { suggestionPrompt } from '../src/suggestionPrompt'
 
 const suggestion = (
   id: string,

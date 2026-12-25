@@ -73,7 +73,6 @@ type ProjectMessage = Extract<
       | 'checkout_status'
       | 'set_chat_archived'
       | 'set_chat_members'
-      | 'reorder_projects'
       | 'update_project'
       | 'find_repo_icon'
   }
@@ -859,29 +858,6 @@ export class ProjectModule {
         } catch (error: unknown) {
           const why = error instanceof Error ? error.message : 'the store refused it'
           reply({ type: 'notice', kind: 'error', text: `Those members could not be saved: ${why}.` })
-          return
-        }
-        await this.broadcast()
-        return
-      }
-      case 'reorder_projects': {
-        const projects = await store.listProjects()
-        const currentIds = projects.map((project) => project.id)
-        const proposed = new Set(message.projectIds)
-        const complete =
-          proposed.size === currentIds.length &&
-          message.projectIds.length === currentIds.length &&
-          currentIds.every((projectId) => proposed.has(projectId))
-        if (!complete) {
-          reply({ type: 'notice', kind: 'error', text: 'The project list changed before that move landed. Try again.' })
-          reply(await this.document())
-          return
-        }
-        try {
-          await store.reorderProjects(message.projectIds)
-        } catch {
-          reply({ type: 'notice', kind: 'error', text: 'That project move could not be saved. The previous order is restored.' })
-          reply(await this.document())
           return
         }
         await this.broadcast()

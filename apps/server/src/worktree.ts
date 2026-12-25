@@ -811,15 +811,6 @@ export async function removeWorktree(
     if (!force && /contains modified or untracked files/i.test(removed.stderr)) {
       return { ok: false, dirty: true, message: DIRTY_REMOVE }
     }
-    if (!force && status !== 'clean') {
-      return { ok: false, dirty: false, message: UNKNOWN_REMOVE }
-    }
-  } else if (!force && status !== 'clean') {
-    return {
-      ok: false,
-      dirty: status === 'dirty',
-      message: status === 'unknown' ? UNKNOWN_REMOVE : DIRTY_REMOVE,
-    }
   }
 
   await rmIfPresent(worktreePath)

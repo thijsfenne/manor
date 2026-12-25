@@ -10,11 +10,7 @@ const OPEN_DELAY_MS = 320
 const CLOSE_DELAY_MS = 140
 
 interface HoverCardOptions {
-  /**
-   * Claimed while a card is on screen. The card hangs beside the sidebar rather than
-   * inside it, so a pointer moving into it is a pointer that left, and the peek it is
-   * anchored to would fold out from under it.
-   */
+  /** Claimed while a card is on screen. */
   onHoldPeek?: (claim: boolean) => void
   /**
    * True while rows are being dragged. A card is anchored to where its row was when

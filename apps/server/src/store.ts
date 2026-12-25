@@ -221,8 +221,6 @@ export interface Store {
   /** `repoPaths` are folders already checked by `validateRepoPaths`; empty means none. */
   createProject(name: string, repoPaths?: readonly string[], icon?: ProjectIcon, color?: string, memoryScope?: ProjectMemoryScope, letters?: boolean): Promise<Project>
   deleteProject(projectId: string): Promise<void>
-  /** Replaces the whole sidebar order. The service has already checked the id set. */
-  reorderProjects(projectIds: readonly string[]): Promise<void>
   /**
    * The project as it should now read: its name, appearance and whole folder list,
    * already checked. One write because the dialog above it is one form and a project
@@ -377,6 +375,8 @@ export interface Store {
   deleteChat(chatId: string): Promise<void>
   /** Published proposals, accepted handoffs and unfinished reservations. */
   listWorkHandoffs(): Promise<WorkHandoff[]>
+  /** The rows of `listWorkHandoffs` this chat started, in the same order, without parsing any other chat's. */
+  workHandoffsFrom(sourceChatId: string): Promise<WorkHandoff[]>
   /** `listChats` and `listWorkHandoffs` as one read: the chats count Confirm steps off the same handoffs. */
   listChatsAndHandoffs(): Promise<{ chats: Chat[]; workHandoffs: WorkHandoff[] }>
   /** The handoffs with a blocked completion, in their current or an earlier round; read after every exchange. */

@@ -38,7 +38,7 @@ import { Image } from 'expo-image'
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator'
 import * as ImagePicker from 'expo-image-picker'
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react'
-import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent, type TextInputSelectionChangeEventData, type NativeSyntheticEvent } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View, type TextInputSelectionChangeEventData, type NativeSyntheticEvent } from 'react-native'
 import { TextInput } from '@/components/TextInput'
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated'
 
@@ -203,7 +203,6 @@ export interface ComposerProps {
   /** An empty draft may go: opening a chat with nothing to say is a real choice. */
   allowEmpty?: boolean
   autoFocus?: boolean
-  onLayout?: (event: LayoutChangeEvent) => void
   /** Single Work session fill. Absent on Multiple, DM, house and the house new-chat. */
   contextMeter?: ContextMeter
   /** The provider's prompt cache, a line in the ring's card. Absent when it reported none or a turn runs. */
@@ -265,7 +264,6 @@ export function Composer({
   onRemoveQuote,
   allowEmpty = false,
   autoFocus = false,
-  onLayout,
   contextMeter,
   promptCache,
   model,
@@ -667,7 +665,7 @@ export function Composer({
   )
 
   return (
-    <View onLayout={onLayout} style={styles.host}>
+    <View style={styles.host}>
       {menuOpen ? (
         <Animated.View entering={glassRise} exiting={glassSink} style={[styles.overlay, styles.menuOverlay]}>
           <GlassSurface fallbackStyle={styles.floatingFallback} radius={radius.panel}>
@@ -728,9 +726,7 @@ export function Composer({
                   onPick={() => void pickFiles()}
                 />
               )}
-              {mentionLabel === null ? null : (
-                <PlusRow icon={canMentionAgents ? BotIcon : files.length > 0 ? File01Icon : Globe02Icon} label={mentionLabel} onPick={() => typeTrigger('@')} />
-              )}
+              <PlusRow icon={canMentionAgents ? BotIcon : files.length > 0 ? File01Icon : Globe02Icon} label={mentionLabel} onPick={() => typeTrigger('@')} />
               {skills.length === 0 ? null : (
                 <PlusRow icon={BoxIcon} label="Run a skill" onPick={() => typeTrigger('$')} />
               )}

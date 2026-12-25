@@ -32,6 +32,12 @@ import { INTERVIEW_INSTRUCTIONS_MAX } from '../agentInterview.js'
 import { AGENT_NOTE_LINE_MAX } from '../agentNotes.js'
 import { isRecord } from '../isRecord.js'
 
+/**
+ * The length a tool asks for, a fifth under what Manor accepts. Agents cannot count characters:
+ * every refused report was over by at most 23%, so asking for less makes a small miss still land.
+ */
+const aimBelow = (max: number): number => Math.floor(max * 0.8)
+
 const ASK_USE =
   'Use only when an answer materially changes the work; do not use for confirmations or progress updates, except to confirm your restatement before proposing a complex Session with start_work, or a new memory card (named in the question) before update_project_file create. Each question gets two to four concrete options; the UI adds a free-form row. Set multi on a question when more than one option may be chosen.'
 
@@ -361,15 +367,15 @@ const goalTool = {
       report: {
         type: 'object',
         properties: {
-          result: { type: 'string', minLength: 1, maxLength: GOAL_RESULT_MAX, description: 'One short sentence: what the user can now do or what was delivered.' },
+          result: { type: 'string', minLength: 1, maxLength: aimBelow(GOAL_RESULT_MAX), description: 'One short sentence: what the user can now do or what was delivered.' },
           points: {
             type: 'array',
             minItems: 1,
             maxItems: MAX_GOAL_POINTS,
-            items: { type: 'string', minLength: 1, maxLength: GOAL_POINT_MAX },
+            items: { type: 'string', minLength: 1, maxLength: aimBelow(GOAL_POINT_MAX) },
             description: 'The card\'s result lines: one to three, each a short line of a few words, such as "Helpers show as full-width cards". No file names or test counts.',
           },
-          limitations: { type: 'string', minLength: 1, maxLength: GOAL_LIMITATIONS_MAX, description: 'One line, only for a limitation that affects using or accepting the result. Omit when none.' },
+          limitations: { type: 'string', minLength: 1, maxLength: aimBelow(GOAL_LIMITATIONS_MAX), description: 'One line, only for a limitation that affects using or accepting the result. Omit when none.' },
           choices: {
             type: 'array',
             maxItems: MAX_GOAL_CHOICES,
@@ -378,7 +384,7 @@ const goalTool = {
               type: 'object',
               properties: {
                 title: { type: 'string', minLength: 1, maxLength: 80, description: 'A short key of a few words, such as "Stale phone checks". The pick goes back to you as "title: option".' },
-                question: { type: 'string', minLength: 1, maxLength: GOAL_CHOICE_QUESTION_MAX, description: 'What the card shows: at most two short plain sentences in the conversation language with what is going on and what the user decides, such as "A phone check whose folder was deleted keeps blocking its ports for a day. Should Manor clean those up on its own?" No internal terms such as checkout, fixture or module.' },
+                question: { type: 'string', minLength: 1, maxLength: aimBelow(GOAL_CHOICE_QUESTION_MAX), description: 'What the card shows: at most two short plain sentences in the conversation language with what is going on and what the user decides, such as "A phone check whose folder was deleted keeps blocking its ports for a day. Should Manor clean those up on its own?" No internal terms such as checkout, fixture or module.' },
                 options: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 80 }, description: 'Each option says in a few plain words what happens, such as "Clean them up on its own" or "Leave them for a day".' },
                 recommended: { type: 'string', minLength: 1, maxLength: 80, description: 'The option you recommend, written exactly as in options.' },
                 noChange: { type: 'string', minLength: 1, maxLength: 80, description: 'The option that needs no change from you, such as keeping things as they are, written exactly as in options. The user can confirm once each choice the card shows is answered with its no-change option; any other option comes back to you as a change request. Omit when every option asks for a change.' },
@@ -437,7 +443,7 @@ const goalTool = {
         description: 'Absolute paths of PNG, JPEG or WebP screenshots that show the result, in the order the user should see them. Omit when there are none.',
         items: { type: 'string', minLength: 1, maxLength: 4_096 },
       },
-      notVisible: { type: 'string', minLength: 1, maxLength: GOAL_LIMITATIONS_MAX, description: 'Only when the screenshot route note offers it, for a phone change that shows nowhere on the phone: one line on why screen output, gestures and native code stay the same. Its tests are then the proof, and the card says no Simulator run was done. Never for a visible change.' },
+      notVisible: { type: 'string', minLength: 1, maxLength: aimBelow(GOAL_LIMITATIONS_MAX), description: 'Only when the screenshot route note offers it, for a phone change that shows nowhere on the phone: one line on why screen output, gestures and native code stay the same. Its tests are then the proof, and the card says no Simulator run was done. Never for a visible change.' },
     },
     required: ['claims', 'report'],
     additionalProperties: false,
@@ -538,7 +544,7 @@ const sessionStatusTool = {
   inputSchema: {
     type: 'object',
     properties: {
-      status: { type: 'string', minLength: 1, maxLength: SESSION_STATUS_MAX, description: 'One line, without the title.' },
+      status: { type: 'string', minLength: 1, maxLength: aimBelow(SESSION_STATUS_MAX), description: 'One line, without the title.' },
     },
     required: ['status'],
     additionalProperties: false,

@@ -1539,6 +1539,9 @@ describe('withHouseStyle', () => {
       'Never cut one answer into pieces',
       'write one short sentence before your first tool call that says what you are going to do',
       'A question with choices goes in its own message',
+      'A personal message or a joke is two short sentences at most, together under thirty words, and a caption is a single short line of under ten words',
+      'in a text that stands in this chat, give the whole text again, ready to copy',
+      'Before you send times or amounts, check each one against the plan',
     ]) {
       expect(DM_HOUSE_STYLE_BLOCK).toContain(rule)
       expect(HOUSE_STYLE_BLOCK).not.toContain(rule)

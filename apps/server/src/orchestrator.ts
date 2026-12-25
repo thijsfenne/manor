@@ -610,11 +610,6 @@ export class Orchestrator {
     this.agentRelay.closeTurn(turnId)
   }
 
-  /** Cumulative usage per agent id for one chat, for the snapshot and the broadcast. */
-  async usage(chatId: string): Promise<Record<string, Usage>> {
-    return this.options.store.loadChatUsage(chatId)
-  }
-
   /**
    * The turn this chat is running right now, or nobody. The snapshot carries it so
    * a client that connects mid-turn gets the timer, the current step and the Stop
@@ -1597,10 +1592,6 @@ export class Orchestrator {
     return true
   }
 
-  /**
-   * Writes a file a persona handed over into its own running turn, original and event
-   * in one append. False when that turn is no longer the one running here.
-   */
   /**
    * Stamps the goal reached with the owner's report, in both modes: the Session's
    * checkout measured for Confirm, the screenshots copied in as the result's evidence,

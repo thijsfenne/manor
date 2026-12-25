@@ -231,7 +231,6 @@ describe('ProviderUsageService', () => {
       broadcast: () => undefined,
       now: () => clock,
       debounceMs: 0,
-      failureLimit: 3,
     })
 
     service.noteTurnEnded('claude')

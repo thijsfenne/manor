@@ -147,7 +147,7 @@ export function mergeFixture() {
     git(dir, 'init', '-q', '-b', 'main')
     git(dir, 'config', 'user.name', 'Test')
     git(dir, 'config', 'user.email', 'test@example.test')
-    git(dir, 'config', 'gc.auto', '0')
+    git(dir, 'config', 'maintenance.auto', 'false')
     for (const [file, text] of Object.entries(seed)) writeFileSync(path.join(dir, file), text)
     git(dir, 'add', '.')
     git(dir, 'commit', '-qm', 'Initial')

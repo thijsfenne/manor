@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import type { Chat } from '@manor/contracts'
@@ -85,55 +84,14 @@ export function sidebarOverlays(viewportWidth: number, sidebarWidth: number) {
 
 const RESIZE_STEP = 16
 
-/** How close to the left edge starts a peek. Narrow enough to never fire by accident. */
-const HOT_EDGE_PX = 8
-
-/**
- * How far right the pointer may wander before a peek ends. The widest the panel
- * ever gets, so leaving the panel always closes it, whatever width it is at.
- */
-const PEEK_HANDLE_PX = 8
-
-/**
- * How long a reported leave may go unconfirmed before it ends the peek. The
- * macOS shell draws a native strip over the top of the page (traffic lights,
- * drag region) that reports a leave for a pointer still inside the window, and
- * the next move retracts it. A pointer silent for this long really is gone.
- */
-const PEEK_LEAVE_GRACE_MS = 250
-
 export function clampSidebarWidth(width: number) {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width))
 }
 
 /**
- * Whether the panel should be floating in, for a pointer that has landed at `x`. A
- * peek starts only at the very edge and then survives anywhere over the panel, so
- * arriving is deliberate and leaving is not. `held` is an overlay anchored to the
- * panel saying it is still in use, wherever the pointer has since gone: the project
- * card hangs beside the sidebar, and reaching for it crosses ground that otherwise
- * reads as leaving.
- */
-export function peekAfterMove({
-  x,
-  width,
-  peeking,
-  held,
-}: {
-  x: number
-  width: number
-  peeking: boolean
-  held: boolean
-}) {
-  if (!peeking) return x <= HOT_EDGE_PX
-  return held || x < width + PEEK_HANDLE_PX
-}
-
-/**
- * The sidebar's whole state: folded away or not (remembered across reloads), and
- * whether it is floating in on a hover of the left edge (never remembered, it
- * belongs to where the mouse is right now). Collapse and width are chrome state
- * for one browser, so both live in localStorage and never reach the server.
+ * The sidebar's whole state: folded away or not (remembered across reloads).
+ * Collapse and width are chrome state for one browser, so both live in localStorage
+ * and never reach the server.
  *
  * `viewportWidth` comes from the caller, who watches the window for the whole workspace.
  * `shortcutsActive` is off while focus mode hides the sidebar, so ⌘S cannot change it unseen.
@@ -145,7 +103,6 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
   const [pinnedCollapsed, setPinnedCollapsed] = useState(() => readStoredFlag(COLLAPSED_KEY))
   const [width, setWidth] = useState(() => clampSidebarWidth(readStoredWidth(WIDTH_KEY, SIDEBAR_DEFAULT_WIDTH)))
   const [view, setView] = useState(readView)
-  const [peeking, setPeeking] = useState(false)
   const [overlayOpen, setOverlayOpen] = useState(false)
   /** Opened by hand over a fold for a panel; that panel floats instead. Lasts as long as the fold's reason. */
   const [reopened, setReopened] = useState(false)
@@ -165,30 +122,14 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
   const { resizing, resizingRef, startResize, finishResize } = useColumnResize()
   const resizeStart = useRef({ x: 0, width: SIDEBAR_DEFAULT_WIDTH })
   /**
-   * How many overlays anchored to the panel are on screen. The project card hangs
-   * beside the sidebar rather than inside it, so a pointer moving into it is a
-   * pointer that left, and the peek it is anchored to would fold out from under it.
-   * Counted rather than flagged, because one card can still be fading while the
-   * next one opens.
+   * How many overlays anchored to the panel are on screen. Counted rather than
+   * flagged, because one card can still be fading while the next one opens.
    */
   const holds = useRef(0)
-  const [held, setHeld] = useState(false)
-  /** Where the pointer was last seen, so a released hold can settle the peek at once. */
-  const pointerX = useRef(Number.POSITIVE_INFINITY)
-  /** A reported leave still waiting out its grace, so a retracting move can cancel it. */
-  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  const clearLeaveTimer = useCallback(() => {
-    if (leaveTimer.current === null) return
-    clearTimeout(leaveTimer.current)
-    leaveTimer.current = null
-  }, [])
   /**
-   * What moved the panel last. A peek is a hover, so it has to answer at hover
-   * speed; pinning and unpinning move the chat with them and read better at the
-   * calmer tempo. Both end in the same two states, so only the cause can tell
-   * them apart. `instant` is a rail door arriving at a destination with or without a
-   * list: a change of place, not a panel moving, so the stage lands in one frame.
+   * What moved the panel last. `instant` is a rail door arriving at a destination
+   * with or without a list: a change of place, not a panel moving, so the stage
+   * lands in one frame.
    */
   const [motion, setMotion] = useState<SidebarMotion>('pin')
 
@@ -224,20 +165,6 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
     storeLocally(VIEW_KEY, view)
   }, [view])
 
-  // Read by `holdPeek`, which has to stay stable: the overlays that claim a hold
-  // release it from an effect cleanup, and a callback that changed on every resize
-  // would make them let go and grab again mid-hover.
-  const widthRef = useRef(width)
-  useEffect(() => {
-    widthRef.current = width
-  }, [width])
-
-  // A peek that ended by any other road makes a pending leave moot, and an
-  // unmounted sidebar waits for nothing.
-  useEffect(() => clearLeaveTimer, [peeking, clearLeaveTimer])
-
-  // Pinning the panel open ends the peek, otherwise a later fold would find
-  // `peeking` still true and leave the sidebar on screen with no mouse near it.
   const toggle = useCallback(() => {
     // ⌘S over a destination with no list would flip a pin nobody can see.
     if (!available) return
@@ -248,7 +175,6 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
       if (!foldedForPanel) setPinnedCollapsed((current) => !current)
       setReopened(true)
     }
-    setPeeking(false)
   }, [overlay, available, foldedForPanel])
 
   const closeOverlay = useCallback(() => {
@@ -311,67 +237,17 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [toggle, shortcutsActive])
 
-  /**
-   * Pointer position decides the peek, rather than enter/leave on a hot-zone
-   * element: the panel slides over that zone as it arrives, so the two would
-   * race and could leave the sidebar stuck open over the chat.
-   */
-  const onMouseMove = useCallback(
-    (event: MouseEvent) => {
-      // A move proves the pointer is inside and retracts a reported leave.
-      clearLeaveTimer()
-      if (overlay || !collapsed || resizingRef.current) return
-      const x = event.clientX
-      pointerX.current = x
-      const next = peekAfterMove({ x, width, peeking, held })
-      // Nothing is set on a pointer that only moved: no render, and no retiming
-      // of a slide that is still running.
-      if (next === peeking) return
-      setMotion('peek')
-      setPeeking(next)
-    },
-    [clearLeaveTimer, collapsed, held, overlay, peeking, width],
-  )
-
-  /**
-   * A leave ends the peek only once it has outlived its grace. Crossing the
-   * native strip at the top of the window reports a leave for a pointer that is
-   * still inside, so the bare event cannot be trusted on its own. The checks at
-   * fire time are refs because a hold or a resize can begin during the grace.
-   */
-  const onMouseLeave = useCallback(() => {
-    if (!peeking || resizingRef.current || held) return
-    clearLeaveTimer()
-    leaveTimer.current = setTimeout(() => {
-      leaveTimer.current = null
-      if (resizingRef.current || holds.current > 0) return
-      setMotion('peek')
-      setPeeking(false)
-    }, PEEK_LEAVE_GRACE_MS)
-  }, [clearLeaveTimer, held, peeking])
-
-  /**
-   * Claimed while an overlay anchored to the panel is on screen, released when it
-   * goes. The release settles the peek against where the pointer actually is, so a
-   * card dismissed under a stationary mouse does not leave the panel out.
-   */
+  /** Claimed while an overlay anchored to the panel is on screen, released when it goes. */
   const holdPeek = useCallback((claim: boolean) => {
     holds.current = Math.max(0, holds.current + (claim ? 1 : -1))
-    setHeld(holds.current > 0)
     if (holds.current > 0 || resizingRef.current) return
-    const stay = peekAfterMove({ x: pointerX.current, width: widthRef.current, peeking: true, held: false })
-    if (stay) return
     setMotion('peek')
-    setPeeking(false)
   }, [])
 
   /**
    * Memoised because it is handed to a memoised `Sidebar` as one prop, so a fresh
    * object here would be a changed prop on every streaming delta and the memo would
    * do nothing. It only really changes when the width does.
-   *
-   * `peekProps` below is deliberately not memoised: it is spread onto a plain `div`,
-   * where React diffs the individual handlers and the bag's identity means nothing.
    */
   const resizeProps = useMemo(
     () => ({
@@ -400,7 +276,6 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
     overlay,
     width,
     view,
-    peeking,
     resizing,
     motion,
     toggle,
@@ -408,7 +283,6 @@ export function useSidebar(viewportWidth: number, phoneLanding = false, shortcut
     closeOverlay,
     showView,
     holdPeek,
-    peekProps: { onMouseMove, onMouseLeave },
     resizeProps,
   }
 }
