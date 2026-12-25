@@ -19,6 +19,7 @@ import { useBubbleTint } from '@/components/bubbleTint'
 import { Text } from '@/components/Text'
 import { ViewerModal } from '@/components/ViewerModal'
 import { usePageZoom, ZoomableImage } from '@/components/ZoomableImage'
+import { pictureSource } from '@/lib/pictureSource'
 import { useKeepPage } from '@/lib/viewerOrientation'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
@@ -171,7 +172,7 @@ export function AttachmentThumbnail({ image, onOpen, size, width = size, corner 
             {...(top ? { contentPosition: 'top' as const } : {})}
             onError={() => setState('failed')}
             onLoad={() => setState('loaded')}
-            source={{ uri }}
+            source={pictureSource(uri)}
             style={StyleSheet.absoluteFill}
           />
           {state === 'loading' ? <ActivityIndicator color={colors.muted} size="small" /> : null}
