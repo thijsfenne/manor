@@ -1,8 +1,24 @@
 import { strToU8, zipSync } from 'fflate'
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { DOCX_MIME, MAX_DOCUMENT_BYTES, MAX_PDF_PAGES, PDF_MIME, ServerMessageSchema } from '@manor/contracts'
 import { docxParagraphs, extractDocument, pageRanges, readDocuments } from '../src/documentExtract.js'
 import { docxFixture, pdfFixture } from './documentFixtures.js'
+
+/** The pages the extractor asked the PDF for, in order. */
+const read = vi.hoisted(() => [] as number[])
+vi.mock('unpdf', async (original) => {
+  const unpdf = await original<typeof import('unpdf')>()
+  return {
+    ...unpdf,
+    getDocumentProxy: async (...input: Parameters<typeof unpdf.getDocumentProxy>) => {
+      const pdf = await unpdf.getDocumentProxy(...input)
+      const getPage = pdf.getPage.bind(pdf)
+      pdf.getPage = (number) => (read.push(number), getPage(number))
+      return pdf
+    },
+  }
+})
+beforeEach(() => { read.length = 0 })
 
 const para = (text: string) => `<w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`
 
@@ -33,6 +49,43 @@ test('text past the cap stops on a page boundary and says where', async () => {
   expect(result.extraction).toMatchObject({ status: 'partial', truncated: true, pageCount: 3 })
   expect(result.extraction.detail).toContain('after page 1 of 3')
   expect(result.text).toBe('[Page 1]\nFirst page with enough words')
+})
+
+test('no page is read past the one that no longer fits, and the result claims nothing about the rest', async () => {
+  const pages = ['First page with enough words', null, 'Third page with enough words', null, null, 'Sixth page with enough words']
+  const { extraction, text } = await extractDocument(PDF_MIME, pdfFixture(pages), 80)
+  expect(read).toEqual([1, 2, 3])
+  expect(extraction).toEqual({
+    status: 'partial', pageCount: 6, unreadablePages: [2], truncated: true,
+    detail: 'Page 2 gave no usable text (blank, scanned or image-only). Text stops after page 2 of 6 at the size cap; nothing after it is covered.',
+  })
+  expect(text).toBe('[Page 1]\nFirst page with enough words\n\n[Page 2: no usable text layer]')
+})
+
+test('a scanned page that no longer fits is not named, since the text does not reach it', async () => {
+  const { extraction } = await extractDocument(PDF_MIME, pdfFixture(['First page with enough words', null]), 40)
+  expect(extraction).toEqual({
+    status: 'partial', pageCount: 2, truncated: true,
+    detail: 'Text stops after page 1 of 2 at the size cap; nothing after it is covered.',
+  })
+})
+
+test('scanned pages before the text do not stop the reading, even when their markers fill the cap', async () => {
+  const scans = [null, null, null, null]
+  const roomy = await extractDocument(PDF_MIME, pdfFixture([...scans, 'Fifth page with enough words']))
+  expect(roomy.extraction).toMatchObject({ status: 'partial', unreadablePages: [1, 2, 3, 4] })
+  expect(roomy.text).toContain('[Page 5]\nFifth page with enough words')
+
+  read.length = 0
+  const tight = await extractDocument(PDF_MIME, pdfFixture([...scans, 'Fifth page with enough words', 'Sixth page with enough words']), 80)
+  expect(read).toEqual([1, 2, 3, 4, 5])
+  expect(tight.extraction).toMatchObject({ status: 'partial', truncated: true, unreadablePages: [1, 2] })
+
+  read.length = 0
+  const scanned = await extractDocument(PDF_MIME, pdfFixture(scans), 80)
+  expect(read).toEqual([1, 2, 3, 4])
+  expect(scanned.extraction).toMatchObject({ status: 'failed', unreadablePages: [1, 2, 3, 4] })
+  expect(scanned.extraction.detail).toContain('None of its 4 pages has a usable text layer')
 })
 
 test('bytes that are not a PDF or a Word file fail without throwing', async () => {

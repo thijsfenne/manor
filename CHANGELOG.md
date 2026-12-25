@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A message with a long PDF is sent sooner: Manor stops reading once it has all the text it can keep. Such a PDF now reads Partly read under the message, because the pages after that point are not checked. The phone needs a new build of the app for that label.
 - A Session in its own checkout of a large project starts sooner: Git now writes the files with several processes at once. A project that sets `checkout.workers` itself keeps its own value.
 - Manor has its own logo: an abstract house with a red door, instead of the blue face. It is the icon of the Mac app, the phone app and the web app, and it shows while the phone app starts. The faces of your agents stay as they are. The phone needs a new build of the app.
 - An agent in a chat now writes a personal message in two short sentences and a caption in one short line. When you change something in a mail or message, you get the whole text back, ready to copy. It checks times and amounts against your plan before it sends them, and says so when one differs.
