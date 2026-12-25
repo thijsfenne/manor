@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A message sent just after the connection died, such as when you walk from Wi-Fi to mobile, no longer waits up to 45 seconds for a new connection: Manor now notices within seconds, and on a slow link within about 10. A message that did not arrive still has to be sent again by hand. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 - A long chat now loads its older messages on a slow connection too. Before, Manor could keep reconnecting without ever getting them, and opening another chat meanwhile could take many seconds.
 - A message with a long PDF is sent sooner: Manor stops reading once it has all the text it can keep. Such a PDF now reads Partly read under the message, because the pages after that point are not checked. The phone needs a new build of the app for that label.
 - A Session in its own checkout of a large project starts sooner: Git now writes the files with several processes at once. A project that sets `checkout.workers` itself keeps its own value.
