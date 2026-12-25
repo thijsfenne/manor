@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, readlinkSync, rmSync, symlinkSync, utimesSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -15,6 +15,7 @@ import {
   readCheckoutStatus,
   releaseMergedWorktrees,
   removeWorktree,
+  restoreWorktrees,
   removeWorktrees,
   sourceKey,
   sweepWorktrees,
@@ -392,6 +393,64 @@ describe('attachWorktrees', () => {
     } finally {
       chmodSync(envPath, 0o644)
     }
+  })
+})
+
+describe('parallel checkout', () => {
+  /** Enough files to pass Git's own threshold, and a hook that records the setting its checkout ran with. */
+  function manyFiles(): { source: string; seen: () => string[] } {
+    const files = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`src/d${i % 5}/file-${i}.txt`, `line ${i}\nsecond\n`]))
+    const source = repo('manor-wt-parallel-', { ...files, '.gitattributes': '*.bat text eol=crlf\n', 'run.bat': 'echo hi\n' })
+    writeFileSync(path.join(source, 'tool.sh'), '#!/bin/sh\n', { mode: 0o755 })
+    symlinkSync('tool.sh', path.join(source, 'link'))
+    git(source, 'add', '.')
+    git(source, 'commit', '--quiet', '-m', 'mode and link')
+    const log = path.join(temp('manor-wt-hook-'), 'workers.log')
+    writeFileSync(path.join(source, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\necho "$(git config --get checkout.workers)" >> '${log}'\n`, { mode: 0o755 })
+    return { source, seen: () => readFileSync(log, 'utf8').split('\n').slice(0, -1) }
+  }
+
+  function tree(root: string, under = ''): string[] {
+    return readdirSync(path.join(root, under), { withFileTypes: true })
+      .filter((entry) => under !== '' || entry.name !== '.git')
+      .flatMap((entry) => {
+        const name = path.join(under, entry.name)
+        if (entry.isDirectory()) return tree(root, name)
+        const full = path.join(root, name)
+        if (entry.isSymbolicLink()) return [`${name} -> ${readlinkSync(full)}`]
+        return [`${name} ${lstatSync(full).mode & 0o777} ${readFileSync(full).toString('base64')}`]
+      })
+      .sort()
+  }
+
+  async function attach(source: string) {
+    const result = await attachWorktrees({ worktreesRoot: temp('manor-wt-root-'), projectId: 'p', chatId: 'chat_1', repoPaths: [source] })
+    if (!result.ok) throw new Error(result.message)
+    return result.mapping
+  }
+
+  it('checks out with several workers, on a new worktree and on a restored one', async () => {
+    const { source, seen } = manyFiles()
+    const mapping = await attach(source)
+    rmSync(mapping[0]!.worktreePath, { recursive: true, force: true })
+    expect(await restoreWorktrees(mapping)).toEqual({ ok: true, restored: 1 })
+    expect(seen()).toEqual(['4', '4'])
+  })
+
+  it('leaves a repository\'s own checkout.workers in charge', async () => {
+    const { source, seen } = manyFiles()
+    git(source, 'config', 'checkout.workers', '2')
+    await attach(source)
+    expect(seen()).toEqual(['2'])
+  })
+
+  it('writes the same tree as a plain checkout', async () => {
+    const { source } = manyFiles()
+    const plain = path.join(temp('manor-wt-plain-'), 'tree')
+    git(source, 'worktree', 'add', '--quiet', '--detach', plain)
+    const dest = (await attach(source))[0]!.worktreePath
+    expect(tree(dest)).toEqual(tree(plain))
+    expect(git(dest, 'status', '--porcelain')).toBe('')
   })
 })
 

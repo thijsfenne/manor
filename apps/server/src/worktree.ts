@@ -507,12 +507,24 @@ async function createWorktrees(
   return { ok: true, mapping, created: mapping, switched: [] }
 }
 
+/**
+ * Git writes a checkout's files one at a time unless told otherwise, and an Accept waits
+ * for that. Four workers are about as fast as eight on eight cores for less CPU. A
+ * repository's own `checkout.workers` wins, which `-c` would otherwise override. Git
+ * itself stays on one process below `checkout.thresholdForParallelism` (100 files), and
+ * versions before 2.32 do not know the setting.
+ */
+async function checkoutWorkers(source: string): Promise<string[]> {
+  const own = await git(source, ['config', '--get', 'checkout.workers'])
+  return own.ok ? [] : ['-c', 'checkout.workers=4']
+}
+
 async function addWorktree(source: string, dest: string, branch: string, startPoint?: string): Promise<WorktreeResult | { ok: true }> {
-  const exists = await branchExists(source, branch)
+  const [exists, workers] = await Promise.all([branchExists(source, branch), checkoutWorkers(source)])
   const args = exists
     ? ['worktree', 'add', '--quiet', dest, branch]
     : ['worktree', 'add', '--quiet', '-b', branch, dest, ...(startPoint === undefined ? [] : [startPoint])]
-  const added = await git(source, args)
+  const added = await git(source, [...workers, ...args])
   if (added.ok) return { ok: true }
   return { ok: false, message: gitRefusal(added.stderr, branch) }
 }
