@@ -4,7 +4,7 @@ on:
   pull_request:
 
 concurrency:
-  group: ci-lab3-${{ github.ref }}
+  group: ci-lab4-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -18,33 +18,15 @@ env:
     test/pdfPreview.test.ts
 
 jobs:
-  server:
-    name: server ${{ matrix.shard }} w=${{ matrix.workers }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2, 1/3, 2/3, 3/3]
-        workers: [3, 4]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: sudo git config --system user.name ci && sudo git config --system user.email ci@localhost
-      - name: test
-        run: pnpm --filter @manor/server exec vitest run --maxWorkers=${{ matrix.workers }} --shard=${{ matrix.shard }} $(printf -- '--exclude %s ' $MAC_TESTS)
-
   mac-full:
-    name: mac-full w=${{ matrix.workers }}
+    name: mac-full w=${{ matrix.workers }} n=${{ matrix.n }}
     runs-on: macos-latest
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         workers: [2, 3]
+        n: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -52,51 +34,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter @manor/server...
+      - run: pnpm install --frozen-lockfile --filter @manor/server... --filter @manor/web
       - run: pnpm --filter @manor/contracts --filter @manor/server typecheck
       - name: test
         run: pnpm --filter @manor/server exec vitest run --maxWorkers=${{ matrix.workers }}
-
-  web:
-    name: web ${{ matrix.shard }} w=${{ matrix.workers }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/2, 2/2]
-        workers: [3, 4]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v5
-        with:
-          path: |
-            apps/web/node_modules/.cache/react-compiler
-            apps/web/node_modules/.cache/compiler-check
-          key: react-compiler-0-${{ hashFiles('pnpm-lock.yaml') }}-x
-          restore-keys: react-compiler-0-${{ hashFiles('pnpm-lock.yaml') }}-
-      - name: test
-        run: pnpm --filter @manor/web exec vitest run --maxWorkers=${{ matrix.workers }} --shard=${{ matrix.shard }}
-
-  rest:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: scripts/check-public.sh
-      - run: pnpm audit --audit-level=high
-      - run: pnpm -r typecheck
-      - name: tests
-        run: pnpm --no-sort --filter @manor/contracts --filter @manor/canvas --filter @manor/client-runtime --filter @manor/desktop --filter @manor/mobile test
-      - name: build
-        run: pnpm --filter @manor/web build
