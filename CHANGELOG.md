@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A message sent just after the connection died, such as when you walk from Wi-Fi to mobile, no longer waits up to 45 seconds for a new connection: Manor now notices within seconds, and on a slow link within about 10. A message that did not arrive still has to be sent again by hand. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 - A round of small fixes. A typed answer that repeats an option you ticked no longer makes a question card refuse to send. Turning Auto off shows at once. A mail draft that replies in a long thread keeps the whole thread reference. Artifacts recovers after a failed request without a restart. Cancelling an install, or quitting Manor during an install or sign-in, now stops all of it. Tool names in an agent's Connectors are monospace. A note you can only read shows its own heading. A new scheduled task no longer starts on an agent that only works in Sessions.
 - Ask an agent to let a model you name look at its work, such as "ask neon to look at this too", and it starts that model right away. This also works when the model is not on your reviewer list or a review already ran. If Manor cannot start it, the agent tells you why.
 - A Claude agent that sleeps until its own background work is done now continues within seconds after that work finishes, fails or is stopped. Before, it slept on until its guess was over.

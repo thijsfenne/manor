@@ -75,7 +75,8 @@ export interface WorkspaceConnection {
    * away. A fresh socket races a probe of the current one: the first to answer carries
    * on and the other goes, so a slow but healthy socket is kept and a dead one is
    * replaced as soon as a new one opens. The status stays live during the race; a probe
-   * still unanswered when no fresh socket opened in time reconnects.
+   * still unanswered when no fresh socket opened in time reconnects. The connection does
+   * this itself when a message the user sent stays unanswered.
    */
   resume(): void
   dispose(): void
@@ -127,8 +128,27 @@ export const FILL_PAUSE_MS = 100
  */
 const OPEN_SHARED_MS = 2_000
 
-/** Marks the probe a resume sends, so its ack stays inside this module. */
+/** Marks a probe this module sends, so its ack stays inside it. */
 const PROBE_PREFIX = 'resume-probe-'
+
+/**
+ * How long a socket may stay silent after the user's message before a fresh one races it.
+ * A ping goes right behind the message, so a healthy socket answers within a round trip.
+ */
+export const ANSWER_MS = 2_500
+/** The same while a chat's newest stretch is on its way, and the most a slow link gets. */
+export const SLOW_ANSWER_MS = 10_000
+/**
+ * A frame arrives whole or not at all, so a slow link is silent while a large one comes in.
+ * The wait covers a frame of `LARGE_FRAME` characters at the pace the last answer of at
+ * least `PACED_FRAME` came in; a smaller one says more about the round trip.
+ */
+const LARGE_FRAME = 100_000
+const PACED_FRAME = 16_000
+/** The slowest upload still taken for healthy, 80 kbit/s. The ping waits behind what was sent before it. */
+const UPLOAD_BYTES_PER_MS = 10
+/** The listing's key among the answers a socket owes; the others are chat ids. */
+const LISTING = 'listing'
 
 export const connectionBackoffMs = (attempt: number): number =>
   Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** attempt)
@@ -309,6 +329,19 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     timer: ReturnType<typeof setTimeout>
   } | null = null
   let probes = 0
+  // The ping behind the user's last message, until this socket answers it. `sent` is what
+  // had been sent by then, `confirmed` the same for the last ping that was answered, so
+  // the difference is what may still be going up.
+  let unanswered: { probe: string; sent: number } | null = null
+  let answerTimer: ReturnType<typeof setTimeout> | undefined
+  let sent = 0
+  let confirmed = 0
+  let heardAt = 0
+  // Milliseconds per character of the last sizable answer. Kept across sockets.
+  let pace = 0
+  // Large answers this socket still owes, which arrive as one frame each: silence means
+  // nothing until `wait` after the ask or the last frame before it.
+  const owed = new Map<string, { asked: number; wait: number }>()
   const held = new Set<string>()
   // A thread taken newest first fills itself on the socket that sent its newest stretch:
   // the answer to each ask that says `older` asks for the stretch before it. `continuedFrom`
@@ -357,7 +390,10 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         pausedOlder.set(chatId, { before, first })
         return
       }
-      if (!disposed && activeSocket === socket && socket.readyState === options.sockets.openState) socket.send(JSON.stringify(message))
+      if (disposed || activeSocket !== socket || socket.readyState !== options.sockets.openState) return
+      // Up to megabytes, so only the silence limit judges it.
+      owed.set(chatId, { asked: Date.now(), wait: SILENCE_MS })
+      socket.send(JSON.stringify(message))
     }, first ? FILL_FIRST_PAUSE_MS : FILL_PAUSE_MS)
     waitingOlder.set(chatId, { timer, before, first })
   }
@@ -403,6 +439,34 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
     clearTimeout(retryTimer)
     retryTimer = setTimeout(open, connectionBackoffMs(attempt))
     attempt += 1
+  }
+
+  const ping = (socket: SocketAdapter) => {
+    const probe = `${PROBE_PREFIX}${++probes}`
+    socket.send(JSON.stringify({ type: 'ping', requestId: probe } satisfies ClientMessage))
+    return probe
+  }
+  const answered = (key: string, size: number) => {
+    const due = owed.get(key)
+    if (due !== undefined && size >= PACED_FRAME) pace = (Date.now() - Math.max(due.asked, heardAt)) / size
+    owed.delete(key)
+  }
+  /** Starts the wait for the user's message to be answered over, if one is out. */
+  const awaitAnswer = () => {
+    clearTimeout(answerTimer)
+    if (unanswered === null) return
+    const now = Date.now()
+    const arriving = [...owed.values()].map(({ asked, wait }) => Math.max(asked, heardAt) + wait - now)
+    const uploading = (sent - confirmed) / UPLOAD_BYTES_PER_MS
+    const quiet = Math.min(SLOW_ANSWER_MS, Math.max(ANSWER_MS, pace * LARGE_FRAME))
+    answerTimer = setTimeout(() => connection.resume(), Math.max(quiet, ...arriving) + uploading)
+  }
+  const forgetAnswers = () => {
+    clearTimeout(answerTimer)
+    unanswered = null
+    owed.clear()
+    sent = 0
+    confirmed = 0
   }
 
   const dropRace = () => {
@@ -481,6 +545,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       activeSocket = null
       clearTimeout(watchdog)
       watchdog = undefined
+      forgetAnswers()
       if (race === null || race.failed) {
         dropRace()
         retryLater()
@@ -503,6 +568,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       clearTimeout(watchdog)
       if (disposed || activeSocket !== socket) return
       watchdog = setTimeout(giveUp, SILENCE_MS)
+      heardAt = Date.now()
+      awaitAnswer()
     }
     if (!racer) watchdog = setTimeout(giveUp, OPEN_TIMEOUT_MS)
 
@@ -532,6 +599,8 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       for (const entry of waitingOlder.values()) clearTimeout(entry.timer)
       waitingOlder.clear()
       opening.clear()
+      forgetAnswers()
+      owed.set(LISTING, { asked: Date.now(), wait: SILENCE_MS })
       heard()
       clearTimeout(offlineTimer)
       offlineTimer = undefined
@@ -541,8 +610,14 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
 
     socket.onmessage = (frame) => {
       if (disposed || activeSocket !== socket || typeof frame.data !== 'string') return
-      heard()
       const parsed = parseServerMessage(frame.data)
+      if (parsed?.type === 'directory' || parsed?.type === 'directory_patch') answered(LISTING, frame.data.length)
+      if (parsed?.type === 'snapshot' || parsed?.type === 'older_events') answered(parsed.chatId, frame.data.length)
+      if (parsed?.type === 'ack' && parsed.requestId === unanswered?.probe) {
+        confirmed = unanswered.sent
+        unanswered = null
+      }
+      heard()
       if (parsed?.type === 'ack' && parsed.requestId.startsWith(PROBE_PREFIX)) {
         // This socket answered its probe, so it lives and the racer goes.
         if (race?.probe === parsed.requestId) dropRace()
@@ -619,8 +694,17 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         }, OPEN_SHARED_MS)
         if (message.from === undefined) continuedFrom.delete(message.chatId)
         else continuedFrom.set(message.chatId, message.from)
+        // An older stretch of this chat may still be on its way too, and it may take longer.
+        if (owed.get(message.chatId)?.wait !== SILENCE_MS) owed.set(message.chatId, { asked: Date.now(), wait: SLOW_ANSWER_MS })
       }
       socket.send(payload)
+      // A character outside ASCII takes up to three bytes on the wire.
+      sent += payload.length + payload.replace(/[ -~]+/g, '').length * 2
+      // Not for a new chat: its screens learn of a lost request from the status, which a race keeps live.
+      if (message.type === 'send_message') {
+        unanswered = { probe: ping(socket), sent }
+        awaitAnswer()
+      }
       return true
     },
     holds: (chatId) => activeSocket !== null && held.has(chatId),
@@ -635,6 +719,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       askedOlder.delete(chatId)
       pausedOlder.delete(chatId)
       opening.delete(chatId)
+      owed.delete(chatId)
       clearTimeout(waitingOlder.get(chatId)?.timer)
       waitingOlder.delete(chatId)
     },
@@ -649,6 +734,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       clearTimeout(retryTimer)
       clearTimeout(watchdog)
       watchdog = undefined
+      forgetAnswers()
       const socket = activeSocket
       activeSocket = null
       socket?.close()
@@ -666,9 +752,9 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
         return
       }
       if (socket.readyState !== options.sockets.openState) return
-      const probe = `${PROBE_PREFIX}${++probes}`
+      let probe: string
       try {
-        socket.send(JSON.stringify({ type: 'ping', requestId: probe } satisfies ClientMessage))
+        probe = ping(socket)
       } catch {
         connection.reconnect()
         return
@@ -685,6 +771,7 @@ export function createWorkspaceConnection(options: WorkspaceConnectionOptions): 
       clearTimeout(watchdog)
       clearTimeout(offlineTimer)
       clearTimeout(openingExpiry)
+      forgetAnswers()
       pausedOlder.clear()
       for (const entry of waitingOlder.values()) clearTimeout(entry.timer)
       waitingOlder.clear()

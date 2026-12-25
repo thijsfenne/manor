@@ -1,9 +1,12 @@
 import type { Chat, ClientMessage, DirectoryMessage, ServerMessage, ThreadEvent } from '@manor/contracts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createChatMessage } from './commands'
 import {
+  ANSWER_MS,
   FILL_FIRST_PAUSE_MS,
   FILL_PAUSE_MS,
   OFFLINE_AFTER_MS,
+  SLOW_ANSWER_MS,
   connectionBackoffMs,
   createWorkspaceConnection,
   openChatRequest,
@@ -675,6 +678,183 @@ describe('workspace connection', () => {
       connection.resume()
       expect(sockets).toHaveLength(2)
       expect(sockets[1]?.sent).toEqual([])
+      connection.dispose()
+    })
+  })
+
+  describe.each([40, 150, 400])('after the user\'s message, at a round trip of %i ms', (rtt) => {
+    const listing = { type: 'directory', listing: 'a.1', projects: [], chats: [], workHandoffs: [] }
+    const snapshot = (length: number) => ({ type: 'snapshot', chatId: 'chat-1', usage: {}, events: [{ id: 'evt_1', ts: 1, type: 'user_message', text: 'x'.repeat(length), mentions: [] }] })
+
+    /** A server that answers pings after a round trip and beats, on sockets that open after three. */
+    function linked() {
+      vi.useFakeTimers()
+      const { factory, sockets } = fakeSockets()
+      const link = { dead: new Set<FakeSocket>(), serverUp: true, delay: 0 }
+      const opened: number[] = []
+      const connection = createWorkspaceConnection({
+        url: 'wss://manor.test/ws',
+        sockets: {
+          ...factory,
+          create: (url) => {
+            const socket = factory.create(url) as FakeSocket
+            const send = socket.send.bind(socket)
+            socket.send = (payload) => {
+              send(payload)
+              const message = JSON.parse(payload) as ClientMessage
+              if (message.type !== 'ping') return
+              setTimeout(() => { if (!link.dead.has(socket)) socket.receive({ type: 'ack', requestId: message.requestId }) }, rtt + link.delay)
+            }
+            setTimeout(() => {
+              if (socket.readyState !== 0) return
+              if (!link.serverUp) return socket.close()
+              socket.open()
+              socket.receive(listing)
+              setInterval(() => { if (!link.dead.has(socket)) socket.receive({ type: 'heartbeat' }) }, 20_000)
+            }, 3 * rtt)
+            return socket
+          },
+        },
+        onStatus: () => undefined,
+        onMessage: () => undefined,
+        onOpen: () => opened.push(Date.now()),
+      })
+      vi.advanceTimersByTime(30_000)
+      const say = (text = 'hello') => connection.send({ type: 'send_message', chatId: 'chat-1', text })
+      const messages = () => sockets.flatMap((socket) => socket.sent).filter((payload) => payload.includes('"send_message"')).length
+      return { connection, sockets, link, opened, say, messages }
+    }
+
+    it('replaces a socket that died silently, and never sends the message again', () => {
+      const { connection, sockets, link, opened, say, messages } = linked()
+      link.dead.add(sockets[0]!)
+      const at = Date.now()
+      expect(say()).toBe(true)
+      vi.advanceTimersByTime(20_000)
+      expect(opened).toHaveLength(2)
+      // The few milliseconds are what sending the message itself may take.
+      expect(opened[1]! - at - ANSWER_MS - 3 * rtt).toBeLessThan(20)
+      expect(messages()).toBe(1)
+      connection.dispose()
+    })
+
+    it('leaves a new chat to the silence limit, whose status tells its screen the request was lost', () => {
+      const { connection, sockets, link } = linked()
+      link.dead.add(sockets[0]!)
+      connection.send(createChatMessage({ kind: 'dm', agentId: 'ada' }, { text: 'hello', images: [] }))
+      vi.advanceTimersByTime(20_000)
+      expect(sockets).toHaveLength(1)
+      connection.dispose()
+    })
+
+    it('leaves a clean close and a server restart to the retry', () => {
+      const { connection, sockets, link, opened, say, messages } = linked()
+      let at = Date.now()
+      say()
+      sockets[0]?.close()
+      vi.advanceTimersByTime(10_000)
+      expect(opened.slice(1)).toEqual([at + connectionBackoffMs(0) + 3 * rtt])
+      expect(sockets).toHaveLength(2)
+
+      at = Date.now()
+      say()
+      link.serverUp = false
+      sockets[1]?.close()
+      setTimeout(() => { link.serverUp = true }, 4_000)
+      vi.advanceTimersByTime(10_000)
+      expect(opened).toHaveLength(3)
+      // Every attempt is a retry: no racer beside them.
+      expect(sockets.slice(2).filter((socket) => socket.readyState === 1)).toHaveLength(1)
+      expect(messages()).toBe(2)
+      connection.dispose()
+    })
+
+    it('drops the check with its socket, so retries keep their own pace', () => {
+      const attempts = (message: boolean) => {
+        const { connection, sockets, link, say } = linked()
+        link.serverUp = false
+        if (message) say()
+        sockets[0]?.close()
+        const counts = Array.from({ length: 40 }, () => {
+          vi.advanceTimersByTime(100)
+          return sockets.length
+        })
+        connection.dispose()
+        vi.useRealTimers()
+        return counts
+      }
+      expect(attempts(true)).toEqual(attempts(false))
+    })
+
+    it('opens no second socket while a slow link answers', () => {
+      const { connection, sockets, link, say } = linked()
+      link.delay = ANSWER_MS - rtt - 100
+      for (let index = 0; index < 10; index += 1) {
+        say()
+        vi.advanceTimersByTime(700)
+      }
+      vi.advanceTimersByTime(40_000)
+      expect(sockets).toHaveLength(1)
+      connection.dispose()
+    })
+
+    it('gives a large message the time a slow upload takes', () => {
+      const { connection, sockets, link, say } = linked()
+      // 300 KB at 100 kbit/s, with a short message right behind it.
+      link.delay = 300_000 / 12.5
+      say('x'.repeat(300_000))
+      vi.advanceTimersByTime(1_000)
+      say()
+      vi.advanceTimersByTime(30_000)
+      expect(sockets).toHaveLength(1)
+      connection.dispose()
+    })
+
+    it('counts what the text weighs on the wire, not its characters', () => {
+      const { connection, sockets, link, say } = linked()
+      // 100,000 characters of three bytes each at 100 kbit/s.
+      link.delay = 300_000 / 12.5
+      say('\u4f60'.repeat(100_000))
+      vi.advanceTimersByTime(30_000)
+      // A text file travels as raw text too.
+      connection.send({ type: 'send_message', chatId: 'chat-1', text: 'read this', files: [{ name: 'a.md', mime: 'text/markdown', content: '\u4f60'.repeat(100_000) }] })
+      vi.advanceTimersByTime(30_000)
+      expect(sockets).toHaveLength(1)
+      connection.dispose()
+    })
+
+    it('waits longer while a thread or an older stretch is on its way', () => {
+      const { connection, sockets, link, say } = linked()
+      connection.send({ type: 'open_chat', chatId: 'chat-1' })
+      link.delay = SLOW_ANSWER_MS - rtt - 100
+      say()
+      vi.advanceTimersByTime(SLOW_ANSWER_MS - 100)
+      sockets[0]?.receive({ ...snapshot(10), older: true })
+      vi.advanceTimersByTime(FILL_FIRST_PAUSE_MS)
+      expect(sockets[0]?.sent.at(-1)).toContain('load_older')
+      link.delay = 20_000
+      say()
+      vi.advanceTimersByTime(21_000)
+      expect(sockets).toHaveLength(1)
+
+      // Once the stretch is in, silence counts from the short limit again.
+      sockets[0]?.receive({ type: 'older_events', chatId: 'chat-1', before: 'evt_1', events: [] })
+      link.dead.add(sockets[0]!)
+      say()
+      vi.advanceTimersByTime(ANSWER_MS + 20)
+      expect(sockets).toHaveLength(2)
+      connection.dispose()
+    })
+
+    it('knows a slow link by its last large answer, and covers a large frame nobody asked for', () => {
+      const { connection, sockets, link, say } = linked()
+      connection.send({ type: 'open_chat', chatId: 'chat-1' })
+      vi.advanceTimersByTime(20_000 / 12.5)
+      sockets[0]?.receive(snapshot(20_000))
+      link.delay = 90_000 / 12.5
+      say()
+      vi.advanceTimersByTime(20_000)
+      expect(sockets).toHaveLength(1)
       connection.dispose()
     })
   })
