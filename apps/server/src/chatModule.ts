@@ -8,9 +8,10 @@ import { listDmFiles } from './dmFiles.js'
 import type { MemoryTarget } from './memoryTarget.js'
 import { usageFrom, type Orchestrator } from './orchestrator.js'
 import type { OutboundDraftPort } from './outboundDrafts.js'
+import { setLru } from './setLru.js'
 import type { Store } from './store.js'
 import { subagentSummary } from './subagents.js'
-import { MAX_STRETCH_BYTES, NEWEST_BYTES, OLDER_BYTES, OLDER_WINDOW, stretchSize, stretchStart } from './threadPages.js'
+import { MAX_STRETCH_BYTES, NEWEST_BYTES, OLDER_START_BYTES, OLDER_WINDOW, nextOlderBytes, stretchSize, stretchStart } from './threadPages.js'
 
 type ChatMessage = Extract<
   ClientMessage,
@@ -34,6 +35,9 @@ type ChatRuntime = Pick<
   | 'stopBackgroundWork'
   | 'submitUserMessage'
 >
+
+/** Loads that pace themselves at once; a chat pushed out only starts small again. */
+const MAX_PACED_CHATS = 50
 
 interface ChatModuleOptions {
   store: ChatStore
@@ -70,6 +74,8 @@ interface ChatModuleOptions {
 export class ChatModule {
   private readonly titleJobs = new Map<string, Promise<void>>()
   private readonly summaryJobs = new Map<string, Promise<boolean>>()
+  /** The older stretch each chat was sent last, while more follow: its first event, its budget and when it left. */
+  private readonly lastOlder = new Map<string, { first: string; bytes: number; sentAt: number }>()
 
   constructor(private readonly options: ChatModuleOptions) {}
 
@@ -548,8 +554,20 @@ export class ChatModule {
    * date, so it gets the newest stretch again in a snapshot, which it takes in its place.
    */
   private async olderEvents(chatId: string, before: string): Promise<ServerMessage> {
+    // A client that carries on from the stretch sent last shows how fast its link is. One
+    // that asks from elsewhere, as after a drop, starts small again.
+    const last = this.lastOlder.get(chatId)
+    const bytes = last?.first === before ? nextOlderBytes(last.bytes, performance.now() - last.sentAt) : OLDER_START_BYTES
+    const answer = await this.olderStretch(chatId, before, bytes)
+    const first = answer.type === 'older_events' && answer.older === true ? answer.events[0]?.id : undefined
+    if (first === undefined) this.lastOlder.delete(chatId)
+    else setLru(this.lastOlder, chatId, { first, bytes, sentAt: performance.now() }, MAX_PACED_CHATS)
+    return answer
+  }
+
+  private async olderStretch(chatId: string, before: string, bytes: number): Promise<ServerMessage> {
     if (this.options.store.loadBeforeStretch !== undefined) {
-      const stretch = await this.options.store.loadBeforeStretch(chatId, before, OLDER_BYTES, MAX_STRETCH_BYTES)
+      const stretch = await this.options.store.loadBeforeStretch(chatId, before, bytes, MAX_STRETCH_BYTES)
       if (stretch === undefined) return this.snapshot(chatId, { newestFirst: true })
       return { type: 'older_events', chatId, before, events: [...stretch.events], ...(stretch.more ? { older: true as const } : {}) }
     }
@@ -559,7 +577,7 @@ export class ChatModule {
       const window = await this.options.store.loadEventsBefore(chatId, before, limit)
       if (window === undefined) return this.snapshot(chatId, { newestFirst: true })
       const { events, more } = window
-      const start = stretchStart(events, events.length, OLDER_BYTES)
+      const start = stretchStart(events, events.length, bytes)
       if (start > 0 || !more) return { type: 'older_events', chatId, before, events: events.slice(start), ...(start > 0 ? { older: true as const } : {}) }
     }
   }
