@@ -49,10 +49,8 @@ jobs:
       - run: sudo git config --system user.name ci && sudo git config --system user.email ci@localhost
       - run: pnpm --filter @manor/server exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} $(printf -- '--exclude %s ' $MAC_TESTS)
 
-  # Manor runs on a Mac, so main and tags still run every server test on one, in three parts. A
-  # pull request runs only the tests that need it. The runner is an Intel one because it starts in
-  # about a minute: GitHub has few Apple silicon runners and gives up on a job after 15 minutes
-  # without one. The pre-push hook runs the same tests on the Mac that pushes.
+  # Main and tags run every server test on a Mac, in three parts. A pull request runs only the
+  # tests that need one. Intel, because jobs for Apple silicon often wait 15 minutes and then fail.
   server-mac:
     runs-on: macos-15-intel
     strategy:
