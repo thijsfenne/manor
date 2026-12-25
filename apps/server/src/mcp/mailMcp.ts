@@ -524,6 +524,10 @@ export interface MailReplyHeaders {
 const MESSAGE_ID_TOKEN = /<[^<>\s@]+@[^<>\s@]+>/g
 const REFERENCES_MAX = 20
 
+/** The References value of a raw header block. Unfolded first: a long one continues on indented lines. */
+const referencesHeader = (rawHeaders: string): string =>
+  /^references:[ \t]*(.*)$/im.exec(rawHeaders.replace(/\r?\n[ \t]+/g, ' '))?.[1] ?? ''
+
 /**
  * Threading headers for a reply to one message, from its Message-ID and raw header
  * block. Both are chosen by the original sender, so only well-formed `<id@host>`
@@ -532,8 +536,7 @@ const REFERENCES_MAX = 20
 export function replyHeadersFor(messageId: string | undefined, rawHeaders: string): MailReplyHeaders | undefined {
   const parent = messageId?.match(MESSAGE_ID_TOKEN)?.[0]
   if (parent === undefined) return undefined
-  // Unfold first: a long References header continues on indented lines.
-  const header = /^references:[ \t]*(.*)$/im.exec(rawHeaders.replace(/\r?\n[ \t]+/g, ' '))?.[1] ?? ''
+  const header = referencesHeader(rawHeaders)
   const chain = [...new Set([...(header.match(MESSAGE_ID_TOKEN) ?? []).filter((id) => id !== parent), parent])]
   // RFC 5322 lets a long chain drop its middle; the root and the newest ids carry the thread.
   const references = chain.length > REFERENCES_MAX ? [chain[0]!, ...chain.slice(-(REFERENCES_MAX - 1))] : chain
@@ -752,9 +755,7 @@ async function draft(input: DraftInput): Promise<{ mailbox: string; subject: str
           { uid: true },
         )) {
           inReplyTo = message.envelope?.messageId
-          const raw = message.headers?.toString('utf8') ?? ''
-          const match = /^references:\s*([\s\S]*?)(?:\r?\n(?![ \t])|$)/im.exec(raw)
-          const prior = match?.[1]?.replace(/\s+/g, ' ').trim()
+          const prior = referencesHeader(message.headers?.toString('utf8') ?? '').replace(/\s+/g, ' ').trim()
           references = [prior, inReplyTo].filter((value) => value !== undefined && value !== '').join(' ')
           const original = message.envelope?.subject ?? ''
           if (original !== '' && !/^re:/i.test(original)) subject = `Re: ${original}`
@@ -899,4 +900,4 @@ if (process.argv[1] !== undefined && /mailMcp\.(?:ts|mjs)$/.test(process.argv[1]
   })
 }
 
-export { htmlToText, stripQuotes, textNode, htmlNode, headerValue, recipient, decode, downloadCharset, readStream, openMailbox, DEFAULT_MAILBOX }
+export { draft, htmlToText, stripQuotes, textNode, htmlNode, headerValue, recipient, decode, downloadCharset, readStream, openMailbox, DEFAULT_MAILBOX }

@@ -825,10 +825,6 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button {
-  font-family: inherit;
-}
-
 /* Code shows the characters as typed in every code font: `!=` never joins into one glyph.
    The CodeMirror editor sets the same in TextEditor.tsx. */
 code,

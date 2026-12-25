@@ -20,4 +20,10 @@ describe('test home', () => {
       expect(insideReal(p)).toBe(false)
     }
   })
+
+  it('puts every temp folder in the one that is removed after the run', () => {
+    expect(process.env.MANOR_TEST_TMPDIR).toBeDefined()
+    expect(os.tmpdir()).toBe(process.env.MANOR_TEST_TMPDIR)
+    expect(path.dirname(os.homedir())).toBe(os.tmpdir())
+  })
 })

@@ -54,6 +54,11 @@ describe('a question being answered', () => {
     expect(stepReady(dir, EMPTY_DRAFT)).toBe(false)
   })
 
+  it('counts a typed line that repeats a ticked label once, because the server refuses duplicates', () => {
+    const ticked = pick(pick(EMPTY_DRAFT, parts, 0), parts, otherIndexOf(parts))
+    expect(answerOf(parts, write(ticked, 'parts', ' Sleep '))).toEqual(['Sleep'])
+  })
+
   it('answers with the option label a row carries', () => {
     expect(answerOf(dir, pick(EMPTY_DRAFT, dir, 1))).toBe('Right')
   })

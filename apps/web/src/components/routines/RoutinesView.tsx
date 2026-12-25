@@ -161,8 +161,10 @@ export function RoutinesView({
   // Prefer the existing project-run shape when it is available. A direct message
   // remains a complete destination even when no project exists.
   const first = projects[0]
-  const projectAgent = reachableAgents(agents, undefined)[0]
-  const firstAgent = agents[0]
+  // Session personas are left out, as in the dialog: a task runs where only chat ones sit.
+  const chatAgents = agents.filter((agent) => agent.placement !== 'session')
+  const projectAgent = reachableAgents(chatAgents, undefined)[0]
+  const firstAgent = chatAgents[0]
 
   const openNew = () => {
     if (projectAgent === undefined && (first !== undefined || firstAgent === undefined)) {

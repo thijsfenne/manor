@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import type { Driver, ProviderAccount, ProviderConnection, ProviderSignIn, ProviderSignInRun, ServerMessage } from '@manor/contracts'
+import { trackCliChild } from './drivers/childTermination.js'
 
 /**
  * Which provider CLIs are installed and signed in, and the one action a new user
@@ -41,7 +42,10 @@ export interface SignInProcess {
 export type StartSignIn = (signIn: ProviderSignIn) => SignInProcess
 
 const startSignInProcess: StartSignIn = ({ command, args, env }) => {
-  const child = spawn(command, args, { env, stdio: 'ignore' })
+  const child = spawn(command, args, { env, stdio: 'ignore', detached: true })
+  // An installer is a shell with a pipe inside. In its own group and tracked, a Cancel
+  // and a shutdown both end all of it.
+  trackCliChild(child)
   return {
     onExit: (listener) => {
       let told = false

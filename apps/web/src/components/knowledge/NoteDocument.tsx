@@ -188,7 +188,7 @@ export function NoteDocument({
   const fileDrag = (event: React.DragEvent<HTMLDivElement>) => pageFileDrag(event.currentTarget, event.nativeEvent)
 
   const source = editor?.text ?? (result?.status === 'ready' ? result.content : '')
-  const parsed = parseNote(path, source)
+  const parsed = parseNote(source)
   const folders = noteFolder(path).split('/').filter(Boolean)
 
   return (

@@ -88,7 +88,11 @@ export function createMyMindClient(config: MyMindConfig, fetcher: Fetcher = fetc
   }
 
   const listSpaces = () => {
-    spaces ??= request('/spaces').then(normalizeSpaces)
+    // Only a good answer is kept: a failed one is asked again by the next call.
+    spaces ??= request('/spaces').then(normalizeSpaces).catch((error: unknown) => {
+      spaces = undefined
+      throw error
+    })
     return spaces
   }
 

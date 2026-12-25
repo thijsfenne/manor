@@ -67,7 +67,8 @@ export function answerOf(question: UserInputQuestion, draft: AskDraft): UserInpu
     if (typed.length > 0) lines.push(typed)
   }
   if (lines.length === 0) return null
-  return isMulti(question) ? lines : lines[0]!
+  // A typed line that repeats a ticked label counts once: the server refuses a list with duplicates.
+  return isMulti(question) ? [...new Set(lines)] : lines[0]!
 }
 
 /** Whether the free line is ticked but still has nothing in it. */

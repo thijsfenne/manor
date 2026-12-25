@@ -102,43 +102,35 @@ const frontmatter = [
 
 describe('parseNote', () => {
   it('lifts the four chip fields out of a block-list frontmatter and drops the rest', () => {
-    const note = parseNote('meetings/2026-05-28-design-team-block.md', frontmatter)
+    const note = parseNote(frontmatter)
     expect(note.frontmatter).toEqual({
       type: 'meeting',
       status: 'done',
       date: '2026-05-28',
       tags: ['client/acme', 'topic/ai'],
     })
-    expect(note.body).toBe('We agreed on the split.')
+    expect(note.body).toBe('# Design team block\n\nWe agreed on the split.')
   })
 
   it('reads the inline tag list the vault also uses', () => {
-    const note = parseNote('a.md', '---\ntype: note\ntags: [job-application, "topic/ai"]\n---\n\nBody.')
+    const note = parseNote('---\ntype: note\ntags: [job-application, "topic/ai"]\n---\n\nBody.')
     expect(note.frontmatter?.tags).toEqual(['job-application', 'topic/ai'])
   })
 
-  it('takes the title from the opening heading, and does not render it twice', () => {
-    const note = parseNote('people/robin.md', '---\ntype: note\n---\n\n# Robin Example\n\n**Role:** adviseur')
-    expect(note.title).toBe('Robin Example')
-    expect(note.body).toBe('**Role:** adviseur')
-  })
-
-  it('falls back to the filename when the note opens with prose', () => {
-    const note = parseNote('life/minor.md', '---\ntype: note\n---\n\nDiafragma en sluitertijd.')
-    expect(note.title).toBe('minor')
-    expect(note.body).toBe('Diafragma en sluitertijd.')
+  it('keeps the opening heading in the body, because the header names the file instead', () => {
+    const note = parseNote('---\ntype: note\n---\n\n# Robin Example\n\n**Role:** adviseur')
+    expect(note.body).toBe('# Robin Example\n\n**Role:** adviseur')
   })
 
   it('leaves a note without frontmatter alone', () => {
-    const note = parseNote('AGENTS.md', '# Vault context\n\nRead this first.')
+    const note = parseNote('# Vault context\n\nRead this first.')
     expect(note.frontmatter).toBeNull()
-    expect(note.title).toBe('Vault context')
-    expect(note.body).toBe('Read this first.')
+    expect(note.body).toBe('# Vault context\n\nRead this first.')
   })
 
   it('treats an unterminated block as prose, not as frontmatter', () => {
     const text = '---\ntype: note\n\nStill going.'
-    expect(parseNote('a.md', text)).toMatchObject({ frontmatter: null, body: text })
+    expect(parseNote(text)).toMatchObject({ frontmatter: null, body: text })
   })
 })
 

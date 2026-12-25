@@ -1,7 +1,8 @@
-import type { RoutineDraft } from '@manor/contracts'
+import type { AgentConfig, RoutineDraft } from '@manor/contracts'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { RoutineDialog } from '../src/components/routines/RoutineDialog'
+import { RoutinesView } from '../src/components/routines/RoutinesView'
 
 // Escape, the close button and the backdrop all land on the modal's `onClose`.
 vi.mock('../src/components/Modal', () => ({
@@ -75,5 +76,30 @@ describe('leaving the New task form', () => {
     leave()
     expect(onClose).not.toHaveBeenCalled()
     expect(modal('Discard unsaved changes?')).toBeDefined()
+  })
+})
+
+describe('opening the New task form', () => {
+  const agent = (id: string, placement: 'chat' | 'session'): AgentConfig => ({
+    id, name: id, character: '', color: '#f59e0b', driver: 'mock', effort: 'medium', allowedTools: [], mcpServers: [],
+    memoryScope: false, description: '', role: 'Engineer', isCos: false, placement,
+  })
+
+  it('starts on an agent the form offers, not on one that only works in Sessions', () => {
+    act(() => {
+      tree = create(
+        <RoutinesView
+          loaded kind="recurring" routines={[]} runs={{}} histories={{}} projects={[]} chats={[]}
+          agents={[agent('wren', 'session'), agent('sage', 'chat')]} notice={null}
+          requestEvents={{ subscribe: () => () => {} }} selectedId={null}
+          onSelect={() => {}} onOpenChat={() => {}} onRequestHistory={() => {}} onMarkRunsRead={() => {}} onMarkAllRunsRead={() => {}}
+          onSave={() => true} onDelete={() => true} onSetEnabled={() => true} onRunNow={() => true}
+          onDismissNotice={() => {}} onDialogChange={() => {}}
+        />,
+      )
+    })
+    const labelled = (node: { children: unknown[] }) => node.children.includes('New task')
+    act(() => tree!.root.findAllByType('button').find(labelled)!.props.onClick())
+    expect(tree!.root.findByType(RoutineDialog).props.initial.agentId).toBe('sage')
   })
 })

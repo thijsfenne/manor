@@ -97,15 +97,8 @@ export interface ParsedNote {
   /** Absent when the note has no frontmatter block; 7 of the user's 370 are like that. */
   frontmatter: NoteFrontmatter | null
   /**
-   * What the header calls this note. The body's own opening H1 when it has one,
-   * because `# Jane Example` beats `jane`; the filename otherwise. Either way
-   * the breadcrumb above it still names the real file, so the two never disagree
-   * about which note is open.
-   */
-  title: string
-  /**
-   * What the renderer sees: no frontmatter, and no opening H1 when that H1 became
-   * the title. Two titles stacked is the defect this avoids.
+   * What the renderer sees: the note without its frontmatter. The opening H1 stays in,
+   * because the header above names the file and nothing else shows the heading.
    */
   body: string
 }
@@ -117,14 +110,9 @@ const LIST_ITEM = /^[ \t]*-[ \t]+(.*)$/
 const HEADING_1 = /^#[ \t]+(.+?)[ \t]*$/
 
 /** Everything a note view needs, in one pass over the file the server handed back. */
-export function parseNote(path: string, text: string): ParsedNote {
+export function parseNote(text: string): ParsedNote {
   const { fields, body } = splitFrontmatter(text)
-  const opening = takeOpeningHeading(body)
-  return {
-    frontmatter: fields === null ? null : readFields(fields),
-    title: opening?.title ?? fileTitle(path),
-    body: opening?.rest ?? body,
-  }
+  return { frontmatter: fields === null ? null : readFields(fields), body }
 }
 
 /** The note's name with its extension off, which is also what the tree shows. */

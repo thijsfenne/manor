@@ -1,27 +1,10 @@
 import type { ChatOverride } from '@manor/contracts'
+import { withOverride } from './runtimeChoices'
 
 export interface OptimisticChatOverride {
   requestId: string
   agentId: string
   override: ChatOverride
-}
-
-const isPinned = (override: ChatOverride): boolean =>
-  override.driver !== undefined ||
-  override.model !== undefined ||
-  override.effort !== undefined ||
-  override.speed !== undefined ||
-  override.lastOn !== undefined
-
-function withOverride(
-  overrides: Record<string, ChatOverride>,
-  agentId: string,
-  override: ChatOverride,
-): Record<string, ChatOverride> {
-  const next = { ...overrides }
-  if (isPinned(override)) next[agentId] = override
-  else delete next[agentId]
-  return next
 }
 
 /** Replays client-side choices over the last server document while requests settle. */

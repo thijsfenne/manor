@@ -29,4 +29,10 @@ describe('the compact typography floor', () => {
     expect(styles).toContain('--text-label: 13px')
     expect(styles).toContain('font-size-adjust: ex-height 0.55')
   })
+
+  it('leaves a button its own font class, which any rule outside a layer would beat', () => {
+    const styles = readFileSync(join(SRC, 'styles.css'), 'utf8')
+
+    expect(styles).not.toMatch(/^button \{[^}]*font/m)
+  })
 })

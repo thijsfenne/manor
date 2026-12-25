@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   attachments,
+  draft,
   gmailThreadIdForImap,
   gmailThreadUrl,
   headerValue,
@@ -12,6 +13,25 @@ import {
   stripQuotes,
   textNode,
 } from '../src/mcp/mailMcp.js'
+
+const imap = vi.hoisted(() => ({ saved: '' }))
+/** A mailbox holding one message, whose References header is folded over two lines. */
+vi.mock('../src/mcp/imapFlow.js', () => ({
+  ImapFlow: class {
+    connect = async () => undefined
+    logout = async () => undefined
+    list = async () => [{ path: 'INBOX', specialUse: '\\Inbox' }, { path: 'Drafts', specialUse: '\\Drafts' }]
+    getMailboxLock = async () => ({ release: () => undefined })
+    async *fetch() {
+      yield {
+        uid: 7,
+        envelope: { messageId: '<parent@example.com>', subject: 'Hi' },
+        headers: Buffer.from('References: <root@example.com>\r\n <mid@example.com>\r\n\r\n'),
+      }
+    }
+    append = async (_folder: string, message: string) => { imap.saved = message }
+  },
+}))
 
 /** The real shape of the reply that read as empty and was not: text, html, one .docx. */
 const replyWithDocx = {
@@ -79,6 +99,17 @@ describe('Gmail reply threading', () => {
       references: ['<parent@example.com>'],
     })
     expect(replyHeadersFor(undefined, raw)).toBeUndefined()
+  })
+
+  it('keeps every id of a folded References header in a saved draft', async () => {
+    vi.stubEnv('MANOR_MAIL_IMAP_USER', 'sam@example.invalid')
+    vi.stubEnv('MANOR_MAIL_IMAP_PASSWORD', 'unused')
+    try {
+      await draft({ to: ['robin@example.invalid'], subject: 'Hi', body: 'Hello', replyToUid: 7, mailbox: 'INBOX' })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+    expect(imap.saved).toContain('\r\nReferences: <root@example.com> <mid@example.com> <parent@example.com>\r\n')
   })
 })
 

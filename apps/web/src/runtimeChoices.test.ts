@@ -303,6 +303,12 @@ describe('optimistic override composition', () => {
       { requestId: 'speed', agentId: 'sage', override: { speed: 'fast' } },
     ])).toEqual({ sage: { speed: 'fast' } })
   })
+
+  it('keeps Auto switched off while its request settles', () => {
+    expect(withOptimisticOverrides({ sage: { auto: true } }, [
+      { requestId: 'auto', agentId: 'sage', override: { auto: false } },
+    ])).toEqual({ sage: { auto: false } })
+  })
 })
 
 describe('fast mode', () => {

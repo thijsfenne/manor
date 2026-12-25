@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Driver, ProviderAccount, ServerMessage } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
+import { stopAllCliChildren } from '../src/drivers/childTermination.js'
 import { parseClaudeAccount, parseCodexAccount } from '../src/drivers/providerAccount.js'
 import { connectionState, ProviderConnectionService, type SignInProcess } from '../src/providerConnections.js'
 
@@ -344,5 +345,44 @@ describe('what each CLI says about its login', () => {
     expect(parseCodexAccount({ code: 0, text: 'Logged in using ChatGPT\n' })).toEqual({ signedIn: true, plan: 'ChatGPT' })
     expect(parseCodexAccount({ code: 1, text: 'Not logged in\n' })).toEqual({ signedIn: false })
     expect(parseCodexAccount({ code: 2, text: 'error: unexpected argument' })).toEqual({ signedIn: null })
+  })
+})
+
+// Runs last: `stopAllCliChildren()` latches module-level shutdown state for this worker.
+describe('a real installer', () => {
+  it.each([
+    ['a cancel', (service: ProviderConnectionService) => service.cancel('claude')],
+    ['a server shutdown', () => stopAllCliChildren()],
+  ])('ends with everything it started on %s', async (_name, end) => {
+    const pidFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'manor-installer-')), 'installer.pid')
+    const service = new ProviderConnectionService({
+      drivers: {
+        claude: {
+          startTurn: turn,
+          describeRuntime: () => Promise.resolve({ command: 'claude', version: null }),
+          installCommand: () => Promise.resolve({
+            command: '/bin/bash',
+            // The shape of the real one: a download piped into a second shell.
+            args: ['-c', `sleep 30 | bash -c 'echo $$ > "${pidFile}"; sleep 30; true'`],
+            env: { PATH: process.env.PATH ?? '' },
+          }),
+        },
+      },
+      broadcast: () => undefined,
+    })
+    const alive = (pid: number) => {
+      try { process.kill(pid, 0); return true } catch { return false }
+    }
+    await service.install('claude')
+    await vi.waitFor(() => expect(existsSync(pidFile) && readFileSync(pidFile, 'utf8').trim()).toMatch(/^\d+$/))
+    const installer = Number(readFileSync(pidFile, 'utf8'))
+    try {
+      expect(alive(installer)).toBe(true)
+      await end(service)
+      await vi.waitFor(() => expect(alive(installer)).toBe(false), { timeout: 5_000 })
+    } finally {
+      if (alive(installer)) process.kill(installer, 'SIGKILL')
+      service.stop()
+    }
   })
 })

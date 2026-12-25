@@ -136,6 +136,20 @@ describe('the read-only mymind client', () => {
     await expect(createMyMindClient(config, fetcher).list().next()).rejects.not.toThrow(config.secret)
   })
 
+  it('asks for the spaces again after a request that failed', async () => {
+    let down = true
+    const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+      if (new URL(input.toString()).pathname !== '/spaces') return Response.json([])
+      if (down) return Response.json({ detail: 'Try later' }, { status: 503 })
+      return Response.json([{ id: 'space_1', name: 'Inspiration' }])
+    }) as unknown as typeof fetch
+    const client = createMyMindClient(config, fetcher)
+
+    await expect(client.list().next()).rejects.toThrow('mymind answered 503')
+    down = false
+    expect((await client.list().next()).value).toMatchObject({ spaces: [{ id: 'space_1' }] })
+  })
+
   it('uses semantic search, preserves relevance order and returns real preview pixels for inspection', async () => {
     const requests: URL[] = []
     const objects = [
