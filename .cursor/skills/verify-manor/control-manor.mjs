@@ -299,7 +299,7 @@ async function buildWeb(entry) {
   const web = join(REPO_ROOT, 'apps/web')
   const viteRoot = dirname(createRequire(join(web, 'package.json')).resolve('vite/package.json'))
   const { build } = await import(pathToFileURL(join(viteRoot, 'dist/node/index.js')).href)
-  Object.assign(process.env, { VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_MANOR_WS: '', VITE_MANOR_AUTH: 'off' })
+  Object.assign(process.env, { VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_MANOR_WS: '', VITE_MANOR_AUTH: 'off', MANOR_COMPILER_CACHE: process.env.MANOR_COMPILER_CACHE ?? '1' })
   await build({
     root: web,
     configFile: join(web, 'vite.config.ts'),
