@@ -252,7 +252,7 @@ describe('the schedule across the October change', () => {
 describe('tickRoutines, failure bookkeeping', () => {
   afterEach(() => void vi.useRealTimers())
 
-  /** Runs the routine `times` times in a row, one fire per day, with a given turn. */
+  /** Runs one tick per day in `days`, with the given turn. */
   async function runDays(
     store: Store,
     runTurn: (routine: Routine, chatId: string) => Promise<void>,
@@ -273,7 +273,6 @@ describe('tickRoutines, failure bookkeeping', () => {
     // routine that works.
     expect(twoDeep?.enabled).toBe(true)
     const soFar = await store.listRuns(routine.id)
-    expect(soFar.flatMap(() => [])).toEqual([])
     expect(
       (await Promise.all(soFar.map((run) => store.loadEvents(run.id))))
         .flat()

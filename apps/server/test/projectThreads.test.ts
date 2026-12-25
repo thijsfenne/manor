@@ -1055,7 +1055,6 @@ describe('project thread sessions', () => {
       workGoalHandoffId: handoff.id, goalReport: { result: 'CSV export ships.' },
     })
     const ready = (await h.store.workHandoffForTarget(session))!
-    const before = await readFile(h.paths.notes, 'utf8')
     await h.work.confirmGoal(ready.id, undefined, ready.version)
     expect((await h.store.workHandoffForTarget(session))?.goalCompletion?.operation).toBe('commit')
     // Confirm alone does not check the row: the commit has not landed yet.
@@ -1102,7 +1101,6 @@ describe('project thread sessions', () => {
       workGoalHandoffId: handoff.id, goalReport: { result: 'No changes needed.' },
     })
     const ready = (await h.store.workHandoffForTarget(session))!
-    const before = await readFile(h.paths.notes, 'utf8')
     await h.work.confirmGoal(ready.id, undefined, ready.version)
     expect((await h.store.workHandoffForTarget(session))?.goalCompletion?.operation).toBe('none')
     expect(await readFile(h.paths.notes, 'utf8')).not.toContain('Export button:')

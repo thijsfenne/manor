@@ -236,7 +236,6 @@ interface ComposerProps {
   /** A finished answer this draft explicitly responds to; one draft targets one answer. */
   replyTo?: MessageReply
   onRemoveReply?: () => void
-  /** Selected words from one message; unlike replyTo this never affects routing. */
   /** False while the socket is down, creation is in flight, or no destination exists. */
   canSend: boolean
   /** Why sending is off, shown instead of the keyboard hint. */

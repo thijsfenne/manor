@@ -13,9 +13,7 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 const count = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 const records = (value: unknown): JsonRecord[] => (Array.isArray(value) ? value.filter(isRecord) : [])
 
-// ---------------------------------------------------------------------------
 // Models and effort
-// ---------------------------------------------------------------------------
 
 interface SelectOption { id: string; current: string | undefined; choices: { value: string; name: string }[] }
 
@@ -98,9 +96,7 @@ export function modelsFromSession(session: JsonRecord, known: readonly Antigravi
   return models.sort((left, right) => Number(right.value === first) - Number(left.value === first))
 }
 
-// ---------------------------------------------------------------------------
 // What went wrong
-// ---------------------------------------------------------------------------
 
 export type AntigravityFailure = 'sign_in' | 'limit' | 'restricted' | 'other'
 
@@ -175,9 +171,7 @@ export function mayBeFailedReply(reply: string): boolean {
     (start.length < 40 && /^(?:Er{0,2}o?r? ?(?:\d.*)?|[A-Z][A-Z_]*(?: (?:\(.*)?)?)$/s.test(start))
 }
 
-// ---------------------------------------------------------------------------
 // Tool calls
-// ---------------------------------------------------------------------------
 
 /** One tool call as its updates have filled it in so far. */
 export interface AntigravityToolCall {
@@ -284,9 +278,7 @@ export function callResult(call: AntigravityToolCall): Extract<RuntimeEvent, { t
   return { type: 'tool_result', toolCallId: call.id, outcome: 'success', ...(edits.length === 0 ? {} : { edits }) }
 }
 
-// ---------------------------------------------------------------------------
 // Usage
-// ---------------------------------------------------------------------------
 
 /**
  * A turn's tokens, from what the runtime reported for each of its prompts. Its

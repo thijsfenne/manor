@@ -68,16 +68,6 @@ export interface BlobShape {
   label: string
   /** Where this silhouette's band starts in the `shape` trait; absent for a chosen-only one. */
   from?: number
-  /**
-   * How far down the face has to move to sit level with a name beside it, in
-   * viewBox units.
-   *
-   * Most silhouettes draw their ink centred in the viewBox and need nothing. One that
-   * draws high gets a lift so that, in a row, it does not float above the text it is
-   * labelling. Measure with `getBBox()` on every group but the eyes, over eight seeds
-   * per shape; redo it that way if a major of the library ever moves a body.
-   */
-  lift?: number
 }
 
 export const BLOB_SHAPES: readonly BlobShape[] = [

@@ -336,7 +336,6 @@ function NavRailDoors({
                       shape={agent.avatarShape}
                       tone={agent.avatarTone} finish={agent.avatarFinish}
                       size={size - 12}
-                      center
                       working={running && !waiting}
                     />
                   </span>

@@ -13,10 +13,9 @@ const PICTURE_RATIO = 0.63
 /**
  * One design as a card: the whole canvas fitted above a footer with its title and a line
  * about it. The overview and the chat's Design panel both list designs this way. A click
- * selects the card; a double click, Enter or Space opens it. Given `onSeen`, the card says once
- * it has been on screen, so its body is asked for only then.
+ * selects the card; a double click, Enter or Space opens it.
  */
-export function DesignCard({ design, held, subtitle, width, selected, onSelect, onOpen, onMenu, onSeen, onVisible }: {
+export function DesignCard({ design, held, subtitle, width, selected, onSelect, onOpen, onMenu, onVisible }: {
   design: Pick<CanvasDesignSummary, 'id' | 'title' | 'frames'>
   held: CanvasDesign | null | undefined
   subtitle: string
@@ -26,21 +25,18 @@ export function DesignCard({ design, held, subtitle, width, selected, onSelect, 
   onSelect: () => void
   onOpen: () => void
   onMenu?: (event: MouseEvent) => void
-  onSeen?: (designId: string) => void
   onVisible?: (designId: string, visible: boolean) => void
 }) {
   const card = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const element = card.current
-    if ((onSeen === undefined && onVisible === undefined) || element === null) return
+    if (onVisible === undefined || element === null) return
     if (typeof IntersectionObserver === 'undefined') {
-      onSeen?.(design.id)
       onVisible?.(design.id, true)
       return () => onVisible?.(design.id, false)
     }
     const observer = new IntersectionObserver(([entry]) => {
       const shown = entry?.isIntersecting === true
-      if (shown) onSeen?.(design.id)
       onVisible?.(design.id, shown)
     }, { rootMargin: '300px' })
     observer.observe(element)
@@ -48,7 +44,7 @@ export function DesignCard({ design, held, subtitle, width, selected, onSelect, 
       observer.disconnect()
       onVisible?.(design.id, false)
     }
-  }, [design.id, onSeen, onVisible])
+  }, [design.id, onVisible])
   const pictureWidth = Math.max(0, width - 2)
   return (
     <button

@@ -13,7 +13,6 @@ import {
   type AgentDraft,
   type Chat,
   type ChatOverride,
-  type CheckoutRequest,
   type InlineQuote,
   type SessionMention,
   type MessageQuote,
@@ -177,7 +176,6 @@ interface ChatPaneProps {
   setChatOverride: (agentId: string, override: ChatOverride, chatId?: string) => boolean
   /** Saves an agent's own settings: a DM's top-bar model picks land on its agent. */
   saveAgent: (draft: AgentDraft, requestId: string) => boolean
-  setChatCheckout: (chatId: string, checkout: CheckoutRequest) => boolean
   askCheckoutStatus: (chatId: string) => boolean
   askProjectCheckout?: (projectId: string) => boolean
   listRepoFiles: (projectId: string, chatId?: string) => void
@@ -587,7 +585,6 @@ export function ChatPane({
           override={singleOverride}
           fallback={singleDefault}
           {...(browserChat ? { standard: singleDefault } : {})}
-          allowAuto={false}
           disabled={status !== 'live'}
           onChange={(override) => setChatOverride(SINGLE_CHAT_VOICE.id, override, chat.id)}
         />
@@ -712,7 +709,7 @@ export function ChatPane({
             : { onEditPersona: () => onEditPersona(dmAgent.id) })}
         />
 
-        {!covered && sitsSettled(workspace, chat) && canUnsettle(workspace, chat) ? (
+        {!covered && sitsSettled(workspace, chat) && canUnsettle(chat) ? (
           // Under the pane's top edge; the phone's header still floats above it there.
           <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center px-5 [@media(max-width:600px)]:top-[54px]">
             <div className="pointer-events-auto flex items-center gap-2.5 rounded-lg border border-line bg-surface-2 py-1 pr-1 pl-3 text-[12px] text-muted shadow-pill">

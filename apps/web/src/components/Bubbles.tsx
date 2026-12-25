@@ -867,7 +867,7 @@ export function WrittenLine({ write, line, as: Line = 'dd' }: { write: ProjectFi
 
 const NO_REQUEST_EVENTS: RequestEvents = { subscribe: () => () => undefined }
 
-/** A centred note line; `action` puts one small text button after its words. */
+/** A centred note line. */
 export function SystemLine({ kind, text }: { kind: 'error' | 'aborted' | 'info'; text: string }) {
   const tone = kind === 'error' ? 'text-danger' : kind === 'aborted' ? 'text-warn' : 'text-dim'
   return (

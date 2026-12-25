@@ -132,5 +132,3 @@ export function createKeepAwake(overrides: Partial<KeepAwakeDeps> = {}) {
     },
   }
 }
-
-export type KeepAwake = ReturnType<typeof createKeepAwake>

@@ -24,8 +24,6 @@ interface TextEditorProps {
   className?: string
   /** Omitted for a selectable, read-only preview. */
   onChange?: (value: string) => void
-  /** The current selected slice, empty when the caret is collapsed. `clear` collapses the CodeMirror range. */
-  onSelect?: (text: string, rect: { left: number; top: number } | null, clear: () => void) => void
 }
 
 /**
@@ -52,21 +50,13 @@ export function lineBreakOf(text: string): '\r\n' | '\n' {
  * while editing a note and a textarea can only ever show one font at one size.
  * What differs per surface is the extension list, which is why that is a prop.
  */
-export function TextEditor({ path, documentKey, text, extensions, cursor = 0, className, onChange, onSelect }: TextEditorProps) {
+export function TextEditor({ path, documentKey, text, extensions, cursor = 0, className, onChange }: TextEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   // Held in refs so the document never has to be rebuilt to see a newer callback or
   // a fresh extension array; rebuilding drops undo history and the cursor with it.
   const emit = useRef(onChange)
   emit.current = onChange
-  const emitSelect = useRef<(text: string, rect: { left: number; top: number } | null, clear: () => void) => void>()
-  emitSelect.current = onSelect
-  const clearSelection = useRef(() => {
-    const editor = view.current
-    if (editor === null) return
-    const pos = editor.state.selection.main.head
-    editor.dispatch({ selection: { anchor: pos } })
-  })
   const lineBreak = useRef<'\r\n' | '\n'>('\n')
   const build = useRef({ text, extensions, cursor, onChange })
   build.current = { text, extensions, cursor, onChange }
@@ -98,15 +88,6 @@ export function TextEditor({ path, documentKey, text, extensions, cursor = 0, cl
           editorFind,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) emit.current?.(update.state.doc.sliceString(0, update.state.doc.length, lineBreak.current))
-            if (update.selectionSet || update.docChanged) {
-              const sel = update.state.selection.main
-              const from = sel.empty ? null : update.view.coordsAtPos(sel.from)
-              emitSelect.current?.(
-                sel.empty ? '' : update.state.sliceDoc(sel.from, sel.to),
-                from === null ? null : { left: from.left, top: from.top },
-                clearSelection.current,
-              )
-            }
           }),
         ],
       }),
@@ -171,7 +152,7 @@ const plainTheme = EditorView.theme({
 /** `firstLine` lets an extensionless script colour by its `#!`. */
 export function sourceTextExtensions(
   path: string,
-  { wrap = true, lineNumbers: showLineNumbers = true, firstLine }: { wrap?: boolean; lineNumbers?: boolean; firstLine?: string } = {},
+  { lineNumbers: showLineNumbers = true, firstLine }: { lineNumbers?: boolean; firstLine?: string } = {},
 ): Extension[] {
   const language = sourceLanguage(path, firstLine)
   return [
@@ -179,6 +160,6 @@ export function sourceTextExtensions(
     syntaxHighlighting(sourceHighlighter),
     ...(showLineNumbers ? [lineNumbers()] : []),
     ...(language === null ? [] : [languageSupport(language)]),
-    ...(wrap ? [EditorView.lineWrapping] : []),
+    EditorView.lineWrapping,
   ]
 }

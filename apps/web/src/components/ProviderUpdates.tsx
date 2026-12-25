@@ -256,8 +256,7 @@ function UpdateCard({
 }
 
 /**
- * The door at the foot of the nav rail, above the theme toggle, for updates the toast
- * was sent away from.
+ * The door at the foot of the nav rail for updates the toast was sent away from.
  * The dot says something is waiting on the user; while a run is only in progress, the
  * rows say so and the dot stays off.
  */

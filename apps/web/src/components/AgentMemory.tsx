@@ -14,7 +14,7 @@ type Summary = NonNullable<Response['summary']>
 export type ChatSummaryLoad =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; summary: Response['summary']; notes: Response['notes'] }
+  | { kind: 'ready'; summary: Response['summary'] }
 
 export type AgentMemoryTab = 'summary' | 'notes'
 
@@ -65,7 +65,7 @@ export function useChatSummary(
       if (response.requestId !== requestId) return
       if (response.type === 'chat_summary' && response.chatId === chatId) {
         window.clearTimeout(timer)
-        setState({ kind: 'ready', summary: response.summary, notes: response.notes })
+        setState({ kind: 'ready', summary: response.summary })
       } else if (response.type === 'notice') {
         window.clearTimeout(timer)
         setState({ kind: 'error', message: response.text })

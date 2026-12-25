@@ -8,7 +8,6 @@ import {
   type McpAttachment,
   type MyMindArtifact,
   type Project,
-  type Routine,
   type ThreadEvent,
 } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
@@ -760,18 +759,15 @@ describe('inbox', () => {
   // The unsettle banner is an inbox affordance. A run is not an inbox row, so
   // offering one would file it as work the inbox has already refused to list.
   it('offers the way back only to chats the inbox could have listed', () => {
-    const routine = (id: string, notify: boolean): Routine =>
-      ({ id, notify, name: id, projectId: 'p1', agentId: 'smith' }) as Routine
     const run = (id: string, routineId: string): Chat => ({
       ...chat(id, 'p1', 400, 400),
       kind: 'run',
       routineId,
     })
-    const state = { ...workspace, routines: [routine('quiet', false), routine('loud', true)] }
 
-    expect(canUnsettle(state, chat('middle', 'p1', 200, 250))).toBe(true)
-    expect(canUnsettle(state, run('quiet-run', 'quiet'))).toBe(false)
-    expect(canUnsettle(state, run('loud-run', 'loud'))).toBe(false)
+    expect(canUnsettle(chat('middle', 'p1', 200, 250))).toBe(true)
+    expect(canUnsettle(run('quiet-run', 'quiet'))).toBe(false)
+    expect(canUnsettle(run('loud-run', 'loud'))).toBe(false)
   })
 
   it('settles a finished run that is on screen, and leaves a live one alone', () => {

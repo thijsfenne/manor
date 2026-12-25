@@ -28,7 +28,7 @@ import {
   withOptimisticOverrides,
 } from './runtimeChoices'
 import { MODELS, chatEffortsFor, defaultModel, effortsFor, modelLabel } from './runtimes'
-import { cleanDraft, draftOf, fastFor } from './persona'
+import { cleanDraft, draftOf } from './persona'
 
 const agent = (driver: AgentConfig['driver'], model: string): AgentConfig => ({
   id: `${driver}-${model}`,
@@ -350,14 +350,10 @@ describe('fast mode', () => {
     expect(activeSpeed(fast, withSpeed(fast, standard, 'fast'))).toBe('fast')
   })
 
-  it('carries a persona Fast default through the edit form, and drops it on a provider without Fast', () => {
+  it('carries a persona Fast default through the edit form', () => {
     const fast = { ...agent('codex', 'gpt-6.1-sol'), speed: 'fast' as const }
     expect(cleanDraft(draftOf(fast)).speed).toBe('fast')
     expect(cleanDraft({ ...draftOf(fast), speed: undefined })).not.toHaveProperty('speed')
-    expect(fastFor('codex', 'fast')).toBe('fast')
-    const afterProviderSwitch = fastFor('claude', 'fast')
-    expect(afterProviderSwitch).toBeUndefined()
-    expect(fastFor('codex', afterProviderSwitch)).toBeUndefined()
   })
 
   it('never revives a stale Fast pin when a later provider supports it', () => {

@@ -88,7 +88,6 @@ export interface ClaudeDriverOptions {
   staleWaitGraceMs?: number
   /** What a live session reports while no turn of its persona runs; see `LiveSessionEvent`. */
   onLiveSession?: (event: LiveSessionEvent) => void
-  signalGroup?: SignalGroupFn
 }
 
 type ResultEvent = Extract<RuntimeEvent, { type: 'result' }>
@@ -1285,11 +1284,8 @@ export class StreamParser {
   }
 }
 
-/** Stands in for process-group signals in tests. */
-export type SignalGroupFn = (child: ChildLike, signal: 'SIGSTOP' | 'SIGCONT') => void
-
 /** The CLI and every process it started share one group, so one signal pauses them all. */
-const defaultSignalGroup: SignalGroupFn = (child, signal) => {
+const signalGroup = (child: ChildLike, signal: 'SIGSTOP' | 'SIGCONT'): void => {
   if (!isSignallableGroupPid(child.pid)) return
   try {
     process.kill(-child.pid, signal)
@@ -1384,7 +1380,6 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
   let command = options.command ?? resolveCliCommand('claude')
   const timeouts = resolveTurnTimeouts(options)
   const spawnFn = options.spawnFn ?? defaultSpawn
-  const signalGroup = options.signalGroup ?? defaultSignalGroup
   /** Parked live sessions by thread and persona. A session a turn reads is not in here. */
   const live = new Map<string, Parked>()
   // The persona is the system prompt every turn; only the turn's changing blocks need bookkeeping.

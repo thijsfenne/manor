@@ -17,14 +17,12 @@ const UPDATED_LINGER_MS = 10_000
 export interface ProviderUpdateOptions {
   drivers: Partial<Record<Provider, Driver>>
   broadcast: (message: ServerMessage) => void
-  checkEveryMs?: number
   updatedLingerMs?: number
 }
 
 export class ProviderUpdateService {
   private readonly entries = new Map<Provider, ProviderUpdate>()
   private readonly capable: Provider[]
-  private readonly checkEveryMs: number
   private readonly updatedLingerMs: number
   private timer?: NodeJS.Timeout
   private clients = 0
@@ -33,7 +31,6 @@ export class ProviderUpdateService {
   private readonly generations = new Map<Provider, number>()
 
   constructor(private readonly options: ProviderUpdateOptions) {
-    this.checkEveryMs = options.checkEveryMs ?? CHECK_EVERY_MS
     this.updatedLingerMs = options.updatedLingerMs ?? UPDATED_LINGER_MS
     this.capable = (Object.keys(options.drivers) as Provider[]).filter(
       (provider) => options.drivers[provider]?.checkForUpdate !== undefined,
@@ -56,7 +53,7 @@ export class ProviderUpdateService {
     if (this.capable.length === 0 || this.timer !== undefined) return
     this.timer = setInterval(() => {
       if (this.clients > 0) void this.checkAll()
-    }, this.checkEveryMs)
+    }, CHECK_EVERY_MS)
     this.timer.unref?.()
   }
 

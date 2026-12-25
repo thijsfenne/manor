@@ -4,7 +4,6 @@ import { PROVIDER_NAME, type ProviderConnection, type ProviderUsage, type UsageW
 import {
   READ_NOTE_HOLD_MS,
   RESET_SINCE_READ,
-  WINDOW_DETAILS,
   byCardOrder,
   connectedUsage,
   heatOf,
@@ -240,7 +239,6 @@ function ProviderCard({ usage, now, settled }: { usage: ProviderUsage; now: numb
             limit={limit}
             readAt={usage.fetchedAt}
             now={now}
-            detail={WINDOW_DETAILS[usage.provider]?.[limit.label]}
           />
         ))
       )}
@@ -249,7 +247,7 @@ function ProviderCard({ usage, now, settled }: { usage: ProviderUsage; now: numb
   )
 }
 
-function LimitRow({ limit, readAt, now, detail }: { limit: UsageWindow; readAt: number; now: number; detail?: string }) {
+function LimitRow({ limit, readAt, now }: { limit: UsageWindow; readAt: number; now: number }) {
   const heat = heatOf(limit)
   // A number from before the reset is not what is left now: the row says so and
   // draws neither a percentage nor a bar, the way an unavailable provider has none.
@@ -281,7 +279,6 @@ function LimitRow({ limit, readAt, now, detail }: { limit: UsageWindow; readAt: 
           <PaceMark at={paceMarkPercent(limit, now)} className="-inset-y-0.5 bg-text" />
         </div>
       )}
-      {detail === undefined ? null : <p className="m-0 mt-1.5 text-meta text-dim">{detail}</p>}
     </div>
   )
 }

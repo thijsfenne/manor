@@ -12,7 +12,6 @@ const SRC = path.resolve(import.meta.dirname, '../src')
 const ALLOWED: Record<string, number> = {
   'setLru.ts': 1, // the helper itself
   'workCompletion.ts': 1, // makes room before the write, after an await: a second miss on one key evicts again
-  'semanticMemory.ts': 1, // same shape as workCompletion.ts
   'drivers/codexRollout.ts': 1, // its loop also trims what the unbounded second writer added
   'stores/sqliteTranscript.ts': 1, // bounded by bytes as well as count, and a read refreshes the entry
 }
