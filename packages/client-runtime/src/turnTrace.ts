@@ -1,5 +1,5 @@
 import { EFFORTS, driverForModel, modelLabel, type AgentStatus, type FileEdit, type SubagentLaunch, type SubagentSummary, type ThreadEvent } from '@manor/contracts'
-import { emptyThread, isToolStep, liveWritten, type ReasoningStep, type Row, type ToolStep, type TurnActivity as TurnStep, type TurnRow, type TurnSegment } from './state'
+import { emptyThread, isToolStep, liveWritten, perRow, type ReasoningStep, type Row, type ToolStep, type TurnActivity as TurnStep, type TurnRow, type TurnSegment } from './state'
 import { activityDetail, activityKind, currentLabel, elapsedLabel, searchQuery, isBrowserTool, isMemoryWrite, isTaskTool, settledLabel, shortTarget, workedLabel } from './turnLabels'
 import { waitingOn } from './sessionStatus'
 import type { ThreadShape } from './quietState'
@@ -226,13 +226,13 @@ export interface ChatSubagent {
   turnRunning: boolean
 }
 
+const subagentsOf = perRow((turn: TurnRow): ChatSubagent[] => turn.activities
+  .filter(isSubagentStep)
+  .map((step) => ({ step, steps: subagentSteps(turn.activities, step), turnKey: turn.key, agentId: turn.agentId, turnRunning: turn.live?.state === 'running' })))
+
 /** Every subagent in a chat, newest first, which is the order the rail lists them in. */
 export function chatSubagents(rows: readonly Row[]): ChatSubagent[] {
-  return rows
-    .flatMap((row) => row.kind !== 'turn' ? [] : row.activities
-      .filter(isSubagentStep)
-      .map((step) => ({ step, steps: subagentSteps(row.activities, step), turnKey: row.key, agentId: row.agentId, turnRunning: row.live?.state === 'running' })))
-    .reverse()
+  return rows.flatMap((row) => row.kind === 'turn' ? subagentsOf(row) : []).reverse()
 }
 
 /**

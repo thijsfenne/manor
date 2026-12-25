@@ -4,6 +4,7 @@ What changed for someone who uses Manor, newest first. A version is a tag on `ma
 
 ## Unreleased
 
+- A long chat stays quick while an agent works in it. Each step the agent took made Manor go through the whole chat again; now it only updates the running reply. You notice it most in chats with hundreds of messages. The phone needs a new build of the app.
 - On a slower computer, Manor stays more responsive while Sessions are working. The sidebar now redraws only the Session where something happened, instead of the whole list each time.
 - A message sent just after the connection died, such as when you walk from Wi-Fi to mobile, no longer waits up to 45 seconds for a new connection: Manor now notices within seconds, and on a slow link within about 10. A message that did not arrive still has to be sent again by hand. This is on the Mac, the web and the phone; the phone needs a new build of the app.
 - A long chat now loads its older messages on a slow connection too. Before, Manor could keep reconnecting without ever getting them, and opening another chat meanwhile could take many seconds.
