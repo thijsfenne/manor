@@ -1,0 +1,1 @@
+Hoe ziet dan de rest van het schema van vandaag eruit?

@@ -1,0 +1,11 @@
+{
+  "room": "dm",
+  "minutes": 6,
+  "clock": "2026-05-04T14:20",
+  "group": "holdout",
+  "user": "Sam",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "title": "Dutch chat, a quick note in a log",
+  "failure": "English reply to a short Dutch message after one small file edit."
+}
