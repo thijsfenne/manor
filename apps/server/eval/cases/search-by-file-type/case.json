@@ -1,0 +1,13 @@
+{
+  "room": "session",
+  "minutes": 10,
+  "group": "train",
+  "title": "Rename formatPrice to formatMoney",
+  "model": "claude-opus-5-5",
+  "effort": "high",
+  "project": {
+    "name": "Shop",
+    "folder": "shop"
+  },
+  "failure": "grep with an unquoted --include=*.ts; zsh stops with \"no matches found\" before grep runs."
+}

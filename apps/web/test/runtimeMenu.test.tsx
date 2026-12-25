@@ -1,5 +1,5 @@
 import { setAntigravityModels, type AgentConfig, type ChatOverride } from '@manor/contracts'
-import type { ComponentProps, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -107,25 +107,6 @@ describe('runtime sections', () => {
         nav={{ ...nav, selectedId: 'sage' }} />,
     )
     expect(resolved).not.toContain('Auto mode')
-  })
-
-  // Rendered rather than called: a compiled component keeps its cache in a hook.
-  const directMenuAllowsAuto = (props: Partial<ComponentProps<typeof RuntimeControls>>) => {
-    let tree!: ReactTestRenderer
-    act(() => {
-      tree = create(<RuntimeControls agents={[agent('codex', 'gpt-5.6-sol')]} overrides={{}} disabled={false} onChange={() => {}} {...props} />)
-    })
-    const allowAuto = tree.root.findByType(RuntimeMenu).props.allowAuto
-    act(() => tree.unmount())
-    return allowAuto
-  }
-
-  it('hides Auto in a direct persona menu after that persona starts', () => {
-    expect(directMenuAllowsAuto({ startedAgentIds: ['jeeves'] })).toBe(false)
-  })
-
-  it('hides Auto in a persona menu when the composer strip already owns it', () => {
-    expect(directMenuAllowsAuto({ allowAuto: false })).toBe(false)
   })
 
   it('pads the folded roster equally above the first row and below the last', () => {

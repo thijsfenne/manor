@@ -317,6 +317,9 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   /** One Session's handoffs through the index on `workChatId`, without parsing any other record. */
   const handoffsForTarget = (workChatId: string): WorkHandoff[] =>
     stmtWorkHandoffsByTarget.all(workChatId).map((row) => JSON.parse(String(row.value)) as WorkHandoff)
+  // Ordered on row numbers, like `SqliteRecords.entries`: one thread can own megabytes of handoffs.
+  const stmtWorkHandoffsBySource = db.prepare(`SELECT value FROM records WHERE ordinal IN (
+    SELECT ordinal FROM records WHERE collection = 'workHandoffs' AND json_extract(value, '$.sourceChatId') = ?) ORDER BY ordinal`)
   // `instr` picks the few records worth parsing: the word may also stand elsewhere in one.
   const stmtWorkHandoffsNamingBlocked = db.prepare(`SELECT value FROM records WHERE collection = 'workHandoffs' AND instr(value, '"status":"blocked"') > 0 ORDER BY ordinal`)
   const stmtSinglePins = db.prepare("SELECT key, value FROM records WHERE collection = 'pins' AND key LIKE ?")
@@ -641,20 +644,6 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       projects.delete(projectId)
       return undefined
     },
-    reorderProjects(projectIds) {
-      // The whole list or nothing. Rebuilding the collection from a partial list would
-      // delete the projects it forgot to mention.
-      const ordered = projectIds.map((projectId) => projects.get(projectId))
-      if (ordered.some((project) => project === undefined) || new Set(projectIds).size !== projects.size) {
-        throw new Error('project order must name every project exactly once')
-      }
-      projects.clear()
-      for (const project of ordered) {
-        if (project !== undefined)
-          projects.set(project.id, project)
-      }
-      return undefined
-    },
     updateProject(projectId, name, repoPaths, icon, color, memoryScope, mark) {
       const project = projects.get(projectId)
       // An update naming a project nobody holds is a no-op here the way it is one
@@ -789,6 +778,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     listWorkHandoffs: () => [...workHandoffs.values()].map((row) => ({ ...row })),
+    workHandoffsFrom: (sourceChatId) => stmtWorkHandoffsBySource.all(sourceChatId).map((row) => JSON.parse(String(row.value)) as WorkHandoff),
     blockedWorkHandoffs: () => stmtWorkHandoffsNamingBlocked.all()
       .map((row) => JSON.parse(String(row.value)) as WorkHandoff)
       .filter((handoff) => handoff.goalCompletion?.status === 'blocked' ||
@@ -1790,7 +1780,7 @@ type SyncStore = { [K in keyof Store]: (...args: Parameters<Store[K]>) => Awaite
 */
 const READS = new Set<keyof SyncStore>([
   'listPushTokens', 'listProjects', 'listChats', 'sideChatOf', 'getSideSession', 'getChat',
-  'getProject', 'chatsForProject', 'listWorkHandoffs', 'listChatsAndHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
+  'getProject', 'chatsForProject', 'listWorkHandoffs', 'workHandoffsFrom', 'listChatsAndHandoffs', 'blockedWorkHandoffs', 'getWorkHandoff', 'workHandoffForSourceTurn',
   'workHandoffForTarget', 'loadRoster', 'listMcpServers', 'listSkills', 'loadSkillBundle', 'loadEvents', 'loadEvent', 'loadNewestThread', 'loadNewestStretch', 'loadBeforeStretch', 'loadThreadContinuation', 'loadChatUsage', 'loadUserImageRefs', 'loadTurnEndings', 'lastEventId', 'loadEventsBefore', 'loadEventsAfter', 'hasStartedUserBefore', 'turnSweepScope', 'loadThread', 'loadDocument', 'documentIds', 'scratchMentions',
   'listCanvasDesigns', 'listAllCanvasDesigns', 'loadCanvasDesign', 'listCanvasFolders', 'canvasFolderOfProject',
   'listUnresolvedOutboundSubmissions', 'getOutboundThreadDecision', 'getChatSummary', 'getSessions',

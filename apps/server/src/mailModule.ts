@@ -214,10 +214,6 @@ export class MailModule {
     }
   }
 
-  available(): boolean {
-    return this.options.source !== undefined
-  }
-
   private now(): number {
     return this.options.now?.() ?? Date.now()
   }

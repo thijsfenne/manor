@@ -470,6 +470,5 @@ const styles = StyleSheet.create({
   messageFrom: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 14, fontWeight: '500' },
   messageText: { color: colors.text, fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 },
   openLink: { alignSelf: 'flex-start', paddingVertical: spacing.xs },
-  disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
 })

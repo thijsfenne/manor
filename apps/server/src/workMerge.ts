@@ -22,7 +22,7 @@ type Fix = NonNullable<WorkMerge['fix']>
 /** What one merge attempt of a Session ended in. `verified` carries the tips the hook passed. */
 export type MergeOutcome =
   /** `landed` is each repo's tip as the target holds it. */
-  | { kind: 'merged'; verified: Record<string, string>; landed: { path: string; hash: string }[] }
+  | { kind: 'merged'; landed: { path: string; hash: string }[] }
   /** The lead gets one message with Git's own words. */
   | { kind: 'trouble'; trouble: Omit<Trouble, 'eventId'>; verified: Record<string, string> }
   /** The lead's conflict fix waits for the user's approval on the card. */
@@ -340,7 +340,7 @@ export async function mergeSession(
     verified = outcome.verified
     landed.push({ path: repo.path, hash: outcome.tip })
   }
-  return { kind: 'merged', verified, landed }
+  return { kind: 'merged', landed }
 }
 
 /**

@@ -106,7 +106,6 @@ class RuleWidget extends WidgetType {
 
 const rule = Decoration.replace({ widget: new RuleWidget() })
 
-/** `[[target]]` and `[[target|label]]`, the vault's own link syntax. */
 /** A task item's box, at the head of a list item. */
 const TASK = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s/
 
@@ -437,8 +436,8 @@ export function livePreviewDecorationSet(state: EditorState, editingLines: reado
 }
 
 /** The ranges the caret steps over as one unit, for the whole document. Tests read these. */
-export function livePreviewAtoms(state: EditorState, editingLines: readonly number[] = []): DecorationSet {
-  return buildFrom(state, [{ from: 0, to: state.doc.length }], new Set(editingLines)).atoms
+export function livePreviewAtoms(state: EditorState): DecorationSet {
+  return buildFrom(state, [{ from: 0, to: state.doc.length }], new Set()).atoms
 }
 
 function build(view: EditorView) {

@@ -131,28 +131,21 @@ export function SaveBar({
   pending,
   canSave = true,
   saveLabel = 'Save',
-  status,
   onSave,
   onDiscard,
-  children,
 }: {
   dirty: boolean
   pending: boolean
   /** Dirty but not saveable yet, e.g. a required field is empty. */
   canSave?: boolean
   saveLabel?: string
-  /** Replaces the saved/unsaved line where neither is true yet, as for a new agent. */
-  status?: string
   onSave: () => void
   onDiscard: () => void
-  /** Anything that belongs beside the buttons, such as a Delete set apart on the left. */
-  children?: ReactNode
 }) {
   return (
     <div className="sticky bottom-0 z-[1] -mx-8 -mb-12 flex items-center gap-3 border-t border-line bg-bg px-8 py-3 @max-[560px]:-mx-5 @max-[560px]:px-5">
-      {children}
       <span className="min-w-0 flex-1 truncate text-label text-dim" role="status">
-        {pending ? 'Saving…' : status ?? (dirty ? 'Unsaved changes' : 'All changes saved')}
+        {pending ? 'Saving…' : dirty ? 'Unsaved changes' : 'All changes saved'}
       </span>
       <Button size="small" variant="ghost" disabled={!dirty || pending} onClick={onDiscard}>Discard</Button>
       <Button size="small" variant="primary" disabled={!dirty || pending || !canSave} onClick={onSave}>

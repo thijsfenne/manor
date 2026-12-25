@@ -1,5 +1,6 @@
 import { EventEmitter, once } from 'node:events'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -206,6 +207,16 @@ it('reports a mid-turn compaction on the result, so the runner can drop what it 
   const boundary = JSON.stringify({ type: 'system', subtype: 'compact_boundary', session_id: 'compacted-session' })
   const compacted = await result([boundary, done])
   expect(compacted.events.find((event) => event.type === 'result')).toMatchObject({ compacted: true })
+})
+
+it('gives the agent\'s shell the options that let zsh run bash commands', async () => {
+  const { env } = await run({ agent: sage, stdoutLines: [JSON.stringify({ type: 'result', subtype: 'success', result: 'Done', session_id: 's' })] })
+  const file = env.CLAUDE_ENV_FILE
+  const command = `. '${file}'; flags='-l -a'; set -- $flags; echo $# =word --include=*.nothing`
+  for (const shell of ['/bin/zsh', '/bin/bash']) {
+    if (!existsSync(shell)) continue
+    expect(execFileSync(shell, ['-c', command], { encoding: 'utf8' }).trim(), shell).toBe('2 =word --include=*.nothing')
+  }
 })
 
 it('pins native helpers to the single session model and omits the house-style prompt', async () => {

@@ -276,11 +276,11 @@ const clockFile = (port) => join(runDir(port), 'clock')
 // What a running server was started from. Code is checked before every drive command;
 // settings (a launch-only `MANOR_EFFECT_MODE`, say) only decide a restart on launch.
 const serverCode = () => fingerprint(SERVER_INPUTS)
-// Read by the session daemon only, so changing one restarts the browser, never the server.
-const BROWSER_ONLY_ENV = new Set(['MANOR_VERIFY_INIT_SCRIPT', 'MANOR_VERIFY_SCROLLBARS'])
+// Read by the session daemon or the web build only, so changing one never restarts the server.
+const NOT_SERVER_ENV = new Set(['MANOR_VERIFY_INIT_SCRIPT', 'MANOR_VERIFY_SCROLLBARS', 'MANOR_COMPILER_CACHE'])
 function serverSettings(entry) {
   const env = serverEnv(entry)
-  const settings = Object.keys(env).filter((key) => !BROWSER_ONLY_ENV.has(key) && (key.startsWith('MANOR_') || key in blankedServerEnv())).sort().map((key) => `${key}=${env[key]}`).join('\n')
+  const settings = Object.keys(env).filter((key) => !NOT_SERVER_ENV.has(key) && (key.startsWith('MANOR_') || key in blankedServerEnv())).sort().map((key) => `${key}=${env[key]}`).join('\n')
   return createHash('sha1').update(settings).digest('hex')
 }
 
@@ -299,7 +299,7 @@ async function buildWeb(entry) {
   const web = join(REPO_ROOT, 'apps/web')
   const viteRoot = dirname(createRequire(join(web, 'package.json')).resolve('vite/package.json'))
   const { build } = await import(pathToFileURL(join(viteRoot, 'dist/node/index.js')).href)
-  Object.assign(process.env, { VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_MANOR_WS: '', VITE_MANOR_AUTH: 'off' })
+  Object.assign(process.env, { VITE_SUPABASE_URL: '', VITE_SUPABASE_PUBLISHABLE_KEY: '', VITE_MANOR_WS: '', VITE_MANOR_AUTH: 'off', MANOR_COMPILER_CACHE: process.env.MANOR_COMPILER_CACHE ?? '1' })
   await build({
     root: web,
     configFile: join(web, 'vite.config.ts'),

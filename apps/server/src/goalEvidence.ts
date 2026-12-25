@@ -87,7 +87,7 @@ function checkStep(words: readonly string[]): boolean {
   // A script file, or a heredoc piped to the interpreter (`node --input-type=module <<'JS'`). Inline code
   // after `-`, `-c`, `-e` or `-i` is how agents edit files, and `--version` runs nothing, so neither is a check.
   if (INTERPRETERS.has(name)) {
-    const args = commandArguments(rest.slice(1))
+    const args = commandArguments(rest.slice(1)).filter((_, index, all) => name !== 'node' || !NODE_VALUE_FLAGS.has(all[index - 1] ?? ''))
     const script = args.find((word) => !word.startsWith('-'))
     return script !== undefined ? SCRIPT_PATH.test(script) : args.every((flag) => STDIN_FLAGS.has(flag) || flag.startsWith('--input-type='))
   }
@@ -97,6 +97,9 @@ function checkStep(words: readonly string[]): boolean {
 /** Flags that only print a tool's version, alone, or its usage, anywhere. */
 const VERSION_FLAGS = new Set(['--version', '-V', '-v'])
 const HELP_FLAGS = new Set(['--help', '-h'])
+
+/** Node flags that take the next word as their value, which is not the script it runs. */
+const NODE_VALUE_FLAGS = new Set(['--import', '--require', '-r', '--loader', '--experimental-loader', '--conditions', '-C', '--env-file'])
 
 /** Interpreter flags that still leave it reading a script from stdin. */
 const STDIN_FLAGS = new Set(['-u', '-I', '-B', '-s', '-l', '--no-warnings'])
@@ -265,14 +268,14 @@ const reportedDeleted = (events: readonly ThreadEvent[]): Map<string, number> =>
 }
 
 /**
- * The last write time of each changed code file; prose and relative names carry no proof
- * duty. A deleted file counts as changed when the tool call that removed it ran, or else at
+ * The last write time of each changed code file; prose, documents and relative names carry
+ * no proof duty. A deleted file counts as changed when the tool call that removed it ran, or else at
  * the earlier of two times that both follow its deletion, the end of the turn that first
  * reported it gone and its folder's last change. It counts as code: a build or test, not
  * a picture, shows nothing still needs it.
  */
 export async function codeChangeTimes(files: readonly string[], events: readonly ThreadEvent[] = []): Promise<SessionChange[]> {
-  const code = [...new Set(files)].filter((file) => path.isAbsolute(file) && !isProse(file))
+  const code = [...new Set(files)].filter((file) => path.isAbsolute(file) && !isProse(file) && !isDocument(file))
   const reported = reportedDeleted(events)
   const found = await Promise.all(code.map(async (file) => ({ file, info: await stat(file).catch(() => undefined) })))
   const removed = deletingCalls(events, found.filter(({ info }) => info === undefined).map(({ file }) => file))
@@ -286,6 +289,9 @@ export async function codeChangeTimes(files: readonly string[], events: readonly
   }))
   return changes.filter((change) => change !== undefined)
 }
+
+/** Lists and office documents: what knowledge work leaves behind, which no test or build proves. */
+const isDocument = (file: string): boolean => /\.(csv|tsv|ics|vcf|xlsx?|docx?|pptx?|pdf|numbers|pages)$/i.test(file)
 
 /** What the gate calls changes Manor could not see, in its refusal. */
 const UNMEASURED = 'files Manor could not measure'

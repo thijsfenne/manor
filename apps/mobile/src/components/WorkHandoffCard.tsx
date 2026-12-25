@@ -67,7 +67,6 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
   const [slot, setSlot] = useState(0)
   const pending = row.acceptedAt === null
   const canAccept = pending && row.status === 'Working'
-  const canReject = pending && row.status === 'Working'
   const singleMode = pending ? mode === 'single' : row.mode === 'single'
   const singleDriver = pending ? runtime.driver : row.singleDriver ?? runtime.driver
   // Accept lists the Session without opening it: the user opens it themselves.
@@ -258,12 +257,12 @@ export function WorkHandoffCard({ row, agents, onReject, onReveal, inThread = fa
           {...(proposedTask === undefined ? {} : { prompt: { edited: editedTask !== undefined, onOpen: () => setPromptDraft(editedTask ?? proposedTask) } })}
         />
       ) : null}
-      {canAccept || canReject ? (
+      {canAccept ? (
         <View style={styles.workActions}>
-          {canAccept && followUp === undefined && row.worktreeAvailable ? <Checkbox label="Worktree" checked={isolate} disabled={accepting} onChange={setIsolate} compact /> : null}
+          {followUp === undefined && row.worktreeAvailable ? <Checkbox label="Worktree" checked={isolate} disabled={accepting} onChange={setIsolate} compact /> : null}
           <View style={styles.grow} />
-          {canReject ? <CardButton label="Reject" variant="quiet" disabled={accepting} onPress={() => { onReject(row.handoffId) }} /> : null}
-          {canAccept ? <CardButton label={followUp !== undefined ? accepting ? 'Sending…' : 'Send to Session' : accepting ? 'Accepting…' : 'Accept'} variant="primary" disabled={accepting} busy={accepting} onPress={accept} /> : null}
+          <CardButton label="Reject" variant="quiet" disabled={accepting} onPress={() => { onReject(row.handoffId) }} />
+          <CardButton label={followUp !== undefined ? accepting ? 'Sending…' : 'Send to Session' : accepting ? 'Accepting…' : 'Accept'} variant="primary" disabled={accepting} busy={accepting} onPress={accept} />
         </View>
       ) : null}
       {error === null ? null : <Text accessibilityRole="alert" style={[styles.workError, { color: colors.danger }]}>{error}</Text>}

@@ -395,15 +395,6 @@ const displayTool = (tool: string): string => tool.startsWith('mcp__')
   : tool
 
 /**
- * The step a running turn is on right now, or nothing when it is only thinking.
- * Reasoning is part of the trace but never a step: a turn that is mid-thought has no
- * current activity, which is exactly what makes the caller say "Thinking…".
- */
-export const currentActivity = (turn: TurnRow): ToolStep | undefined =>
-  [...turn.activities].filter(isToolStep).reverse()
-    .find((activity) => activity.status === 'running' && activity.background !== true)
-
-/**
  * How long a finished turn took, or nothing when the transcript cannot say. Older
  * events carry no usable span, and a turn that finished inside a second has no wait
  * worth naming — both fall back to whatever the caller says instead.

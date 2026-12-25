@@ -8,7 +8,6 @@ const harness = vi.hoisted(() => ({
     opened: number
     navigatedTo: string[]
     bounds: unknown[]
-    updateCoveredPage: ReturnType<typeof vi.fn>
     restored?: { urls: string[]; activeIndex: number; pinnedCount?: number }
     tabs: Array<{ id: string; url: string; pinned?: boolean; seenAt?: number; dropped?: boolean; audible?: boolean }>
     activeId: string | null
@@ -40,7 +39,6 @@ vi.mock('./browserHost', () => ({
     opened = 0
     navigatedTo: string[] = []
     bounds: unknown[] = []
-    updateCoveredPage = vi.fn(() => true)
     restored: { urls: string[]; activeIndex: number; pinnedCount?: number } | undefined
     tabs: Array<{ id: string; url: string; pinned?: boolean; seenAt?: number; dropped?: boolean; audible?: boolean }> = []
     activeId: string | null = null
@@ -76,8 +74,8 @@ vi.mock('./browserHost', () => ({
     activeTabId() { return this.activeId }
     activeWebContents() { return this.guestContents }
 
-    setVisible(visible: boolean, covered = false) {
-      this.visible = visible && !covered
+    setVisible(visible: boolean) {
+      this.visible = visible
       return Promise.resolve()
     }
 

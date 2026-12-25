@@ -79,7 +79,7 @@ export function NewAgentFields({ draft, providers, disabled = false, onChange }:
                 title={option.label}
                 onClick={() => edit({ avatarShape: option.id })}
               >
-                <Avatar name={draft.name} color={accent} shape={option.id} tone={draft.avatarTone} finish={draft.avatarFinish} size={28} center />
+                <Avatar name={draft.name} color={accent} shape={option.id} tone={draft.avatarTone} finish={draft.avatarFinish} size={28} />
               </button>
             )
           })}
