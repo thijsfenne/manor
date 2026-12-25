@@ -109,7 +109,7 @@ import {
   type TurnOutcome,
   type TurnStream,
 } from './turnStream.js'
-import { wantsLiveCompact, type TurnContext } from './turnContext.js'
+import { holdsContext, wantsLiveCompact, type TurnContext } from './turnContext.js'
 import { headroomNote } from './providerUsage.js'
 import { workRuntimesBlock } from './workTool.js'
 import {
@@ -674,10 +674,7 @@ export function memoryRequest(events: readonly ThreadEvent[]) {
 
 /** Whether the end of a chat holds all that `memoryRequest` reads: every message it wants, or a `/clear` and all that one kept. */
 export function decidesMemoryRequest(newest: readonly ThreadEvent[]): boolean {
-  if (memoryRequest(newest).messages.length === MEMORY_REQUEST_MESSAGES) return true
-  const cleared = [...newest].reverse().find((event) => event.type === 'system_note' && event.contextBoundary !== undefined)
-  return cleared?.type === 'system_note' && cleared.contextBoundary !== undefined &&
-    cleared.contextBoundary.keepEventIds.every((id) => newest.some((event) => event.id === id))
+  return memoryRequest(newest).messages.length === MEMORY_REQUEST_MESSAGES || holdsContext(newest)
 }
 
 /**
