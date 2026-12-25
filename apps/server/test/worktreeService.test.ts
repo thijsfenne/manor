@@ -38,6 +38,8 @@ function repo(): string {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'manor-svc-wt-tpl-'))
     repoTemplate = dir
     git(dir, 'init', '--quiet', '-b', 'main')
+    // Keeps Git's detached maintenance from changing `.git/objects` while the template is copied.
+    git(dir, 'config', 'gc.auto', '0')
     writeFileSync(path.join(dir, 'README.md'), 'shared\n')
     writeFileSync(path.join(dir, '.gitignore'), '.env\n')
     writeFileSync(path.join(dir, '.env'), 'SECRET=nothing-real\n')
