@@ -1552,6 +1552,14 @@ describe('a running Session proposing separate work', () => {
     // An unknown project name still lands in the Session's own project.
     const result = await fromSession(h, session, { project: 'Somewhere' })
     expect((await h.store.getWorkHandoff(result.workHandoffId))?.projectId).toBe(h.projectId)
+    // So does no name at all, from the Session and from the thread.
+    const unnamed = await fromSession(h, session, { project: undefined, assignmentKey: 'unnamed' }, 'session_turn_2')
+    expect((await h.store.getWorkHandoff(unnamed.workHandoffId))?.projectId).toBe(h.projectId)
+    await h.store.appendEvent(h.threadChatId, { type: 'user_message', text: 'Add an export button.', mentions: [] })
+    const threadCard = await h.work.useTool({ chatId: h.threadChatId, agentId: '__single__', turnId: 'thread_unnamed' }, {
+      assignmentKey: 'export', title: 'Export button', task: 'Add an export button.',
+    }) as { workHandoffId: string }
+    expect((await h.store.getWorkHandoff(threadCard.workHandoffId))?.projectId).toBe(h.projectId)
   })
 
   it('refuses from a chat that is not a running Session, and in a project without a thread', async () => {

@@ -25,7 +25,7 @@ import {
 
 const SOURCE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '.css', '.json'])
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts'])
-const SKIP_DIRS = new Set(['node_modules', 'dist', '.review', '.git', 'ios', 'android', 'release', 'coverage', '.expo'])
+const SKIP_DIRS = new Set(['node_modules', 'dist', '.review', '.git', 'ios', 'android', 'release', 'coverage', '.expo', 'eval'])
 const TEST_FILE_RE = /\.test\.[^.]+$/
 const FULL_SUITE_RATIO = 0.7
 
@@ -43,7 +43,7 @@ export const SOURCE_SCANNERS = [
   { test: 'apps/server/test/backupSqlite.test.ts', watches: ['apps/server/sqlite/migrations/', 'apps/server/src/backupSqlite.ts'] },
   { test: 'apps/server/test/bundleLazyImports.test.ts', watches: ['apps/server/src/', 'apps/server/scripts/build-bundle.mjs'] },
   { test: 'apps/server/test/childEnvRatchet.test.ts', watches: ['apps/server/src/'] },
-  { test: 'apps/server/test/claudeDriver.test.ts', watches: ['apps/server/fixtures/'] },
+  { test: 'apps/server/test/claudeDriver.test.ts', watches: ['apps/server/fixtures/', 'apps/server/agent-shell.sh'] },
   { test: 'apps/server/test/connectCardProxy.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts'] },
   { test: 'apps/server/test/effectProxyMcp.test.ts', watches: ['apps/server/src/mcp/effectProxyMcp.ts', 'apps/server/fixtures/fakeMcpServer.mjs'] },
   { test: 'apps/server/test/fetchTimeoutRatchet.test.ts', watches: ['apps/server/src/'] },
