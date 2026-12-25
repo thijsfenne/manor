@@ -47,7 +47,6 @@ interface SideChatPanelProps {
   /** False while the socket is down, which is the one reason typing cannot go out. */
   connected: boolean
   onSend: (text: string, attachments: { images: ImageAttachment[] }, quotes?: InlineQuote[]) => boolean
-  /** Selected text staged from the parent transcript. */
   onStop: (turnId: string) => void
   /** Answers an ask-user card in this panel's own thread. */
   onAnswer?: (requestId: string, answers: UserInputAnswers) => boolean

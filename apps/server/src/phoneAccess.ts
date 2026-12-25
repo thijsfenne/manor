@@ -165,5 +165,3 @@ export function createPhoneAccess(options: {
     },
   }
 }
-
-export type PhoneAccessModule = ReturnType<typeof createPhoneAccess>

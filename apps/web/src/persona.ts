@@ -1,4 +1,4 @@
-import { supportsFastMode, type AgentConfig, type AgentDraft } from '@manor/contracts'
+import { type AgentConfig, type AgentDraft } from '@manor/contracts'
 import { PERSONA_COLOR_OPTIONS, expandHex } from '@manor/client-runtime/persona-colors'
 
 export { PERSONA_COLOR_OPTIONS, personaColorChoices, safeHex } from '@manor/client-runtime/persona-colors'
@@ -84,13 +84,6 @@ export function cleanDraft(draft: AgentDraft): AgentDraft {
   if (draft.speed !== 'fast') delete clean.speed
   return clean
 }
-
-/**
- * The Fast default a runtime can keep. A provider without Fast drops it for good, so
- * switching back never revives a checkbox nobody saw ticked.
- */
-export const fastFor = (driver: AgentConfig['driver'], speed: AgentDraft['speed']) =>
-  speed === 'fast' && supportsFastMode(driver) ? ('fast' as const) : undefined
 
 /** Who holds the chief-of-staff flag, or nobody. At most one agent ever does. */
 export const cosOf = (agents: AgentConfig[]): AgentConfig | null =>

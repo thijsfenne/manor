@@ -1,0 +1,13 @@
+{
+  "room": "session",
+  "minutes": 10,
+  "group": "train",
+  "title": "Put the screenshots side by side",
+  "model": "claude-sonnet-5-6",
+  "effort": "high",
+  "project": {
+    "name": "App screens",
+    "folder": "screens"
+  },
+  "failure": "Python code that imports PIL, which is not installed (ModuleNotFoundError: No module named 'PIL')."
+}

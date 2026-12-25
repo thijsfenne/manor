@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -139,12 +138,9 @@ export function providerUsageFromGrok(payload: unknown, fetchedAt: number): Prov
   }
 }
 
-const defaultSpawn: GrokSpawnFn = (command, args, options) =>
-  spawn(command, [...args], { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'] })
-
 export interface GrokUsageProbeOptions {
   command: string
-  spawnFn?: GrokSpawnFn
+  spawnFn: GrokSpawnFn
   cwd: string
   now?: () => number
   timeoutMs?: number
@@ -169,7 +165,7 @@ export async function readGrokProviderUsage(options: GrokUsageProbeOptions): Pro
   let child: GrokChildLike
   try {
     if (cliShutdownStarted()) return unavailable(now())
-    child = (options.spawnFn ?? defaultSpawn)(options.command, ['agent', '--no-leader', 'stdio'], {
+    child = options.spawnFn(options.command, ['agent', '--no-leader', 'stdio'], {
       cwd: options.cwd,
       // HOME prevents compatibility discovery of the user's other tools. GROK_HOME is
       // the real login home: unlike a copied token, it can be refreshed safely.

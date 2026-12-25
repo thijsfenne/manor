@@ -47,8 +47,6 @@ import { describeMcpTool, describeTool, errorText, redactToolActivity, subagentL
 import { editsFromCodexFileChanges, withEditOrigins } from './edits.js'
 import { isRetryableProviderTransportError } from './retryableTransport.js'
 import { isRecord } from '../isRecord.js'
-
-export { describeCommand }
 import { collectGeneratedImages } from './generatedImages.js'
 import { compactTurnInput } from './sessionCompact.js'
 import { createResumedContext } from './resumedContext.js'
@@ -138,9 +136,7 @@ export interface CodexInvocationOptions {
 const defaultSpawn: CodexSpawnFn = (command, args, options) =>
   spawn(command, [...args], { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true })
 
-// ---------------------------------------------------------------------------
 // Isolation: a Codex home Manor owns, and a per-persona working directory
-// ---------------------------------------------------------------------------
 
 /**
  * Native baseInstructions can replace the default coding identity, but unrelated
@@ -220,9 +216,7 @@ export async function ensureAgentDir(cwd: string, agent: AgentConfig): Promise<s
   return dir
 }
 
-// ---------------------------------------------------------------------------
 // Argv
-// ---------------------------------------------------------------------------
 
 /** TOML string literal. Codex parses `-c` values as TOML, so quotes must be escaped. */
 const tomlString = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
@@ -547,9 +541,7 @@ export function buildCodexTurnRequest(
   }
 }
 
-// ---------------------------------------------------------------------------
 // Parsing
-// ---------------------------------------------------------------------------
 
 const asString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined)
 const asNumber = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined)
@@ -1277,9 +1269,7 @@ export class CodexStreamParser {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Driver
-// ---------------------------------------------------------------------------
 
 /**
  * One app-server process and what outlives a single turn of it: the thread, its

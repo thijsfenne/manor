@@ -14,15 +14,6 @@ interface RuntimeControlsProps {
   agents: AgentConfig[]
   overrides: Record<string, ChatOverride>
   disabled: boolean
-  /** Personas whose first turn in this chat has already started. */
-  startedAgentIds?: readonly string[]
-  /** Lets a direct one-persona control use the model-heavy picker used by Single. */
-  directLayout?: 'stacked' | 'split'
-  /**
-   * When false, no menu offers Auto because the composer strip already does.
-   * Omitted, each persona still can until her first turn.
-   */
-  allowAuto?: boolean
   onChange: (agentId: string, override: ChatOverride) => void
 }
 
@@ -33,7 +24,7 @@ interface RuntimeControlsProps {
  * Model and Reasoning sections, one persona at a time, rather than a second kind
  * of picker.
  */
-export function RuntimeControls({ agents, overrides, disabled, startedAgentIds = [], directLayout = 'stacked', allowAuto = true, onChange }: RuntimeControlsProps) {
+export function RuntimeControls({ agents, overrides, disabled, onChange }: RuntimeControlsProps) {
   if (agents.length === 0) return null
 
   if (agents.length === 1) {
@@ -45,8 +36,7 @@ export function RuntimeControls({ agents, overrides, disabled, startedAgentIds =
             agent={agent}
             override={overrides[agent.id] ?? {}}
             disabled={disabled}
-            layout={directLayout}
-            allowAuto={allowAuto && !startedAgentIds.includes(agent.id) && overrides[agent.id]?.autoResolved !== true}
+            allowAuto={overrides[agent.id]?.autoResolved !== true}
             onChange={(override) => onChange(agent.id, override)}
           />
         ))}
@@ -54,13 +44,13 @@ export function RuntimeControls({ agents, overrides, disabled, startedAgentIds =
     )
   }
 
-  return <RuntimeFacepile agents={agents} overrides={overrides} disabled={disabled} startedAgentIds={startedAgentIds} allowAuto={allowAuto} onChange={onChange} />
+  return <RuntimeFacepile agents={agents} overrides={overrides} disabled={disabled} onChange={onChange} />
 }
 
 /** Beyond three names the chip would push the composer's other controls off the row. */
 const MAX_NAMED = 3
 
-function RuntimeFacepile({ agents, overrides, disabled, startedAgentIds = [], allowAuto = true, onChange }: RuntimeControlsProps) {
+function RuntimeFacepile({ agents, overrides, disabled, onChange }: RuntimeControlsProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const nav = useRosterNav()
@@ -123,8 +113,6 @@ function RuntimeFacepile({ agents, overrides, disabled, startedAgentIds = [], al
           agents={agents}
           overrides={overrides}
           nav={nav}
-          startedAgentIds={startedAgentIds}
-          allowAuto={allowAuto}
           onConfigureAuto={close}
           onChange={onChange}
         />

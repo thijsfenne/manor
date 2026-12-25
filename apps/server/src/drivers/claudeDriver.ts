@@ -61,6 +61,7 @@ import { claudeUsageLimit } from './usageLimit.js'
 
 import type { ChildLike, SpawnFn } from './cliTurn.js'
 import { isRecord } from '../isRecord.js'
+import { serverFile } from '../serverRoot.js'
 
 export interface ClaudeDriverOptions {
   /**
@@ -88,7 +89,6 @@ export interface ClaudeDriverOptions {
   staleWaitGraceMs?: number
   /** What a live session reports while no turn of its persona runs; see `LiveSessionEvent`. */
   onLiveSession?: (event: LiveSessionEvent) => void
-  signalGroup?: SignalGroupFn
 }
 
 type ResultEvent = Extract<RuntimeEvent, { type: 'result' }>
@@ -178,6 +178,9 @@ export const TODO_TOOL_ENV = {
   CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
   CLAUDE_CODE_ENABLE_TASKS: '0',
 } as const
+
+/** What the CLI reads before each shell command, so the agent's zsh takes the bash that agents write. */
+const AGENT_SHELL_FILE = serverFile('agent-shell.sh')
 
 /**
  * The client label on every Claude spawn. Print mode labels itself `sdk-cli`; Manor
@@ -1283,11 +1286,8 @@ export class StreamParser {
   }
 }
 
-/** Stands in for process-group signals in tests. */
-export type SignalGroupFn = (child: ChildLike, signal: 'SIGSTOP' | 'SIGCONT') => void
-
 /** The CLI and every process it started share one group, so one signal pauses them all. */
-const defaultSignalGroup: SignalGroupFn = (child, signal) => {
+const signalGroup = (child: ChildLike, signal: 'SIGSTOP' | 'SIGCONT'): void => {
   if (!isSignallableGroupPid(child.pid)) return
   try {
     process.kill(-child.pid, signal)
@@ -1382,7 +1382,6 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
   let command = options.command ?? resolveCliCommand('claude')
   const timeouts = resolveTurnTimeouts(options)
   const spawnFn = options.spawnFn ?? defaultSpawn
-  const signalGroup = options.signalGroup ?? defaultSignalGroup
   /** Parked live sessions by thread and persona. A session a turn reads is not in here. */
   const live = new Map<string, Parked>()
   // The persona is the system prompt every turn; only the turn's changing blocks need bookkeeping.
@@ -2000,6 +1999,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
               ...entrypointEnv(),
               ...LAZY_MCP_ENV,
               ...TODO_TOOL_ENV,
+              CLAUDE_ENV_FILE: AGENT_SHELL_FILE,
               ...(input.promptCaching === 'off' ? { DISABLE_PROMPT_CACHING: '1' } : {}),
               ...(input.singleSession === true ? { CLAUDE_CODE_SUBAGENT_MODEL: input.agent.model } : {}),
             },

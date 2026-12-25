@@ -23,7 +23,7 @@ import { MODELS, chatEffortsFor, defaultModel, effortsFor, modelLabel } from '..
 import { INSTANT, TEXT_SWAP } from '../motion'
 import { useAutoRulesConfig } from './settings/AutoRulesPage'
 import { IconButton } from './ui/IconButton'
-import { MENU_SURFACE, MenuItem } from './ui/Menu'
+import { MenuItem } from './ui/Menu'
 import { Popover } from './ui/Popover'
 import { Switch } from './ui/Switch'
 import { SteppedSlider } from './ui/SteppedSlider'
@@ -44,8 +44,6 @@ interface RuntimeMenuProps {
   disabled: boolean
   /** Limits a voice without a persona to providers its runtime supports. */
   allowedDrivers?: readonly DriverName[]
-  /** Gives a model-heavy bare runtime a provider rail beside its scrolling settings. */
-  layout?: 'stacked' | 'split'
   /** Keeps the trigger proportional inside the side chat's compact composer. */
   compact?: boolean
   /** Side chat has no speed field, so it must not offer one. */
@@ -75,7 +73,6 @@ export function RuntimeMenu({
   override,
   disabled,
   allowedDrivers,
-  layout = 'stacked',
   compact = false,
   allowSpeed = true,
   allowAuto = true,
@@ -153,15 +150,11 @@ export function RuntimeMenu({
         open={open}
         {...(fit === undefined ? {} : { style: fit })}
         origin={drop === 'up' ? 'bottom-left' : 'top-left'}
-        className={`absolute left-0 z-[6] ${drop === 'up' ? 'bottom-[calc(100%+8px)]' : 'top-[calc(100%+8px)]'} ${
-          layout === 'split'
-            ? `${SPLIT_PICKER_SHELL} ${
-                // Outside a side panel there is no side width, and the picker takes its full one.
-                compact
-                  ? 'w-[min(360px,calc(var(--side-width,396px)-36px),calc(100vw-48px))]'
-                  : SPLIT_PICKER_WIDTH
-              }`
-            : `w-[236px] ${MENU_SURFACE}`
+        className={`absolute left-0 z-[6] ${drop === 'up' ? 'bottom-[calc(100%+8px)]' : 'top-[calc(100%+8px)]'} ${SPLIT_PICKER_SHELL} ${
+          // Outside a side panel there is no side width, and the picker takes its full one.
+          compact
+            ? 'w-[min(360px,calc(var(--side-width,396px)-36px),calc(100vw-48px))]'
+            : SPLIT_PICKER_WIDTH
         }`}
         role="menu"
       >
@@ -169,7 +162,7 @@ export function RuntimeMenu({
           agent={agent}
           override={override}
           allowedDrivers={allowedDrivers}
-          layout={layout}
+          layout="split"
           allowSpeed={allowSpeed}
           allowAuto={allowAuto}
           allowPersistent={allowPersistent}

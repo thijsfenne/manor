@@ -301,7 +301,6 @@ export function DraftStage({
               <SingleRuntimeControl
                 override={draft.overrides[SINGLE_CHAT_VOICE.id] ?? {}}
                 fallback={singleDefault}
-                allowAuto={false}
                 disabled={status !== 'live' || draft.submitting}
                 onChange={setDraftSingleRuntime}
               />
@@ -320,7 +319,6 @@ export function DraftStage({
                 agents={draftRuntimeAgents}
                 overrides={draft.overrides}
                 disabled={status !== 'live' || draft.submitting}
-                directLayout="split"
                 onChange={draftOverride}
               />
             )
@@ -342,7 +340,6 @@ export function DraftStage({
                       : (draftCheckout?.branch ?? null),
                 }}
                 status={draftCheckout ?? null}
-                planned
                 disabled={status !== 'live' || draft.submitting}
                 onAsk={
                   draftCheckoutProjectId === undefined

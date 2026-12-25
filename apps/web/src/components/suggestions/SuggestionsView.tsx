@@ -17,9 +17,6 @@ import { openSettingsAt } from '../../settingsIntent'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { useMovedWithin } from '../ui/dockPanel'
-export { suggestionPrompt } from '../../suggestionPrompt'
-export { OCCURRENCE_BAR, occurrenceCount } from '@manor/client-runtime/suggestions'
-
 interface SuggestionsViewProps {
   ledger: { available: boolean; suggestions: WorkflowSuggestion[] } | null
   canDiscuss: boolean
@@ -60,10 +57,10 @@ const squash = (text: string): string => text.replace(/[`*_]/g, '').replace(/\s+
  * list always means the same thing. Past three the exact count is spelled out,
  * because "5" and "3" are a different conversation.
  */
-function Tally({ count, className = '' }: { count: number | undefined; className?: string }) {
+function Tally({ count }: { count: number | undefined }) {
   if (count === undefined) {
     return (
-      <span className={`text-meta text-dim ${className}`} title="The ledger does not state a count">
+      <span className="text-meta text-dim" title="The ledger does not state a count">
         Not counted
       </span>
     )
@@ -72,7 +69,7 @@ function Tally({ count, className = '' }: { count: number | undefined; className
   const filled = Math.min(count, OCCURRENCE_BAR)
   return (
     <span
-      className={`flex items-center gap-1.5 ${className}`}
+      className="flex items-center gap-1.5"
       title={`${count} of ${OCCURRENCE_BAR} occurrences`}
     >
       <span className="flex items-center gap-1" aria-hidden>

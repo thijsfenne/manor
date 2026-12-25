@@ -221,8 +221,6 @@ export interface Store {
   /** `repoPaths` are folders already checked by `validateRepoPaths`; empty means none. */
   createProject(name: string, repoPaths?: readonly string[], icon?: ProjectIcon, color?: string, memoryScope?: ProjectMemoryScope, letters?: boolean): Promise<Project>
   deleteProject(projectId: string): Promise<void>
-  /** Replaces the whole sidebar order. The service has already checked the id set. */
-  reorderProjects(projectIds: readonly string[]): Promise<void>
   /**
    * The project as it should now read: its name, appearance and whole folder list,
    * already checked. One write because the dialog above it is one form and a project

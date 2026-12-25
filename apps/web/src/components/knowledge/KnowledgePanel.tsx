@@ -57,7 +57,6 @@ export const NOTE_AUTOSAVE_MS = 500
 export const NOTE_REFRESH_MS = 1_000
 
 type NoteRefreshGate = {
-  visible: boolean
   live: boolean
   path: string | null
   fresh: string | null
@@ -71,7 +70,6 @@ type NoteRefreshGate = {
 /** Whether the open note should be re-read from disk this tick. */
 export function canRefreshOpenNote(gate: NoteRefreshGate): gate is NoteRefreshGate & { path: string } {
   return (
-    gate.visible &&
     gate.live &&
     gate.path !== null &&
     gate.fresh === null &&
@@ -376,7 +374,7 @@ export function KnowledgePanel({
     if (!live) return
     const pull = () => {
       if (window.document.visibilityState !== 'visible') return
-      const next = { visible: true as const, ...refreshGate.current }
+      const next = refreshGate.current
       if (!canRefreshOpenNote(next)) return
       onOpen(next.path, true)
     }
@@ -1010,7 +1008,7 @@ export function KnowledgePanel({
         {noteTabStrip}
         {!showSidebarToggle || onToggleSidebar === undefined ? null : (
           <IconButton
-            className="absolute top-[var(--titlebar-row-pad)] left-[calc(1rem+var(--titlebar-inset))] z-[9]"
+            className="absolute top-[var(--titlebar-row-pad)] left-4 z-[9]"
             icon={LayoutAlignLeftIcon}
             iconSize={17}
             label="Show sidebar"

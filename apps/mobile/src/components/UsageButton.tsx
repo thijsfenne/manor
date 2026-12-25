@@ -7,7 +7,6 @@ import { PROVIDER_NAME, type ProviderUsage, type UsageWindow } from '@manor/cont
 import {
   READ_NOTE_HOLD_MS,
   RESET_SINCE_READ,
-  WINDOW_DETAILS,
   byCardOrder,
   connectedUsage,
   headerRings,
@@ -231,7 +230,6 @@ function ProviderCard({ usage, now, settled }: { usage: ProviderUsage; now: numb
             limit={limit}
             readAt={usage.fetchedAt}
             now={now}
-            detail={WINDOW_DETAILS[usage.provider]?.[limit.label]}
           />
         ))
       )}
@@ -240,7 +238,7 @@ function ProviderCard({ usage, now, settled }: { usage: ProviderUsage; now: numb
   )
 }
 
-function WindowRow({ limit, readAt, now, detail }: { limit: UsageWindow; readAt: number; now: number; detail?: string }) {
+function WindowRow({ limit, readAt, now }: { limit: UsageWindow; readAt: number; now: number }) {
   const heat = heatOf(limit)
   // A number from before the reset is not what is left now: the row says so and
   // draws neither a percentage nor a bar, the way an unavailable provider has none.
@@ -265,7 +263,6 @@ function WindowRow({ limit, readAt, now, detail }: { limit: UsageWindow; readAt:
           {pace === null ? null : <View style={[styles.pace, { left: `${pace}%` }]} testID="usage-pace-mark" />}
         </View>
       )}
-      {detail === undefined ? null : <Text style={styles.detail}>{detail}</Text>}
     </View>
   )
 }
@@ -291,5 +288,4 @@ const styles = StyleSheet.create({
   fill: { height: '100%', borderRadius: radius.round },
   // The text tone, as on the Mac's dialog: the fill itself is muted.
   pace: { position: 'absolute', top: -2, bottom: -2, width: 1.5, marginLeft: -0.75, borderRadius: 1, backgroundColor: colors.text },
-  detail: { color: colors.dim, fontFamily: fonts.sans, fontSize: 11, marginTop: 6 },
 })

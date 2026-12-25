@@ -95,7 +95,6 @@ export function listenDesktopZoom(): void {
 export interface BrowserActivity {
   agentId: string
   agentName: string
-  tool: string
 }
 
 /** What the panel says while an agent has the page. */

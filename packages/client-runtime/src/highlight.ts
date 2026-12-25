@@ -115,19 +115,6 @@ export function languageOf(path: string, firstLine?: string): string {
   return source === null ? 'plain' : BY_SOURCE[source] ?? 'plain'
 }
 
-const FENCE_ALIASES: Record<string, string> = {
-  node: 'javascript', shellsession: 'shell', console: 'shell', postgres: 'sql', postgresql: 'sql', mysql: 'sql',
-  'c++': 'c', objc: 'c', golang: 'go', py3: 'python',
-}
-
-/** The same lookup for a fenced code block's info string ("ts", "python", "bash"). */
-export function languageOfFence(info: string): string {
-  const tag = info.trim().toLowerCase().split(/\s+/)[0] ?? ''
-  if (tag === '') return 'plain'
-  if (LANGUAGES[tag] !== undefined) return tag
-  return FENCE_ALIASES[tag] ?? languageOf(`fence.${tag}`)
-}
-
 /* One alternation per family. Order matters: comments before punctuation, strings before words. */
 const PATTERNS: Record<Family, RegExp> = {
   'c-like': /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#!.*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|(\b0[xXbBoO][0-9a-fA-F_]+\b|\b\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[nNfFuUlL]*\b)|(@?[A-Za-z_$][\w$]*)|([{}()[\];,.<>=+\-*/%!&|^~?:])|(\s+)|(.)/g,

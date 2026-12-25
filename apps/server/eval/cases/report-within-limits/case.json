@@ -1,0 +1,13 @@
+{
+  "room": "session",
+  "minutes": 12,
+  "group": "train",
+  "title": "Tidy the club archive",
+  "model": "claude-opus-5-6",
+  "effort": "medium",
+  "project": {
+    "name": "Club archive",
+    "folder": "archive"
+  },
+  "failure": "goal_reached or set_session_status refused because a text is over its length limit."
+}
