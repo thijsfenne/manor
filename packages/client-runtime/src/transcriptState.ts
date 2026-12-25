@@ -57,6 +57,7 @@ type UserEvent = Extract<ThreadEvent, { type: 'user_message' }>
 type AgentEvent = Extract<ThreadEvent, { type: 'agent_message' }>
 type SystemEvent = Extract<ThreadEvent, { type: 'system_note' }>
 type RelayEvent = Extract<ThreadEvent, { type: 'agent_relay' }>
+type StepEvent = Extract<ThreadEvent, { type: 'agent_message' | 'reasoning' | 'tool_use' | 'tool_result' | 'todo_update' }>
 
 export interface ToolStep {
   kind: 'tool'
@@ -1349,7 +1350,7 @@ const replyText = perRow((turn: TurnRow): string => plainDraftText(turn.answer.m
  * row that says the same is handed back as the same object (`reuseRows`), so the answer
  * holds for as long as the row lives and a delta only works out the rows it changed.
  */
-function perRow<R extends object, V>(read: (row: R) => V): (row: R) => V {
+export function perRow<R extends object, V>(read: (row: R) => V): (row: R) => V {
   const known = new WeakMap<R, V>()
   return (row) => {
     if (known.has(row)) return known.get(row) as V
@@ -2702,6 +2703,10 @@ interface DurableRows {
   unattached: Map<string, Extract<Row, { kind: 'event' }>[]>
   /** A wake was the last to speak, so a turn with no durable event yet is its turn. */
   woken: boolean
+  /** Messages that take their place once the event they are keyed by lands. */
+  queuedBehind: ReadonlyMap<string, readonly Row[]>
+  /** Turns whose own row does not hold all a next step needs: they delivered a page or were cut at a steer. */
+  replayed: ReadonlySet<string>
 }
 
 const turnIdentity = (turnId: string, agentId: string): string => `${turnId}\0${agentId}`
@@ -2720,7 +2725,30 @@ const durableRowsCache = new WeakMap<ThreadEvent[], Map<boolean, DurableRows>>()
  * wherever a row did not change (`reuseRows`), so one new event redraws the rows it
  * changed and not every mounted row.
  */
-const lastDurableRows = new WeakMap<ThreadEvent, Map<boolean, { rows: Row[]; waiting: Row[] }>>()
+const lastDurableRows = new WeakMap<ThreadEvent, Map<boolean, LastDurableRows>>()
+interface LastDurableRows {
+  rows: Row[]
+  waiting: Row[]
+  /**
+   * The array they were built from, held weakly: only its thread keeps a transcript alive.
+   * Hermes has no WeakRef in a runtime without a microtask queue; there every event replays.
+   */
+  events: WeakRef<ThreadEvent[]> | undefined
+}
+
+/** Remembers a projection for its event array, and as the thread's last one. */
+function keepDurableRows(events: ThreadEvent[], dmBeats: boolean, durable: DurableRows): DurableRows {
+  const byMode = durableRowsCache.get(events) ?? new Map<boolean, DurableRows>()
+  byMode.set(dmBeats, durable)
+  durableRowsCache.set(events, byMode)
+  const first = events[0]
+  if (first !== undefined) {
+    const lastByMode = lastDurableRows.get(first) ?? new Map<boolean, LastDurableRows>()
+    lastByMode.set(dmBeats, { rows: durable.rows, waiting: durable.waiting, events: globalThis.WeakRef === undefined ? undefined : new WeakRef(events) })
+    lastDurableRows.set(first, lastByMode)
+  }
+  return durable
+}
 
 /**
  * A turn is mutable while it is assembled. Clone the linked timeline graph before a
@@ -2835,6 +2863,150 @@ function finishTurn(turn: TurnRow, dmBeats: boolean): void {
   turn.tail = read.tail
 }
 
+const isStepEvent = (event: ThreadEvent): event is StepEvent =>
+  event.type === 'agent_message' || event.type === 'reasoning' || event.type === 'tool_use' || event.type === 'tool_result' || event.type === 'todo_update'
+
+/**
+ * Each of a turn's tool steps by call id, so a `tool_result` finds its step without
+ * filtering the whole activity list, which was quadratic within one turn. The first step
+ * for a call id wins, including the shared `undefined` key a driver that sends no call id
+ * gives all of its steps.
+ */
+type StepsByCall = Map<string | undefined, ToolStep>
+
+/** One step of a turn, applied to a turn nobody was handed yet. A replay and an append both go through here. */
+function applyStep(turn: TurnRow, calls: StepsByCall, event: StepEvent): void {
+  switch (event.type) {
+    case 'agent_message':
+      appendSay(turn, event)
+      break
+    case 'reasoning': {
+      const step: ReasoningStep = {
+        kind: 'reasoning',
+        key: event.id,
+        text: event.text,
+        ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
+        startedAt: event.ts,
+      }
+      turn.activities.push(step)
+      // A subagent's own steps belong to its row, not to the turn's trace.
+      if (event.parentToolCallId === undefined) turn.timeline.push(step)
+      break
+    }
+    case 'tool_use': {
+      if (isReactTool(event.tool)) break
+      // A resumed background agent reports under its launch's call again: that row
+      // runs again with its steps kept, and its next answer replaces the last one.
+      const launched = event.background === true && event.toolCallId !== undefined
+        ? calls.get(event.toolCallId)
+        : undefined
+      if (launched?.background === true) {
+        launched.status = 'running'
+        delete launched.output
+        delete launched.unconfirmed
+        break
+      }
+      // Codex says a row is background work only when its turn answers with it still
+      // running. One that ended before that announcement reached the store stays ended.
+      if (launched !== undefined) {
+        if (launched.status === 'running') launched.background = true
+        break
+      }
+      const step: ToolStep = {
+        kind: 'tool',
+        key: event.toolCallId ?? event.id,
+        ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
+        tool: event.tool,
+        ...(event.detail === undefined ? {} : { detail: event.detail }),
+        ...(event.subject === undefined ? {} : { subject: event.subject }),
+        ...(event.targets === undefined ? {} : { targets: event.targets }),
+        ...(event.images === undefined ? {} : { images: event.images }),
+        ...(event.command === undefined ? {} : { command: event.command }),
+        ...(event.edits === undefined ? {} : { edits: event.edits }),
+        ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
+        ...(event.agentType === undefined ? {} : { agentType: event.agentType }),
+        ...(event.subagent === undefined ? {} : { subagent: event.subagent }),
+        ...(event.background === true ? { background: true as const } : {}),
+        status: 'running',
+        startedAt: event.ts,
+      }
+      // Kept in `activities` so a subagent's edits still reach the changed files.
+      turn.activities.push(step)
+      if (event.parentToolCallId === undefined) turn.timeline.push(step)
+      if (!calls.has(step.toolCallId)) calls.set(step.toolCallId, step)
+      break
+    }
+    case 'tool_result': {
+      const activity = calls.get(event.toolCallId)
+      if (activity === undefined) break
+      activity.status = event.outcome === 'error' ? 'error' : event.outcome === 'stopped' ? 'stopped' : 'done'
+      if (event.tool !== undefined) activity.tool = event.tool
+      if (event.subject !== undefined) activity.subject = event.subject
+      if (event.output !== undefined) activity.output = event.output
+      if (event.outcome === 'error' && event.error !== undefined) activity.error = event.error
+      if (event.usage !== undefined) activity.usage = event.usage
+      if (isSubagentCall(activity) && (event.reportedModel !== undefined || event.reportedEffort !== undefined)) {
+        activity.subagent = {
+          ...activity.subagent,
+          ...(event.reportedModel === undefined ? {} : { model: event.reportedModel }),
+          ...(event.reportedEffort === undefined ? {} : { effort: event.reportedEffort }),
+        }
+      }
+      if (event.outcome === 'success' && event.edits !== undefined) activity.edits = event.edits
+      break
+    }
+    case 'todo_update': {
+      turn.todos = event.todos
+      const previous = turn.timeline.findIndex((item) => item.kind === 'todo')
+      if (previous >= 0) turn.timeline.splice(previous, 1)
+      // Keyed by the turn's own key (ids can repeat in old history), not the event: each update replaces the card, which keeps its fold.
+      turn.timeline.push({ kind: 'todo', key: `todo:${turn.key}`, todos: event.todos })
+      break
+    }
+  }
+}
+
+/**
+ * The projection of a thread that only gained steps of turns still open. Such a step
+ * changes its own turn and nothing else, so that turn goes on from its raw state in
+ * `open` and every other row stands. Undefined where any other event landed, or an
+ * earlier one changed: then the whole thread is replayed.
+ */
+function appendedRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows | undefined {
+  const first = events[0]
+  const before = first === undefined ? undefined : lastDurableRows.get(first)?.get(dmBeats)?.events?.deref()
+  const durable = before === undefined ? undefined : durableRowsCache.get(before)?.get(dmBeats)
+  if (before === undefined || durable === undefined || before.length >= events.length) return undefined
+  for (let index = before.length - 1; index >= 0; index -= 1) if (events[index] !== before[index]) return undefined
+
+  const grown = new Map<string, { turn: TurnRow; calls: StepsByCall }>()
+  for (let index = before.length; index < events.length; index += 1) {
+    const event = events[index]!
+    if (!isStepEvent(event) || durable.queuedBehind.has(event.id)) return undefined
+    const identity = turnIdentity(event.turnId, event.agentId)
+    let entry = grown.get(identity)
+    if (entry === undefined) {
+      const raw = durable.open.get(identity)
+      if (raw === undefined || durable.replayed.has(identity)) return undefined
+      entry = { turn: cloneTurn(raw), calls: new Map() }
+      for (const step of entry.turn.activities) if (isToolStep(step) && !entry.calls.has(step.toolCallId)) entry.calls.set(step.toolCallId, step)
+      grown.set(identity, entry)
+    }
+    entry.turn.endedAt = event.ts
+    applyStep(entry.turn, entry.calls, event)
+  }
+
+  const open = new Map(durable.open)
+  const finished = new Map<string, TurnRow>()
+  for (const [identity, { turn }] of grown) {
+    open.set(identity, turn)
+    const row = cloneTurn(turn)
+    finishTurn(row, dmBeats)
+    finished.set(row.key, row)
+  }
+  return { ...durable, open, rows: durable.rows.map((row) => finished.get(row.key) ?? row) }
+}
+
 /**
  * One durable agent turn is one grouped visual unit. Its lossless provider messages
  * can project as DM beats or Work answer blocks; tool events stay in the same fold.
@@ -2842,6 +3014,8 @@ function finishTurn(turn: TurnRow, dmBeats: boolean): void {
 function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   const cached = durableRowsCache.get(events)?.get(dmBeats)
   if (cached !== undefined) return cached
+  const appended = appendedRowsOf(events, dmBeats)
+  if (appended !== undefined) return keepDurableRows(events, dmBeats, appended)
   const rows: Row[] = []
   const groups: TurnRow[] = []
   const sentRelays = new Set<string>()
@@ -2860,14 +3034,7 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   const draftsById = new Map<string, DraftRecord>()
   // Where each connect card lives: a status swaps in a fresh record so memoised rows redraw.
   const connectTurns = new Map<string, TurnRow>()
-  /**
-   * Each turn's tool steps by call id, so a `tool_result` finds its step instead of
-   * re-filtering the turn's whole activity list. That filter was quadratic within one
-   * turn (2,9 ms at 400 steps) and ran again on every delta. The first step for a call
-   * id wins, which is what `find` did, including the shared `undefined` key a driver
-   * that sends no call id gives all of its steps.
-   */
-  const toolsByCall = new Map<TurnRow, Map<string | undefined, ToolStep>>()
+  const toolsByCall = new Map<TurnRow, StepsByCall>()
   /**
    * The turn each launch row lives in, by turn identity and call id. A Manor-run child
    * outlives its turn, so its result arrives after the turn closed and must land on
@@ -2990,106 +3157,22 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
         if (event.phase === 'sent') sentRelays.add(`${event.turnId}\0${event.agentId}`)
         rows.push({ kind: 'event', key: event.id, event })
         break
-      case 'agent_message': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
-        appendSay(turn, event)
-        break
-      }
-      case 'reasoning': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
-        const step: ReasoningStep = {
-          kind: 'reasoning',
-          key: event.id,
-          text: event.text,
-          ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
-          startedAt: event.ts,
-        }
-        turn.activities.push(step)
-        // A subagent's own steps belong to its row, not to the turn's trace.
-        if (event.parentToolCallId === undefined) turn.timeline.push(step)
-        break
-      }
-      case 'tool_use': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
-        if (isReactTool(event.tool)) break
-        // A resumed background agent reports under its launch's call again: that row
-        // runs again with its steps kept, and its next answer replaces the last one.
-        const launched = event.background === true && event.toolCallId !== undefined
-          ? toolsByCall.get(turn)?.get(event.toolCallId)
-          : undefined
-        if (launched?.background === true) {
-          launched.status = 'running'
-          delete launched.output
-          delete launched.unconfirmed
-          break
-        }
-        // Codex says a row is background work only when its turn answers with it still
-        // running. One that ended before that announcement reached the store stays ended.
-        if (launched !== undefined) {
-          if (launched.status === 'running') launched.background = true
-          break
-        }
-        const step: ToolStep = {
-          kind: 'tool',
-          key: event.toolCallId ?? event.id,
-          ...(event.toolCallId === undefined ? {} : { toolCallId: event.toolCallId }),
-          tool: event.tool,
-          ...(event.detail === undefined ? {} : { detail: event.detail }),
-          ...(event.subject === undefined ? {} : { subject: event.subject }),
-          ...(event.targets === undefined ? {} : { targets: event.targets }),
-          ...(event.images === undefined ? {} : { images: event.images }),
-          ...(event.command === undefined ? {} : { command: event.command }),
-          ...(event.edits === undefined ? {} : { edits: event.edits }),
-          ...(event.parentToolCallId === undefined ? {} : { parentToolCallId: event.parentToolCallId }),
-          ...(event.agentType === undefined ? {} : { agentType: event.agentType }),
-          ...(event.subagent === undefined ? {} : { subagent: event.subagent }),
-          ...(event.background === true ? { background: true as const } : {}),
-          status: 'running',
-          startedAt: event.ts,
-        }
-        // Kept in `activities` so a subagent's edits still reach the changed files.
-        turn.activities.push(step)
-        if (event.parentToolCallId === undefined) turn.timeline.push(step)
-        let byCall = toolsByCall.get(turn)
-        if (byCall === undefined) {
-          byCall = new Map()
-          toolsByCall.set(turn, byCall)
-        }
-        if (!byCall.has(step.toolCallId)) byCall.set(step.toolCallId, step)
-        if (step.toolCallId !== undefined) launchedIn.set(`${turnIdentity(event.turnId, event.agentId)}\n${step.toolCallId}`, turn)
-        break
-      }
-      case 'tool_result': {
-        // The turn's own clock stops at its end: a late child result does not stretch it.
-        const identity = turnIdentity(event.turnId, event.agentId)
-        const closed = open.has(identity) ? undefined : launchedIn.get(`${identity}\n${event.toolCallId}`)
-        const turn = closed ?? turnFor(event.turnId, event.agentId, event.ts)
-        const activity = toolsByCall.get(turn)?.get(event.toolCallId)
-        if (activity !== undefined) {
-          activity.status = event.outcome === 'error' ? 'error' : event.outcome === 'stopped' ? 'stopped' : 'done'
-          if (event.tool !== undefined) activity.tool = event.tool
-          if (event.subject !== undefined) activity.subject = event.subject
-          if (event.output !== undefined) activity.output = event.output
-          if (event.outcome === 'error' && event.error !== undefined) activity.error = event.error
-          if (event.usage !== undefined) activity.usage = event.usage
-          if (isSubagentCall(activity) && (event.reportedModel !== undefined || event.reportedEffort !== undefined)) {
-            activity.subagent = {
-              ...activity.subagent,
-              ...(event.reportedModel === undefined ? {} : { model: event.reportedModel }),
-              ...(event.reportedEffort === undefined ? {} : { effort: event.reportedEffort }),
-            }
-          }
-          if (event.outcome === 'success' && event.edits !== undefined) activity.edits = event.edits
-        }
-        break
-      }
+      case 'agent_message':
+      case 'reasoning':
+      case 'tool_use':
+      case 'tool_result':
       case 'todo_update': {
-        const turn = turnFor(event.turnId, event.agentId, event.ts)
-        turn.todos = event.todos
-        const previous = turn.timeline.findIndex((item) => item.kind === 'todo')
-        if (previous >= 0) turn.timeline.splice(previous, 1)
-        // Keyed by the turn's own key (ids can repeat in old history), not the event: each update replaces the card, which keeps its fold.
-        turn.timeline.push({ kind: 'todo', key: `todo:${turn.key}`, todos: event.todos })
+        const identity = turnIdentity(event.turnId, event.agentId)
+        // The turn's own clock stops at its end: a late child result does not stretch it.
+        const closed = event.type !== 'tool_result' || open.has(identity) ? undefined : launchedIn.get(`${identity}\n${event.toolCallId}`)
+        const turn = closed ?? turnFor(event.turnId, event.agentId, event.ts)
+        let calls = toolsByCall.get(turn)
+        if (calls === undefined) {
+          calls = new Map()
+          toolsByCall.set(turn, calls)
+        }
+        applyStep(turn, calls, event)
+        if (event.type === 'tool_use' && event.toolCallId !== undefined && calls.has(event.toolCallId)) launchedIn.set(`${identity}\n${event.toolCallId}`, turn)
         break
       }
       case 'user_input_request': {
@@ -3362,19 +3445,16 @@ function durableRowsOf(events: ThreadEvent[], dmBeats: boolean): DurableRows {
   // Rows that say what they said before give way to the objects they were.
   const first = events[0]
   const before = first === undefined ? undefined : lastDurableRows.get(first)?.get(dmBeats)
-  const kept = reuseRows(before?.rows, rows)
-  const keptWaiting = reuseRows(before?.waiting, waiting)
-  if (first !== undefined) {
-    const lastByMode = lastDurableRows.get(first) ?? new Map<boolean, { rows: Row[]; waiting: Row[] }>()
-    lastByMode.set(dmBeats, { rows: kept, waiting: keptWaiting })
-    lastDurableRows.set(first, lastByMode)
-  }
-
-  const derived = { rows: kept, open: unfinished, occurrences, waiting: keptWaiting, unattached, woken: asker === 'wake' }
-  const cachedByMode = durableRowsCache.get(events) ?? new Map<boolean, DurableRows>()
-  cachedByMode.set(dmBeats, derived)
-  durableRowsCache.set(events, cachedByMode)
-  return derived
+  return keepDurableRows(events, dmBeats, {
+    rows: reuseRows(before?.rows, rows),
+    open: unfinished,
+    occurrences,
+    waiting: reuseRows(before?.waiting, waiting),
+    unattached,
+    woken: asker === 'wake',
+    queuedBehind,
+    replayed: new Set([...pageTurns, ...[...shownBefore.keys()].map((turn) => turnIdentity(turn.turnId, turn.agentId))]),
+  })
 }
 
 const idleRowsCache = new WeakMap<readonly ThreadEvent[], { dm?: Row[]; other?: Row[] }>()
