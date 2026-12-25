@@ -49,9 +49,34 @@ jobs:
       - run: sudo git config --system user.name ci && sudo git config --system user.email ci@localhost
       - run: pnpm --filter @manor/server exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} $(printf -- '--exclude %s ' $MAC_TESTS)
 
+  # Asks the commit hook's planner whether this pull request can change the outcome of a test
+  # that needs a Mac. It takes seconds and no install.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      mac: ${{ steps.plan.outputs.mac }}
+    steps:
+      # The merge commit and its parents, for the list of changed files.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: plan
+        shell: bash
+        run: |
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          mac=$(node .githooks/affected-tests.mjs --plan . <<< "$changed" | jq --arg tests "$MAC_TESTS" '
+            ($tests | split(" ")) as $mac
+            | any(.packages[]; .dir == "apps/server" and (.mode != "files" or any(.files[]; IN($mac[]))))')
+          if grep -q '^\.github/workflows/' <<< "$changed"; then mac=true; fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+
   # Manor runs on a Mac, so main and tags still run every server test on one. A pull request
   # runs only the tests that need it: Mac runners are few and can take many minutes to start.
+  # Without an answer from changes, as on main or when it fails, this job runs.
   server-mac:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.mac != 'false' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
