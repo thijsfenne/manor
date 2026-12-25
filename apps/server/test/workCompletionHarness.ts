@@ -7,6 +7,8 @@ import { afterAll, afterEach } from 'vitest'
 /**
  * Shared real-Git fixture for `workCompletion.test.ts` and `workCompletionMerge.test.ts`.
  * `GIT_EDITOR: 'true'` keeps `rebase --continue` immune to agent shells that export `GIT_EDITOR=false`.
+ * `maintenance.auto` is off because each commit otherwise starts a detached repack that can race the
+ * next one. `gc.auto=0` does not stop it: Git 2.54 repacks geometrically by default.
  */
 export function workCompletionFixture() {
   const roots: string[] = []
@@ -29,7 +31,7 @@ export function workCompletionFixture() {
     git(dir, 'init', '-b', 'main')
     git(dir, 'config', 'user.name', 'Test')
     git(dir, 'config', 'user.email', 'test@example.test')
-    git(dir, 'config', 'gc.auto', '0')
+    git(dir, 'config', 'maintenance.auto', 'false')
     writeFileSync(path.join(dir, 'result.txt'), 'before\n')
     git(dir, 'add', '.')
     git(dir, 'commit', '-m', 'Initial')

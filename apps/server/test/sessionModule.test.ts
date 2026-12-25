@@ -39,7 +39,7 @@ function fixture() {
     git(root, 'init', '-b', 'main')
     git(root, 'config', 'user.name', 'Test')
     git(root, 'config', 'user.email', 'test@example.test')
-    git(root, 'config', 'gc.auto', '0')
+    git(root, 'config', 'maintenance.auto', 'false')
     for (const name of ['a.txt', 'b.txt', 'other.txt']) writeFileSync(path.join(root, name), `${name} before\n`)
     git(root, 'add', '.')
     git(root, 'commit', '-m', 'Initial')
