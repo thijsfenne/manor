@@ -20,14 +20,12 @@ export interface Totals {
 export interface ProviderTotals extends Totals {
   provider: UsageReportProvider
   costShare: number
-  tokenShare: number
 }
 
 export interface ModelTotals extends Totals {
   provider: UsageReportProvider
   model: string | null
   costShare: number
-  tokenShare: number
 }
 
 export interface DayTotals extends Totals {
@@ -41,7 +39,6 @@ export interface UsageSummary extends Totals {
   days: string[]
   responses: number
   sessions: number
-  inputTokens: number
   outputTokens: number
   observedInputTokens: number
   cachedInputTokens: number
@@ -112,7 +109,6 @@ export function summarizeUsage(report: UsageReport): UsageSummary {
     ...total,
     responses,
     sessions: report.sessions,
-    inputTokens: sum((row) => row.inputTokens),
     outputTokens: sum((row) => row.outputTokens),
     observedInputTokens: sum((row) => row.observedInputTokens),
     cachedInputTokens: sum((row) => row.cachedInputTokens),
@@ -126,7 +122,6 @@ export function summarizeUsage(report: UsageReport): UsageSummary {
             provider,
             ...totals,
             costShare: share(totals.costUsd, total.costUsd),
-            tokenShare: share(totals.totalTokens, total.totalTokens),
           }]
     }),
     models: [...byModel.values()]
@@ -137,7 +132,6 @@ export function summarizeUsage(report: UsageReport): UsageSummary {
           model,
           ...totals,
           costShare: share(totals.costUsd, total.costUsd),
-          tokenShare: share(totals.totalTokens, total.totalTokens),
         }
       })
       .sort((a, b) => b.costUsd - a.costUsd || b.totalTokens - a.totalTokens),

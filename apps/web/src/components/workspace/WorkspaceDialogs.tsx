@@ -207,7 +207,6 @@ export function WorkspaceDialogs({
         <ChatSwitcher
           items={switcher.items}
           highlightId={switcher.highlightId}
-          agents={workspace.agents}
           onHover={switcher.highlight}
           onPick={switcher.pick}
           onCancel={switcher.cancel}

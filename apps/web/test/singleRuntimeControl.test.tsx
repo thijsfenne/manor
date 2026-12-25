@@ -11,7 +11,7 @@ import {
   readSingleRuntime,
 } from '../src/components/SingleRuntimeControl'
 import { AutoRulesConfigProvider } from '../src/components/settings/AutoRulesPage'
-import { ComposerAutoRow, NewChatModeControl, NewChatPickerSlot, newChatRuntimeKind } from '../src/components/NewChatModeControl'
+import { ComposerAutoRow, NewChatModeControl, NewChatPickerSlot } from '../src/components/NewChatModeControl'
 import { ComposerAutoControl, MenuRow, RuntimeSections } from '../src/components/RuntimeMenu'
 import { SteppedSlider } from '../src/components/ui/SteppedSlider'
 import { MODELS } from '../src/runtimes'
@@ -56,7 +56,7 @@ describe('the single session runtime control', () => {
     const astra = { driver: 'codex', model: 'gpt-6.3-astra', effort: 'high' } as const
     const changed = vi.fn()
     let tree!: ReactTestRenderer
-    act(() => { tree = create(<SingleRuntimeControl override={{ ...astra, auto: false }} fallback={astra} allowAuto={false} disabled={false} onChange={changed} />) })
+    act(() => { tree = create(<SingleRuntimeControl override={{ ...astra, auto: false }} fallback={astra} disabled={false} onChange={changed} />) })
     act(() => tree.root.find((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu').props.onClick())
     expect(tree.root.findByType(SteppedSlider).props.options.at(-1)).toEqual({ value: 'persistent', label: 'Persistent' })
     act(() => tree.root.findByProps({ type: 'range' }).props.onChange({ currentTarget: { value: '5' } }))
@@ -74,7 +74,6 @@ describe('the single session runtime control', () => {
         <SingleRuntimeControl
           override={{ driver: 'claude', model: 'claude-opus-5', effort: 'high' }}
           fallback={{ driver: 'claude', model: 'claude-opus-5', effort: 'high' }}
-          allowAuto={false}
           disabled={false}
           onChange={() => {}}
         />,
@@ -100,12 +99,6 @@ describe('the single session runtime control', () => {
     expect(html).toContain('>Single<')
     expect(html).not.toContain('>The house<')
     expect(html).not.toContain('>Single agent<')
-  })
-
-  it('hides the Single picker while Auto is on and keeps the Work facepile', () => {
-    expect(newChatRuntimeKind('single', true)).toBe('none')
-    expect(newChatRuntimeKind('single', false)).toBe('single')
-    expect(newChatRuntimeKind('house', true)).toBe('house')
   })
 
   it('collapses the Single picker with the card-resize transition', () => {
@@ -160,7 +153,6 @@ describe('the single session runtime control', () => {
         <SingleRuntimeControl
           override={{ driver: 'claude', model: 'claude-opus-5', effort: 'high' }}
           fallback={{ driver: 'claude', model: 'claude-opus-5', effort: 'high' }}
-          allowAuto={false}
           disabled={false}
           onChange={() => {}}
         />,
@@ -178,7 +170,6 @@ describe('the single session runtime control', () => {
         <SingleRuntimeControl
           override={{ driver: 'claude', model: 'claude-opus-5', effort: 'high' }}
           fallback={{ driver: 'claude', model: 'claude-opus-5', effort: 'high' }}
-          allowAuto={false}
           disabled={false}
           onChange={() => {}}
         />,
@@ -210,7 +201,6 @@ describe('the single session runtime control', () => {
         <SingleRuntimeControl
           override={{ driver, model, effort: 'high' }}
           fallback={{ driver, model, effort: 'high' }}
-          allowAuto={false}
           disabled={false}
           onChange={onChange}
         />,
@@ -250,7 +240,7 @@ describe('the single session runtime control', () => {
 
   it('returns to the effort a provider had, also after closing, and leaves Default on the house model', () => {
     let pin: ChatOverride = { driver: 'claude', model: 'claude-opus-5-5', effort: 'medium', auto: false }
-    const render = () => <SingleRuntimeControl override={pin} fallback={defaultSingleRuntime([])} allowAuto={false} disabled={false} onChange={(next) => { pin = next }} />
+    const render = () => <SingleRuntimeControl override={pin} fallback={defaultSingleRuntime([])} disabled={false} onChange={(next) => { pin = next }} />
     let tree!: ReactTestRenderer
     act(() => { tree = create(render()) })
     const press = (find: (node: ReactTestRenderer['root']) => boolean) => {
@@ -291,7 +281,7 @@ describe('the single session runtime control', () => {
     const fallback = { driver: 'antigravity' as const, model: 'antigravity:opus', effort: 'max' as const }
     let pin: ChatOverride = { ...fallback, model: 'antigravity:flash', effort: 'low', auto: false }
     const onChange = (next: ChatOverride) => { pin = next }
-    const render = () => <SingleRuntimeControl override={pin} fallback={fallback} allowAuto={false} disabled={false} onChange={onChange} />
+    const render = () => <SingleRuntimeControl override={pin} fallback={fallback} disabled={false} onChange={onChange} />
     let tree!: ReactTestRenderer
     act(() => { tree = create(render()) })
     act(() => tree.root.find((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu').props.onClick())
@@ -306,22 +296,6 @@ describe('the single session runtime control', () => {
     act(() => tree.update(render()))
     expect(pin.effort).toBe('max')
     expect(tree.root.findByProps({ type: 'range' }).props['aria-valuetext']).toBe('Max')
-    act(() => tree.unmount())
-  })
-
-  it('offers Auto on an untouched Single pin and writes a complete runtime when it is switched off', () => {
-    const fallback = { driver: 'claude' as const, model: 'claude-opus-5', effort: 'high' as const }
-    const onChange = vi.fn()
-    let tree!: ReactTestRenderer
-    act(() => {
-      tree = create(
-        <SingleRuntimeControl override={{}} fallback={fallback} disabled={false} onChange={onChange} />,
-      )
-    })
-    act(() => tree.root.find((node) => node.type === 'button' && node.props.title === 'Provider, model, reasoning and speed for this chat').props.onClick())
-    expect(tree.root.findByProps({ role: 'switch' }).props['aria-checked']).toBe(true)
-    act(() => tree.root.findByProps({ role: 'switch' }).props.onClick())
-    expect(onChange).toHaveBeenCalledWith({ ...fallback, auto: false })
     act(() => tree.unmount())
   })
 

@@ -384,9 +384,6 @@ function CardMark({ icon, label, children }: { icon: IconSvgElement; label: stri
         : createPortal(
             <Popover
               open={open && placement !== null}
-              // Only where the card could not otherwise be seen at all. Blanking a
-              // whole browser panel because a pointer rested on an icon in the
-              // transcript is a side effect out of all proportion to a hover.
               {...cardFrame(placement)}
               role="tooltip"
               id={cardId}

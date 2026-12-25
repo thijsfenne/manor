@@ -36,7 +36,7 @@ export const serverDraftOf = (server: McpServerConfig): McpServerDraft => ({
 })
 
 /**
- * The request lifecycle for the registry dialog, mirroring `useAgentDialog`. The
+ * The request lifecycle for the registry dialog.
  * Unlike an agent save, this one waits on a process starting, so the pending state
  * can sit for a second or two and the button says what it is waiting for.
  */

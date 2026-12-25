@@ -86,7 +86,6 @@ describe('server memory, DB, and latency optimizations', () => {
             stop: () => {},
             stopBackgroundWork: async () => false,
             submitUserMessage: async () => {},
-            usage: async (id) => cold.loadChatUsage(id),
           },
           broadcast: () => {},
           broadcastDirectory: async () => {},
@@ -535,7 +534,6 @@ describe('server memory, DB, and latency optimizations', () => {
       try {
         const loadEventsSpy = vi.spyOn(cold, 'loadEvents')
         const loadThreadSpy = vi.spyOn(cold, 'loadThread')
-        const notedRefs: { eventId: string; count: number }[][] = []
         const chatModule = new ChatModule({
           store: cold,
           agents: () => [agent!],
@@ -548,12 +546,11 @@ describe('server memory, DB, and latency optimizations', () => {
             stop: () => {},
             stopBackgroundWork: async () => false,
             submitUserMessage: async () => {},
-            usage: (id) => cold.loadChatUsage(id),
           },
           broadcast: () => {},
           broadcastDirectory: async () => {},
           noteThread: () => {},
-          noteUserImageRefs: (_id, refs) => { notedRefs.push([...refs]) },
+          noteUserImageRefs: () => {},
         })
 
         // 1. Fresh open gets newest stretch + sync.

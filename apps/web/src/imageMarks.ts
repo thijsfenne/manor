@@ -2,7 +2,6 @@ import { ImageAttachmentSchema, numberedMarks, originalImageIndexes, type ImageA
 
 /** Pins, outlined areas and freehand lines on one picture, positions as shares of its size. */
 export type ImageMarks = Pick<ImageAnnotation, 'pins' | 'shapes'> & { strokes: ImageStroke[] }
-export type ImagePin = ImageMarks['pins'][number]
 export type ImageShape = ImageMarks['shapes'][number]
 export type ImageStroke = NonNullable<ImageAnnotation['strokes']>[number]
 

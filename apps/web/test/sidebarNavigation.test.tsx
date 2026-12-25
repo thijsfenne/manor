@@ -31,7 +31,6 @@ const render = (
       hasDirectory
       width={288}
       collapsed={false}
-      peeking={false}
       resizing={false}
       motion="pin"
       overlay={false}

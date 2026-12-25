@@ -18,15 +18,13 @@ import * as lineIcons from '@hugeicons/core-free-icons'
  * needs help. The output is committed, so nothing at build or run time depends on this.
  */
 const ICONS = [
-  'Archive02Icon', 'BookOpen01Icon', 'Brain02Icon', 'BubbleChatQuestionIcon', 'CellsIcon',
+  'Archive02Icon', 'BookOpen01Icon', 'BubbleChatQuestionIcon', 'CellsIcon',
   'CheckListIcon', 'CheckmarkCircle02Icon', 'Clock01Icon', 'Files01Icon',
-  'FlashIcon', 'Folder01Icon', 'GitCompareIcon', 'Globe02Icon', 'Mail01Icon', 'PaintBoardIcon', 'PuzzleIcon', 'Search01Icon', 'Settings01Icon', 'SmartPhone01Icon', 'StarIcon', 'UserIcon',
+  'FlashIcon', 'Folder01Icon', 'GitCompareIcon', 'Globe02Icon', 'Mail01Icon', 'PaintBoardIcon', 'PuzzleIcon', 'Search01Icon', 'SmartPhone01Icon', 'StarIcon',
 ]
 
-/** Where the rule alone gives the wrong picture. Indexes are the line icon's elements. */
+/** Where the rule alone gives the wrong picture. */
 const RECIPES = {
-  // The head is drawn open at the neck. Closed along the bottom it is a shape to fill.
-  Brain02Icon: { append: { 0: 'V21.9948H4.22222Z' }, roles: { 1: 'cut' } },
   // Two pages that share the spine; without a gap the pair fills into one slab.
   BookOpen01Icon: { extraCuts: [{ d: 'M12 5.5V20.5', width: 1.1 }] },
   // The two paint wells cut at the line weight leave a dot in a ring; cut whole, they read
@@ -73,10 +71,7 @@ const within = (outer, inner) => {
 }
 
 function solidify(elements, recipe = {}) {
-  const parts = elements.flatMap(([tag, attrs], index) => {
-    const extra = recipe.append?.[index]
-    return subpaths(tag, extra === undefined ? attrs : { ...attrs, d: `${attrs.d}${extra}` }).map((part) => ({ ...part, index, role: recipe.roles?.[index] ?? null }))
-  })
+  const parts = elements.flatMap(([tag, attrs]) => subpaths(tag, attrs).map((part) => ({ ...part, role: null })))
   // A closed shape fills, unless it sits inside another closed shape: then it is a detail.
   for (const part of parts) {
     if (part.role !== null || !part.closed) continue

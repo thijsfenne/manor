@@ -574,7 +574,7 @@ describe('browser panel menu integration', () => {
 
   it('keeps the resting field hidden under the site while an agent holds the page', async () => {
     const { props } = await mountPanel()
-    await act(async () => tree!.update(<BrowserPanel {...props} activity={{ agentId: 'smith', agentName: 'Smith', tool: 'browser_click' }} />))
+    await act(async () => tree!.update(<BrowserPanel {...props} activity={{ agentId: 'smith', agentName: 'Smith' }} />))
     const field = tree!.root.findByProps({ 'aria-label': 'Address' })
     expect(field.props.disabled).toBe(true)
     // The site dims itself; a disabled opacity on the hidden field would bring the full address back on top of it.
@@ -656,7 +656,7 @@ describe('browser panel menu integration', () => {
     await act(async () => finish())
     expect(tree!.root.findAllByProps({ role: 'option' })[0]!.findAll((node) => node.children.includes('History result'))).not.toHaveLength(0)
     expect(JSON.stringify(tree!.toJSON())).not.toContain('Old result')
-    await act(async () => tree!.update(<BrowserPanel {...props} activity={{ agentId: 'smith', agentName: 'Smith', tool: 'browser_click' }} />))
+    await act(async () => tree!.update(<BrowserPanel {...props} activity={{ agentId: 'smith', agentName: 'Smith' }} />))
     expect(tree!.root.findByProps({ 'aria-label': 'Address' }).props.disabled).toBe(true)
     expect(tree!.root.findAllByProps({ role: 'listbox' })).toHaveLength(0)
     await act(async () => tree!.root.findByType('form').props.onSubmit({ preventDefault: vi.fn() }))
@@ -675,7 +675,7 @@ describe('browser panel menu integration', () => {
 
   it('allows reopening the floating view while an agent owns browser input', async () => {
     const { props } = await mountPanel()
-    await act(async () => tree!.update(<BrowserPanel {...props} activity={{ agentId: 'smith', agentName: 'Smith', tool: 'browser_click' }} />))
+    await act(async () => tree!.update(<BrowserPanel {...props} activity={{ agentId: 'smith', agentName: 'Smith' }} />))
     expect(button('Float preview over chat').props.disabled).toBe(false)
     await click('Float preview over chat')
     expect(props.onFloat).toHaveBeenCalledOnce()

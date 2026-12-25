@@ -25,6 +25,13 @@ import { cliShutdownStarted, terminateCliTree, trackCliChild } from './childTerm
 
 const CONTROL_TIMEOUT_MS = 10_000
 
+/**
+ * Keeps the user's own connectors, hooks and plugins out of a Claude start, turn or
+ * probe. The stored sign-in is still found; one that lives in the user's settings, such
+ * as a key helper, is not, for a turn and a probe alike.
+ */
+export const CLAUDE_ISOLATION_ARGS = ['--strict-mcp-config', '--setting-sources', ''] as const
+
 /** Only the fields Manor reads. Everything else in the reply is deliberately ignored. */
 const LimitSchema = z.object({
   kind: z.string().optional(),
@@ -146,7 +153,7 @@ export async function readClaudeProviderUsage(options: ClaudeUsageProbeOptions):
     if (cliShutdownStarted()) return unavailable(now())
     child = options.spawnFn(
       options.command,
-      ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+      ['--print', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...CLAUDE_ISOLATION_ARGS],
       // The same minimal environment every other child gets. A probe is not a reason
       // to hand a CLI the server's database and memory-folder credentials.
       { cwd: options.cwd, env: childProcessEnv(process.env) },

@@ -6,7 +6,6 @@ import {
   contextProvenance,
   latestPromptCache,
   latestSessionContext,
-  latestSessionContextTokens,
   liveSessionContext,
   readContextMeter,
   readPromptCache,
@@ -67,36 +66,36 @@ describe('compactContextTokens', () => {
   })
 })
 
-describe('latestSessionContextTokens', () => {
+describe('latestSessionContext', () => {
   it('keeps the last Single Work report and ignores other personas', () => {
     expect(
-      latestSessionContextTokens([
+      latestSessionContext([
         result('sage', 12_000),
         result(SINGLE_CHAT_VOICE.id, 40_000, 'a'),
         result(SINGLE_CHAT_VOICE.id, undefined, 'b'),
         result(SINGLE_CHAT_VOICE.id, 44_000, 'c'),
-      ]),
+      ]).used,
     ).toBe(44_000)
   })
 
   it('is empty before any turn reports a window fill', () => {
-    expect(latestSessionContextTokens([])).toBeUndefined()
-    expect(latestSessionContextTokens([result(SINGLE_CHAT_VOICE.id)])).toBeUndefined()
+    expect(latestSessionContext([]).used).toBeUndefined()
+    expect(latestSessionContext([result(SINGLE_CHAT_VOICE.id)]).used).toBeUndefined()
   })
 
   it('forgets the fill after a successful live compact until the next reading', () => {
     expect(
-      latestSessionContextTokens([
+      latestSessionContext([
         result(SINGLE_CHAT_VOICE.id, 232_200, 'a'),
         compacted(),
-      ]),
+      ]).used,
     ).toBeUndefined()
     expect(
-      latestSessionContextTokens([
+      latestSessionContext([
         result(SINGLE_CHAT_VOICE.id, 232_200, 'a'),
         compacted(),
         result(SINGLE_CHAT_VOICE.id, 12_000, 'b'),
-      ]),
+      ]).used,
     ).toBe(12_000)
   })
 })

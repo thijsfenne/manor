@@ -281,7 +281,7 @@ export function NoteRail({
               embedded
                 ? 'grid h-11 grid-cols-[minmax(0,1fr)] items-center px-2'
                 : sidebarCollapsed
-                  ? 'px-3 pb-2.5 pt-[var(--titlebar-row-pad)] pl-[calc(1rem+var(--titlebar-inset))]'
+                  ? 'px-3 pb-2.5 pt-[var(--titlebar-row-pad)] pl-4'
                   : 'px-3 pt-3 pb-2.5'
             }`
         }

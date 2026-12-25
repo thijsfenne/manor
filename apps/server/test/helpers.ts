@@ -72,11 +72,11 @@ export const sessionIdIn = async (
   return (driver === undefined ? held[0] : held.find((session) => session.driver === driver))?.sessionId
 }
 
-/** Wraps a driver so a test can assert on exactly what each turn was handed. */
 /** Everything Manor handed a turn as context: the persona, then its changing blocks. */
 export const handed = (input: TurnInput | undefined): string =>
   input === undefined ? '' : [input.agent.character, ...(input.volatileBlocks ?? []).map((block) => block.text)].join('\n\n')
 
+/** Wraps a driver so a test can assert on exactly what each turn was handed. */
 export function recording(inner: Driver, seen: TurnInput[]): Driver {
   return {
     startTurn(input) {
@@ -89,7 +89,6 @@ export function recording(inner: Driver, seen: TurnInput[]): Driver {
   }
 }
 
-/** Driver that replays a fixed script per attempt, no process and no timing. */
 /**
  * A driver that plays one script per turn. An async script models a CLI blocked on a
  * Manor tool call, such as `goal_reached`, until Manor answers it.

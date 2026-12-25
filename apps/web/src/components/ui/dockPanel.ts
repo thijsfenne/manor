@@ -42,9 +42,6 @@ export const DOCK_FLOAT = 'absolute top-0 bottom-0 right-0 z-[8] [@media(max-wid
 export const PANEL_ROW_HOVER = 'hover:bg-surface-2'
 export const PANEL_ROW_ARROW = 'flex-none text-dim group-hover:text-muted'
 
-/** `DOCK_FLOAT`'s desktop top, for anything that has to reason about where a floating row sits. */
-export const DOCK_FLOAT_TOP = 0
-
 /** The gutter, for anything that has to reason about the width rather than write it. */
 export { DOCK_PANEL_GAP } from '../../useRightPanel'
 

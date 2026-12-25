@@ -103,10 +103,7 @@ export class SkillCapabilities {
   ): Promise<SkillReadResult> {
     if (token === undefined || token === '') throw new InvalidSkillCapabilityError()
     const capability = this.entries.get(token)
-    if (capability === undefined) {
-      this.entries.delete(token)
-      throw new InvalidSkillCapabilityError()
-    }
+    if (capability === undefined) throw new InvalidSkillCapabilityError()
     if (capability.calls >= SKILL_READ_CALL_LIMIT) {
       throw new Error(`Skill read budget exhausted after ${SKILL_READ_CALL_LIMIT} calls.`)
     }
@@ -117,11 +114,7 @@ export class SkillCapabilities {
 
     capability.calls += 1
     const files = await this.verifiedBundle(capability, skillId)
-    const current = this.entries.get(token)
-    if (current !== capability) {
-      if (current === capability) this.revoke(token)
-      throw new InvalidSkillCapabilityError()
-    }
+    if (this.entries.get(token) !== capability) throw new InvalidSkillCapabilityError()
     const file = files.get(relativePath)
     if (file === undefined) throw new InvalidSkillCapabilityError()
     let content: string
