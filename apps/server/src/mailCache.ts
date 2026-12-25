@@ -83,8 +83,6 @@ export interface MailSendClaim {
 }
 
 export interface MailCacheMeta {
-  uidValidity?: string
-  account?: string
   syncedAt: number | null
   triageLastRunAt: number | null
   triageError?: string
@@ -247,12 +245,8 @@ export class MailCache {
       const value = this.getMeta(key)
       return value === undefined ? null : Number(value)
     }
-    const uidValidity = this.getMeta('uidValidity')
-    const account = this.getMeta('account')
     const triageError = this.getMeta('triageError')
     return {
-      ...(uidValidity === undefined ? {} : { uidValidity }),
-      ...(account === undefined ? {} : { account }),
       syncedAt: number('syncedAt'),
       triageLastRunAt: number('triageLastRunAt'),
       ...(triageError === undefined ? {} : { triageError }),
@@ -420,11 +414,11 @@ export class MailCache {
     return true
   }
 
-  label(threadId: string): { label: MailLabel; reason?: string; by: MailLabelSetter } | undefined {
-    const row = this.db.prepare('SELECT label, reason, set_by FROM labels WHERE thread_id = ?').get(threadId)
+  label(threadId: string): { label: MailLabel; by: MailLabelSetter } | undefined {
+    const row = this.db.prepare('SELECT label, set_by FROM labels WHERE thread_id = ?').get(threadId)
     const label = MailLabelSchema.safeParse(row?.label)
     if (row === undefined || !label.success) return undefined
-    return { label: label.data, ...(typeof row.reason === 'string' ? { reason: row.reason } : {}), by: row.set_by === 'user' ? 'user' : 'agent' }
+    return { label: label.data, by: row.set_by === 'user' ? 'user' : 'agent' }
   }
 
   /** A reply the watch wrote ahead for the thread; replaces an older one. */

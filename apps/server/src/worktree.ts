@@ -507,12 +507,24 @@ async function createWorktrees(
   return { ok: true, mapping, created: mapping, switched: [] }
 }
 
+/**
+ * Git writes a checkout's files one at a time unless told otherwise, and an Accept waits
+ * for that. Four workers are about as fast as eight on eight cores for less CPU. A
+ * repository's own `checkout.workers` wins, which `-c` would otherwise override. Git
+ * itself stays on one process below `checkout.thresholdForParallelism` (100 files), and
+ * versions before 2.32 do not know the setting.
+ */
+async function checkoutWorkers(source: string): Promise<string[]> {
+  const own = await git(source, ['config', '--get', 'checkout.workers'])
+  return own.ok ? [] : ['-c', 'checkout.workers=4']
+}
+
 async function addWorktree(source: string, dest: string, branch: string, startPoint?: string): Promise<WorktreeResult | { ok: true }> {
-  const exists = await branchExists(source, branch)
+  const [exists, workers] = await Promise.all([branchExists(source, branch), checkoutWorkers(source)])
   const args = exists
     ? ['worktree', 'add', '--quiet', dest, branch]
     : ['worktree', 'add', '--quiet', '-b', branch, dest, ...(startPoint === undefined ? [] : [startPoint])]
-  const added = await git(source, args)
+  const added = await git(source, [...workers, ...args])
   if (added.ok) return { ok: true }
   return { ok: false, message: gitRefusal(added.stderr, branch) }
 }
@@ -811,15 +823,6 @@ export async function removeWorktree(
     if (!force && /contains modified or untracked files/i.test(removed.stderr)) {
       return { ok: false, dirty: true, message: DIRTY_REMOVE }
     }
-    if (!force && status !== 'clean') {
-      return { ok: false, dirty: false, message: UNKNOWN_REMOVE }
-    }
-  } else if (!force && status !== 'clean') {
-    return {
-      ok: false,
-      dirty: status === 'dirty',
-      message: status === 'unknown' ? UNKNOWN_REMOVE : DIRTY_REMOVE,
-    }
   }
 
   await rmIfPresent(worktreePath)
@@ -1043,13 +1046,36 @@ export async function branchInBase(source: string, branch: string, base: string)
 /** The branch a worktree row merges back into. */
 export const worktreeBase = (row: Pick<ChatWorktree, 'baseBranch'>): string => row.baseBranch ?? 'main'
 
+/** The branches a linked folder has, in lower case, or null when Git could not say. */
+export type ExistingBranches = (source: string) => Promise<ReadonlySet<string> | null>
+
+/**
+ * Asks Git once per linked folder. Make a new one per sweep: a held list only grows older.
+ * Lower case because a Mac disk ignores case: beside a branch `Manor/x`, Git lists
+ * `manor/<hex>` as `Manor/<hex>` and finds nothing under the prefix `refs/heads/manor`.
+ */
+export function readExistingBranches(): ExistingBranches {
+  const bySource = new Map<string, Promise<ReadonlySet<string> | null>>()
+  return (source) => {
+    let names = bySource.get(source)
+    if (names === undefined) {
+      names = git(source, ['for-each-ref', '--format=%(refname:lstrip=2)', 'refs/heads'])
+        .then((listed) => listed.ok ? new Set(listed.stdout.toLowerCase().split('\n')) : null)
+      bySource.set(source, names)
+    }
+    return names
+  }
+}
+
 /**
  * Deletes a Session's own `manor/<hex>` branch once its folder is gone and its tip is
  * in the base. The ref is compared to the tip read here, so a commit landing meanwhile
  * keeps it; one still checked out elsewhere stays. Other branch names are the user's.
+ * `existing` may be stale, so it can only end the work early, never allow a deletion.
  */
-async function dropSessionBranch(source: string, branch: string, base: string): Promise<boolean> {
+async function dropSessionBranch(source: string, branch: string, base: string, existing?: ExistingBranches): Promise<boolean> {
   if (!/^manor\/[0-9a-f]{8}$/.test(branch)) return false
+  if ((await existing?.(source))?.has(branch) === false) return false
   if ((await listedWorktrees(source)).some((row) => row.branch === branch)) return false
   const tip = await git(source, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`])
   if (!tip.ok || !(await git(source, ['merge-base', '--is-ancestor', tip.stdout, `refs/heads/${base}`])).ok) return false
@@ -1067,18 +1093,20 @@ export type ReleaseResult = { ok: true; removed: number } | { ok: false; reason:
  * each folder's live branch, to save it so `restoreWorktrees` brings the folder back
  * on the name it actually had; it returns false to keep everything. Any git refusal
  * keeps the folder: there is no forced or plain `rm` fallback here. A removed folder's
- * own `manor/<hex>` branch goes too; a restore recreates it from that base.
+ * own `manor/<hex>` branch goes too; a restore recreates it from that base. A sweep
+ * passes `existing`, so a folder released long ago whose branch is gone costs no Git.
  */
 export async function releaseMergedWorktrees(
   mapping: readonly ChatWorktree[],
   beforeRemove: (live: ChatWorktree[]) => Promise<boolean>,
+  existing?: ExistingBranches,
 ): Promise<ReleaseResult> {
   const present: ChatWorktree[] = []
   const live: ChatWorktree[] = []
   for (const row of mapping) {
     if (!(await destExists(row.worktreePath))) {
       // An earlier release took the folder but Git refused the branch (a ref lock); try again.
-      await dropSessionBranch(row.sourcePath, row.branch, worktreeBase(row))
+      await dropSessionBranch(row.sourcePath, row.branch, worktreeBase(row), existing)
       live.push(row)
       continue
     }

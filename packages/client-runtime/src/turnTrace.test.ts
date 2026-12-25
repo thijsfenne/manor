@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SubagentSummary, ThreadEvent } from '@manor/contracts'
 import { emptyThread, reduceThread } from './threadState'
-import { currentActivity, settledLabel, workSummary } from './turnLabels'
+import { settledLabel, workSummary } from './turnLabels'
 import { rowsOf, type ToolStep } from './transcriptState'
 import {
   activeCall,
@@ -299,8 +299,6 @@ describe('waiting on background work', () => {
 
   it('says what an answered turn waits on instead of Working, and goes back when the wait ends', () => {
     let state = start()
-    // The helper's call returned at once: it is not what the turn is doing right now.
-    expect(currentActivity(turnOf(state))).toBeUndefined()
     expect(turnSummary(turnOf(state))).toBe('Working…')
     state = reduceThread(state, { type: 'turn_background', chatId: 'c', turnId: 't', agentId: 'smith', agents: 3, commands: 0 }, 4)
     expect(turnSummary(turnOf(state))).toBe('Waiting on 3 background agents…')

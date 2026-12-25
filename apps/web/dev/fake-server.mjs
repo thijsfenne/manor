@@ -868,29 +868,6 @@ function handleClientMessage(socket, raw) {
       return
     }
 
-    // A stand-in for the real check, close enough to exercise the client: a bad
-    // path answers with a notice to the one socket that asked and changes nothing.
-    case 'attach_repo': {
-      const project = projects.find((candidate) => candidate.id === msg.projectId)
-      if (!project) return
-      const problem = repoProblem(msg.path)
-      if (problem) {
-        sendTo(socket, { type: 'notice', kind: 'error', text: problem })
-        return
-      }
-      project.repoPath = msg.path
-      broadcastDirectory()
-      return
-    }
-
-    case 'detach_repo': {
-      const project = projects.find((candidate) => candidate.id === msg.projectId)
-      if (!project) return
-      delete project.repoPath
-      broadcastDirectory()
-      return
-    }
-
     // One message for both halves of the form: a draft with an id edits that
     // persona, a draft without one is a new persona and the server mints the id.
     case 'save_agent': {

@@ -5,15 +5,6 @@ import { SegmentedControl, type SegmentOption } from './ui/SegmentedControl'
 
 export const NEW_CHAT_MODE_PANEL_ID = 'new-chat-mode-panel'
 
-/** What sits after Single/Multiple on the new-chat row, after Auto. Single keeps no picker while Auto is on. */
-export function newChatRuntimeKind(
-  mode: ChatMode | undefined,
-  autoOn: boolean,
-): 'single' | 'house' | 'none' {
-  if (mode === 'single') return autoOn ? 'none' : 'single'
-  return 'house'
-}
-
 /**
  * Holds the Single picker so it can leave by shrinking. Width is measured on the
  * inner box (`max-content`) and written onto `.t-resize`, because CSS cannot tween

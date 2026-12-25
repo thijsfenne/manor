@@ -1,6 +1,7 @@
 import { option, type McpToolServer } from './stdio.js'
 import { WorkToolInputSchema, WORK_TOOL_NAME } from '../workTool.js'
 import { isRecord } from '../isRecord.js'
+import { z } from 'zod/v4'
 
 const tool = {
   name: WORK_TOOL_NAME,
@@ -18,7 +19,7 @@ const tool = {
     type: 'object',
     properties: {
       assignmentKey: { type: 'string', minLength: 1, maxLength: 100, description: 'Stable short key for this assignment, e.g. quote-replies. Use distinct keys for separate assignments from the same source turn; reuse the exact key on every retry and revision, even if title or briefing changes. A revision replaces the pending proposal with that key.' },
-      project: { type: 'string', description: 'Stable project id or exact visible project name. From a project thread the Session always lands in that thread\'s own project.' },
+      project: { type: 'string', description: 'Stable project id or exact visible project name. Leave it out in a project thread or a Session: the card always lands in that project.' },
       title: { type: 'string', description: 'Short Session title.' },
       task: { type: 'string', minLength: 1, maxLength: 40000, description: 'Self-contained brief independent of executor or mode, scaled to the work: the whole requested outcome with decisions already made and no added scope; done in observable terms (the result and the checks that matter); constraints that change the work, with assumptions marked as assumptions; and stop points only for a blocking decision or an unauthorized irreversible action. A single-pass task stays a few lines. Self-contained means what to do: for background that lives in a memory card or document, name its absolute path with a one-line gist instead of pasting it. No persona assignments, Accept steps or instructions to start/confirm a persona. For handoff tests, verify the accepted session mode. Do not research the repo for an explicit handoff.' },
       summary: { type: 'string', minLength: 1, maxLength: 300, description: 'One plain sentence naming the goal, shown on the proposal card before Accept. No paths, ids or persona names.' },
@@ -38,7 +39,7 @@ const tool = {
         description: 'Images and files from this conversation the Session needs to see, such as the screenshots the user sent and the HTML mockup you delivered when they carry the design. Name an image by the path Manor gave you under attachments/ (e.g. /…/attachments/<id>-0.png), a file the user attached or you delivered with deliver_file by its name or delivered path. The Session receives them as attachments on its kickoff; the card lists them before Accept. At most 8 together; PNG, JPEG or WebP images up to 1.5 MB, and text files (HTML, Markdown, CSV, JSON) up to 200 KB. PDFs, Word files and other binaries cannot go along. Do not attach files the task does not depend on.',
       },
     },
-    required: ['assignmentKey', 'project', 'title', 'task'],
+    required: ['assignmentKey', 'title', 'task'],
     additionalProperties: false,
   },
 } as const
@@ -52,7 +53,9 @@ export function workMcpServer(argv: readonly string[]): McpToolServer {
     instructions: 'For an explicit request to carry work out in a named project, call start_work in this turn with a mode-neutral task brief: the requested outcome, done in observable terms, constraints, and real stop points. When the assignment has dependent steps, several deliverables, or may outlast one session, first confirm your restatement of the user\'s goals and the problem they are solving through ask_user, confirming option first, then call start_work in the same turn with their correction folded in, asking for the correction first when they only say it is not quite right; if they decline, do not call it. Keep persona assignment out of task; use firstExecutor and supportingPersonas. For an explicit handoff, do not research the repo for the kickoff. A bug fix or code change the Chat surfaced is never edited in the Chat; investigate only enough to brief it, then call start_work. Set firstExecutor to the initial implementer; put other team members in supportingPersonas. One source turn may propose several Session assignments: call once per assignment with distinct stable assignmentKey values and self-contained tasks. Retry each assignment with its original key. @work is a destination, never a persona. Forward new or previously discussed assignments using relevant chat context. Infer the project from that context; ask only when ambiguous. Accept composes the kickoff and starts the chosen Single model or Multiple executor. The task runs after Accept; never ask it to accept again or verify a predetermined persona. When the user asks for a change to work a Session is already doing, propose it as a follow-up with session set to that Session, not as a new Session; the follow-up needs no firstExecutor.',
     async callTool(rawName, arguments_, capability) {
       const parsed = WorkToolInputSchema.safeParse(arguments_)
-      if (rawName !== WORK_TOOL_NAME || !parsed.success) throw new Error('start_work received invalid fields.')
+      if (rawName !== WORK_TOOL_NAME) throw new Error(`Unknown tool ${rawName}.`)
+      // Agents call this tool from memory, so the refusal says which field is wrong.
+      if (!parsed.success) throw new Error(`start_work received invalid fields. ${z.prettifyError(parsed.error)}`)
       const response = await fetch(brokerUrl, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-manor-work-capability': capability },

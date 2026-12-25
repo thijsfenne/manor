@@ -1,4 +1,4 @@
-export { MODELS, EFFORTS, CATALOG_DRIVERS, PROVIDER_NAME, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, clampsEffort, ANTIGRAVITY_MODEL_PREFIX, GROK_MODEL_PREFIX, isListedModel, readAntigravityModels, readGrokModels, setAntigravityModels, setGrokModels, type AntigravityModel, type ListedModel } from './runtimeCatalog.js'
+export { MODELS, EFFORTS, CATALOG_DRIVERS, PROVIDER_NAME, defaultModel, landingModel, everyModelOff, modelLabel, effortsFor, chatEffortsFor, STANDARD_EFFORTS, ANTIGRAVITY_MODEL_PREFIX, GROK_MODEL_PREFIX, isListedModel, readAntigravityModels, readGrokModels, setAntigravityModels, setGrokModels, type AntigravityModel, type ListedModel } from './runtimeCatalog.js'
 import { CATALOG_DRIVERS, ANTIGRAVITY_MODEL_PREFIX, EFFORTS, GROK_MODEL_PREFIX, MODELS, defaultModel, effortsFor, isListedModel, landingModel, listedContextTokens, mayLandOn, STANDARD_EFFORTS } from './runtimeCatalog.js'
 import { z } from 'zod/v4'
 export * from './pairing.js'
@@ -42,9 +42,7 @@ import { SessionMentionsSchema } from './sessionRefs.js'
 import { SlackRichTextSchema, type SlackRichText } from './slackRichText.js'
 import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME } from './vaultImages.js'
 
-// ---------------------------------------------------------------------------
 // Agents
-// ---------------------------------------------------------------------------
 
 /**
  * How hard the model thinks before it answers. Drivers map the first five levels to
@@ -76,9 +74,7 @@ export type TurnRuntime = z.infer<typeof TurnRuntimeSchema>
  */
 export const isAttendedOnly = (driver: DriverName | undefined): boolean => driver === 'antigravity'
 
-// ---------------------------------------------------------------------------
 // MCP servers
-// ---------------------------------------------------------------------------
 
 /**
  * An MCP server Manor knows how to attach. One row per server, shared by the
@@ -111,11 +107,9 @@ export const McpHttpHeaderSchema = z.object({
   name: z.string(),
   envKey: z.string(),
 })
-export type McpHttpHeader = z.infer<typeof McpHttpHeaderSchema>
 
 /** Whether write-capable calls from one connector pause for durable user approval. */
 export const McpEffectPolicySchema = z.enum(['confirm_writes', 'trusted'])
-export type McpEffectPolicy = z.infer<typeof McpEffectPolicySchema>
 
 const McpServerFieldsSchema = z.object({
   id: z.string(),
@@ -245,9 +239,7 @@ export const McpAttachmentSchema = z.object({
 })
 export type McpAttachment = z.infer<typeof McpAttachmentSchema>
 
-// ---------------------------------------------------------------------------
 // Skills
-// ---------------------------------------------------------------------------
 
 /** The local provider folder an import candidate was found in. */
 export const SkillSourceSchema = z.enum(['claude', 'codex'])
@@ -722,9 +714,7 @@ export function runtimeOn(runtime: SingleRuntime, off: readonly string[]): Singl
 export const ChatModeSchema = z.enum(['house', 'single'])
 export type ChatMode = z.infer<typeof ChatModeSchema>
 
-// ---------------------------------------------------------------------------
 // Usage accounting from CLI result events
-// ---------------------------------------------------------------------------
 
 /**
  * Anthropic's prices for cached prompt tokens, as ratios against fresh input.
@@ -810,7 +800,6 @@ export const UsageSchema = z.object({
 })
 export type Usage = z.infer<typeof UsageSchema>
 
-// ---------------------------------------------------------------------------
 // Provider usage — how much of a SUBSCRIPTION is spent, house-wide.
 //
 // Deliberately not called `usage`: that word already means per-turn token totals
@@ -818,7 +807,6 @@ export type Usage = z.infer<typeof UsageSchema>
 // This is the other thing entirely, and the two must never be summed, compared,
 // or rendered as one number. It also counts work done outside Manor, which is
 // exactly why it can only ever be the provider's own figure and never ours.
-// ---------------------------------------------------------------------------
 
 /** An actual account reading; never a reconstructed zero or a forecast. */
 export const UsageSampleSchema = z.object({
@@ -892,7 +880,6 @@ export const ProviderUpdateSchema = z.object({
 })
 export type ProviderUpdate = z.infer<typeof ProviderUpdateSchema>
 
-/** What a driver's update probe reports. Null from the probe means "cannot know". */
 /**
  * How one provider CLI stands on this Mac, as the settings and the first-run screen
  * show it. The server derives `state`, so every client draws the same row.
@@ -962,14 +949,12 @@ export interface ProviderVersionCheck {
   canUpdate: boolean
 }
 
-// ---------------------------------------------------------------------------
 // The usage report — what Manor's own turns processed, and what that would cost.
 //
 // A third meaning of the word, and the furthest from `ProviderUsage` above. That one
 // says how much of a subscription is left and comes from the provider. This one says
 // what Manor itself processed and comes from Manor's own transcript, so it can never
 // say anything about quota. The two are never summed, compared, or put in one strip.
-// ---------------------------------------------------------------------------
 
 /** The providers a usage row can be credited to. `unknown` is a turn that named neither driver nor model. */
 export const UsageReportProviderSchema = z.enum(['claude', 'codex', 'grok', 'antigravity', 'unknown'])
@@ -1041,10 +1026,8 @@ export const UsageReportSchema = z.object({
 })
 export type UsageReport = z.infer<typeof UsageReportSchema>
 
-// ---------------------------------------------------------------------------
 // Thread events — the canonical, durable transcript owned by Manor.
 // Streaming deltas are NOT thread events; they exist only on the wire.
-// ---------------------------------------------------------------------------
 
 const eventBase = {
   id: z.string(),
@@ -1225,7 +1208,10 @@ export const DocumentExtractionSchema = z.object({
   status: z.enum(['complete', 'partial', 'unknown', 'failed']),
   /** PDF only. A Word file has no fixed pages. */
   pageCount: z.number().int().nonnegative().optional(),
-  /** One-based PDF pages that gave no usable text: blank, scanned or image-only. */
+  /**
+   * One-based PDF pages that gave no usable text: blank, scanned or image-only. With
+   * `truncated` it covers only the pages up to where the text stops, never the rest.
+   */
   unreadablePages: z.array(z.number().int().positive()).max(MAX_PDF_PAGES).optional(),
   /** The text stopped at the size cap; `detail` says where. */
   truncated: z.boolean().optional(),
@@ -1736,7 +1722,6 @@ export const UserInputOptionSchema = z.object({
   label: z.string().min(1).max(120),
   description: z.string().max(500).optional(),
 })
-export type UserInputOption = z.infer<typeof UserInputOptionSchema>
 
 /** Stable key the UI and the blocked MCP call both use to pair an answer. */
 export const USER_INPUT_QUESTION_ID = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/
@@ -1982,7 +1967,6 @@ export const OutboundDraftFieldsSchema = z.object({
   /** False when this Manor cannot read the full thread, so the card offers no Show more. Server-filled. */
   fullThread: z.literal(false).optional(),
 })
-export type OutboundDraftFields = z.infer<typeof OutboundDraftFieldsSchema>
 
 export const OutboundDraftEventSchema = z.object({
   ...eventBase,
@@ -2060,7 +2044,6 @@ export const CanvasFramePlaceSchema = z.object({
   width: z.number().int().positive(),
   height: z.number().int().positive(),
 })
-export type CanvasFramePlace = z.infer<typeof CanvasFramePlaceSchema>
 
 /**
  * One design as the Design panel lists it: a file on an endless canvas that holds one or more
@@ -2284,7 +2267,6 @@ export const MemoryUseItemSchema = z.object({
   text: z.string().min(1).max(500),
   sourcePath: z.string().min(1).max(400),
 })
-export type MemoryUseItem = z.infer<typeof MemoryUseItemSchema>
 
 /** Durable trace ceiling; a pathological tool-heavy turn must still be able to finish. */
 export const MAX_MEMORY_TRACE_READS = 100
@@ -2662,7 +2644,6 @@ export const CODE_REVIEWER_ID = 'argus'
 /** Prose a research or writing Session leaves behind; every other changed file is code, `.mdx` included. */
 export const isProseFile = (file: string): boolean => /\.(md|txt)$/i.test(file)
 
-/** The user-facing outcome; evidence and implementation details stay in the Session. */
 /** The two files a project thread owns, in the project's structured memory folder. */
 export const PROJECT_THREAD_FILES = ['preferences.md', 'notes.md'] as const
 export const ProjectThreadFileSchema = z.enum(PROJECT_THREAD_FILES)
@@ -2999,10 +2980,8 @@ export type ThreadEvent = z.infer<typeof ThreadEventSchema>
 export const EventSyncSchema = z.object({ epoch: z.string().min(1).max(64), rev: z.number().int().nonnegative() })
 export type EventSync = z.infer<typeof EventSyncSchema>
 
-// ---------------------------------------------------------------------------
 // Projects and chats — the sidebar. A project is a container, a room in the
 // house; a chat is one conversation inside it.
-// ---------------------------------------------------------------------------
 
 /**
  * Folders one project may link. Generous enough for a knowledge-work room that
@@ -3219,17 +3198,7 @@ export const isFolder = (project: Pick<Project, 'threadChatId'>): boolean => pro
 export const projectThreadOf = (projects: readonly Project[], chat: { id: string; projectId: string | null }): Project | undefined =>
   chat.projectId === null ? undefined : projects.find((project) => project.id === chat.projectId && project.threadChatId === chat.id)
 
-/** A session the project thread started: its handoff's source is that project's thread. */
-export const threadStartedHandoff = (
-  projects: readonly Project[],
-  handoffs: readonly WorkHandoff[],
-  chatId: string,
-): WorkHandoff | undefined => handoffs.find((handoff) => handoff.workChatId === chatId &&
-  projects.some((project) => project.id === handoff.projectId && project.threadChatId !== undefined && project.threadChatId === handoff.sourceChatId))
-
-// ---------------------------------------------------------------------------
 // Subagents
-// ---------------------------------------------------------------------------
 
 /** The largest number the setting offers for children one parent chat may run at once. */
 export const SUBAGENT_MAX_CONCURRENT_LIMIT = 8
@@ -3852,9 +3821,6 @@ export const isOpenRoom = (chat: { kind: ChatKind; mode?: ChatMode }): boolean =
 export const isSoloRoom = (chat: { kind: ChatKind; mode?: ChatMode }): boolean =>
   chat.mode === 'single' || chat.kind === 'dm' || chat.kind === 'side'
 
-/** A standing, user-readable channel whose only writers are its two personas. */
-export const isPairRoom = (chat: { kind: ChatKind }): boolean => chat.kind === 'pair'
-
 /**
  * The side chat's speaker, as the transcript and the panel both need it.
  *
@@ -4109,7 +4075,6 @@ export function dmReferenceAgents<T extends AgentConfig>(agents: readonly T[], d
 }
 
 export const WorkHandoffStateSchema = z.enum(['active', 'settled', 'deleted'])
-export type WorkHandoffState = z.infer<typeof WorkHandoffStateSchema>
 
 /**
  * A picture or text file a proposal carries from the conversation it came from
@@ -4228,7 +4193,6 @@ export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
  */
 export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadAgentId'>): boolean => handoff.leadAgentId !== ''
 
-// ---------------------------------------------------------------------------
 // Routines — a chat turn that fires on a schedule (decided 2026-08-12,
 // `.claude/plans/2026-08-12-routines.md`).
 //
@@ -4240,7 +4204,6 @@ export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadAgentId'>): b
 // `.claude/plans/2026-08-16-routine-runs.md`). The routine named one chat until then
 // and every run appended to it, which stacked a year of a daily routine into one
 // context window.
-// ---------------------------------------------------------------------------
 
 /** What a firing routine does; see `Routine.action`. */
 export const RoutineActionSchema = z.enum(['run', 'remind'])
@@ -4620,9 +4583,7 @@ const ExternalWebsiteUrlSchema = z
     }
   }, 'must be an http or https website URL')
 
-// ---------------------------------------------------------------------------
 // mymind Artifacts
-// ---------------------------------------------------------------------------
 
 export const MyMindArtifactKindSchema = z.enum(['image', 'article', 'note', 'product', 'other'])
 export type MyMindArtifactKind = z.infer<typeof MyMindArtifactKindSchema>
@@ -4670,9 +4631,7 @@ export const MyMindConnectionStatusSchema = z.object({
 })
 export type MyMindConnectionStatus = z.infer<typeof MyMindConnectionStatusSchema>
 
-// ---------------------------------------------------------------------------
 // Apple Reminders
-// ---------------------------------------------------------------------------
 
 const REMINDER_TEXT_MAX = 500
 const REMINDER_NOTES_MAX = 10_000
@@ -4785,9 +4744,7 @@ export const ReminderWriteSchema = z.discriminatedUnion('kind', [
 ])
 export type ReminderWrite = z.infer<typeof ReminderWriteSchema>
 
-// ---------------------------------------------------------------------------
 // Search
-// ---------------------------------------------------------------------------
 
 /** Long enough for a pasted sentence, short enough that one keystroke stays one cheap query. */
 export const SEARCH_QUERY_MAX = 200
@@ -4824,9 +4781,7 @@ export const SearchNoteHitSchema = z.object({
 })
 export type SearchNoteHit = z.infer<typeof SearchNoteHitSchema>
 
-// ---------------------------------------------------------------------------
 // WebSocket protocol
-// ---------------------------------------------------------------------------
 
 const RequestIdSchema = z.string().min(1).max(120)
 const optionalRequestId = { requestId: RequestIdSchema.optional() }
@@ -5068,9 +5023,6 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reveal_log'), path: z.string(), ...optionalRequestId }),
   /** Shows the memory or Knowledge folder in Finder on the Mac the server runs on. */
   z.object({ type: z.literal('reveal_folder'), folder: z.enum(['memory', 'knowledge']), ...optionalRequestId }),
-  // The files in this project's linked folders, for the composer's `@` menu. Asked
-  // per project rather than pushed with the directory: a roster is small and a file
-  // tree is not, so a project nobody has opened never pays for its listing.
   z.object({ type: z.literal('get_project_memory'), projectId: z.string(), ...optionalRequestId }),
   z.object({ type: z.literal('get_chat_summary'), chatId: z.string(), ...optionalRequestId }),
   /** An agent's standing notes as its turns receive them, for its Agent settings Notes page. */
@@ -5356,10 +5308,6 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // of them asked for. Groups only: a DM's single member is what the DM is.
   // Removing a persona mid-turn does not cancel the turn it is already running.
   z.object({ type: z.literal('set_chat_members'), chatId: z.string(), memberIds: z.array(z.string()) }),
-  // The complete desired order, not a from/to patch. The server checks that every
-  // current project appears exactly once before it writes anything, so a stale client
-  // cannot accidentally hide a project it did not know existed.
-  z.object({ type: z.literal('reorder_projects'), projectIds: z.array(z.string()) }),
   // One message for the whole project, because it is one form: name, appearance and
   // folders as they should be, not a diff. Linking, restyling and renaming are the
   // same write, so a client cannot leave a project half-edited.
@@ -5986,11 +5934,6 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
       throughAt: z.number().nullable(),
       updatedAt: z.number(),
     }).nullable(),
-    /** The persona's standing notes exactly as its turns receive them; absent when none are injected. */
-    notes: z.object({
-      path: z.string(),
-      content: z.string(),
-    }).optional(),
   }),
   z.object({ type: z.literal('reply_prediction'), requestId: RequestIdSchema, suggestion: z.string().max(200).nullable() }),
   /** Reply to get_dm_files, to the socket that asked. Newest first. */
@@ -6288,10 +6231,8 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
 ])
 export type ServerMessage = z.infer<typeof ServerMessageSchema>
 
-// ---------------------------------------------------------------------------
 // Runtime interface — agent config in, event stream out.
 // Implemented per driver; nothing outside a driver may touch a CLI.
-// ---------------------------------------------------------------------------
 
 export type RuntimeEvent =
   | { type: 'delta'; messageId: string; text: string }
@@ -6637,9 +6578,7 @@ export interface Driver {
   closeLiveSession?(threadId: string, agentId?: string): string[]
 }
 
-// ---------------------------------------------------------------------------
 // Desktop browser spike
-// ---------------------------------------------------------------------------
 
 /** Bounds in renderer CSS pixels, translated directly to Electron display pixels. */
 export interface BrowserViewportBounds {

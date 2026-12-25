@@ -35,7 +35,7 @@ export type SearchResult = (
   | { kind: 'chat'; chatId: string; title: string; projectName: string }
   | { kind: 'message'; chatId: string; eventId: string; chatTitle: string; projectName: string; agentId?: string; snippet: string }
   | { kind: 'note'; path: string; title: string; folder: string; snippet?: string }
-  | { kind: 'reminder'; reminderId: string; listId: string; title: string; listTitle: string; snippet?: string }
+  | { kind: 'reminder'; reminderId: string; title: string; listTitle: string; snippet?: string }
 ) & { key: string; tier: SearchTier; at: number }
 
 export interface SearchChat {
@@ -118,7 +118,6 @@ export function rankSearchResults(query: string, sources: SearchSources): Search
       kind: 'reminder',
       key: `reminder:${reminder.id}`,
       reminderId: reminder.id,
-      listId: reminder.listId,
       title: reminder.title,
       listTitle: listTitles.get(reminder.listId) ?? '',
       ...(snippet === undefined ? {} : { snippet }),

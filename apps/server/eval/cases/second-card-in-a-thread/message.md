@@ -1,0 +1,1 @@
+The search in the reading app is slow with a big library, it hangs for about two seconds on every letter. Can you put up a Session for that?

@@ -1,6 +1,6 @@
 import type { PageSize } from '@manor/client-runtime/delivered-page'
 import { useRef } from 'react'
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import type { ShouldStartLoadRequest, WebViewScrollEvent } from 'react-native-webview/lib/WebViewTypes'
 
@@ -18,7 +18,7 @@ import { allowsPageNavigation, PAGE_BRIDGE_SCRIPT, readPageMessage } from '@/lib
  * only one. What the page posts arrives through `PAGE_BRIDGE_SCRIPT` and is parsed as
  * untrusted. Its background stays clear, so the chat shows through an embedded page.
  */
-export function PageWebView({ url, layoutWidth, layoutHeight, scale, interactive, onSize, onLink, onLoad, onFail, onZoomed, style }: {
+export function PageWebView({ url, layoutWidth, layoutHeight, scale, interactive, onSize, onLink, onLoad, onFail, onZoomed }: {
   url: string
   layoutWidth: number
   layoutHeight: number
@@ -32,7 +32,6 @@ export function PageWebView({ url, layoutWidth, layoutHeight, scale, interactive
   onFail: () => void
   /** Whether the user pinched the page in past its own size. */
   onZoomed?: (zoomed: boolean) => void
-  style?: StyleProp<ViewStyle>
 }) {
   const webView = useRef<WebView>(null)
   const reloaded = useRef(false)
@@ -60,7 +59,7 @@ export function PageWebView({ url, layoutWidth, layoutHeight, scale, interactive
   return (
     <View
       pointerEvents={interactive ? 'auto' : 'none'}
-      style={[styles.box, { width: layoutWidth * scale, height: layoutHeight * scale }, style]}
+      style={[styles.box, { width: layoutWidth * scale, height: layoutHeight * scale }]}
     >
       <WebView
         ref={webView}
