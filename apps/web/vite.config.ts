@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vite'
 import { configDefaults } from 'vitest/config'
@@ -21,7 +21,10 @@ const reactPlugins = [react({ babel: reactCompilerBabel(import.meta.dirname) })]
 // Test runs and verify-manor's builds reuse compiled files, a build that ships never does.
 // MANOR_COMPILER_CACHE=0 compiles everything again.
 const compiled = new Set(REACT_COMPILED_FILES.map((file) => path.resolve(import.meta.dirname, file)))
+// What pnpm installed, not what the checkout asks for: the two differ between a pull and an install.
+const installed = '../../node_modules/.pnpm/lock.yaml'
 const cached = (process.env.MANOR_COMPILER_CACHE ?? (process.env.VITEST === undefined ? '0' : '1')) === '1'
+  && existsSync(path.join(import.meta.dirname, installed))
 
 export default defineConfig({
   // Relative assets let the same build load from Electron's file URL and from the
@@ -33,8 +36,8 @@ export default defineConfig({
     ...(cached ? cacheCompiled(reactPlugins, {
       root: import.meta.dirname,
       dir: path.join(import.meta.dirname, 'node_modules/.cache/react-compiler'),
-      // The lockfile pins Babel, the compiler and the plugin; the two files hold the settings.
-      seed: ['../../pnpm-lock.yaml', 'reactCompiler.ts', 'compilerCache.ts'].map((file) => readFileSync(path.join(import.meta.dirname, file), 'utf8')).join('\0'),
+      // The lockfile pins Babel, the compiler and the plugin; the other files hold the settings.
+      seed: [installed, 'vite.config.ts', 'reactCompiler.ts', 'compilerCache.ts'].map((file) => readFileSync(path.join(import.meta.dirname, file), 'utf8')).join('\0'),
       compiles: (id) => compiled.has(id.split('?')[0]!),
     }) : reactPlugins),
     ...(process.env.VITEST === undefined ? [tailwindcss()] : []),

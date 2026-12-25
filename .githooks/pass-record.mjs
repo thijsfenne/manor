@@ -76,8 +76,8 @@ export const RUNTIME_INPUTS = {
   // Names the connector server a child process runs.
   'apps/server/src/mcp/browserAttachment.ts': { reads: '553087b6a74d', inputs: [/^apps\/server\/src\/mcp\/[^/]+Mcp\.ts$/] },
   // Build config of the web package: node_modules, which files the compiler takes, and what
-  // keys their kept output, the lockfile and two files it imports.
-  'apps/web/vite.config.ts': { reads: 'a7a9b97ee2f2', inputs: [] },
+  // keys their kept output: the installed lockfile, itself and two files it imports.
+  'apps/web/vite.config.ts': { reads: '33f4d9f026e0', inputs: [] },
   'apps/web/hugeiconsDeepImports.ts': { reads: '96795881d07c', inputs: [] },
   'apps/web/reactCompiler.ts': { reads: 'e3b0c44298fc', inputs: [] },
 }

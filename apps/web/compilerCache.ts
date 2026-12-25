@@ -53,8 +53,12 @@ export function cacheCompiled(plugins: PluginOption[], options: { root: string; 
       }
       // Renamed into place, so a run beside this one never reads half an entry.
       const staged = `${file}.${process.pid}`
-      writeFileSync(staged, JSON.stringify(entry))
-      renameSync(staged, file)
+      try {
+        writeFileSync(staged, JSON.stringify(entry))
+        renameSync(staged, file)
+      } catch {
+        // Not kept, for instance because an install just replaced the folder: compiled again next time.
+      }
     }
     return result
   }) as unknown as typeof hook.handler

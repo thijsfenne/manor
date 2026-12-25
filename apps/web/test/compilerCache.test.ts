@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Plugin } from 'vite'
@@ -52,6 +52,16 @@ describe('the compiled file cache', () => {
     const next = step('/first/checkout')
     await next.run('one')
     expect(next.compile).toHaveBeenCalledOnce()
+  })
+
+  it('hands on the output when it cannot be kept', async () => {
+    const { run } = step('/first/checkout')
+    rmSync(dir, { recursive: true })
+    try {
+      expect((await run('one')).code).toContain('compiled(one')
+    } finally {
+      mkdirSync(dir)
+    }
   })
 
   it('leaves a file the compiler does not handle to the plugin', async () => {
