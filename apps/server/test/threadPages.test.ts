@@ -1,11 +1,11 @@
 import { WebSocket } from 'ws'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerMessage, ThreadEvent } from '@manor/contracts'
 import { ChatModule } from '../src/chatModule.js'
 import type { DraftEvent } from '../src/store.js'
 import { createChatMedia } from '../src/chatMedia.js'
 import { MAX_SOCKET_BACKLOG_BYTES, sendSocketPayload, socketKind } from '../src/socketSend.js'
-import { MAX_STRETCH_BYTES, NEWEST_BYTES, stretchStart, wireSize } from '../src/threadPages.js'
+import { MAX_STRETCH_BYTES, NEWEST_BYTES, OLDER_BYTES, OLDER_START_BYTES, stretchStart, wireSize } from '../src/threadPages.js'
 
 const id = (index: number) => `evt_${String(index + 1).padStart(6, '0')}`
 const text = (chars: number, seed: number) => `${'thread '.repeat(Math.ceil(chars / 7))}`.slice(0, chars - 4) + String(seed % 10_000).padStart(4, '0')
@@ -64,7 +64,32 @@ function serving(events: ThreadEvent[], activeTurn?: { turnId: string; agentId: 
   }
 }
 
+/** Takes a thread whole as a client does, with `ms` between a stretch being sent and the ask for the next. */
+async function fill(events: ThreadEvent[], ms: number) {
+  let now = 1_000
+  vi.spyOn(performance, 'now').mockImplementation(() => now)
+  const ask = serving(events)
+  const first = await ask({ type: 'open_chat', chatId: 'chat', newestFirst: true })
+  if (first.message.type !== 'snapshot') throw new Error('expected a snapshot')
+  const stretches: ThreadEvent[][] = []
+  let held = first.message.events
+  let older = first.message.older
+  while (older === true) {
+    now += ms
+    const { message } = await ask({ type: 'load_older', chatId: 'chat', before: held[0]!.id })
+    if (message.type !== 'older_events') throw new Error('expected older events')
+    stretches.push(message.events)
+    held = [...message.events, ...held]
+    older = message.older
+  }
+  return { held, stretches, sizes: stretches.map((stretch) => stretch.reduce((total, event) => total + wireSize(event), 0)) }
+}
+
+const ids = (events: readonly ThreadEvent[]) => events.map((event) => event.id)
+
 describe('a long thread taken newest first', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
   it('reaches back about its budget and to the start of that turn', () => {
     const events = bigThread(40)
     const start = stretchStart(events, events.length, 20_000)
@@ -179,5 +204,50 @@ describe('a long thread taken newest first', () => {
     expect(answer.message).toMatchObject({ type: 'snapshot' })
     expect(answer.message.type === 'snapshot' && answer.message.older).toBeUndefined()
     expect(answer.message.type === 'snapshot' && answer.message.events.length).toBe(events.length)
+  })
+
+  it('sends small stretches over a slow link and few large ones over a fast link, each event once', async () => {
+    const events = bigThread()
+    const slow = await fill(events, 20_000)
+    // A client lets a socket go after 45 s without a whole message: 560 KB at 100 kbit/s. Half of it leaves room for the rest.
+    expect(Math.max(...slow.sizes)).toBeLessThan(280_000)
+    expect(ids(slow.held)).toEqual(ids(events))
+    expect(slow.stretches.every((stretch) => stretch[0]?.type === 'user_message')).toBe(true)
+
+    // Every stretch redraws the thread, so a fast client may get only one or two more than of the largest size alone.
+    const fast = await fill(events, 120)
+    expect(fast.sizes[0]).toBeLessThan(OLDER_START_BYTES + 7_000)
+    expect(fast.sizes[1]).toBeGreaterThan(OLDER_BYTES * 0.9)
+    expect(fast.stretches.length).toBeLessThanOrEqual(Math.ceil(fast.sizes.reduce((total, size) => total + size, 0) / OLDER_BYTES) + 1)
+    expect(ids(fast.held)).toEqual(ids(events))
+  })
+
+  it('starts small again after a drop, for a client that never got the large stretch sent last', async () => {
+    let now = 1_000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const events = bigThread()
+    const ask = serving(events)
+    const older = async (before: string) => {
+      now += 120
+      const { message } = await ask({ type: 'load_older', chatId: 'chat', before })
+      if (message.type !== 'older_events') throw new Error('expected older events')
+      return { first: message.events[0]!.id, size: message.events.reduce((total, event) => total + wireSize(event), 0) }
+    }
+    const got = await older(events.at(-12)!.id)
+    expect((await older(got.first)).size).toBeGreaterThan(OLDER_BYTES * 0.9)
+    expect((await older(got.first)).size).toBeLessThan(OLDER_START_BYTES + 7_000)
+  })
+
+  it('brings a turn and an event larger than a stretch whole on a slow link', async () => {
+    const events = bigThread(160)
+    const reply = events.findIndex((event) => event.type === 'agent_message' && event.turnId === 'turn-40')
+    events[reply] = { ...events[reply], text: 'long reply '.repeat(300_000) } as ThreadEvent
+    // A turn of many small events, together twice the size of a stretch.
+    const note = events.findIndex((event) => 'turnId' in event && event.turnId === 'turn-20')
+    events.splice(note, 0, ...Array.from({ length: 800 }, (_, index): ThreadEvent => ({ id: `evt_9${String(index).padStart(5, '0')}`, ts: 1, type: 'system_note', kind: 'info', text: text(650, index) })))
+    const { held, stretches } = await fill(events, 20_000)
+    expect(ids(held)).toEqual(ids(events))
+    expect(stretches.every((stretch) => stretch[0]?.type === 'user_message')).toBe(true)
+    expect(held.find((event) => event.id === events[reply]!.id)).toEqual(events[reply])
   })
 })

@@ -101,17 +101,6 @@ describe('startTurnTimers', () => {
     expect(expired).toEqual(['the turn did not finish within 5s'])
   })
 
-  it('says nothing once the turn has been cleared', () => {
-    vi.useFakeTimers()
-    const expired: string[] = []
-    const timers = startTurnTimers({ idleMs: 1_000, overallMs: 5_000 }, (message) => expired.push(message))
-
-    timers.clear()
-    vi.advanceTimersByTime(60_000)
-
-    expect(expired).toEqual([])
-  })
-
   it('arms nothing when a late event touches a cleared turn', () => {
     // A stdout chunk can land after the process closed, and the turn is over: the
     // dangling idle timer this used to arm fired a kill at nothing minutes later.

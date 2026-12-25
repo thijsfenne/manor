@@ -36,8 +36,7 @@ const inboxOf = (unsettled: InboxChat[], settled: InboxChat[], archived: InboxCh
 const item = (id: string): SwitcherItem => ({
   chatId: id,
   title: id,
-  agentIds: [],
-  project: null,
+  project: { name: 'Manor', icon: 'folder', color: '#7AA2F7' },
   standing: null,
 })
 
@@ -56,7 +55,6 @@ describe('buildSwitcherItems', () => {
     const items = buildSwitcherItems(inbox)
     expect(items.map((entry) => entry.chatId)).toEqual(['project-a'])
     expect(items[0]?.project).toEqual({ name: 'Manor', icon: 'folder', color: '#7AA2F7' })
-    expect(items[0]?.agentIds).toEqual([])
   })
 
   it('carries the chat’s standing in the sidebar’s precedence: waiting, working, done', () => {

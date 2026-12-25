@@ -80,13 +80,10 @@ const lineRange = (
   const fromLine = observation.fromLine
   const toLine = observation.toLine
   if (fromLine === undefined || toLine === undefined) return {}
-  if (fromLine !== undefined && (!Number.isInteger(fromLine) || fromLine < 1)) return {}
-  if (toLine !== undefined && (!Number.isInteger(toLine) || toLine < 1)) return {}
-  if (fromLine !== undefined && toLine !== undefined && toLine < fromLine) return {}
-  return {
-    ...(fromLine === undefined ? {} : { fromLine }),
-    ...(toLine === undefined ? {} : { toLine }),
-  }
+  if (!Number.isInteger(fromLine) || fromLine < 1) return {}
+  if (!Number.isInteger(toLine) || toLine < 1) return {}
+  if (toLine < fromLine) return {}
+  return { fromLine, toLine }
 }
 
 /**
@@ -299,7 +296,6 @@ export interface MemoryTraceGeneratorOptions {
   attempts: Iterable<MemoryTraceAttempt>
   ensureScratchDir: (threadId: string) => Promise<string>
   onError?: (error: unknown, attempt: MemoryTraceAttempt) => void
-  sourceReadOptions?: MemorySourceReadOptions
 }
 
 /** A disposable, provider-neutral infrastructure turn with ordered provider fallback. */
@@ -307,12 +303,10 @@ export function createMemoryTraceGenerator({
   attempts,
   ensureScratchDir,
   onError,
-  sourceReadOptions,
 }: MemoryTraceGeneratorOptions): GenerateMemoryTrace {
   return async (input) => {
     const nonCitable = new Set(input.nonCitablePaths ?? [])
     const sources = await readMemoryTraceSources(input.reads.filter((read) => !nonCitable.has(read.path)), {
-      ...sourceReadOptions,
       query: input.answer,
     })
     if (sources.length === 0) return { status: 'unavailable', derivation: 'model' }

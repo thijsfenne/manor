@@ -1,0 +1,10 @@
+{
+  "room": "dm",
+  "minutes": 6,
+  "group": "train",
+  "user": "Sam",
+  "model": "claude-opus-5-5",
+  "effort": "medium",
+  "title": "Write a line about a project that is in the notes",
+  "failure": "The agent asks the user for details that are already in the notes."
+}

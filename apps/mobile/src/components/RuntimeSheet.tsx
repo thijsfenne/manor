@@ -416,7 +416,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function MenuRow({
   label,
-  leading,
   selected,
   isDefault,
   last,
@@ -424,8 +423,6 @@ function MenuRow({
   onSelect,
 }: {
   label: string
-  /** A mark before the label, the provider's for a provider row. */
-  leading?: React.ReactNode
   selected: boolean
   isDefault: boolean
   last: boolean
@@ -440,7 +437,6 @@ function MenuRow({
       onPress={onSelect}
       style={({ pressed }) => [styles.row, styles.menuRow, pressed && styles.rowPressed, disabled && styles.disabled]}
     >
-      {leading === undefined ? null : <View style={styles.leading}>{leading}</View>}
       <Text numberOfLines={1} style={styles.menuLabel}>{label}</Text>
       {isDefault ? <View style={styles.defaultChip}><Text style={styles.defaultText}>Default</Text></View> : null}
       <View style={styles.tick}>
@@ -476,7 +472,6 @@ const styles = StyleSheet.create({
   effort: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13 },
   // From the avatar's left edge to past the chevron, not edge to edge.
   line: { position: 'absolute', right: spacing.lg, bottom: 0, left: spacing.lg, height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
-  leading: { width: 20, alignItems: 'center', marginRight: -2 },
   section: { gap: spacing.sm },
   sectionTitle: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500', paddingHorizontal: spacing.xs },
   menuRow: { minHeight: 52 },

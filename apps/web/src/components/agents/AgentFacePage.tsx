@@ -150,7 +150,7 @@ export function AgentFacePage({ draft, onChange }: {
                 disabled={picture}
                 onClick={() => onChange({ avatarShape: option.id })}
               >
-                <Avatar name={draft.name} color={accent} shape={option.id} tone={draft.avatarTone} finish={draft.avatarFinish} size={30} center />
+                <Avatar name={draft.name} color={accent} shape={option.id} tone={draft.avatarTone} finish={draft.avatarFinish} size={30} />
               </button>
             )
           })}
@@ -170,7 +170,7 @@ export function AgentFacePage({ draft, onChange }: {
                 disabled={picture}
                 onClick={() => onChange({ avatarFinish: finish })}
               >
-                <Avatar name={draft.name} color={accent} shape={draft.avatarShape} tone={draft.avatarTone} finish={finish} size={30} center />
+                <Avatar name={draft.name} color={accent} shape={draft.avatarShape} tone={draft.avatarTone} finish={finish} size={30} />
               </button>
             )
           })}

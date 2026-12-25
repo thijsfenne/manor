@@ -1,8 +1,6 @@
 import type { TodoItem } from '@manor/contracts'
 import { isRecord } from '../isRecord.js'
 
-type JsonRecord = Record<string, unknown>
-
 const statusOf = (value: unknown, completed: unknown): TodoItem['status'] => {
   if (completed === true) return 'completed'
   if (value === 'in_progress' || value === 'in-progress' || value === 'doing') return 'in_progress'

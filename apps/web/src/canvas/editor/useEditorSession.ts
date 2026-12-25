@@ -719,13 +719,13 @@ export function useEditorSession({ title, onRename, revision, opened, save, step
 
   return {
     title, onRename, design, present, others, tree, preview, setPreview, background, setBackground, previewBackground,
-    selection, setSelection, selectLayer, selectIn, frameSelected, selectFrame, primary, primaryLayer, targets, targetMetrics,
+    selection, selectLayer, selectIn, frameSelected, selectFrame, primary, primaryLayer, targets, targetMetrics,
     hovered, setHovered, editingText, setEditingText, textDone,
-    camera, setCamera, fit, requestFit, zoomBy, zoomTo100, viewport, measurer, placer, measured, setMeasured, inert,
-    tool, setTool, spaceHeld, setSpaceHeld, hand: tool === 'hand' || spaceHeld,
-    saveState, stale, touched, flush: () => saves.flush(),
+    camera, setCamera, fit, requestFit, zoomBy, zoomTo100, viewport, measurer, placer, setMeasured, inert,
+    tool, setTool, setSpaceHeld, hand: tool === 'hand' || spaceHeld,
+    saveState, stale, touched,
     showShortcuts, setShowShortcuts,
-    apply, activate, addFrame, drawLayer, styleSelected, styleFrame, previewSelected, previewFrame, setFrame, setText,
+    apply, addFrame, drawLayer, styleSelected, styleFrame, previewSelected, previewFrame, setFrame, setText,
     renameFrame, renameLayer: renameLayerIn, placeFrame, toggleLayers: toggleLayersIn, dropLayers,
     autoLayout, removeAutoLayout, align, distribute, ignoreAutoLayout, undo, redo, canUndo, canRedo, run,
   }

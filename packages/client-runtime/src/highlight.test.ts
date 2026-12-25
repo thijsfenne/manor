@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { highlight, languageOf, languageOfFence } from './highlight'
+import { highlight, languageOf } from './highlight'
 
 const kinds = (code: string, language: string) =>
   highlight(code, language).map((line) => line.map((token) => `${token.kind}:${token.text}`))
@@ -10,11 +10,6 @@ describe('languageOf', () => {
     expect(languageOf('Dockerfile')).toBe('shell')
     expect(languageOf('README')).toBe('plain')
     expect(languageOf('x.unknownext')).toBe('plain')
-  })
-  it('reads fence info strings', () => {
-    expect(languageOfFence('ts')).toBe('typescript')
-    expect(languageOfFence('bash title=x')).toBe('shell')
-    expect(languageOfFence('')).toBe('plain')
   })
 })
 

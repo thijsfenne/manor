@@ -1,7 +1,8 @@
 import type { MyMindArtifact, MyMindSpace } from '@manor/contracts'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { artifactContext, ArtifactsView } from '../src/components/artifacts/ArtifactsView'
+import { artifactContext } from '../src/components/artifacts/artifact'
+import { ArtifactsView } from '../src/components/artifacts/ArtifactsView'
 
 const destinations = [{ id: 'chat_1', kind: 'chat' as const, label: 'Sage', detail: 'Current', usedIds: [] }]
 

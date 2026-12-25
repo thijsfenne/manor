@@ -439,8 +439,13 @@ export class SqliteRecords<T> {
     for (const [key, value] of this.entries()) out.set(key, value)
     return out
   }
+  /**
+   * In the order the records were made. The inner select settles that order on row numbers
+   * alone: sorting the values themselves spills to a temporary file above the page cache.
+   */
   *entries(): IterableIterator<[string, T]> {
-    const stmt = (this.stmtEntries ??= this.db.prepare('SELECT key, value FROM records WHERE collection = ? ORDER BY ordinal'))
+    const stmt = (this.stmtEntries ??= this.db.prepare(
+      'SELECT key, value FROM records WHERE ordinal IN (SELECT ordinal FROM records WHERE collection = ?) ORDER BY ordinal'))
     for (const row of stmt.all(this.collection)) {
       yield [String(row.key), JSON.parse(String(row.value)) as T]
     }

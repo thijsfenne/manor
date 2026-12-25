@@ -182,8 +182,10 @@ describe('BrowserTab guest recovery', () => {
 class Element {
   disabled = false
   inert = false
+  checkbox = false
+  labels: Element[] = []
   rect = { left: 10, right: 110, top: 20, bottom: 60 }
-  matches() { return this.disabled }
+  matches(selector: string) { return selector === ':disabled' ? this.disabled : this.checkbox }
   closest() { return this.inert }
   scrollIntoView() {}
   getBoundingClientRect() { return this.rect }
@@ -721,7 +723,7 @@ describe('BrowserTab agent input', () => {
     if (failure === 'missing target') matches = []
     else send.mockRejectedValueOnce(new Error('Renderer unavailable'))
     await expect(tab.click('#submit')).rejects.toThrow(
-      failure === 'missing target' ? 'No unique, visible' : 'Renderer unavailable',
+      failure === 'missing target' ? 'No element matches #submit' : 'Renderer unavailable',
     )
     expect(cursorClears()).toHaveLength(0)
     expect(contents.listenerCount('before-mouse-event')).toBe(1)
@@ -775,8 +777,11 @@ describe('BrowserTab agent input', () => {
     expect(send.mock.calls.filter(([method]) => method === 'Page.createIsolatedWorld')).toHaveLength(2)
   })
 
-  it.each(['missing', 'ambiguous', 'hidden', 'disabled', 'inert', 'covered', 'offscreen'])(
-    'refuses a %s target before dispatching any mouse input', async (kind) => {
+  it.each([
+    ['missing', 'take a new browser_snapshot'], ['ambiguous', 'matched 2 elements'], ['hidden', 'is not visible'],
+    ['disabled', 'is disabled'], ['inert', 'is disabled'], ['covered', 'is covered by another element'], ['offscreen', 'is not visible'],
+  ])(
+    'refuses a %s target with its reason, before dispatching any mouse input', async (kind, reason) => {
       if (kind === 'missing') matches = []
       if (kind === 'ambiguous') matches.push(new Element())
       if (kind === 'hidden') style.visibility = 'hidden'
@@ -784,11 +789,39 @@ describe('BrowserTab agent input', () => {
       if (kind === 'inert') element.inert = true
       if (kind === 'covered') hit = new Element()
       if (kind === 'offscreen') element.rect = { left: 900, right: 1000, top: 20, bottom: 60 }
-      await expect(tab.click('#submit')).rejects.toThrow('No unique, visible')
+      await expect(tab.click('#submit')).rejects.toThrow(reason)
       expect(send.mock.calls.some(([method]) => method === 'Input.dispatchMouseEvent')).toBe(false)
       expect(vi.getTimerCount()).toBe(0)
     },
   )
+
+  it('does not click the label of a hidden control that is no checkbox or radio', async () => {
+    element.labels = [new Element()]
+    element.rect = { left: 10, right: 10, top: 20, bottom: 20 }
+    hit = element.labels[0]!
+    await expect(tab.click('#submit')).rejects.toThrow('is not visible')
+  })
+
+  it.each(['under its label', 'without a size of its own'])('clicks a styled checkbox %s where a person does', async (kind) => {
+    const label = Object.assign(new Element(), { closest: () => null, rect: { left: 200, right: 300, top: 100, bottom: 140 } })
+    Object.assign(element, { checkbox: true, labels: [label] })
+    hit = label
+    if (kind === 'without a size of its own') element.rect = { left: 10, right: 10, top: 20, bottom: 20 }
+    const clicking = tab.click('#submit')
+    await vi.runAllTimersAsync()
+    await expect(clicking).resolves.toMatchObject({ selector: '#submit' })
+    const at = kind === 'under its label' ? { x: 60, y: 40 } : { x: 250, y: 120 }
+    expect(send).toHaveBeenCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mousePressed', ...at }))
+  })
+
+  it('does not press a link that sits inside the label', async () => {
+    const label = new Element()
+    const link = Object.assign(new Element(), { closest: () => link })
+    label.contains = (other) => other === label || other === link
+    Object.assign(element, { checkbox: true, labels: [label] })
+    hit = link
+    await expect(tab.click('#submit')).rejects.toThrow('is covered by')
+  })
 
   it('does not click a stale target after human input during inspection', async () => {
     send.mockImplementationOnce(async () => {

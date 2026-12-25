@@ -70,7 +70,6 @@ interface InboxViewProps {
   onDeleteChat: (chatId: string) => void
   onSetSettled: (chatId: string, settled: boolean) => boolean
   onSetArchived: (chatId: string, archived: boolean) => boolean
-  /** Keeps a peeking sidebar on screen for as long as a settled row's card is up. */
   onHoldPeek: (claim: boolean) => void
   /** A project thread has a Session running or waiting, which this list leaves out; its empty state then says so. */
   projectWorkOpen?: boolean

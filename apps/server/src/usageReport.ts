@@ -186,7 +186,6 @@ export function usageReportFromRuns(records: Iterable<UsageRun>, options: UsageR
     const priced = priceRun(rates.table, {
       // The list knows another brand's model by its own name.
       model: model?.startsWith(GROK_MODEL_PREFIX) ? model.slice(GROK_MODEL_PREFIX.length) : model,
-      inputTokens: run.inputTokens,
       outputTokens: run.outputTokens,
       split,
       reportedCostUsd: run.costUsd,

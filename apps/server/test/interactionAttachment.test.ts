@@ -280,7 +280,6 @@ describe('the built-in Manor interaction MCP attachment', () => {
       `${baseUrl}/internal/user-input`,
       'relay-capability',
       {
-        relayBrokerUrl: `${baseUrl}/internal/agent-relay`,
         allowAsk: false,
         allowDraft: false,
         allowRelay: true,

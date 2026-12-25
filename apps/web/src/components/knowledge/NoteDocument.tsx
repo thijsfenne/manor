@@ -27,22 +27,7 @@ import { IconButton } from '../ui/IconButton'
 
 type RemarkPlugins = React.ComponentProps<typeof Markdown>['plugins']
 
-/**
- * The reading measure. Shared by this tab's header, prose and editor so switching
- * modes never moves the left edge or the wrap point, and by the docked Knowledge
- * panel and every other surface that renders a document (the repo files panel), so
- * prose wraps the same way wherever it is read.
- *
- * A flat width rather than a `ch` count: `ch` is the width of a zero, so the measure
- * would drift with the face (Geist's zero is a third wider than its average character,
- * which made `72ch` render as 91 characters), and the sans stack now resolves
- * differently per device. This is wider than the 70-75 a typographer would pick, on
- * a call made after seeing it: the column sits in a lot of empty space and a narrow
- * one read cramped.
- */
 import { COLUMN } from './noteColumn'
-
-export { COLUMN }
 
 /** What the editor is holding, and what it is holding it against. */
 export interface EditorState {
@@ -56,8 +41,6 @@ export interface EditorState {
    * create, which the server refuses if the path already exists.
    */
   base: string | null
-  /** Text submitted by the pending save, while the editor may keep changing. */
-  submitted?: string
   /**
    * Which opening of a note this is. A rename or a move changes `path` and keeps this, so
    * the editor stays the same document with its cursor, undo history and scroll.
@@ -86,7 +69,6 @@ interface NoteDocumentProps {
   dirty: boolean
   /** A save is out and unanswered. */
   saving: boolean
-  /** The same, for the conflict strip's escape hatch. */
   copied: boolean
   conflict: Conflict | null
   /** A save the server would not take at all, with its reason. */
@@ -194,7 +176,7 @@ export function NoteDocument({
   return (
     <section role={chrome === 'page' ? 'main' : 'region'} aria-label="Note document" className={`relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)] ${chrome === 'page' ? 'grid-rows-[auto_minmax(0,1fr)] bg-bg' : 'grid-rows-[auto_minmax(0,1fr)]'}`}>
       {chrome === 'page' ? (
-      <header className={`px-3 pt-[var(--titlebar-row-pad)] pb-2 ${clearsSidebarToggle ? 'pl-[calc(1rem+var(--titlebar-inset)+44px)]' : ''}`}>
+      <header className={`px-3 pt-[var(--titlebar-row-pad)] pb-2 ${clearsSidebarToggle ? 'pl-[60px]' : ''}`}>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {onBack === undefined ? null : (
             <IconButton

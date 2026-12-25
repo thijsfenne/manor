@@ -76,8 +76,6 @@ interface SidebarProps {
   collapsed: boolean
   /** Floating over the stage because pinning it would break the chat width floor. */
   overlay: boolean
-  /** Folded away, but floating in because the pointer is at the left edge. */
-  peeking: boolean
   /** True while the right edge is actively being dragged. */
   resizing: boolean
   /** What moved the panel last, which is what sets the tempo it moves at. */
@@ -116,11 +114,7 @@ interface SidebarProps {
   onDismissNotice: () => void
   /** The phone drawer's close. On the desktop the top bar holds the sidebar's handle. */
   onToggle: () => void
-  /**
-   * Claims and releases the peek on behalf of an overlay that hangs outside the
-   * panel. Without it a hover card anchored to a peeking sidebar folds the sidebar
-   * away the moment the pointer reaches for it.
-   */
+  /** Claims and releases on behalf of an overlay that hangs outside the panel. */
   onHoldPeek: (claim: boolean) => void
   /** Delegated children by parent chat id, nested under the Session rows that started them. The Agents list shows none. */
   subagentGroups?: Record<string, SubagentGroup>
@@ -182,7 +176,6 @@ function SidebarNav({
   rail,
   collapsed,
   overlay,
-  peeking,
   resizing,
   motion,
   resizeProps,
@@ -223,12 +216,10 @@ function SidebarNav({
 }: SidebarProps) {
   const [armed, setArmed] = useState<string | null>(null)
 
-  // Pinned open, the panel sits beside the chat. Floated in on a hover it sits
-  // over the chat, but its border remains the only edge treatment in both states.
-  const shown = !collapsed || peeking
+  const shown = !collapsed
   // A folded panel that keeps `translate` stays on its own compositor layer, and
   // that layer is what tiles the empty new-chat stage. The slide still uses
-  // translate; rest drops it. Peek puts it back for one frame so the next slide
+  // translate; rest drops it. Showing puts it back for one frame so the next slide
   // still has a from.
   const [parked, setParked] = useState(() => !shown)
   const [fromOffstage, setFromOffstage] = useState(false)

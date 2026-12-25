@@ -5,13 +5,11 @@ export function SteppedSlider<T extends string>({
   label,
   options,
   value,
-  disabled = false,
   onChange,
 }: {
   label: string
   options: readonly { value: T; label: string }[]
   value: T
-  disabled?: boolean
   onChange: (value: T) => void
 }) {
   if (options.length === 0) return null
@@ -21,7 +19,7 @@ export function SteppedSlider<T extends string>({
 
   return (
     <div
-      className={`stepped-slider relative flex h-11 items-center ${disabled || last === 0 ? 'opacity-45' : ''}`}
+      className={`stepped-slider relative flex h-11 items-center ${last === 0 ? 'opacity-45' : ''}`}
       style={{ '--slider-progress': progress } as CSSProperties}
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 h-8 overflow-hidden rounded-full bg-user-bg">
@@ -45,7 +43,7 @@ export function SteppedSlider<T extends string>({
         max={last}
         step={1}
         value={index}
-        disabled={disabled || last === 0}
+        disabled={last === 0}
         onChange={(event) => {
           const option = options[Number(event.currentTarget.value)]
           if (option && option.value !== value) onChange(option.value)
