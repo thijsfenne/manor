@@ -1,0 +1,1 @@
+{ "name": "bakery", "private": true, "scripts": { "check": "node scripts/check.mjs" } }

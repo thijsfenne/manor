@@ -180,7 +180,7 @@ export function proofRouteBlock(routes: readonly string[], offer: boolean, visib
       `[Manor] Screenshot route: ${routes.join(', ')}. This replaces any earlier screenshot route note.`,
       makesOne
         ? 'This project has no verify skill yet. Before your first UI change is reported, follow create-verification-skill to make one, then take the screenshots with it.'
-        : 'A changed UI file needs an after screenshot taken with it and passed to goal_reached.',
+        : 'A changed UI file needs an after screenshot taken with it and its path in screenshots of goal_reached. Take that one last, once review fixes, comments and formatting are in: any later edit to a UI file, however small, makes it too old and the report is refused.',
       ...(makesOne || visibleOnly.length === 0 ? [] : [
         `Under ${visibleOnly.join(' and ')} only a change the user can see or feel on the phone needs one: screen output, gestures or native code. ` +
           'For any other change there start no Simulator: prove it with tests and pass the reason in notVisible of goal_reached. The result card then says no Simulator run was done.',

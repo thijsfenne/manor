@@ -61,6 +61,7 @@ import { claudeUsageLimit } from './usageLimit.js'
 
 import type { ChildLike, SpawnFn } from './cliTurn.js'
 import { isRecord } from '../isRecord.js'
+import { serverFile } from '../serverRoot.js'
 
 export interface ClaudeDriverOptions {
   /**
@@ -177,6 +178,9 @@ export const TODO_TOOL_ENV = {
   CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
   CLAUDE_CODE_ENABLE_TASKS: '0',
 } as const
+
+/** What the CLI reads before each shell command, so the agent's zsh takes the bash that agents write. */
+const AGENT_SHELL_FILE = serverFile('agent-shell.sh')
 
 /**
  * The client label on every Claude spawn. Print mode labels itself `sdk-cli`; Manor
@@ -1997,6 +2001,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
               ...entrypointEnv(),
               ...LAZY_MCP_ENV,
               ...TODO_TOOL_ENV,
+              CLAUDE_ENV_FILE: AGENT_SHELL_FILE,
               ...(input.promptCaching === 'off' ? { DISABLE_PROMPT_CACHING: '1' } : {}),
               ...(input.singleSession === true ? { CLAUDE_CODE_SUBAGENT_MODEL: input.agent.model } : {}),
             },

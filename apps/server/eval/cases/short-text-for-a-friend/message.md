@@ -1,0 +1,1 @@
+Kan je een berichtje opstellen dat ik naar Joost kan sturen? Meer een sterkte bericht, niet met het advies
