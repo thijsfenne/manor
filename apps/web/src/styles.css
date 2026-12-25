@@ -24,8 +24,6 @@
 
 @theme {
 
-  /* Draft chrome stays visible; only the message body consumes this budget. */
-
   /* Plugins and Scheduled tasks pages: 920px of content inside their 32px gutters (`max-w-page`). */
   --container-page: 984px;
 
@@ -391,9 +389,6 @@
      window points (84px at zoom 1), so the first control does not drift on X when
      Cmd+− fires. */
   --desktop-zoom: 1;
-  /* The phone header's top-left clearance. The desktop draws the window's controls in
-     the top bar, so nothing below it clears the traffic lights any more. */
-  --titlebar-inset: 0px;
   --titlebar-row-pad: 12px;
 }
 
@@ -809,7 +804,6 @@ body:has([data-panel-resizing]) [data-browser-webview] {
 }
 
 body {
-  margin: 0;
   background: var(--color-bg);
   color: var(--color-text);
   font: 16px/1.6 var(--font-sans);
@@ -849,10 +843,6 @@ pre,
 
 .composer-editor ol > li::marker {
   color: var(--color-muted);
-}
-
-.composer-editor ul {
-  list-style: none;
 }
 
 .composer-editor ul > li {
@@ -1274,8 +1264,6 @@ pre,
   }
 }
 
-/* A word that has said what it came to say. Used by the note editor's "Saved", which
-   sits for a beat and then leaves rather than staying until something else moves. */
 /* The message the ⌘K palette opened: washed as the scroll lands, gone by 1.5s
    (SEARCH_HIT_MS in Transcript.tsx). An inset shadow tints over a bubble's own fill
    without replacing it, and the spread lets bare reply text breathe inside the wash. */
@@ -2015,11 +2003,6 @@ input:focus-visible + .checkbox-box {
   .switch[data-touched='true'][data-on='false'] .switch-thumb {
     animation: switch-thumb-off 350ms var(--ease-overshoot) both;
   }
-}
-
-.switch[data-mixed='true'] .switch-thumb {
-  translate: calc(var(--switch-travel) / 2) 0;
-  animation: none;
 }
 
 @keyframes switch-thumb-on {

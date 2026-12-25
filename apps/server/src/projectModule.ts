@@ -33,6 +33,7 @@ import {
   liveWorktreeBranch,
   pruneWorktreeBuilds,
   readCheckoutStatus,
+  readExistingBranches,
   releaseMergedWorktrees,
   removeProjectWorktrees,
   removeWorktree,
@@ -40,6 +41,7 @@ import {
   restoreWorktrees,
   revertSwitches,
   sweepWorktrees,
+  type ExistingBranches,
 } from './worktree.js'
 
 const CHECKOUT_BUSY = 'Manor cannot change the checkout while this chat has a turn queued or running.'
@@ -71,7 +73,6 @@ type ProjectMessage = Extract<
       | 'checkout_status'
       | 'set_chat_archived'
       | 'set_chat_members'
-      | 'reorder_projects'
       | 'update_project'
       | 'find_repo_icon'
   }
@@ -215,7 +216,7 @@ export class ProjectModule {
    * a turn queued, running or kept alive for background work is skipped; the hourly
    * sweep tries again.
    */
-  async releaseMergedWorktrees(chatId: string): Promise<number> {
+  async releaseMergedWorktrees(chatId: string, existing?: ExistingBranches): Promise<number> {
     const { store, orchestrator, worktreesRoot } = this.options
     if (worktreesRoot === undefined) return 0
     if (orchestrator.backgroundChatIds([chatId]).length > 0) return 0
@@ -232,7 +233,7 @@ export class ProjectModule {
         // Reopen does not wait on this queue; its own restore is queued behind this
         // release, so a reopen that lands now gets the folder back right after.
         return settled()
-      })
+      }, existing)
       return released.ok ? released.removed : 0
     }).catch(() => ({ occupied: true as const }))
     return outcome.occupied ? 0 : outcome.value
@@ -258,10 +259,11 @@ export class ProjectModule {
     })
     let buildFoldersRemoved = 0
     let worktreesReleased = 0
+    const existing = readExistingBranches()
     for (const chat of chats) {
       if (chat.projectId === null) continue
       if (chat.settledAt === null && chat.archivedAt === null) continue
-      if (chat.settledAt !== null) worktreesReleased += await this.releaseMergedWorktrees(chat.id)
+      if (chat.settledAt !== null) worktreesReleased += await this.releaseMergedWorktrees(chat.id, existing)
       const outcome = await this.options.orchestrator.tryRunExclusive(chat.id, async () => {
         const current = await this.options.store.getChat(chat.id)
         if (current === undefined || current.projectId === null) return 0
@@ -856,29 +858,6 @@ export class ProjectModule {
         } catch (error: unknown) {
           const why = error instanceof Error ? error.message : 'the store refused it'
           reply({ type: 'notice', kind: 'error', text: `Those members could not be saved: ${why}.` })
-          return
-        }
-        await this.broadcast()
-        return
-      }
-      case 'reorder_projects': {
-        const projects = await store.listProjects()
-        const currentIds = projects.map((project) => project.id)
-        const proposed = new Set(message.projectIds)
-        const complete =
-          proposed.size === currentIds.length &&
-          message.projectIds.length === currentIds.length &&
-          currentIds.every((projectId) => proposed.has(projectId))
-        if (!complete) {
-          reply({ type: 'notice', kind: 'error', text: 'The project list changed before that move landed. Try again.' })
-          reply(await this.document())
-          return
-        }
-        try {
-          await store.reorderProjects(message.projectIds)
-        } catch {
-          reply({ type: 'notice', kind: 'error', text: 'That project move could not be saved. The previous order is restored.' })
-          reply(await this.document())
           return
         }
         await this.broadcast()

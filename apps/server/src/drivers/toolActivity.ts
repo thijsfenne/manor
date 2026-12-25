@@ -58,7 +58,7 @@ export function subagentLaunch(fields: {
   // Verbatim and whole: the detail promises the exact brief.
   const prompt = text(fields.prompt)
   const description = text(fields.description)
-  const title = (description === undefined ? undefined : description)
+  const title = description
     ?? (prompt === undefined ? undefined : firstSentence(prompt))
     ?? fields.fallbackTitle
   const model = text(fields.model)?.trim()

@@ -188,4 +188,15 @@ describe('a PDF or Word document', () => {
     expect(html).toContain('Pages 2–3 gave no usable text')
     expect(html).toContain('Reading…')
   })
+
+  it('gives no unreadable count for a document whose later pages were not read', () => {
+    const cut: EventDocument = {
+      id: 'd1', name: 'manual.pdf', mime: 'application/pdf', size: 10, text: '',
+      extraction: { status: 'partial', pageCount: 900, unreadablePages: [2], truncated: true, detail: 'Text stops after page 80 of 900 at the size cap; nothing after it is covered.' },
+    }
+    const html = renderToStaticMarkup(<UserBubble text="" agents={ROSTER} skills={[]} documents={[cut]} />)
+    expect(html).toContain('Partly read')
+    expect(html).not.toContain('unreadable')
+    expect(html).toContain('nothing after it is covered')
+  })
 })

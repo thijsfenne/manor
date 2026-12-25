@@ -92,7 +92,6 @@ export function SideRuntimeMenu({ model, effort, disabled, defaults = SIDE_CHAT_
       agent={voice}
       override={override}
       disabled={disabled}
-      layout="split"
       compact
       allowedDrivers={allowedDrivers}
       allowSpeed={false}

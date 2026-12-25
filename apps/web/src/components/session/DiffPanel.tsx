@@ -23,8 +23,6 @@ import { DiffFileJump } from './DiffFileJump'
 
 import { SESSION_SCOPE, type DiffScope } from './diffScope'
 
-export { SESSION_SCOPE, type DiffScope }
-
 export type SessionDiffReply = Extract<ServerMessage, { type: 'session_diff' }>
 
 /** A turn that changed files: who answered, where there is a persona, and when. */

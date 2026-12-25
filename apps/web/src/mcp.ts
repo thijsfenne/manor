@@ -26,27 +26,12 @@ export const connectorCost = (server: Pick<McpServerConfig, 'tools' | 'schemaCha
   loadedTokens: Math.round(server.schemaChars * LOADED_TOKENS_PER_CHAR),
 })
 
-export interface AttachmentCost {
-  /** Tools the persona would actually receive, exclusions already taken out. */
-  tools: number
-}
-
 /** Registry rows for a draft's attachments, in registry order. Unknown ids are dropped. */
 export const attachedServers = (draft: AgentDraft, registry: McpServerConfig[]): McpServerConfig[] =>
   registry.filter((server) => draft.mcpServers.some((attachment) => attachment.serverId === server.id))
 
 export const attachmentOf = (draft: AgentDraft, serverId: string): McpAttachment | undefined =>
   draft.mcpServers.find((attachment) => attachment.serverId === serverId)
-
-/** How many tools this persona's attachments give it, exclusions already taken out. */
-export function attachmentCost(draft: AgentDraft, registry: McpServerConfig[]): AttachmentCost {
-  let tools = 0
-  for (const server of attachedServers(draft, registry)) {
-    const excluded = attachmentOf(draft, server.id)?.disabledTools.length ?? 0
-    tools += Math.max(0, server.tools.length - excluded)
-  }
-  return { tools }
-}
 
 /** 7.342 reads better than 7342 in a form, and matches how the notes write numbers. */
 export const formatTokens = (tokens: number): string =>

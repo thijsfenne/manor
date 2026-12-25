@@ -159,8 +159,6 @@ export function FileViewer({ files, index, onIndex, onClose, markThumbs = false 
           </h2>
         )}
         <div className="absolute top-5 right-5 flex items-center gap-2">
-          {/* Held for one more round action of the same size. */}
-          <span className="h-9 w-9 flex-none" aria-hidden="true" />
           <button
             type="button"
             aria-label="Download"

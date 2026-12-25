@@ -93,3 +93,16 @@ describe('time limits on Manor routes', () => {
     }
   })
 })
+
+describe('goal_reached and set_session_status limits', () => {
+  // Agents miss a character limit by a little, and each miss cost a refused report.
+  it('asks for less than Manor accepts', () => {
+    const url = 'http://127.0.0.1:1'
+    const urls = ['--broker-url', '--draft-url', '--relay-url', '--subagent-url', '--deliver-url', '--goal-url', '--secret-url', '--project-url'].flatMap((name) => [name, url])
+    const tools = interactionMcpServer([...urls, '--tool', 'goal_reached', '--tool', 'set_session_status']).tools
+    const limits = JSON.stringify(tools)
+    expect(limits).toContain('"question":{"type":"string","minLength":1,"maxLength":128')
+    expect(limits).toContain('"status":{"type":"string","minLength":1,"maxLength":160')
+    expect(limits).toContain('"limitations":{"type":"string","minLength":1,"maxLength":128')
+  })
+})

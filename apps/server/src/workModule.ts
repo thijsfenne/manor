@@ -514,7 +514,7 @@ export class WorkModule {
     if (thread === undefined) throw new Error(`${project.name} has no project thread to show the card in. Name the separate work in your report; the user starts it.`)
     if (input.session !== undefined) throw new Error('A Session proposes only new, separate work. A change to its own work stays in this Session; leave session out.')
     if (input.assignmentKey.startsWith('brief-')) throw new Error('The brief- prefix is reserved for forwarded briefs; pick another assignmentKey.')
-    const named = await this.namedProject(input.project)
+    const named = input.project === undefined ? undefined : await this.namedProject(input.project)
     if (named !== undefined && named.id !== project.id) {
       throw new Error(`A Session proposes Sessions in its own project only, ${project.name}. Name work for ${named.name} in your report instead.`)
     }
@@ -1754,7 +1754,8 @@ export class WorkModule {
     }
   }
 
-  private resolveProject(reference: string, projects: readonly Project[]): Project {
+  private resolveProject(reference: string | undefined, projects: readonly Project[]): Project {
+    if (reference === undefined) throw new Error(`Name the project in project. Projects: ${projects.map((project) => project.name).join(', ') || 'none'}.`)
     const byId = projects.find((project) => project.id === reference)
     if (byId !== undefined) return byId
     const matches = projects.filter((project) => project.name === reference)

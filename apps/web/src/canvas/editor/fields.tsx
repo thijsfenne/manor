@@ -60,7 +60,7 @@ const scrubThreshold = 2
  * the field calls `onCommit` with one value, once per change, and a relative entry on Mixed is
  * put back.
  */
-export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, suffix, placeholder, disabled = false, mixed = false }: {
+export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, suffix, placeholder, mixed = false }: {
   label: string
   /** A letter or icon inside the field, before the number. Dragging it sideways changes the value. */
   prefix?: ReactNode
@@ -73,7 +73,6 @@ export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, 
   suffix?: string
   /** Shown for a null value that is not Mixed, such as Auto for a line height the font decides. */
   placeholder?: string
-  disabled?: boolean
   mixed?: boolean
 }) {
   const shown = value === null || mixed ? '' : round(value)
@@ -137,9 +136,9 @@ export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, 
     // follows `value` again, which the commit above may already have moved.
     setText(focused && !mixed && finished ? round(clampStart(gesture.start + delta)) : shown)
   }
-  const scrubs = prefix !== undefined && !disabled && (!mixed || onEdit !== undefined)
+  const scrubs = prefix !== undefined && (!mixed || onEdit !== undefined)
   return (
-    <label className={`${fieldBox} ${disabled ? 'opacity-50' : ''}`}>
+    <label className={fieldBox}>
       {prefix === undefined ? null : (
         <span
           className={`shrink-0 text-meta text-dim ${scrubs ? 'cursor-ew-resize touch-none select-none' : ''}`}
@@ -188,7 +187,6 @@ export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, 
       <input
         ref={input}
         aria-label={label}
-        disabled={disabled}
         value={text}
         {...(mixed ? { placeholder: MIXED } : placeholder === undefined ? {} : { placeholder })}
         inputMode="decimal"
@@ -212,7 +210,7 @@ export function NumberField({ label, prefix, value, onCommit, onEdit, min, max, 
 }
 
 /** A line of text, such as a name. It counts on Enter or when the field loses focus; Escape puts the shown value back. */
-export function TextField({ label, prefix, value, maxLength, onCommit }: { label: string; prefix?: ReactNode; value: string; maxLength?: number; onCommit: (value: string) => void }) {
+export function TextField({ label, value, maxLength, onCommit }: { label: string; value: string; maxLength?: number; onCommit: (value: string) => void }) {
   const [text, setText] = useState(value)
   const [focused, setFocused] = useState(false)
   useEffect(() => {
@@ -221,7 +219,6 @@ export function TextField({ label, prefix, value, maxLength, onCommit }: { label
   const cancelled = useRef(false)
   return (
     <label className={fieldBox}>
-      {prefix === undefined ? null : <span className="shrink-0 text-meta text-dim">{prefix}</span>}
       <input
         aria-label={label}
         value={text}
@@ -362,9 +359,9 @@ export function ChoiceRow<Value extends string>({ label, value, options, onChang
 }
 
 /** A small caption over one or more fields, such as Line height or Padding. */
-export function Labeled({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+export function Labeled({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className={`flex min-w-0 flex-col gap-1 ${className}`}>
+    <div className="flex min-w-0 flex-col gap-1">
       <span className="text-meta text-dim">{label}</span>
       {children}
     </div>

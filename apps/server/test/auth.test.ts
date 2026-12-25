@@ -12,12 +12,6 @@ import {
 /** A verifier with no network: one known-good token, everything else refused. */
 const only = (good: string): VerifyToken => (token) => Promise.resolve(token === good)
 
-/** Clock a test drives by hand, so the cache window is provable without waiting. */
-function clock(start = 1_000) {
-  let value = start
-  return { now: () => value, advance: (ms: number) => (value += ms) }
-}
-
 function fakeSocket() {
   const written: string[] = []
   let destroyed = false
@@ -31,48 +25,12 @@ function fakeSocket() {
 }
 
 describe('token gate', () => {
-  it('verifies a token once and then answers from the cache', async () => {
-    const verify = vi.fn(only('good'))
+  it('asks again on every connection, so a revoked token stops working at once', async () => {
+    const verify = vi.fn<VerifyToken>().mockResolvedValueOnce(true).mockResolvedValue(false)
     const gate = createTokenGate({ verify })
 
-    expect(await gate.allow('good')).toBe(true)
-    expect(await gate.allow('good')).toBe(true)
-    expect(await gate.allow('good')).toBe(true)
-    expect(verify).toHaveBeenCalledTimes(1)
-  })
-
-  it('collapses a reconnect storm into one check', async () => {
-    const verify = vi.fn(only('good'))
-    const gate = createTokenGate({ verify })
-
-    const verdicts = await Promise.all(Array.from({ length: 10 }, () => gate.allow('good')))
-
-    expect(verdicts.every(Boolean)).toBe(true)
-    expect(verify).toHaveBeenCalledTimes(1)
-  })
-
-  it('re-verifies once the cache window has passed', async () => {
-    const verify = vi.fn(only('good'))
-    const time = clock()
-    const gate = createTokenGate({ verify, ttlMs: 60_000, now: time.now })
-
-    expect(await gate.allow('good')).toBe(true)
-    time.advance(59_000)
-    expect(await gate.allow('good')).toBe(true)
-    expect(verify).toHaveBeenCalledTimes(1)
-
-    time.advance(2_000)
-    expect(await gate.allow('good')).toBe(true)
-    expect(verify).toHaveBeenCalledTimes(2)
-  })
-
-  it('caches a refusal too, and keeps tokens apart', async () => {
-    const verify = vi.fn(only('good'))
-    const gate = createTokenGate({ verify })
-
-    expect(await gate.allow('stale')).toBe(false)
-    expect(await gate.allow('stale')).toBe(false)
-    expect(await gate.allow('good')).toBe(true)
+    expect(await gate.allow('revoked')).toBe(true)
+    expect(await gate.allow('revoked')).toBe(false)
     expect(verify).toHaveBeenCalledTimes(2)
   })
 
@@ -86,16 +44,10 @@ describe('token gate', () => {
     expect(verify).not.toHaveBeenCalled()
   })
 
-  it('does not remember a check that failed to run', async () => {
-    const verify = vi
-      .fn<VerifyToken>()
-      .mockRejectedValueOnce(new Error('auth check unavailable (503)'))
-      .mockResolvedValue(true)
-    const gate = createTokenGate({ verify })
+  it('passes a failed check on instead of answering it', async () => {
+    const gate = createTokenGate({ verify: () => Promise.reject(new Error('auth check unavailable (503)')) })
 
     await expect(gate.allow('good')).rejects.toThrow('unavailable')
-    expect(await gate.allow('good')).toBe(true)
-    expect(verify).toHaveBeenCalledTimes(2)
   })
 
   it('lets everything through when auth is off', async () => {

@@ -7,9 +7,6 @@ import type { AuthConfig } from './config.js'
  */
 export type VerifyToken = (token: string) => Promise<boolean>
 
-/** How long one verdict is trusted by default. `createGate` passes 0: a LocalAuth check is a local lookup. */
-export const TOKEN_CACHE_TTL_MS = 60_000
-
 export interface TokenGate {
   /** True when this connection may proceed. A missing token is never allowed. */
   allow(token: string | null | undefined): Promise<boolean>
@@ -17,35 +14,17 @@ export interface TokenGate {
 
 export interface TokenGateOptions {
   verify: VerifyToken
-  ttlMs?: number
-  now?: () => number
 }
 
 /**
- * Verifies tokens, briefly remembering the answer per token. With a positive TTL
- * the cache holds the in-flight promise, so ten sockets arriving together produce
- * one call, not ten. A thrown check is never cached.
+ * Asks the verifier on every connection and remembers nothing, so revoking a device
+ * session takes effect on the next connection.
  */
-export function createTokenGate(options: TokenGateOptions): TokenGate {
-  const ttlMs = options.ttlMs ?? TOKEN_CACHE_TTL_MS
-  const now = options.now ?? Date.now
-  const cache = new Map<string, { verdict: Promise<boolean>; expires: number }>()
-
+export function createTokenGate({ verify }: TokenGateOptions): TokenGate {
   return {
     async allow(token) {
       if (typeof token !== 'string' || token.length === 0) return false
-      const at = now()
-      for (const [key, entry] of cache) {
-        if (entry.expires <= at) cache.delete(key)
-      }
-      const hit = cache.get(token)
-      if (hit !== undefined) return hit.verdict
-
-      const verdict = options.verify(token)
-      cache.set(token, { verdict, expires: at + ttlMs })
-      // A thrown check is not an answer; drop it so the next connection retries.
-      verdict.catch(() => cache.delete(token))
-      return verdict
+      return verify(token)
     },
   }
 }
@@ -57,8 +36,7 @@ export const openGate: TokenGate = { allow: () => Promise.resolve(true) }
 export function createGate(config: AuthConfig, overrides: Partial<TokenGateOptions> = {}): TokenGate {
   if (config.mode === 'off') return openGate
   if (overrides.verify === undefined) throw new Error('Auth requires the local session verifier')
-  // Revoking a device session must take effect on the next connection, so no verdict is cached.
-  return createTokenGate({ ...overrides, verify: overrides.verify, ttlMs: 0 })
+  return createTokenGate({ verify: overrides.verify })
 }
 
 export type UpgradeVerdict = { ok: true } | { ok: false; status: 401 | 404; reason: string }

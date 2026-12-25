@@ -45,7 +45,6 @@ export interface PushNotifierOptions {
   fetch?: Fetch
   now?: () => number
   schedule?: Schedule
-  onError?: (error: unknown) => void
   /** While the Mac reports the user at it, the desktop banner is enough and the phone stays quiet. */
   presence?: Pick<DesktopPresence, 'status'>
   /** One line per push decision, sent or held back; the trace for checking it on a real phone. */
@@ -99,7 +98,7 @@ export function createPushNotifier(options: PushNotifierOptions): PushNotifier {
     const timer = setTimeout(run, delay)
     timer.unref?.()
   })
-  const report = options.onError ?? ((error: unknown) => console.warn('manor: mobile push failed', error))
+  const report = (error: unknown) => console.warn('manor: mobile push failed', error)
   const log = options.log ?? ((line: string) => console.info(line))
 
   /**

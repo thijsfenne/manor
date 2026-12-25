@@ -1,16 +1,6 @@
 import { Tick02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from '../Icon'
 
-/** 14px in a dense row, 16px where the box is a field of its own with a caption. */
-export type CheckboxSize = 'small' | 'medium'
-
-const boxClass: Record<CheckboxSize, string> = {
-  small: 'h-3.5 w-3.5',
-  medium: 'h-4 w-4',
-}
-
-const tickSize: Record<CheckboxSize, number> = { small: 10, medium: 12 }
-
 interface CheckboxProps {
   checked: boolean
   /**
@@ -20,7 +10,6 @@ interface CheckboxProps {
    */
   label?: string
   disabled?: boolean
-  size?: CheckboxSize
   onChange: (checked: boolean) => void
   className?: string
 }
@@ -32,7 +21,7 @@ interface CheckboxProps {
  * family rather than two conventions in the same form.
  *
  * The native input stays in the tree instead of being replaced by a
- * `role="checkbox"` button, because three of the four callers wrap the box in a
+ * `role="checkbox"` button, because callers wrap the box in a
  * `<label>` with the caption in it. A button would break that association and the
  * caption would stop toggling; this way the browser keeps its own keyboard,
  * focus and accessibility behaviour, and only the drawing is ours.
@@ -41,12 +30,11 @@ export function Checkbox({
   checked,
   label,
   disabled = false,
-  size = 'small',
   onChange,
   className = '',
 }: CheckboxProps) {
   return (
-    <span className={`relative inline-flex flex-none ${boxClass[size]} ${className}`}>
+    <span className={`relative inline-flex flex-none h-3.5 w-3.5 ${className}`}>
       <input
         className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default"
         type="checkbox"
@@ -55,7 +43,7 @@ export function Checkbox({
         {...(label === undefined ? {} : { 'aria-label': label })}
         onChange={(event) => onChange(event.target.checked)}
       />
-      <CheckboxBox checked={checked} size={size} />
+      <CheckboxBox checked={checked} />
     </span>
   )
 }
@@ -65,15 +53,7 @@ export function Checkbox({
  * button toggles cannot nest an input, and a second box drawn by hand there would be
  * a tickbox that drifts from this one the first time either is touched.
  */
-export function CheckboxBox({
-  checked,
-  size = 'small',
-  className = '',
-}: {
-  checked: boolean
-  size?: CheckboxSize
-  className?: string
-}) {
+export function CheckboxBox({ checked }: { checked: boolean }) {
   return (
     <span
       aria-hidden="true"
@@ -81,15 +61,15 @@ export function CheckboxBox({
       // A tickbox keeps the ring rather than lifting a border, which is the rule
       // for anything nothing is typed into. It is drawn in styles.css, because the
       // ring belongs to the transparent input next door and has to be moved here.
-      className={`checkbox-box pointer-events-none flex flex-none items-center justify-center rounded-sm border duration-150 ease-fade peer-disabled:opacity-45 motion-safe:transition-colors ${boxClass[size]} ${
+      className={`checkbox-box pointer-events-none flex flex-none items-center justify-center rounded-sm border duration-150 ease-fade peer-disabled:opacity-45 motion-safe:transition-colors h-3.5 w-3.5 ${
         checked ? 'border-primary bg-primary' : 'border-line bg-surface-2'
-      } ${className}`}
+      }`}
     >
       <Icon
         className="checkbox-tick text-on-primary"
         data-checked={checked}
         icon={Tick02Icon}
-        size={tickSize[size]}
+        size={10}
         strokeWidth={2.4}
       />
     </span>
