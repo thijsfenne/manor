@@ -837,7 +837,8 @@ describe('workspace connection', () => {
     it('stops waiting for a thread the server never sends', () => {
       const { connection, sockets, link, say } = linked()
       connection.send({ type: 'open_chat', chatId: 'chat-1' })
-      vi.advanceTimersByTime(140_000)
+      // Just after a heartbeat, which would otherwise renew the wait.
+      vi.advanceTimersByTime(131_500)
       link.dead.add(sockets[0]!)
       say()
       vi.advanceTimersByTime(ANSWER_MS + 20)
