@@ -14,9 +14,25 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # Server tests that need macOS: Apple's own tools, or scripts that refuse another system.
+  # They run on the Mac runner and are left out on Linux.
+  MAC_TESTS: >-
+    test/apfsClone.test.ts
+    test/backupSqlite.test.ts
+    test/install-backup-agent.test.ts
+    test/install-stable-agent.test.ts
+    test/manorNodeToolchain.test.ts
+    test/memoryRecorder.test.ts
+    test/pdfPreview.test.ts
+
 jobs:
   server:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -24,12 +40,37 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      # Server tests import client-runtime sources, so the server needs the full workspace too.
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @manor/contracts typecheck
-      - run: pnpm --filter @manor/server typecheck
-      - run: pnpm --filter @manor/contracts test
-      - run: pnpm --filter @manor/server test
+      - if: matrix.shard == 2
+        run: pnpm --filter @manor/contracts --filter @manor/server typecheck
+      - if: matrix.shard == 2
+        run: pnpm --filter @manor/contracts test
+      # Tests commit in repositories of their own. Git makes up an author on a Mac, not here.
+      - run: sudo git config --system user.name ci && sudo git config --system user.email ci@localhost
+      - run: pnpm --filter @manor/server exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} $(printf -- '--exclude %s ' $MAC_TESTS)
+
+  # Manor runs on a Mac, so main and tags still run every server test on one, in three parts. A
+  # pull request runs only the tests that need it. The runner is an Intel one because it starts in
+  # about a minute: GitHub has few Apple silicon runners and gives up on a job after 15 minutes
+  # without one. The pre-push hook runs the same tests on the Mac that pushes.
+  server-mac:
+    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3]') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      # The server, the workspace packages it depends on, and web for the TypeScript that the
+      # commit hook's tests load from it. The phone app's packages are most of the workspace and
+      # slow to link on a Mac runner.
+      - run: pnpm install --frozen-lockfile --filter @manor/server... --filter @manor/web
+      - run: pnpm --filter @manor/server exec vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${{ github.event_name == 'pull_request' && env.MAC_TESTS || '' }}
 
   clients:
     runs-on: ubuntu-latest
