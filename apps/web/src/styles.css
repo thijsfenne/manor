@@ -819,6 +819,15 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Chromium's own rule for a table head is `break-inside: if(media(overflow-block: paged): avoid)`.
+   Every restyle of a head resolves it again and keeps the parsed query for the life of the
+   page, so a chat with tables fills the window's memory. A value of our own is never resolved. */
+@media screen {
+  thead {
+    break-inside: auto;
+  }
+}
+
 /* Code shows the characters as typed in every code font: `!=` never joins into one glyph.
    The CodeMirror editor sets the same in TextEditor.tsx. */
 code,
