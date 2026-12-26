@@ -9,9 +9,8 @@ import { emptyThread, rowsOf, type LiveTurn, type ThreadState } from '../src/sta
  * The status line through the whole transcript, not through the component alone.
  *
  * `TurnStatus` decides for itself whether it has anything to say, but only the row
- * around it decides whether it is ever asked. Both cases below are turns with no trace
- * at all — the shape that used to be gated away — and both are turns whose record is
- * the only thing on screen about them. A component test cannot see that gate, which is
+ * around it decides whether it is ever asked. A turn with no trace at all is the
+ * shape that used to be gated away. A component test cannot see that gate, which is
  * how the zero-step stop went silent in the first place.
  */
 

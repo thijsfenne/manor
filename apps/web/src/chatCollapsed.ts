@@ -3,7 +3,7 @@ import { useCallback, useState, useSyncExternalStore } from 'react'
 /**
  * The side surfaces inside a chat that the user can fold away besides the rail's own doors
  * (which `useRightPanel` already remembers per chat): the note tree in Knowledge, the
- * file tree in Files and the Sessions overview beside a project thread.
+ * file tree in Files and the sidebar beside a project thread.
  */
 export type CollapsibleSurface = 'knowledge-tree' | 'files-tree' | 'sessions-overview'
 

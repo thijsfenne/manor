@@ -179,7 +179,7 @@ export function NoteEditor({ toolsSlot, path, document, text, onChange, onFollow
 
   /**
    * A markdown link opens on a plain click; Option-click puts the caret in it instead.
-   * Websites go through the app's link policy; anything else is read as a note in this vault.
+   * Websites go through the app's link policy, mail to the mail app, note paths to this vault.
    */
   const openLink = (event: React.MouseEvent) => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-href]') : null

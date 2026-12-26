@@ -76,7 +76,7 @@ export interface SecretRequestDeps {
 
 /**
  * Secret cards. The value crosses this class once, from the user's submit to the destination
- * the card showed them: nothing stores it, so a restart, a decline or a closed turn leaves
+ * the card showed them. None is kept here, so a restart, a decline or a closed turn leaves
  * nothing to clean. The agent names the destination up front and gets only the outcome,
  * which is why there is no ref or file for it to hold on to.
  */

@@ -297,7 +297,7 @@ describe('Orchestrator', () => {
     expect(seen.at(-1)?.agent.character).not.toContain('@Ellis')
   })
 
-  it('gives an un-mentioned message in a Session with no lead to the first Session persona it seats', async () => {
+  it('gives an un-mentioned message in a Session with no lead to the default Session persona, else the first it seats', async () => {
     const answerer = async (agents: AgentConfig[], legacySessionAgentIds?: string[]) => {
       const seen: TurnInput[] = []
       const h = await harness(scripted(() => [{ type: 'message', messageId: 'answer', text: 'Done.' }], seen), { agents })
@@ -3734,7 +3734,7 @@ describe('Orchestrator', () => {
     expect(sent.filter((message) => message.type === 'turn_state').at(-1)).toMatchObject({ state: 'error' })
   })
 
-  // Everything below this point is about the two ways a turn used to disappear:
+  // The next tests are about the two ways a turn used to disappear:
   // dying without saying so, and running without anyone being told.
   it('ends a turn that dies on an internal failure, and stops its process', async () => {
     const stops: string[] = []
@@ -5695,9 +5695,8 @@ describe('Orchestrator, chief of staff routing', () => {
     await orchestrator.submitUserMessage(chatId, 'who handles this?')
     await orchestrator.submitUserMessage(chatId, '@Sage and you?')
 
-    // The chief of staff knows the household but holds no summon authority:
-    // since 2026-08-13 only the user brings personas in, so no roster block and
-    // no working @ anywhere in the prompt.
+    // The chief of staff knows the household but, with no allowlist, holds no
+    // summon authority: no roster block and no working @ anywhere in the prompt.
     const cosPrompt = seen[0]?.agent.character ?? ''
     expect(cosPrompt.startsWith('You are Marlow.')).toBe(true)
     expect(cosPrompt).toContain(HOUSEHOLD_HEADING)
@@ -6357,9 +6356,9 @@ describe('Orchestrator, reasoning and edits in the transcript', () => {
 describe('Orchestrator, oversized reasoning cannot poison a thread', () => {
   /**
    * Nothing validates on the way into the store, and `snapshot.events` is parsed as
-   * one array on reload: a single over-cap row fails the whole parse, so the client
-   * drops the snapshot and the chat never opens again. The clamp is what stops one
-   * careless driver from costing a transcript.
+   * one array on reload: a single over-cap row fails that parse, and the client
+   * then drops the row. The clamp is what stops one careless driver from costing
+   * a transcript that row.
    */
   it('clamps a driver that emits reasoning over the cap, keeping the row valid', async () => {
     const { orchestrator, store, chatId } = await harness(
@@ -7029,15 +7028,15 @@ describe('explicit browser targeting', () => {
       expect(input.contextBlock).toContain(context)
       expect(input.mcpServers?.some((item) => item.server.name === 'browser')).toBe(true)
     }
-    expect(target).toHaveBeenNthCalledWith(1, chatId, expect.objectContaining({ id: 'sage' }), true)
-    expect(target).toHaveBeenNthCalledWith(2, chatId, expect.objectContaining({ id: 'smith' }), false)
+    expect(target).toHaveBeenNthCalledWith(1, chatId, expect.objectContaining({ id: 'sage' }))
+    expect(target).toHaveBeenNthCalledWith(2, chatId, expect.objectContaining({ id: 'smith' }))
     await orchestrator.submitUserMessage(chatId, '@Sage thanks')
     expect(seen.at(-1)?.contextBlock).toBeUndefined()
     expect(target).toHaveBeenCalledTimes(2)
     await orchestrator.submitUserMessage(chatId, '@Sage inspect @browser')
     await orchestrator.submitUserMessage(chatId, '@Sage inspect @browser')
-    expect(target).toHaveBeenNthCalledWith(3, chatId, expect.objectContaining({ id: 'sage' }), true)
-    expect(target).toHaveBeenNthCalledWith(4, chatId, expect.objectContaining({ id: 'sage' }), true)
+    expect(target).toHaveBeenNthCalledWith(3, chatId, expect.objectContaining({ id: 'sage' }))
+    expect(target).toHaveBeenNthCalledWith(4, chatId, expect.objectContaining({ id: 'sage' }))
   })
 
   it('keeps the target on report-back attempts that contain no user message', async () => {
@@ -7054,8 +7053,8 @@ describe('explicit browser targeting', () => {
     expect(seen).toHaveLength(2)
     expect(seen[1]?.catchUp.every((event) => event.type !== 'user_message')).toBe(true)
     expect(seen[1]?.contextBlock).toContain(context)
-    expect(target).toHaveBeenNthCalledWith(1, chatId, expect.anything(), true)
-    expect(target).toHaveBeenNthCalledWith(2, chatId, expect.anything(), false)
+    expect(target).toHaveBeenNthCalledWith(1, chatId, expect.anything())
+    expect(target).toHaveBeenNthCalledWith(2, chatId, expect.anything())
   })
 
   it('preserves targeting through DM steering and checks availability again', async () => {
@@ -7068,15 +7067,15 @@ describe('explicit browser targeting', () => {
     const steering = orchestrator.submitUserMessage(dm.id, 'Scroll down')
     await until(() => gate.forChat(dm.id).length === 2, 'the steered browser attempt')
     expect(gate.forChat(dm.id)[1]?.input.contextBlock).toContain(context)
-    expect(target).toHaveBeenNthCalledWith(1, dm.id, expect.anything(), true)
-    expect(target).toHaveBeenNthCalledWith(2, dm.id, expect.anything(), false)
+    expect(target).toHaveBeenNthCalledWith(1, dm.id, expect.anything())
+    expect(target).toHaveBeenNthCalledWith(2, dm.id, expect.anything())
     const explicitSteering = orchestrator.submitUserMessage(dm.id, 'Now inspect @browser again')
     await until(() => gate.forChat(dm.id).length === 3, 'a fresh explicit browser attempt')
-    expect(target).toHaveBeenNthCalledWith(3, dm.id, expect.anything(), true)
+    expect(target).toHaveBeenNthCalledWith(3, dm.id, expect.anything())
     target.mockRejectedValueOnce(new Error('@browser is unavailable: desktop disconnected'))
     const nextSteering = orchestrator.submitUserMessage(dm.id, 'Scroll further')
     await Promise.all([first, steering, explicitSteering, nextSteering])
-    expect(target).toHaveBeenNthCalledWith(4, dm.id, expect.anything(), false)
+    expect(target).toHaveBeenNthCalledWith(4, dm.id, expect.anything())
     expect(gate.forChat(dm.id)).toHaveLength(3)
     expect(await store.loadEvents(dm.id)).toEqual(expect.arrayContaining([
       expect.objectContaining({ type: 'system_note', kind: 'error', text: expect.stringContaining('@browser is unavailable') }),

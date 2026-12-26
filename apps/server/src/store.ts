@@ -174,7 +174,7 @@ export interface SkillBundleFile {
  * Everything Manor persists, behind one interface so the orchestrator only knows
  * the contract, not the engine. SQLite is the only implementation;
  * `createMemoryStore` runs it on `:memory:` for tests and `MANOR_STORE=memory`.
- * Deletes cascade the way the database does — a project takes its chats, a chat
+ * Deletes cascade: a project takes its chats, a chat
  * takes its events, sessions and pins, a persona takes hers.
  *
  * `loadEvents` returns the chat's whole transcript oldest first and is expected to
@@ -252,14 +252,12 @@ export interface Store {
   getChat(chatId: string): Promise<Chat | undefined>
   /**
    * The chats of one project, without the participants the sidebar draws its avatars
-   * from. `listChats()` reads the whole participants table to fill those in, and the
-   * callers here want ids and folders rather than rows to render.
+   * from: the callers here want ids and folders rather than rows to render.
    */
   chatsForProject(projectId: string): Promise<Chat[]>
   /**
-   * Creates a project chat, a DM or a group. The draft is checked against the same
-   * rules the database's own constraints hold (`checkChatDraft`), so the memory store
-   * and SQLite refuse the same drafts. Creating a DM for a persona that already has
+   * Creates a project chat, a DM or a group. The draft is checked by
+   * `checkChatDraft`. Creating a DM for a persona that already has
    * one answers with the existing chat rather than throwing: the sidebar creates a DM
    * lazily on first send, and that has to be safe to do twice.
    */
@@ -269,8 +267,8 @@ export interface Store {
   /**
    * The side chat hanging off this one, created on first ask. Get-or-create rather
    * than create, and for the same reason a DM is: the rail item opens it lazily, and
-   * two windows on the same chat both open it. The database holds that rule as a
-   * unique index, so a race loses rather than doubles.
+   * two windows on the same chat both open it. The lookup and the insert share one
+   * write transaction, so a race cannot double it.
    *
    * It is born with no model and no effort, which reads as the defaults: moving those
    * then moves every panel that never chose, instead of freezing each one at whatever
@@ -313,8 +311,8 @@ export interface Store {
   clearSideSession(chatId: string): Promise<void>
   /**
    * The side chat hanging off this one, or nothing when its panel has never been
-   * opened. Read-only, and what the delete paths use: a panel cascades with its parent
-   * in the database, so whatever is running in it has to be stopped before the row goes.
+   * opened. Read-only, and what the delete paths use: a panel is deleted with its
+   * parent, so whatever is running in it has to be stopped before the row goes.
    */
   sideChatOf(parentChatId: string): Promise<Chat | undefined>
   /**
@@ -388,7 +386,7 @@ export interface Store {
   reserveWorkHandoff(draft: WorkHandoffDraft): Promise<{ handoff: WorkHandoff; created: boolean }>
   /** `/goal clear`: the Session stays and may set another goal; this handoff is gone. */
   removeWorkGoal(handoffId: string): Promise<void>
-  /** Publishes the proposal receipt; a target is supplied only by legacy callers. */
+  /** Publishes the proposal receipt; a target is passed only for a goal set in its own chat. */
   finalizeWorkHandoff(handoffId: string, workChatId: string | null, note: WorkHandoffNote): Promise<WorkHandoff>
   /** Atomically changes lifecycle state and appends its versioned source receipt. */
   transitionWorkHandoff(
@@ -477,7 +475,7 @@ export interface Store {
    * same write, because at most one chief of staff is an invariant, not a convention.
    */
   saveAgent(draft: AgentDraft): Promise<AgentConfig>
-  /** Removes a persona and, the way the database cascades, its CLI sessions with it. */
+  /** Removes a persona and its CLI sessions with it. */
   deleteAgent(agentId: string): Promise<void>
   /** The MCP registry. One list for the household; personas attach from it. */
   listMcpServers(): Promise<McpServerConfig[]>
@@ -501,7 +499,7 @@ export interface Store {
   listSkills(): Promise<SkillConfig[]>
   /** Copies one discovered skill folder into Manor's registry and private bundle store. */
   saveSkill(skill: SkillConfig, bundle?: readonly SkillBundleFile[]): Promise<SkillConfig>
-  /** Downloads the files for a selected skill. Empty means a legacy text-only row. */
+  /** Reads the files for a selected skill. Empty means a legacy text-only row. */
   loadSkillBundle(skillId: string): Promise<SkillBundleFile[]>
   /** Removes a skill and detaches its id from every persona holding it. */
   deleteSkill(skillId: string): Promise<void>
@@ -707,8 +705,7 @@ export interface Store {
   /**
    * Replaces one persona's pin in one chat. Replace, not merge: an override with
    * nothing in it removes the pin, which is how picking the roster values back is
-   * the way out. Throws for a chat or a persona that does not exist, the way the
-   * foreign keys do.
+   * the way out. Throws for a chat or a persona that does not exist.
    */
   setChatOverride(chatId: string, agentId: string, override: ChatOverride): Promise<void>
   /**
@@ -718,7 +715,7 @@ export interface Store {
   loadChatWorktrees(chatId: string): Promise<ChatWorktree[]>
   /**
    * Replaces the mapping for one chat. Empty deletes every row, which is switch
-   * to current. Throws for a chat that does not exist, the way the foreign key does.
+   * to current. Throws for a chat that does not exist.
    */
   replaceChatWorktrees(chatId: string, rows: readonly ChatWorktree[]): Promise<void>
   /**
@@ -775,13 +772,12 @@ export interface Store {
   /**
    * Takes one routine that is due at `now`, or answers with nothing.
    *
-   * The claim is a conditional update on the exact `next_run_at` that was read, on a
-   * row nothing else holds, and it rolls that value forward and takes the lease in
-   * the same statement. Three halves, all load-bearing: the compare-and-set is what
-   * makes the claim exclusive when a dev server and the stable one tick against the
-   * same database; the lease (`runningSince`, expiring after `ROUTINE_LEASE_MS`) is
-   * what makes it exclusive against a *second call on the same slot*, since the
-   * loser of a compare-and-set is handed a rolled value it would claim just as
+   * The claim reads a row nothing else holds, rolls its `nextRunAt` forward and takes
+   * the lease, all in one write transaction. Three halves, all load-bearing: the write
+   * lock is what makes the claim exclusive when a dev server and the stable one tick
+   * against the same database; the lease (`runningSince`, expiring after
+   * `ROUTINE_LEASE_MS`) is what makes it exclusive against a *second call on the same
+   * slot*, since that caller reads a rolled value it would claim just as
    * happily; and rolling forward from `now` rather than from the missed slot is what
    * collapses a weekend of missed fires into one instead of a queue of catch-up turns.
    */
@@ -854,7 +850,7 @@ export interface ClaimedRoutine {
 /**
  * The bookkeeping one finished run writes. Every field is decided by the scheduler
  * rather than derived here, so the rule that three failures in a row disable a
- * routine lives in one place that a test can drive, and both stores stay dumb.
+ * routine lives in one place that a test can drive, and the store stays dumb.
  */
 export interface RoutineRunRecord {
   /** Written only after a successful turn; failures keep the source watermark put. */
@@ -894,8 +890,7 @@ export interface RoutineRunRecord {
 }
 
 /**
- * One remapped git folder for one chat. The pair `(chatId, sourcePath)` is the
- * primary key in the database; callers already know the chat.
+ * One remapped git folder for one chat; callers already know the chat.
  */
 export interface ChatWorktree {
   sourcePath: string
@@ -1008,10 +1003,8 @@ export function previewOf(text: string): string {
 export const SIDE_CHAT_TITLE = 'Aside'
 
 /**
- * A chat draft as it will be written, or a throw naming the rule it broke. Every rule
- * here has a matching check constraint in `20260811210454_chats_dm_and_groups.sql`
- * (the historical Postgres schema): the stores run this check in code so the memory
- * store is not laxer than the schema was (`reference_dev_double_hides_contract_bugs`).
+ * A chat draft as it will be written, or a throw naming the rule it broke. The
+ * SQLite schema has no such constraints, so the store refuses here.
  */
 export function checkChatDraft(draft: ChatDraft): CheckedChatDraft {
   const kind = draft.kind ?? 'project'
@@ -1080,7 +1073,7 @@ export interface CheckedRoutineDraft {
   /** The pin the scheduler writes onto each run thread; null for the persona's own. */
   model: string | null
   effort: Effort | null
-  /** Null exactly when the routine is off, which is the one rule the database holds. */
+  /** Null exactly when the routine is off. */
   nextRunAt: number | null
   runAt: number | null
   lateUntil: number | null
@@ -1091,10 +1084,8 @@ export interface CheckedRoutineDraft {
 }
 
 /**
- * A routine draft as it will be written, or a throw naming the rule it broke. Every
- * rule here except the cron has a matching check constraint in
- * `20260815090000_routines.sql`, for the same reason `checkChatDraft` exists: the
- * stores must not be laxer than that historical schema was.
+ * A routine draft as it will be written, or a throw naming the rule it broke. As in
+ * `checkChatDraft`, the SQLite schema has no such constraints.
  */
 export function checkRoutineDraft(
   draft: RoutineDraft,
@@ -1160,7 +1151,7 @@ export function checkRoutineDraft(
   }
 }
 
-/** The refusal both stores give for turning an ended one-time routine back on. */
+/** The refusal the store gives for turning an ended one-time routine back on. */
 export const ENDED_ROUTINE = 'That one-time routine already ended. Give it a new time to schedule it again.'
 
 /** Refused while a one-time fire holds the lease: it would end whatever it finds. */
@@ -1199,7 +1190,7 @@ export function checkGroupMembers(memberIds: readonly string[]): string[] {
 
 const EVENT_ID = /^evt_(\d+)$/
 
-/** Refuses cursors the database's `chat_summaries` check constraint would refuse. */
+/** Refuses cursors that are not of the form `evt_<number>`. */
 export function assertEventId(value: string): void {
   if (!EVENT_ID.test(value)) throw new Error('event cursors must have the form evt_<number>')
 }
@@ -1218,11 +1209,10 @@ const ID_FALLBACK = 'agent'
 
 /**
  * The id a new persona gets: its name, lowercased, with runs of anything else turned
- * into a single dash, uniquified against the ids already taken. Shared by both stores
- * so an id derived on the memory store reads the same as one derived on SQLite.
+ * into a single dash, uniquified against the ids already taken.
  *
  * Only ever called for a persona being created. An id is permanent once assigned,
- * because `agent_sessions` keys on it: renaming a persona must not orphan its CLI
+ * because its CLI sessions key on it: renaming a persona must not orphan its CLI
  * sessions, so a rename never comes back through here.
  */
 export function deriveAgentId(name: string, taken: readonly string[]): string {

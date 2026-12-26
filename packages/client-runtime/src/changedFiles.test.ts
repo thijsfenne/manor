@@ -187,13 +187,13 @@ describe('compactCount', () => {
   })
 
   it('abbreviates thousands with a Dutch decimal comma', () => {
-    expect(compactCount(1300)).toBe('1,3K')
+    expect(compactCount(1300)).toBe('1.3K')
     expect(compactCount(1000)).toBe('1K')
     expect(compactCount(12_400)).toBe('12K')
   })
 
   it('abbreviates millions the same way', () => {
-    expect(compactCount(2_500_000)).toBe('2,5M')
+    expect(compactCount(2_500_000)).toBe('2.5M')
     expect(compactCount(1_000_000)).toBe('1M')
   })
 })

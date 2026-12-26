@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { joinParts, SAMPLE_RATE, speechSpan, splitAtQuiet } from './dictationAudio'
 
-/** `seconds` of a 220 Hz tone at `amplitude`, or of a steady room noise (about -50 dBFS) when the amplitude is 0. */
+/** `seconds` of a 220 Hz tone at `amplitude`, or of a steady room noise (about -45 dBFS) when the amplitude is 0. */
 function sound(seconds: number, amplitude: number): Float32Array {
   const samples = new Float32Array(Math.round(seconds * SAMPLE_RATE))
   let seed = 1

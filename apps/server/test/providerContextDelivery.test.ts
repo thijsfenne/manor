@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { driverForModel, KNOWN_MODELS, type AgentConfig, type TurnInput } from '@manor/contracts'
+import { MODELS, type AgentConfig, type TurnInput } from '@manor/contracts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildArgs } from '../src/drivers/claudeDriver.js'
 import { buildCodexAppServerArgs, buildCodexThreadRequest, ensureAgentDir } from '../src/drivers/codexDriver.js'
@@ -18,7 +18,7 @@ afterAll(async () => { await rm(scratch, { recursive: true, force: true }) })
 const providers = ['claude', 'codex', 'grok'] as const
 
 describe.each(providers)('%s context delivery', (driver) => {
-  const models = [undefined, ...KNOWN_MODELS.filter((model) => driverForModel(model) === driver), 'future-model']
+  const models = [undefined, ...MODELS[driver].map((option) => option.value), 'future-model']
 
   it.each(models)('preserves long context and its replacement for model %s', async (model) => {
     const agent: AgentConfig = {

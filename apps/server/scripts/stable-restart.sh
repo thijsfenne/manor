@@ -7,8 +7,8 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
 cd "$repo"
 plist="$HOME/Library/LaunchAgents/com.thijsfenne.manor.plist"
-# The agent serves 43179, set inline by `stable:serve`; an inherited MANOR_PORT would
-# only make this script wait on a port nothing serves.
+# The agent serves 43179, set by `stable-serve.sh` or `stable:serve:source`; an
+# inherited MANOR_PORT would only make this script wait on a port nothing serves.
 port=43179
 health="http://127.0.0.1:${port}/health"
 # Enough for a cold start that migrates the database; a wedged start is reported, not waited out.
@@ -76,8 +76,8 @@ mv apps/web/dist.next apps/web/dist
 rm -rf apps/web/dist.old
 
 # Whoever holds the port now also holds the database claim. Taken before the bootout,
-# because `tsx src/main.ts` cannot tell this process from a verify spike on 43180 or a
-# `pnpm dev` server, which run the very same command line.
+# because in source mode `tsx src/main.ts` cannot tell this process from a verify
+# spike on 43180 or a `pnpm dev` server, which run the very same command line.
 owner="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)"
 alive() { [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; }
 
@@ -85,8 +85,8 @@ offline=$SECONDS
 say 'stopping the server'
 launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null || true
 
-# Shutdown closes the HTTP server before it exits, so the claim outlives the port by up
-# to a second and a half. Bootstrapping into a process that still holds it fails the
+# Shutdown closes the HTTP server before it exits, so the claim can outlive the port by
+# more than a second and a half. Bootstrapping into a process that still holds it fails the
 # start, and the agent then waits out its throttle, which is most of a slow restart.
 waited=0
 while lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 || alive; do

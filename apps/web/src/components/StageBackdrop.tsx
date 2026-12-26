@@ -37,7 +37,7 @@ function StageGlow({ theme, tint }: { theme: Theme; tint: string }) {
   const focused = useWindowFocused()
   const paused = reduce || !shown || !focused || !inView
 
-  // Making a WebGL context holds the page for a moment, so the stage paints first.
+  // Building the glow holds the page for a moment, so the stage paints first.
   useEffect(() => {
     let made: DitherGlow | null = null
     const timer = setTimeout(() => {

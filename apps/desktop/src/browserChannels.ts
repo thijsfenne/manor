@@ -1,5 +1,5 @@
 /**
- * The one main-to-renderer push channel the browser has. The preload cannot import
+ * The main-to-renderer push of the browser's state. The preload cannot import
  * this — a sandboxed preload's `require` has no sibling modules — so it writes the
  * same literal out and `smoke:preload` proves the two still agree.
  */

@@ -352,10 +352,13 @@ export function useSplitActions(
 
   /**
    * The project sidebar laid over its thread (2026-11-30). Not remembered: the thread it
-   * belongs to is the only one it applies to, and leaving the room or closing the sidebar
-   * ends it. A Session opened from it stands on the right with the list narrowed beside it.
+   * belongs to is the only one it applies to, and opening another chat or closing the
+   * sidebar ends it. A Session opened from it stands on the right with the list narrowed beside it.
    */
   const [fullThreadId, setFullThreadId] = useState<string | null>(null)
+  useEffect(() => {
+    if (fullThreadId !== null && fullThreadId !== stageThreadId) setFullThreadId(null)
+  }, [fullThreadId, stageThreadId])
   const sidebarFull = stageThreadId !== null && fullThreadId === stageThreadId && (overviewShown || roomUp)
   const sidebarDetail = sidebarFull && roomUp
   const setSidebarFull = useCallback((full: boolean) => setFullThreadId(full ? stageThreadId : null), [stageThreadId])

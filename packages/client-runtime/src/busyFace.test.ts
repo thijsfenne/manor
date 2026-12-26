@@ -263,7 +263,7 @@ describe('the working loop', () => {
     }
   })
 
-  it('turns the outline into a circle of the same area, and back into itself', () => {
+  it('turns the outline into a circle of the same area', () => {
     for (const { shape, head } of heads) {
       const area = (pts: readonly Pair[]) => Math.abs(pts.reduce((sum, [x, y], i) => sum + x * pts[(i + 1) % pts.length]![1] - pts[(i + 1) % pts.length]![0] * y, 0) / 2)
       expect(head.core.length, shape).toBe(160)

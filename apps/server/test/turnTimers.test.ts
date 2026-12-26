@@ -60,8 +60,8 @@ describe('startTurnTimers', () => {
     const expired: string[] = []
     const timers = startTurnTimers({ idleMs: 1_000, overallMs: 60_000 }, (message) => expired.push(message))
 
-    // Ten minutes of work in one-second-shy beats: the old wall-clock cap would
-    // have killed this turn, the idle clock never even fires.
+    // Work in beats just under the 1s idle limit, for longer than that limit in all:
+    // the idle clock never fires.
     for (let beat = 0; beat < 12; beat += 1) {
       vi.advanceTimersByTime(900)
       timers.touch()

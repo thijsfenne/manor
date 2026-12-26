@@ -12,7 +12,7 @@
  * than restating it: `round` and `boxy` are the default path at a different `n`, and
  * the lobed shapes are one function with different numbers. They share it by naming the same function (`path: spline`), never by spreading the parent
  * value — `{ ...round, core: 0.86 }` reads better and defeats tree-shaking
- * completely, measured at ~920 B for a single shape. See ADR-0007.
+ * completely, measured at ~920 B for a single shape.
  *
  * The first ten are Blobatar 2's silhouettes, which a name can come out as. The
  * five after them are Manor's own and only ever chosen by name; see `blob.ts`.
@@ -48,16 +48,16 @@ export interface Shape {
    * equally big beside each other, not so they measure the same: a circle fills more
    * of its box than a triangle and looks larger at the same width. The measure is the
    * ink's area and its bounding box, weighted three to two; `blobShapes.test` holds
-   * every silhouette near the others on it. The eyes are sized from the body, so they
-   * follow.
+   * every silhouette but the droplet near the others on it. The eyes are sized from
+   * the body, so they follow.
    */
   core: number;
   /** Patches the body before the face is measured. */
   body?(t: Traits, b: Body): void;
   /**
    * The region the eyes must fit inside. Omitted, it is the body itself —
-   * which is what every silhouette that is convex around its own centre wants,
-   * and half the roster is. It must not follow anything the name varies in the outline,
+   * which is what every silhouette that is convex around its own centre wants.
+   * It must not follow anything the name varies in the outline,
    * or two heads of one silhouette get different eyes.
    */
   face?(b: Body): Face;
@@ -193,10 +193,8 @@ const DRAWN = 0.92 / 0.88;
  * friendly. The eyes are seated a little over four tenths of the way down from the
  * apex, where it is wide enough to hold them.
  *
- * The eyes are sized from the body, so the body here is larger than the outline,
- * which is drawn at `DRAWN` of it: the eyes come out slightly smaller than the round
- * faces' rather than shrinking with the small triangle. The face region is wide and
- * tall enough to hold them at that size.
+ * The eyes are sized from the body, and the outline is drawn at `DRAWN` of it. The
+ * face region is wide and tall enough to hold them at that size.
  *
  * The numbers are fitted to the outline of the drawing it follows, on a grid whose
  * widest point lies 38.1 from the centre, with a vertical unit of 1.08 of that, the

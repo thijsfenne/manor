@@ -27,8 +27,8 @@ export const SETUP_APPS: readonly { slug: string; name: string }[] = [
 /**
  * The Connectors page's lead while the host has no Composio key: Composio is the way
  * in to every app an agent can use, so the setup is the main thing on the page. It
- * wears the secret request card's surface, with the fields on the stage. The key goes
- * to the server once; it is checked with Composio there and never comes back.
+ * wears the secret request card's surface. The key goes to the server once; it is
+ * checked with Composio there and never comes back.
  */
 export function ComposioKeySetup({ live, pending, error, onSave }: {
   live: boolean

@@ -1106,8 +1106,8 @@ describe('inbox', () => {
       expect(previewOf(after, 'old')).toBe('Fixed, Jevon not Jwan.')
     })
 
-    // The same rule `chat_previews` applies: a tool step or a note is not what the
-    // chat is about, and neither is an image sent without a word.
+    // As in the server's `previewLine`, a tool step or a note is not what the
+    // chat is about. Here neither is an image sent without a word.
     it('leaves the standing line alone for anything that is not a spoken message', () => {
       const spoken = reduce(workspace, {
         type: 'event',

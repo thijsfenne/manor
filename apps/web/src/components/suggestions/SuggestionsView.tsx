@@ -53,8 +53,8 @@ const squash = (text: string): string => text.replace(/[`*_]/g, '').replace(/\s+
 
 /**
  * Progress toward the three-times bar, as the ledger counts it. Filled dots are
- * sightings; the violet is the bar being cleared, so the one chromatic mark in the
- * list always means the same thing. Past three the exact count is spelled out,
+ * sightings; the violet is the bar being cleared, so it always means the same thing.
+ * Past three the exact count is spelled out,
  * because "5" and "3" are a different conversation.
  */
 function Tally({ count }: { count: number | undefined }) {

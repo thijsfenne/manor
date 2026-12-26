@@ -75,6 +75,7 @@ base=(HOME="$home" USER="${USER:-}" LOGNAME="${LOGNAME:-}" SHELL="${SHELL:-/bin/
 
 say "starting the server from $app"
 env -i "${base[@]}" ELECTRON_RUN_AS_NODE=1 MANOR_HOST=127.0.0.1 MANOR_PORT="$port" \
+  MANOR_TOOLS_DIR="$root/tools" MANOR_CODEX_HOME="$root/codex-home" \
   MANOR_WEB_DIST="$app/Contents/Resources/web" \
   "$binary" --optimize-for-size "$entry" >>"$root/logs/manor.log" 2>>"$root/logs/manor.err.log" &
 server=$!

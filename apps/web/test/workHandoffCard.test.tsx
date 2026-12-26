@@ -38,7 +38,7 @@ const card = (status: WorkHandoffRow['status']): WorkHandoffRow => ({
 })
 
 describe('Work handoff card verbs', () => {
-  it('shows a kickoff as its brief alone, without a project badge', () => {
+  it('shows a kickoff as its brief alone', () => {
     const row = {
       kind: 'event' as const,
       key: 'kickoff',
@@ -183,7 +183,7 @@ describe('Work handoff card verbs', () => {
     expect(markup).toMatch(/<button[^>]*title="Open Session"/)
   })
 
-  it('shows a ready result with its file count, reviewer and a Confirm that says what it commits', () => {
+  it('shows a ready result with its file count and a Confirm that says what it commits', () => {
     const report = {
       handoffId: 'handoff_1', workChatId: 'work_1', version: 3, result: 'Export works.', limitations: 'Not tested on an empty chat.',
       leadAgentName: 'Sage', files: 12, reviewer: 'Argus', operation: 'commit', worktree: false, decision: 'open', evidence: [],

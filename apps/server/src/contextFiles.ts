@@ -6,7 +6,7 @@ import { readTextFile, replaceTextFile } from './fileIo.js'
 /**
  * Settings' editor for the standing context files in the memory folder. `root` is
  * that folder, null where there is none. Only files that already exist are listed
- * or written: which ones exist is the folder's call.
+ * or saved; a missing one is only created empty, on request.
  */
 
 export type ContextFileSave =

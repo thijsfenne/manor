@@ -130,7 +130,7 @@ describe('external household changes', () => {
 
     await test.store.deleteAgent('sage')
     await test.service.refreshHousehold({ resource: 'agents', event: 'reconnect' })
-    // Ordinary broadcasts can race ahead of the queued Realtime delete. Neither may
+    // Ordinary broadcasts can race ahead of the queued delete. Neither may
     // erase the older snapshot needed for runtime and native cleanup.
     await test.service.broadcastRoutines()
     await test.service.broadcastDirectory()

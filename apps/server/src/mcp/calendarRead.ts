@@ -56,7 +56,7 @@ export function isReservedTitle(title: string): boolean {
 
 /**
  * `from` and `to` accept a day (`YYYY-MM-DD`) or an Amsterdam wall time. A day in
- * `to` is inclusive: from 2026-10-01 to 2026-10-01 is that whole Wednesday.
+ * `to` is inclusive: from 2026-10-01 to 2026-10-01 is that whole Thursday.
  */
 export function parseRange(from: unknown, to: unknown, maxDays: number): Range {
   if (typeof from !== 'string') throw new Error('from is required, as YYYY-MM-DD or YYYY-MM-DDTHH:MM.')

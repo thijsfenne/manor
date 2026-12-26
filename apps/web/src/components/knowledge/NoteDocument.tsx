@@ -143,7 +143,7 @@ export function NoteDocument({
   const [toolsSlot, setToolsSlot] = useState<HTMLDivElement | null>(null)
   // Where the reader was, as a fraction of the column, put back after a mode switch.
   // Rough on a long note (an edited line does not sit at the same fraction as its
-  // rendered self) but it beats being thrown back to the top on every ⌘E.
+  // rendered self) but it beats being thrown back to the top.
   const ratio = useRef(0)
   const identity = editor?.document ?? path
   const shown = useRef(identity)

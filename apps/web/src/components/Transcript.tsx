@@ -210,7 +210,7 @@ interface TranscriptProps {
   repoFiles?: string[]
   /** Absent where this chat has no files panel; a turn's files are then inert names. */
   onOpenFile?: (panelPath: string) => void
-  /** Opens one helper in the Subagents panel from its card in a turn, by launch call id. */
+  /** Opens one helper's view from its card in a turn, by launch call id. */
   onOpenSubagents?: (toolCallId: string) => void
   /**
    * A subagent view lies over this transcript. Underneath it the thread keeps its place
@@ -245,7 +245,7 @@ interface TranscriptProps {
   onRejectWork?: (handoffId: string) => void
   /** Opens a Session with its diff beside it, from a ready card's file count. */
   onOpenDiff?: (chatId: string) => void
-  /** Accept and Request changes on a Session's result card in the briefing DM. */
+  /** Confirm and Request changes on a Session's result card in the briefing chat. */
   resultActions?: WorkResultActions
   /** Absent outside DMs and groups, where message targeting is not offered. */
   onReply?: (reply: MessageReply) => void
@@ -322,13 +322,13 @@ interface TranscriptProps {
   onWorkCardsInView?: (keys: ReadonlySet<string>) => void
 }
 
+/** Whether a subagent view lies over this transcript, read when a turn settles under it. */
+const TranscriptHeld = createContext(false)
+
 /**
  * The stage's transcript over the live thread. The pane reads the quiet workspace, so
  * a streamed text frame renders this, its rows and the turn that grew, not the pane.
  */
-/** Whether a subagent view lies over this transcript, read when a turn settles under it. */
-const TranscriptHeld = createContext(false)
-
 export function LiveTranscript({ chatId, liveRows, ...props }: Omit<TranscriptProps, 'rows'> & {
   chatId: string
   /** The pane's row pipeline, run over the live thread. */
@@ -1420,16 +1420,16 @@ const EventRow = memo(function EventRow({
       ) : event.source === 'background_wake' ? (
         <WakeNotices items={event.wakeItems ?? []} ts={event.ts} />
       ) : brief !== '' ? (
-        <KickoffCard text={brief} agents={agents} images={event.images ?? []} files={event.files ?? []} {...(briefAgent === undefined ? {} : { from: briefAgent })} />
+        <KickoffCard text={brief} agents={agents} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(briefAgent === undefined ? {} : { from: briefAgent })} />
       ) : event.source === 'project_thread' ? (
         // Manor's wake of the thread: `projectThreadFeed` drops it, and it never reads as the user's bubble.
         null
       ) : event.source === 'work_handoff' ? (
-        <KickoffCard text={messageBrief(event)} agents={agents} images={event.images ?? []} files={event.files ?? []} {...(isolatedBranch === undefined ? {} : { branch: isolatedBranch })} />
+        <KickoffCard text={messageBrief(event)} agents={agents} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(isolatedBranch === undefined ? {} : { branch: isolatedBranch })} />
       ) : event.source === 'subagent_task' ? (
         // A helper's view opens on its task as a handoff card, like a Session's brief.
         // The facts above it already say who started it and on what.
-        <KickoffCard text={messageBrief(event)} agents={agents} images={event.images ?? []} files={event.files ?? []} {...(taskRole === undefined ? {} : { role: taskRole })} />
+        <KickoffCard text={messageBrief(event)} agents={agents} images={event.images ?? NO_IMAGES} files={event.files ?? []} {...(taskRole === undefined ? {} : { role: taskRole })} />
       ) : event.source === 'agent_relay' ? (
         <RelayedAgentMessage event={event} agents={agents} />
       ) : row.confirmTasks !== undefined ? (
@@ -1443,7 +1443,7 @@ const EventRow = memo(function EventRow({
           text={event.text}
           agents={agents}
           skills={skills}
-          images={event.images ?? []}
+          images={event.images ?? NO_IMAGES}
           files={event.files ?? []}
           documents={event.documents ?? []}
           pageContexts={event.pageContexts ?? []}
@@ -1478,7 +1478,6 @@ const EventRow = memo(function EventRow({
   }
 })
 
-/** A Session by its title, opening it on press: under a forwarded message and under the reply that sent it. */
 /** Above a card a running Session proposed: the Session it came from, like a forward's "Sent to". */
 function FromSessionLine({ row, onOpen }: { row: WorkHandoffRow; onOpen?: (chatId: string) => void }) {
   const from = proposedFromSession(row)
@@ -1491,6 +1490,7 @@ function FromSessionLine({ row, onOpen }: { row: WorkHandoffRow; onOpen?: (chatI
   )
 }
 
+/** A Session by its title, opening it on press: under a forwarded message and under the reply that sent it. */
 function SessionChip({ link, onOpen }: { link: SessionLink; onOpen?: (chatId: string) => void }) {
   return (
     <button
@@ -1558,10 +1558,13 @@ function RelayedAgentMessage({
         avatarTone={persona.avatarTone}
         avatarFinish={persona.avatarFinish}
       />
-      <AgentBubble color={persona.color} text={event.text} agents={agents} images={event.images ?? []} />
+      <AgentBubble color={persona.color} text={event.text} agents={agents} images={event.images ?? NO_IMAGES} />
     </div>
   )
 }
+
+/** One shared list, so a report without pictures keeps the bubble's props equal. */
+const NO_IMAGES: EventImage[] = []
 
 interface TurnRowProps {
   turn: TurnRowState
@@ -1615,8 +1618,6 @@ const TurnRow = memo(function TurnRow({
   // the turn happened to use a tool.
   const showActivity = turn.live !== undefined || turn.segments.length > 0 || hasFold(turn)
   const silent = finishedSilent(turn)
-  // Only once the turn is over: while it runs, "3 changed files" is a number that
-  // is about to be wrong, and the trace above is already saying what is happening.
   const running = turn.live?.state === 'running'
   const face = useFaceState(turnFace(turn, waitingOnAgentId !== undefined), endFace(turn), running)
   // Work keeps the live stream open so the task surface shows what is happening.
@@ -1651,16 +1652,18 @@ const TurnRow = memo(function TurnRow({
   // A DM shows only whole messages: partial text a stop or failure cut off stays out.
   const standing = bubbleReplies ? turn.tail.filter((segment) => segment.kind !== 'reply' || segment.interrupted !== true)
     : pinPlan ? turn.tail.filter((segment) => segment.kind !== 'todo') : turn.tail
-  // A DM reply that ends the turn with a reaction hangs its badge into the gap to the next
-  // turn, so the bubble takes no room for it and the Worked for line stands beside it.
   // A delivered picture is drawn rather than listed, and only once: most are already in the replies above.
   const delivered = turn.files === undefined ? undefined
     : splitDeliveredFiles(turn.files, standing.flatMap((segment) => (segment.kind === 'reply' ? segment.images : [])))
+  // A DM reply that ends the turn with a reaction hangs its badge into the gap to the next
+  // turn, so the bubble takes no room for it and the Worked for line stands beside it.
   const closing = standing.at(-1)
   const endsOnBadge = bubbleReplies && closing?.kind === 'reply' && closing.reaction !== undefined
     && (delivered?.pictures.length ?? 0) === 0 && (delivered?.rows.length ?? 0) === 0
     && turn.connects === undefined && turn.designs === undefined && turn.sessionLinks === undefined && turn.fileWrites === undefined
     && turn.notesUpdate === undefined && turn.instructionsOffer === undefined && (note === undefined || isCompactNote(note))
+  // Only once the turn is over: while it runs, "3 changed files" is a number that
+  // is about to be wrong, and the trace above is already saying what is happening.
   const changed = running ? NO_CHANGED_FILES : turnChangedFiles(turn, repoFiles)
   const answerText = answerTextOf(turn.answer)
   const toggleOpen = () => {

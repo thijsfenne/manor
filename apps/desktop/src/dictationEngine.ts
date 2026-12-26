@@ -17,8 +17,8 @@ interface Sherpa {
 }
 
 /**
- * Runs inside the dictation utility process (`dictationHost.ts`) and in the engine
- * smoke under plain Node; no Electron here. One recognizer per process: a dropped one
+ * Runs inside the dictation utility process (`dictationHost.ts`); no Electron here.
+ * One recognizer per process: a dropped one
  * gives back its 1 to 2.5 GB only when the process exits, so the service restarts the
  * host rather than asking for a second model here.
  */

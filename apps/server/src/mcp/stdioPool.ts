@@ -48,7 +48,10 @@ export function sharesStdioProcess(attached: AttachedMcpServer): boolean {
   return sharedDrafts.some((draft) => draft.name === attached.server.name && derivedRuntimeUnchanged(attached.server, draft))
 }
 
-/** Limits a test shortens. `callMs` and `idleMs` hold for a shared upstream only. */
+/**
+ * Limits a test shortens. `callMs` holds for a shared upstream only, `idleMs` also
+ * for a turn's own before its first tool call.
+ */
 interface Timing { idleMs?: number; startMs?: number; callMs?: number }
 
 interface Pending {

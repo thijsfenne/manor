@@ -20,7 +20,7 @@ export const PROJECT_THREAD_OWNER_LINE = 'owner: project-thread'
  */
 export const PREFERENCES_BUDGET = 3_000
 
-/** How a project thread signs its own writes and handoffs. Display only, nothing matches on it. */
+/** How a project thread signs its own writes and handoffs. */
 export const PROJECT_THREAD_WRITER = 'Project thread'
 
 export interface ProjectThreadPaths {

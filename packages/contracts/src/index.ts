@@ -68,9 +68,10 @@ export type TurnRuntime = z.infer<typeof TurnRuntimeSchema>
 /**
  * A provider Manor runs only for the user: its terms are not clear about unattended use
  * and refuse a raw model backend. Such a provider takes no routine, mail, note or side
- * chat work and talks to no other agent. The driver refuses these turns too; this keeps
- * the choice from being offered. A lead on the user's turn may still start it as a
- * subagent, a code reviewer included, which its terms name as allowed use.
+ * chat work and talks to no other agent. The driver refuses unattended, internal and
+ * household review turns too; this keeps the choice from being offered. A lead on the
+ * user's turn may still start it as a subagent, a code reviewer included, which its
+ * terms name as allowed use.
  */
 export const isAttendedOnly = (driver: DriverName | undefined): boolean => driver === 'antigravity'
 
@@ -93,7 +94,7 @@ export const isAttendedOnly = (driver: DriverName | undefined): boolean => drive
  * value the provider must send.
  *
  * `tools` and `schemaChars` come from probing the server once at registration.
- * They exist so the persona form can price an attachment without spending a model
+ * They exist so the connector dialog can price a server without spending a model
  * token: measured, an eagerly loaded server costs about 0,42 tokens per character of
  * schemas plus instructions, per persona, per turn.
  */
@@ -128,10 +129,10 @@ const McpServerFieldsSchema = z.object({
   /** One line for the registry list; what this server is for. */
   description: z.string().default(''),
   /**
-   * Whether this server can change things. Drives the UI warning and the default
-   * exclusion list on a fresh attachment. Deliberately NOT wired to the Codex
-   * sandbox flag: that flag governs shell commands and cannot reach an MCP process,
-   * so letting it depend on this would buy a feeling of safety and no safety.
+   * Whether this server can change things. Drives the UI warning. Deliberately NOT
+   * wired to the Codex sandbox flag: that flag governs shell commands and cannot reach
+   * an MCP process, so letting it depend on this would buy a feeling of safety and no
+   * safety.
    */
   writes: z.boolean().default(false),
   /**
@@ -255,7 +256,7 @@ export const SkillConfigSchema = z.object({
   description: z.string().max(500).default(''),
   instructions: z.string().min(1).max(150_000),
   sources: z.array(SkillSourceSchema).min(1),
-  /** Content address of the complete owned folder in private Storage. */
+  /** Content address of the complete owned folder in the store. */
   bundleRevision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   /** Includes SKILL.md. Zero means a pre-bundle registry row. */
   fileCount: z.number().int().nonnegative().optional(),
@@ -354,14 +355,15 @@ export const AgentConfigSchema = z.object({
   // config, which is the only state that costs nothing and grants nothing.
   mcpServers: z.array(McpAttachmentSchema).default([]),
   // Imported Manor skills this persona may invoke. The skill body is injected only
-  // when a user selects it with `$`; attachment alone adds no prompt cost.
+  // when a user selects it with `$`; attachment alone adds only its name and
+  // description.
   skillIds: z.array(SkillIdSchema).optional(),
   // The per-persona memory toggle: on, this persona's turns get memory injected and may write to it.
   memoryScope: z.boolean().default(false),
-  // One line for the CoS roster and the UI; what this persona is for. The only one
-  // of the two labels that reaches a model, so it stays a full sentence.
+  // One line for the CoS roster and the UI; what this persona is for. A model reads
+  // `role` only when this is empty, so it stays a full sentence.
   description: z.string().default(''),
-  // Job title, one to three words. Purely for a human scanning a list of personas,
+  // Job title, one to three words. Mostly for a human scanning a list of personas,
   // which is why it is separate from description rather than a shortening of it:
   // "Engineer" tells the chief of staff far less than the sentence does. Empty is
   // normal and renders as nothing.
@@ -372,9 +374,9 @@ export const AgentConfigSchema = z.object({
   isCos: z.boolean().default(false),
   // Agent ids this persona's own replies may summon by @mention (decided
   // 2026-08-11 so Smith can tag Argus for review; since 2026-08-13 the only
-  // summon path there is, the chief of staff's included). First summons share
-  // the per-message delegation budget. A summoned persona that already had a
-  // turn this message is not run again, except along the summoner↔summoned
+  // summon path there is, the chief of staff's included). Outside a goal Session,
+  // first summons share the per-message delegation budget. A summoned persona that
+  // already had a turn this message is not run again, except along the summoner↔summoned
   // edge for at most three review hops (2026-08-17, cap 3 on 2026-09-20). Absent or empty means this
   // persona's mentions do nothing.
   mentionAllowlist: z.array(z.string()).optional(),
@@ -415,7 +417,7 @@ export type AgentConfig = z.infer<typeof AgentConfigSchema>
  * Here rather than in the web app because the server measures against it too: the
  * note a routine posts when its thread crosses two thirds of the window is decided
  * where the run finishes, and a second copy of these numbers would be a second thing
- * to keep in agreement. Every reader marks the result as an estimate.
+ * to keep in agreement.
  */
 const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   'claude-fable-5-1': 1_000_000,
@@ -448,9 +450,8 @@ const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
 /**
  * Which CLI answers for a model id. Same list as the windows above, keyed the same
  * way, because both are read off the installed CLIs and a model that gains one gains
- * the other. Its reader is the side chat, which is a model and an effort rather than
- * a persona: nothing there picks a provider, so the provider is derived from the pick
- * that was made.
+ * the other. It serves a pick that names a model and no provider, such as the side
+ * chat's: the provider is derived from the pick that was made.
  */
 const MODEL_DRIVERS: Record<string, DriverName> = {
   'claude-fable-5-1': 'claude',
@@ -481,9 +482,6 @@ const MODEL_DRIVERS: Record<string, DriverName> = {
 /** The provider for a model id, or nothing for one no installed CLI offers. */
 export const driverForModel = (model: string): DriverName | undefined =>
   MODEL_DRIVERS[model] ?? (model.startsWith(ANTIGRAVITY_MODEL_PREFIX) ? 'antigravity' : model.startsWith(GROK_MODEL_PREFIX) ? 'grok' : undefined)
-
-/** Every model the house can name, for a picker that is not keyed by persona. */
-export const KNOWN_MODELS: readonly string[] = Object.keys(MODEL_DRIVERS)
 
 const DEFAULT_CONTEXT_WINDOWS: Record<AgentConfig['driver'], number> = {
   claude: 1_000_000,
@@ -1448,9 +1446,10 @@ const UserMessageEventWireSchema = z.object({
   // `subagent_task` is the brief a persona's delegate_task wrote into a child thread.
   // `background_wake` is Manor telling a persona that background work it started has
   // ended; `wakeItems` names what ended and the transcript draws one compact line.
-  // `project_thread` is Manor waking a project thread (2026-10-10) for a session's
-  // question, a report, a session's learnings, a DM brief or the seed; `threadReason`
-  // says which, and the transcript draws one quiet line that opens onto the prompt.
+  // `project_thread` is Manor writing to a project thread (2026-10-10): it wakes the
+  // thread for a session's question, a DM brief or the seed, while reports and learnings
+  // ride along with a turn. `threadReason` says which, and the transcript draws one
+  // quiet line that opens onto the prompt.
   source: z.enum(['routine', 'work_handoff', 'agent_relay', 'subagent_task', 'background_wake', 'project_thread']).optional(),
   threadReason: z.enum(['question', 'report', 'result', 'brief', 'seed']).optional(),
   // The thread notes whose `threadPending` prompt this message carries into its turn.
@@ -1605,8 +1604,7 @@ export const SubagentLaunchSchema = z.object({
   // until 2026-12-19; nothing sets it now, and it stays for the rows that hold one.
   childChatId: z.string().optional(),
   role: z.string().max(2_000).optional(),
-  // A child the parent started as a code reviewer. A Single goal Session that changed
-  // code is reached only after one of these ended done since its last change.
+  // A child the parent started as a code reviewer.
   review: z.literal(true).optional(),
   // A child asked for advice only. Never set together with `review`, so advice cannot stand in for a code review.
   advice: z.literal(true).optional(),
@@ -1683,7 +1681,7 @@ export type AgentStatus = z.infer<typeof AgentStatusSchema>
 export const LiveContextSchema = z.object({
   contextTokens: z.number().int().min(0).optional(),
   contextWindow: z.number().int().positive().optional(),
-  /** Where this session compacts, when the driver knows it exactly (Claude's `--autocompact`). */
+  /** Where this session compacts, when the driver knows it exactly (Claude's `--autocompact`, Antigravity's threshold). */
   autoCompactTokens: z.number().int().positive().optional(),
   compacting: z.boolean(),
   compacted: z.literal(true).optional(),
@@ -1707,8 +1705,8 @@ export const planProgress = (lines: readonly { status: string }[]): PlanProgress
 
 /**
  * A complete snapshot rather than a patch. Claude and Grok publish `todos`, while
- * Codex publishes a `todo_list`; replacing the list is the one semantic all three
- * actually share and cannot leave the client with a half-applied plan.
+ * Codex publishes its whole plan; replacing the list is the one semantic they all
+ * share and cannot leave the client with a half-applied plan.
  */
 export const TodoUpdateEventSchema = z.object({
   ...eventBase,
@@ -2006,7 +2004,7 @@ export const dmFileKind = (mime: string): DmFileKind =>
   mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime === PDF_MIME ? 'pdf' : 'file'
 
 /**
- * One file of a DM, for the Files page of its Agent settings: something the user attached
+ * One file of a DM, for the Library page of its Agent settings: something the user attached
  * or the agent made (an image in a reply, a delivered file). Listed from the DM's own
  * transcript, so it holds no bytes; `src` is the same signed link the transcript carries.
  */
@@ -2385,8 +2383,8 @@ export type ContextFigure = z.infer<typeof ContextFigureSchema>
  * reconstruction of the CLI request and never were. The
  * three figures below carry provenance, because the same field is a provider reading
  * on one driver and a catalog constant on another: Codex names a real
- * `model_context_window`, Claude reports fill but no window, and Grok
- * reports neither. Absent on turns written before this existed.
+ * `model_context_window`, Antigravity reports both, and
+ * Claude and Grok report fill but no window. Absent on turns written before this existed.
  */
 export const ContextEstimateSchema = z.object({
   instructions: z.number().int().nonnegative(),
@@ -2637,8 +2635,8 @@ export const WorkCompletionSchema = z.object({
 export type WorkCompletion = z.infer<typeof WorkCompletionSchema>
 
 /**
- * The user's code reviewer (2026-09-30): a goal Session that changed code is ready only
- * after this persona passed the current diff. Clients name him on a ready result.
+ * The user's code reviewer (2026-09-30): a Multiple goal Session that changed code is
+ * ready only after this persona passed the current diff.
  */
 export const CODE_REVIEWER_ID = 'argus'
 /** Prose a research or writing Session leaves behind; every other changed file is code, `.mdx` included. */
@@ -2659,7 +2657,7 @@ export const MAIL_FILTER_WRITE_FILE = 'the mail filter'
 
 // A write to a project thread's own file, a dated line on (or a new) memory card in its
 // folder, a line in an agent's own notes, or the mail filter's description. `restore` is Manor undoing a write by someone
-// else. `by` names the writer for display only; nothing matches on it.
+// else. `by` names the writer.
 export const ProjectFileWriteSchema = z.object({
   file: z.union([ProjectThreadFileSchema, z.string().max(200).regex(PROJECT_CARD_FILE), z.literal(MAIL_FILTER_WRITE_FILE)]),
   action: z.enum(['add', 'replace', 'remove', 'restore', 'create']),
@@ -3354,13 +3352,6 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** Days as milliseconds, for the house settings that count in days. */
 export const daysToMs = (days: number) => days * DAY_MS
 
-/**
- * Household settings the user changes in Settings, kept as one record so a new knob is a
- * key with a default here, not a new message, store method and record. Every default
- * is the behaviour Manor had before the knob existed, so an install that never saved
- * the settings keeps that behaviour, and a record saved before a key existed reads the
- * key's default. Counts are days; null means never where a key allows it.
- */
 /** An absolute folder path, or one under the home folder written with a leading `~`. */
 const FolderSettingSchema = z.string().trim().max(1024)
   .refine((value) => value.startsWith('/') || value === '~' || value.startsWith('~/'), 'Give the full path of a folder.')
@@ -3408,6 +3399,13 @@ export type ColorTheme = z.infer<typeof ColorThemeSchema>
 /** A simulator's id as `xcrun simctl` prints it. */
 export const SimulatorUdidSchema = z.string().regex(/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i)
 
+/**
+ * Household settings the user changes in Settings, kept as one record so a new knob is a
+ * key with a default here, not a new message, store method and record. Every default
+ * is the behaviour Manor had before the knob existed, so an install that never saved
+ * the settings keeps that behaviour, and a record saved before a key existed reads the
+ * key's default. Counts are days; null means never where a key allows it.
+ */
 export const HouseSettingsSchema = z.object({
   /** A project chat quiet this long is settled. Null leaves every chat where it is. */
   autoSettleDays: z.number().int().min(1).max(90).nullable().default(2),
@@ -3558,7 +3556,6 @@ export const ContextFilesSchema = z.object({
 })
 export type ContextFiles = z.infer<typeof ContextFilesSchema>
 
-/** What the Mac is running, for About, Providers and Memory & vault. Read-only. */
 /**
  * How a folder shown in Settings relates to its setting. `pinned` means an environment
  * variable decided the folder in use. `pinnedIn` is the path of the .env file that sets
@@ -3573,6 +3570,7 @@ const folderState = {
   startedWith: z.object({ dir: z.string().nullable(), chosen: z.boolean() }).default({ dir: null, chosen: false }),
 }
 
+/** What the Mac is running, for About, Providers & keys and Memory & knowledge. Read-only. */
 export const SystemInfoSchema = z.object({
   version: z.string(),
   commit: z.string().nullable(),
@@ -3804,8 +3802,8 @@ export const ARCHIVE_RETENTION_MS = daysToMs(DEFAULT_HOUSE_SETTINGS.archiveReten
  * run is a project chat in this respect: it is one firing of a routine inside a room,
  * not an invited conversation. A dm, a group and a side chat carry their invited set
  * instead, and nobody outside it ever gets a turn — not by mention, not by delegation.
- * Named once because the routing filter, the household block in the prompt and both
- * stores' idea of who is in a chat all have to agree.
+ * Named once because the routing filter, the household block in the prompt and the
+ * store's idea of who is in a chat all have to agree.
  */
 export const isOpenRoom = (chat: { kind: ChatKind; mode?: ChatMode }): boolean =>
   chat.mode !== 'single' && (chat.kind === 'project' || chat.kind === 'run')
@@ -4012,9 +4010,7 @@ export const ChatSchema = z.object({
   // live event without waiting for the server to resend the directory.
   lastMessageAt: z.number(),
   // Epoch ms of the moment this chat was settled, null while it still wants
-  // attention. Only the inbox reads it, and only the user writes it: a settled chat
-  // that receives a new turn stays settled, so the list is one the user empties rather
-  // than one Manor refills.
+  // attention. The user sets it, and so does the idle sweep (`autoSettleDays`).
   settledAt: z.number().nullable(),
   // Epoch ms of the moment this chat was archived, null while it belongs in the
   // ordinary lists. Archiving keeps the transcript and runtime rows intact; it is
@@ -4193,15 +4189,13 @@ export type WorkHandoff = z.infer<typeof WorkHandoffSchema>
  */
 export const workHandoffHasLead = (handoff: Pick<WorkHandoff, 'leadAgentId'>): boolean => handoff.leadAgentId !== ''
 
-// Routines — a chat turn that fires on a schedule (decided 2026-08-12,
-// `.claude/plans/2026-08-12-routines.md`).
+// Routines — a chat turn that fires on a schedule (decided 2026-08-12).
 //
 // A routine is a row, not a subsystem: when it is due the server injects an ordinary
 // user message addressed to `agentId`. A project target gets a new run chat; a direct
 // message target continues its existing chat and session. Both use the same turn path.
 //
-// A run is its own thread and the routine owns it (changed 2026-08-16,
-// `.claude/plans/2026-08-16-routine-runs.md`). The routine named one chat until then
+// A run is its own thread and the routine owns it (changed 2026-08-16). The routine named one chat until then
 // and every run appended to it, which stacked a year of a daily routine into one
 // context window.
 
@@ -5003,7 +4997,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   // The one way a context file comes to exist: an empty file of that name in the memory folder.
   // Refused when it is already there, so it never replaces anything. `save_context_file` never creates.
   z.object({ type: z.literal('create_context_file'), name: ContextFileNameSchema, ...optionalRequestId }),
-  // About, Providers and Memory & vault asking what the Mac runs; reply-only.
+  // About, Providers & keys and Memory & knowledge asking what the Mac runs; reply-only.
   z.object({ type: z.literal('get_system_info'), ...optionalRequestId }),
   // Settings → Phone: Tailscale HTTPS and the paired devices. The reply is `phone_access`.
   z.object({ type: z.literal('get_phone_access'), ...optionalRequestId }),
@@ -5027,8 +5021,8 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('get_chat_summary'), chatId: z.string(), ...optionalRequestId }),
   /** An agent's standing notes as its turns receive them, for its Agent settings Notes page. */
   z.object({ type: z.literal('get_agent_notes'), agentId: z.string(), ...optionalRequestId }),
-  /** Every file of one DM, newest first, for the Files page of its Agent settings. */
   z.object({ type: z.literal('predict_reply'), requestId: RequestIdSchema, chatId: z.string().min(1).max(200), turnId: z.string().min(1).max(200) }),
+  /** Every file of one DM, newest first, for the Library page of its Agent settings. */
   z.object({ type: z.literal('get_dm_files'), chatId: z.string(), ...optionalRequestId }),
   /** The designs made in a chat, answered as `canvas_designs`. */
   z.object({ type: z.literal('get_canvas_designs'), chatId: z.string().max(200), ...optionalRequestId }),
@@ -5186,7 +5180,7 @@ const ClientMessageWireSchema = z.discriminatedUnion('type', [
     ...optionalRequestId,
     mode: ChatModeSchema.optional(),
     // Absent for a home-scope chat. A `dm` or a `group` names its members instead, and
-    // the server refuses any combination the database would refuse anyway.
+    // the server refuses any combination the store would refuse anyway.
     projectId: z.string().optional(),
     kind: ChatKindSchema.optional(),
     memberIds: z.array(z.string()).optional(),
@@ -5518,7 +5512,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     runningTurns: z.record(z.string(), z.array(z.string())).optional(),
     /**
      * Delegated children: every running one, plus the three most recent finished ones
-     * per parent chat. The sidebar draws the running ones, the Subagents panel reads the
+     * per parent chat. The sidebar draws the running ones, the subagent view reads the
      * rest. Child threads never appear in `chats`, so an older client that does not know
      * the kind keeps its list.
      */
@@ -5750,7 +5744,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
     // snapshot because they are chat state the same way the transcript is: a
     // client that opens the chat must see the model it actually runs on.
     overrides: z.record(z.string(), ChatOverrideSchema).optional(),
-    // A child thread's own stored row, so the Subagents panel can describe a child the
+    // A child thread's own stored row, so the subagent view can describe a child the
     // sidebar's recent list no longer carries.
     subagent: SubagentSummarySchema.optional(),
   }),
@@ -6107,15 +6101,15 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   // Whether this server has a vault at all, pushed on connect beside the roster.
   // `available: false` is the ordinary state on a machine that is not the user's
   // laptop, and the client hides the tab rather than showing one that cannot work.
-  // `name` is the folder's basename, which is what the tab is called.
+  // `name` is the folder's basename, which the app shows as the vault's name.
   z.object({
     type: z.literal('vault_status'),
     available: z.boolean(),
     name: z.string().nullable(),
-    // The vault's absolute path on the machine Manor runs on. Deliberately the one
-    // place a server path crosses the wire: Manor has one user, the vault is on the user's
-    // own machine, and "copy this note's path" is worth more than the symmetry with
-    // repo files, where several folders are resolved server side per project.
+    // The vault's absolute path on the machine Manor runs on. Manor has one user, the
+    // vault is on the user's own machine, and "copy this note's path" is worth more than
+    // the symmetry with repo files, where several folders are resolved server side per
+    // project.
     root: z.string().nullable().default(null),
     // Where a deleted note or folder goes, so the confirm can say so before it happens.
     trash: z.string().nullable().optional(),
@@ -6416,15 +6410,13 @@ export interface TurnInput {
   /** Disposable jobs may disable prompt caching. Claude honours this; other drivers use their native default. */
   promptCaching?: 'off'
   /**
-   * Manor, rather than the user, started this follow-up turn. Drivers with an explicit
-   * Ask/Agent choice must keep it in Agent mode; Ask belongs only to a turn the user
-   * deliberately started with a tool-less persona.
+   * Manor, rather than the user, started this follow-up turn. Antigravity does not
+   * sandbox such a turn unless it is read-only.
    */
   manorFollowUp?: boolean
   /**
-   * Conversation from somewhere else that this turn is about, rendered by the server
-   * and placed ahead of the catch-up. A side chat is the only thing that sets it: the
-   * block is the main chat it hangs off. Read-only context, never this thread.
+   * Extra context for this turn, rendered by the server and placed ahead of the
+   * catch-up, such as the main chat a side chat hangs off. Never this thread.
    */
   contextBlock?: string
   // Session id from this persona's previous turn in this thread, if any.
@@ -6489,6 +6481,8 @@ export interface AttachedMcpServer {
   disabledTools: string[]
   /** Per-turn values that never enter the registry, argv, or the server process env. */
   runtimeEnv?: Record<string, string>
+  /** Hash of the tool definitions and instructions one of Manor's own servers lists this turn. */
+  toolsDigest?: string
 }
 
 export interface TurnHandle {
@@ -6805,14 +6799,6 @@ export interface BrowserFindResult {
   active: number
 }
 
-/**
- * The preload bridge. Page state belongs to one chat for its whole life, while login
- * storage belongs to Manor's shared persistent browser profile. Direct-message chats
- * also remember tab URLs and the active tab across idle teardown and restart. The
- * three page lifecycle verbs stay distinct: `show` puts one chat's live page under
- * the panel, `hide` parks it, and `close` destroys that chat's tabs and any
- * remembered strip.
- */
 /** The Chromium browsers whose logins Manor can copy into its own browser. */
 export const IMPORT_BROWSER_IDS = ['chrome', 'arc', 'brave', 'edge', 'dia'] as const
 export type ImportBrowserId = (typeof IMPORT_BROWSER_IDS)[number]
@@ -6891,6 +6877,14 @@ export interface DesktopBrowserWebviewsBridge {
  */
 export const BROWSER_HOME_SESSION_ID = 'browser:home'
 
+/**
+ * The preload bridge. Page state belongs to one chat for its whole life, while login
+ * storage belongs to Manor's shared persistent browser profile. Every chat also
+ * remembers its tab URLs and the active tab across idle teardown and restart. The
+ * three page lifecycle verbs stay distinct: `show` puts one chat's live page under
+ * the panel, `hide` parks it, and `close` destroys that chat's tabs and any
+ * remembered strip.
+ */
 export interface DesktopBrowserBridge {
   /** Available when the desktop host uses persistent DOM webviews. */
   webviews?: DesktopBrowserWebviewsBridge
@@ -6974,13 +6968,13 @@ export interface DesktopBrowserBridge {
    */
   fillPassword?(chatId: string, loginId: string): Promise<void>
   answerPasswordOffer?(chatId: string, tabId: string, choice: BrowserPasswordOfferChoice): Promise<void>
+  /** The page and password field a secret card would fill; saved logins play no part. */
+  findPasswordField?(chatId: string): Promise<BrowserLoginLookup>
   /**
    * An agent's fill request, in two steps around the user's card: find the saved login
    * for the active tab's exact origin, then fill it once the user clicked Fill. Neither
    * returns the password. Absent in older shells.
    */
-  /** The page and password field a secret card would fill; saved logins play no part. */
-  findPasswordField?(chatId: string): Promise<BrowserLoginLookup>
   findSavedLogin?(chatId: string, username?: string): Promise<BrowserLoginLookup>
   fillSavedLogin?(chatId: string, target: BrowserLoginFillTarget): Promise<{ username: string }>
   /**
@@ -7106,11 +7100,6 @@ export interface DesktopPresenceBridge {
   onChange(listener: (active: boolean) => void): () => void
 }
 
-/**
- * The whole preload surface, one type for main-world and renderer. Optional
- * members exist so an older packaged shell can load today's page without
- * throwing; the current preload always fills them in.
- */
 /** The Escape stop for computer use; absent on shells that cannot register it. */
 export interface DesktopComputerBridge {
   /** Resolves once Escape is registered (or released); `stop` is required to arm. */
@@ -7189,6 +7178,11 @@ export interface DesktopDictationBridge {
   openMicrophoneSettings(): Promise<void>
 }
 
+/**
+ * The whole preload surface, one type for main-world and renderer. Optional
+ * members exist so an older packaged shell can load today's page without
+ * throwing; the current preload always fills them in.
+ */
 export interface DesktopHostBridge {
   browser: DesktopBrowserBridge
   computer?: DesktopComputerBridge

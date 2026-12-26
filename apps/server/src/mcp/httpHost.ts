@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AttachedMcpServer } from '@manor/contracts'
 import { rekeyEntry, type RekeyResult } from '../capabilityRekey.js'
@@ -95,7 +96,9 @@ export class McpHttpHost {
     create: (argv: readonly string[]) => McpToolServer,
     turnId?: string,
   ): AttachedMcpServer {
-    return this.serve(attached, capabilityEnv, toolEndpoint(create(attached.server.args)), turnId)
+    const server = create(attached.server.args)
+    const toolsDigest = createHash('sha256').update(JSON.stringify([server.tools, server.instructions])).digest('hex')
+    return { ...this.serve(attached, capabilityEnv, toolEndpoint(server), turnId), toolsDigest }
   }
 
   unmount(capability: string): void {

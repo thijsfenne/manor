@@ -28,7 +28,7 @@ describe('the built-in Work MCP attachment', () => {
     expect(codex).toContain('approval_mode="approve"')
   })
 
-  it('grants the attached write tool through every provider adapter', () => {
+  it('grants the attached write tool through the Claude, Codex and Grok adapters', () => {
     const attached = workMcpAttachment(
       'http://127.0.0.1:8787/internal/work-tool',
       'secret-turn-capability',

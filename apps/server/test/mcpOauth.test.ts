@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { connect } from 'node:net'
 import {
   accessTokenFor,
@@ -12,6 +12,7 @@ import {
   readMcpOAuthTokens,
   writeMcpOAuthTokens,
 } from '../src/mcp/oauth.js'
+import { withMcpOAuth } from '../src/mcp/attachments.js'
 import { probeHttpMcpServer } from '../src/mcp/httpProbe.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 
@@ -25,6 +26,23 @@ describe('mcpBearerEnvKey', () => {
 describe('Figma OAuth client name', () => {
   it('is the listed Claude Code string, not Manor', () => {
     expect(FIGMA_OAUTH_CLIENT_NAME).toBe('Claude Code')
+  })
+})
+
+describe('withMcpOAuth', () => {
+  it('lends the stored login to Claude and Codex turns and never to Grok', async () => {
+    vi.stubEnv('MANOR_DATA_DIR', mkdtempSync(path.join(tmpdir(), 'manor-oauth-')))
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const resource = 'https://mcp.figma.com/mcp'
+    await writeMcpOAuthTokens({
+      resource, clientId: 'c', clientSecret: 's', tokenEndpoint: 'https://example.com/token',
+      accessToken: 'tok', refreshToken: 'ref', expiresAt: Date.now() + 600_000,
+    })
+    const attached = [{ server: { id: 'f', name: 'figma', url: resource, command: '', args: [], envKeys: [], tools: [], readOnlyTools: [], description: '', writes: false, effectPolicy: 'confirm_writes' as const, schemaChars: 0 }, disabledTools: [] }]
+    for (const driver of ['claude', 'codex'] as const) {
+      expect((await withMcpOAuth(attached, driver))[0]?.runtimeEnv).toEqual({ MANOR_MCP_BEARER_FIGMA: 'tok' })
+    }
+    expect((await withMcpOAuth(attached, 'grok'))[0]?.runtimeEnv).toBeUndefined()
   })
 })
 

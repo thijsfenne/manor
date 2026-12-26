@@ -19,8 +19,8 @@ const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof
 
 /**
  * Bumped whenever a table below or the thread JSON in `bodies` changes. The cache is
- * disposable, so there are no migrations: a file on another version is emptied and the
- * next poll refills it. Version 2 only added each message's HTML part to the thread
+ * disposable, so a file on an unknown version is emptied and the next poll refills it.
+ * Version 2 only added each message's HTML part to the thread
  * JSON, so a version 1 file loses its bodies and keeps its labels, links and claims.
  * Version 3 only added the `drafts` table, which an older file gains in place.
  */
@@ -146,7 +146,7 @@ function transaction<T>(db: SqliteDatabase, work: () => T): T {
   }
 }
 
-/** Opens `file` on the current schema, emptying it when it is on another one. Throws on a file that is not SQLite. */
+/** Opens `file` on the current schema, emptying it when it cannot be upgraded. Throws on a file that is not SQLite. */
 function openOnSchema(file: string): SqliteDatabase {
   if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(file)
@@ -181,8 +181,8 @@ function openOnSchema(file: string): SqliteDatabase {
  * The Mail door's own SQLite file: the recent Inbox window's headers, the bodies of
  * opened threads, and what only Manor knows (labels, sender links, local opened marks,
  * archive receipts for Undo, send claims). The IMAP server stays the truth, so the
- * file may be deleted at any time: a missing, unreadable or outdated file opens empty
- * and the next poll refills it. Labels and links are the only thing such a reset loses.
+ * file may be deleted at any time: a missing, unreadable or unknown-version file opens
+ * empty and the next poll refills it. Such a reset loses all that only Manor knows.
  */
 export class MailCache {
   private constructor(private readonly db: SqliteDatabase) {}

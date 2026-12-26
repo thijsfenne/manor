@@ -1179,7 +1179,6 @@ const styles = StyleSheet.create({
   codePill: { paddingHorizontal: 7, borderRadius: radius.round, ...squircle, backgroundColor: colors.chip },
   codePillText: { fontFamily: fonts.mono, fontSize: 13 },
   linkPillText: { fontFamily: fonts.sans, fontWeight: '500' },
-  // iOS stands an inline view low against the line; lifted 3pt it centres on the capitals (measured).
   chipGlyph: { marginRight: 3 },
   pillText: { flexShrink: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 14, lineHeight: 17 },
   // A taller inline view lifts the line's top to its own, so at the bubble size a 19pt pill

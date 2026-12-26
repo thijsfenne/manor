@@ -33,7 +33,7 @@ export interface DriverResolverOptions {
 }
 
 export interface DriverSet {
-  /** Per-persona lookup, which is all the orchestrator ever needs. */
+  /** Per-persona lookup. */
   resolve: DriverResolver
   /**
    * The same instances, reachable by provider rather than by persona.
@@ -172,7 +172,7 @@ export function createGroupTurnRouterDriver(agents: () => readonly AgentConfig[]
 
 /**
  * Disposable Claude runtime for the short text jobs: first choice for commit messages,
- * Work outcomes and titles by default, the stand-in when Codex cannot answer the others,
+ * Work outcomes, reply predictions and titles by default, the stand-in when Codex cannot answer the others,
  * so one subscription's cap or outage does not stop them. Same hard 60s cap as the
  * Codex runtimes: infrastructure never earns a real turn's allowance.
  */
@@ -181,7 +181,7 @@ export function createChatTitleFallbackDriver(agents: () => readonly AgentConfig
 }
 
 /**
- * Sonnet for the daily-log writer. Longer cap than the naming stand-in because its
+ * Claude for the daily-log writer. Longer cap than the naming stand-in because its
  * prompt carries the whole daily file and it runs after the reply, where waiting
  * costs nobody anything.
  */

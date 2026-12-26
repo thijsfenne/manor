@@ -16,7 +16,7 @@ interface SideChatInput {
  * Which thread the side panel is showing, and the one request that gets it there.
  *
  * The panel's thread is created on the server the first time it is asked for and is in
- * no directory afterwards, so this is the only place that asks. Once it exists it stays
+ * no directory afterwards, so this is where it gets asked for. Once it exists it stays
  * live on its own — every chat's events are reduced into its thread whether or not
  * anything is showing it — so re-opening the panel or coming back to the chat asks for
  * nothing. A dropped socket is the exception, and the only one: a thread that was on

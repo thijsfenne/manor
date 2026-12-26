@@ -17,7 +17,7 @@ export function foldFor(lines: number, lineHeight: number) {
 /**
  * Content cut to `lines` of `lineHeight`, its last lines dissolving through a mask on the
  * content itself, as on the Mac. "Show more" and "Show less" appear only when the content
- * really runs past the cut, and sit on the faded tail rather than under it.
+ * really runs past the cut; "Show more" sits on the faded tail rather than under it.
  */
 export function FoldedBody({ lines, lineHeight, children }: { lines: number; lineHeight: number; children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -52,7 +52,7 @@ export function FoldedBody({ lines, lineHeight, children }: { lines: number; lin
           accessibilityState={{ expanded: open }}
           hitSlop={8}
           onPress={() => setOpen((current) => !current)}
-          // The Mac's link target: the last 1.6 lines of the cut, text aligned to its foot.
+          // Folded, the link's target is the last 1.6 lines of the cut, text aligned to its foot.
           style={folded ? [styles.toggleOver, { height: 1.6 * lineHeight }] : styles.toggle}
         >
           <Text style={styles.toggleLabel}>{open ? 'Show less' : 'Show more'}</Text>

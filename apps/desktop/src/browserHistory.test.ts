@@ -51,7 +51,7 @@ describe('BrowserHistoryStore', () => {
     store.close()
   })
 
-  it('searches titles and URLs literally and clears both sources', async () => {
+  it('searches titles and URLs literally and clears history', async () => {
     const root = await fixtureRoot()
     const store = new BrowserHistoryStore(path.join(root, 'history.sqlite'))
     store.record('https://example.com/100_percent%25', 'A Useful Page')
@@ -171,7 +171,7 @@ describe('BrowserHistoryStore', () => {
       expect(pages.map(({ url }) => url).slice(0, 2)).toEqual(['https://www.twitch.tv/zoomaa', 'https://www.twitch.tv/formal'])
       // A scheme or `www.` never hides a page that matches without it.
       expect(store.addressMatches('https://www.twitch.tv/zo').pages.map(({ url }) => url)).toEqual(['https://www.twitch.tv/zoomaa'])
-      // A scheme or a path narrows the site to that one host.
+      // A path narrows the site to that one host.
       expect(store.addressMatches('https://www.twitch.tv/zo').sites.map(({ url }) => url)).toEqual(['https://www.twitch.tv/'])
       expect(store.addressMatches('best pizza').sites).toEqual([])
       expect(store.addressMatches('witch').sites).toEqual([])

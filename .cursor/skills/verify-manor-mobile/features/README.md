@@ -7,7 +7,7 @@ This directory is the maintained source for verifying user-facing Manor **phone*
 - Drive the custom Expo dev client on a **booted iOS Simulator** only.
 - Fixture websocket `ws://127.0.0.1:43182/ws`. Live Manor is `43179`. Desktop spike is `43180`.
 - `launch` ends on the Agents tab and has checked the fixture, the Simulator and the app by then. `doctor` is for when something is off.
-- Auth off. Fixture roster is Marlow (CoS), Sage, Smith. Fixture inbox includes `Mobiele inbox voor Manor`.
+- Auth off. Fixture roster is Marlow (CoS), Sage, Smith, Wren. Fixture inbox includes `Mobiele inbox voor Manor`.
 - Never drive the maintainer's phone, Expo web, or an instance you did not health-check. Never kill 43179.
 
 ## Driving conventions
@@ -38,11 +38,11 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Project inbox](./project-inbox.md) covers Work, search, and opening a fixture thread.
+- [Project inbox](./project-inbox.md) covers Sessions and opening a fixture thread.
 - [New project chat](./new-project-chat.md) covers Compose through the project picker.
 - [House menu](./house-menu.md) covers the drawer rooms.
 - [Usage pill](./usage.md) covers the tab roots' usage rings and the usage sheet with its pace marks.
 - [Direct chats](./direct-chats.md) covers the Agents room (direct chats) and opening Marlow.
 - [Agent overview](./agent-overview.md) covers a DM's header pill, the overview with Name, Title and Model, and its read-only lists.
-- [DM files](./dm-files.md) covers a DM's Files button and overview row: the library, its filter, the long-press menu, the viewer and the empty state.
+- [DM files](./dm-files.md) covers a DM's Library button and overview row: the library, its filter, the long-press menu, the viewer and the empty state.
 - [Delivered pages](./delivered-pages.md) covers delivered HTML files drawn inline in a chat, their row and the full-screen viewer.

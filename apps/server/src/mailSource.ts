@@ -131,5 +131,5 @@ export interface MailThreadRef {
 /** The thread key of a server without its own thread ids: every message stands alone. */
 export const singleMessageThreadId = (uidValidity: string, uid: number) => `${uidValidity}:${uid}`
 
-/** Lowercased bare address, or the trimmed input when it has no `@` to stand on. */
+/** The address trimmed and lowercased. */
 export const normalAddress = (address: string) => address.trim().toLowerCase()

@@ -65,7 +65,7 @@ interface NoteRailProps {
   /**
    * `sidebar`: inside the workspace sidebar, which already names the destination and
    * holds its controls. `page`: the phone's Knowledge page, naming itself. `dock`:
-   * beside a thread, search and new-note only, Files-style.
+   * beside a thread, search and the create buttons only, Files-style.
    */
   variant: 'sidebar' | 'page' | 'dock'
 }

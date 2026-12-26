@@ -349,7 +349,7 @@ export function monthLabel(month: string): string {
   return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dateOf(`${month}-01`))
 }
 
-/** A day as a person says it: Today, Tomorrow, a weekday this week, else the date. */
+/** A day as a person says it: Today, Tomorrow, Yesterday, a weekday this week, else the date. */
 export function dayLabel(day: string, today: string): string {
   const offset = daysBetween(today, day)
   if (offset === 0) return 'Today'

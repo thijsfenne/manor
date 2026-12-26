@@ -114,6 +114,14 @@ describe('shared request commands', () => {
     expect(state().panelThreads.has('child')).toBe(true)
   })
 
+  it('marks no child thread as asked for when the request did not go out', () => {
+    let state: WorkspaceState = emptyWorkspace
+    const commands = createWorkspaceCommands(() => false, (change) => { state = change(state) })
+
+    expect(commands.openSubagentThread('child', 'parent', undefined, false)).toBe(false)
+    expect(state).toBe(emptyWorkspace)
+  })
+
   it('builds the stop, answer and draft requests the same for both clients', () => {
     const { sent, commands } = recorder()
 

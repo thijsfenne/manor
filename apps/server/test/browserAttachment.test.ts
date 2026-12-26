@@ -67,7 +67,7 @@ describe('explicit browser context through the desktop broker', () => {
     expect(context).not.toContain('favicon')
   })
 
-  it('prepares an explicit request without opening a tab and teaches reuse by URL or title', async () => {
+  it('lists the tabs for an explicit request without opening one and teaches reuse by URL or title', async () => {
     const broker = new BrowserBroker()
     const requests: unknown[] = []
     const desktop: BrowserHostSocket = { send(payload) {
@@ -80,15 +80,13 @@ describe('explicit browser context through the desktop broker', () => {
       } })
     } }
     broker.register(desktop)
-    const context = await browserTargetContext(broker, 'chat', actor, true)
-    expect(requests).toEqual([expect.objectContaining({ tool: 'browser_tabs', arguments: { prepare: true } })])
+    const context = await browserTargetContext(broker, 'chat', actor)
+    expect(requests).toEqual([expect.objectContaining({ tool: 'browser_tabs', arguments: {} })])
     expect(context).toContain('"activeTabId":"old_tab"')
     expect(context).toContain('https://example.com')
     expect(context).toContain('Match the requested page by URL and title')
     expect(context).toContain('If the target remains ambiguous, ask the user')
     expect(context).toContain('forceNew only when the user explicitly asks')
-    await browserTargetContext(broker, 'chat', actor, false)
-    expect(requests[1]).toMatchObject({ tool: 'browser_tabs', arguments: {} })
   })
 
   it('surfaces a failed tab listing instead of pretending context was prepared', async () => {
@@ -98,7 +96,7 @@ describe('explicit browser context through the desktop broker', () => {
         error: 'The browser session was closed.' })
     } }
     broker.register(desktop)
-    await expect(browserTargetContext(broker, 'chat', actor, true)).rejects.toThrow('browser session was closed')
+    await expect(browserTargetContext(broker, 'chat', actor)).rejects.toThrow('browser session was closed')
   })
 
   it('fails explicitly without a desktop host, including after disconnection', async () => {

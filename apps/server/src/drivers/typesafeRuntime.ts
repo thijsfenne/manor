@@ -14,7 +14,7 @@ export type SelectAutoRuntime = (
 ) => Promise<AutoRuntimeResult>
 
 // Jev rarely scores above 0.7 here; at 0.7 it kept 7 of 30 picks while 25 were acceptable.
-// A wrong pick costs one chat's model, so take more of them. The other routers keep 0.7.
+// A wrong pick costs one chat's model, so take more of them.
 const AUTO_MIN_CONFIDENCE = 0.5
 
 /** Classify the assignment; the editable rules own the complete runtime choice. */

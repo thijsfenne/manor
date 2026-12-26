@@ -17,7 +17,7 @@ describe('Session outcome writer', () => {
     expect(seen[0]?.agent.character).toContain('conclusion alone on the first line')
   })
 
-  it('runs on Haiku 5.5 with no tools and no MCP, and falls back to Luna', async () => {
+  it('runs on Haiku 5.5, and falls back to Luna', async () => {
     const seen: TurnInput[] = []
     const generate = createWorkOutcomeGenerator({
       attempts: [

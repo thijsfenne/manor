@@ -159,3 +159,27 @@ describe('adding a typed folder path', () => {
     expect(onDraft).toHaveBeenLastCalledWith({ ...emptyDraft, repoPaths: ['/Users/sam/Notes'] })
   })
 })
+
+describe('deleting the project thread', () => {
+  it('shows its button without a hover, since the footer has no row to point at', () => {
+    act(() => {
+      tree = create(
+        <ProjectDialog
+          mode="edit"
+          draft={{ ...emptyDraft, name: 'Notes' }}
+          onDraft={() => {}}
+          dirs={{ listing: null, asking: false }}
+          notice={null}
+          busy={false}
+          onListDirs={() => {}}
+          onSubmit={() => {}}
+          onDelete={() => {}}
+          onCancel={() => {}}
+          onClose={() => {}}
+        />,
+      )
+    })
+    const remove = tree!.root.findByProps({ 'aria-label': 'Delete project thread' })
+    expect(remove.props.className).not.toContain('opacity-0')
+  })
+})

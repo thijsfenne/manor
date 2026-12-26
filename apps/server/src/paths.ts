@@ -15,8 +15,9 @@ export function dataPaths(
   root: string = process.env.MANOR_DATA_DIR ?? defaultRoot,
   { ephemeral = false }: { ephemeral?: boolean } = {},
 ) {
-  const sharedRoot = root === defaultRoot ? path.join(os.homedir(), '.manor') : root
-  const externalRoot = ephemeral && root === defaultRoot
+  const shared = path.join(os.homedir(), '.manor')
+  const sharedRoot = root === defaultRoot ? shared : root
+  const externalRoot = ephemeral && path.resolve(sharedRoot) === shared
     ? path.join(os.tmpdir(), `manor-ephemeral-${process.pid}`)
     : sharedRoot
   return {
@@ -54,6 +55,14 @@ export function dataPaths(
     grokModels: path.join(sharedRoot, 'grok-models.json'),
     // What Paper last listed, so its tools show while the app is closed. Safe to delete.
     paperListing: path.join(sharedRoot, 'paper-tools.json'),
+    // Logins to HTTP connectors, one file per server.
+    mcpOAuth: path.join(sharedRoot, 'mcp-oauth'),
+    // How often each skill ran, for the Skills screen.
+    skillUsage: path.join(sharedRoot, 'skill-usage.json'),
+    // What the open-loops ledger and its Reminders list last agreed on.
+    openLoopsSync: path.join(sharedRoot, 'open-loops-sync.json'),
+    // The bare home the Grok usage probe runs in.
+    grokUsageHome: path.join(sharedRoot, 'grok-usage-home'),
     // The key the desktop shell on this Mac presents instead of a password.
     localAccessToken: path.join(sharedRoot, LOCAL_ACCESS_FILE),
     // One JSON line per finished turn with its stage timings, for latency work.

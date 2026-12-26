@@ -49,14 +49,14 @@ describe('reminder scopes', () => {
     expect(inScope(reminder('c', { sectionId: 'week' }), { kind: 'list', listId: 'todo', sectionId: 'later' }, now.day)).toBe(false)
   })
 
-  it('drops flagged and assigned tiles and sections when the private API is gone', () => {
+  it('drops the flagged tile and sections when the private API is gone', () => {
     expect(scopeExists({ kind: 'tile', tile: 'flagged' }, lists, true)).toBe(false)
     expect(scopeExists({ kind: 'list', listId: 'todo', sectionId: 'week' }, lists, true)).toBe(false)
     expect(scopeExists({ kind: 'list', listId: 'todo' }, lists, true)).toBe(true)
     expect(scopeExists({ kind: 'list', listId: 'gone' }, lists, false)).toBe(false)
   })
 
-  it('searches every word across title, notes and tags', () => {
+  it('searches every word across title and tags', () => {
     const item = reminder('x', { title: 'Buy paint', notes: 'white, matte', tags: ['home'] })
     expect(matchesSearch(item, 'paint #home')).toBe(true)
     expect(matchesSearch(item, 'paint glossy')).toBe(false)

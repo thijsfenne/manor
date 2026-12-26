@@ -204,7 +204,7 @@ const NO_GRANTS = {
 }
 
 describe('the draft turn', () => {
-  it('is handed no tool, folder or server, and every driver runs it in its tightest mode', async () => {
+  it('is handed no tool, folder or server, and Claude, Codex and Grok run it in their tightest mode', async () => {
     const { socket, recorder } = await setup()
     const asker = socket('a')
     await asker.send({ type: 'mail_draft_start', draftId: 'd1', threadId: FIXTURE_THREAD.interview })
@@ -533,7 +533,7 @@ describe('the triage run', () => {
     deliverMany(source, 60)
     await socket('a').send({ type: 'mail_triage_run' })
     expect(MAIL_TRIAGE_BATCHES).toBe(Math.ceil(MAIL_INBOX_WINDOW / 30))
-    // 67 threads in batches of 30, one label each: the third batch reaches the oldest.
+    // 71 threads in batches of 30, one label each: the third batch reaches the oldest.
     expect(recorder.inputs).toHaveLength(3)
     expect(lastState().cards.filter((entry) => entry.label !== undefined)).toHaveLength(3)
     expect(lastState().triage.error).toBeUndefined()

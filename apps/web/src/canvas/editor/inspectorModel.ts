@@ -27,11 +27,12 @@ const ANGLE = /^(-?[\d.]+(?:e-?\d+)?)(deg|rad|grad|turn)?$/i
 const DEGREES_PER = { deg: 1, rad: 180 / Math.PI, grad: 0.9, turn: 360 } as const
 
 /**
- * The computed `rotate` in degrees. The browser gives one angle, or an axis and then the angle;
+ * The computed `rotate` in degrees. The browser gives one angle, or an axis (`x`, `y` or three numbers) and then the angle;
  * `none` and a rotation about an axis other than z, which does not turn the layer on the page, read as 0.
  */
 export function readRotate(value: string) {
   const parts = value.trim().split(/\s+/)
+  if (parts.length === 2 && /^[xy]$/i.test(parts[0] ?? '')) return 0
   if (parts.length === 4 && !(Number(parts[0]) === 0 && Number(parts[1]) === 0)) return 0
   const match = ANGLE.exec(parts.at(-1) ?? '')
   if (match === null) return 0

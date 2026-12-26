@@ -7,7 +7,7 @@ import { EMBEDDED_DRIVER_ENV } from './embeddedDriver'
 
 /**
  * The server this app carries inside itself, for a Mac where nothing else runs one.
- * A checkout started with `pnpm start`, or a LaunchAgent, already answers on the
+ * A checkout started with `pnpm dev`, or a LaunchAgent, already answers on the
  * usual port; then the app is only a window on it, as it always was. With nothing
  * there the app starts its own copy from `Resources/server` and stops it on quit.
  */
@@ -46,16 +46,16 @@ export async function waitForManor(origin: string, timeoutMs: number, fetchFn: t
   }
 }
 
-/**
- * Whether launchd holds the stable LaunchAgent (`install-stable-agent.sh`). Loaded is
- * the signal, not running: at login launchd loads the job at once but can hold its
- * first spawn for minutes, and `pnpm stable:stop` unloads it while its plist stays.
- */
 type RunLaunchctl = (command: string, args: string[], options: { timeout: number }, done: (error: Error | null) => void) => unknown
 
 /** The launchd label installed by `install-stable-agent.sh`. */
 export const STABLE_AGENT_LABEL = 'com.thijsfenne.manor'
 
+/**
+ * Whether launchd holds the stable LaunchAgent (`install-stable-agent.sh`). Loaded is
+ * the signal, not running: at login launchd loads the job at once but can hold its
+ * first spawn for minutes, and `pnpm stable:stop` unloads it while its plist stays.
+ */
 export function stableAgentLoaded(run: RunLaunchctl = execFile): Promise<boolean> {
   return new Promise((resolve) => {
     run('/bin/launchctl', ['print', `gui/${os.userInfo().uid}/${STABLE_AGENT_LABEL}`], { timeout: 2_000 }, (error) => resolve(error === null))

@@ -48,7 +48,7 @@ export interface HouseNotice {
 
 /**
  * The window's one notice stack: chat news, action confirmations and the house's own
- * progress cards in a single column, newest on top, at most three at once. News fades
+ * progress cards in a single column, newest on top. News fades
  * on its own unless the pointer rests on the stack or it waits on the user; Esc, with
  * the pointer or focus on the stack, dismisses the top one.
  */

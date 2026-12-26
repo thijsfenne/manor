@@ -93,7 +93,7 @@ export const MailMessageSchema = z.object({
   truncated: z.boolean(),
   attachments: z.array(z.object({
     name: z.string().max(400),
-    /** As the mailbox lists it, transfer encoded: about a third over the file's own size for base64. */
+    /** The file's own size, estimated from the mailbox's listing, not its transfer encoded size. */
     kb: z.number().int().min(0),
     /**
      * A signed link to the file's bytes under `MAIL_ATTACHMENT_PATH`, added on the way to a

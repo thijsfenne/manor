@@ -2,10 +2,11 @@
  * Keeps the caret inside a textarea that has stopped growing.
  *
  * A browser scrolls a textarea to its caret by itself, but only while the box it is
- * scrolling stays the same height. The composer resizes itself on every keystroke
- * (height to `auto`, measure, height back), and collapsing the box clamps `scrollTop`
- * to nothing — so at full height, the line typed after that clamp lands below the
- * visible area and the caret disappears off the bottom. This puts it back.
+ * scrolling stays the same height. Without `field-sizing`, the touch composer resizes
+ * itself on every keystroke (height to `auto`, measure, height back), and collapsing
+ * the box clamps `scrollTop` to nothing — so at full height, the line typed after that
+ * clamp lands below the visible area and the caret disappears off the bottom. This
+ * puts it back.
  *
  * Measured in a throwaway copy of the box rather than asked of the textarea, because
  * a textarea will not say where its caret is. The copy wears the same font, padding

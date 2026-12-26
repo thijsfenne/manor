@@ -21,7 +21,7 @@ import { Text } from '@/components/Text'
 import { withVaultPictures, type VaultPictures } from '@/lib/noteImages'
 import { colors, fonts, radius, spacing, squircle, tracking } from '@/theme'
 
-/** Past this many files a listing gets a search field above the folders. */
+/** From this many files a listing gets a search field above the folders. */
 const SEARCH_FROM = 12
 
 /** Where the browser stands: a folder, or a file with the folder it came from behind it. */

@@ -11,9 +11,9 @@ interface RoutineDialogOptions {
 }
 
 /**
- * Owns the request lifecycle for the routine dialog, the way `useAgentDialog` does
- * for a persona: the form stays open and keeps every value until the matching ack,
- * and a refusal drops the pending state without discarding the draft.
+ * Owns the request lifecycle for the routine dialog: the form stays open and keeps
+ * every value until the matching ack, and a refusal drops the pending state without
+ * discarding the draft.
  */
 export function useRoutineDialog({
   requestEvents,

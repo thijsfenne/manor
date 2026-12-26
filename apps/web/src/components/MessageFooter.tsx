@@ -83,7 +83,7 @@ export function MessageFooter({ endedAt, ...actions }: MessageFooterProps) {
 const hasMemoryChanges = (changes: MemoryChange[] | undefined): changes is MemoryChange[] =>
   changes !== undefined && changes.some((change) => change.lines.length > 0)
 
-/** Copy, reply and memory for one bubble or, outside DMs, one whole turn. */
+/** Copy, reply and memory for one whole turn, outside DMs. */
 function MessageActions({ text, trace, memoryChanges, onReply }: Omit<MessageFooterProps, 'endedAt'>) {
   const [copied, copy] = useCopied(text)
   // Changes already there when the row mounted are history, and history does not

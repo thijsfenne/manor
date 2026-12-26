@@ -4,7 +4,7 @@ import { open, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { MAX_VAULT_IMAGE_BYTES, VAULT_IMAGE_PATH, isVaultImagePath } from '@manor/contracts'
-import { sniffVaultImage, type Vault } from './vault.js'
+import { isListed, sniffVaultImage, type Vault } from './vault.js'
 
 export interface VaultMedia {
   /** The signed link of one vault picture, which the listing hands to clients. */
@@ -58,7 +58,7 @@ export function createVaultMedia(options: { vault: Vault; key?: Buffer }): Vault
 
     const real = await realpath(path.join(vault.root, ...segments)).catch(() => null)
     if (real === null) return refuse(404)
-    if (real !== vault.root && !real.startsWith(vault.root + path.sep)) return refuse(404)
+    if (!isListed(vault, real)) return refuse(404)
 
     let handle
     try {

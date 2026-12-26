@@ -117,7 +117,7 @@ interface BlobatarProps {
  * A persona's face, drawn from the same generator the web uses and moving the way
  * the web's stylesheet moves it. The library's string API is static markup, so the
  * face is taken apart at its seams: the body is one SVG, each eye is its own layer,
- * and the blink of `blobatar/motion.css` keeps the library's own seeded beat. At rest
+ * and the blink of `@manor/blobatar/motion.css` keeps the library's own seeded beat. At rest
  * nothing runs between two blinks, on any face. Only a face at work costs more; see
  * `WorkFace`.
  */

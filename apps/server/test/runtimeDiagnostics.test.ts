@@ -73,7 +73,7 @@ describe('runtime diagnostics', () => {
     expect(report.turns.at(-1)?.outcome).toBe('stopped')
   })
 
-  it('requires the existing auth gate and never returns exception details', async () => {
+  it('requires the existing auth gate', async () => {
     const report = vi.fn(async () => ({ ok: true }))
     const server = createServer((request, response) => void handleDiagnostics(request, response, { allow: async (token) => token === 'test-token' }, report))
     server.listen(0, '127.0.0.1')

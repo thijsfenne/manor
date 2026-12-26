@@ -215,10 +215,6 @@ function blockedNote(status: string, hasSnapshot: boolean, title: string | undef
   return ''
 }
 
-/**
- * One work thread's header, transcript and composer. Split puts two of these
- * beside each other; drafts and sends stay keyed to this chat.
- */
 const NO_CHANGEABLE: ReadonlyMap<string, ChangeableAnswer> = new Map()
 
 export type SubagentStage = {
@@ -230,6 +226,10 @@ export type SubagentStage = {
   stop: (chatId: string, toolCallId: string) => boolean
 }
 
+/**
+ * One work thread's header, transcript and composer. Split puts two of these
+ * beside each other; drafts and sends stay keyed to this chat.
+ */
 export function ChatPane({
   chat,
   workspace,
@@ -389,8 +389,9 @@ export function ChatPane({
   const runningKey = rows.flatMap((row) => row.kind === 'turn' && row.live?.state === 'running' ? [row.turnId] : []).join('\0')
   const runningTurnIds = runningKey === '' ? NO_IDS : runningKey.split('\0')
   // The server steers the running turn with a message that names no one else, in the rooms
-  // its turn runner marks steerable (a group, a Session that is not a routine run). One
-  // running turn there means the composer can say whose it is.
+  // its turn runner marks steerable (DMs, groups, side and Browser chats, Sessions that are
+  // not routine runs). One running turn in a group or such a Session means the composer
+  // can say whose it is.
   const runningAgentId = runningTurnIds.length === 1
     ? rows.flatMap((row) => row.kind === 'turn' && row.live?.state === 'running' ? [row.agentId] : [])[0]
     : undefined

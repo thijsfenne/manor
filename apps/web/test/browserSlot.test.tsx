@@ -82,7 +82,7 @@ describe('browser slot resize coalescing', () => {
     }
   }
 
-  it('sends only the latest width after a blocked show, then keeps reasserting', async () => {
+  it('sends only the latest width after a blocked show, then stays quiet', async () => {
     const slot = delayedSlot()
     await act(async () => { tree = create(<Slots bridge={slot.bridge} sidebar />, { createNodeMock: slot.node }) })
     await tick()

@@ -78,8 +78,8 @@ export function TextEditor({ path, documentKey, text, extensions, cursor = 0, cl
           ...(editable
             ? [
                 history(),
-                // The app's own ⌘S and ⌘E stay with the panel around this, so this is only
-                // the editing set: it deliberately does not bind them.
+                // The app's own ⌘S stays with the panel around this, so this is only
+                // the editing set: it deliberately does not bind it.
                 keymap.of([...defaultKeymap, ...historyKeymap]),
               ]
             : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
@@ -100,8 +100,8 @@ export function TextEditor({ path, documentKey, text, extensions, cursor = 0, cl
     }
   }, [identity])
 
-  // Text that changed from outside the editor: "Reload theirs" on a conflict is the
-  // only one that does. Guarded, or every keystroke would round-trip through here and
+  // Text that changed from outside the editor, such as "Reload theirs" on a conflict or a
+  // note re-read from disk. Guarded, or every keystroke would round-trip through here and
   // reset the cursor to where the state happened to say it was.
   useEffect(() => {
     const editor = view.current

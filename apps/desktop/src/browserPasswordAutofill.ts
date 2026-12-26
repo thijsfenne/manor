@@ -101,8 +101,8 @@ interface PendingLogin {
 /**
  * Turns submitted logins into save offers and saved logins into fills. The password
  * of an offer lives only in this process until the user answers it or it expires. An
- * agent reaches only `agentLookup`, and `agentFill` once the user clicked Fill on its
- * card; both answer with the origin and username, never the password.
+ * agent reaches a saved login only through `agentLookup`, and `agentFill` once the
+ * user clicked Fill on its card; neither answers with the password.
  */
 export class PasswordAutofill implements PagePasswords {
   private readonly pages = new Map<number, { tabId: string; changed: () => void }>()

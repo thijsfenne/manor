@@ -4,13 +4,13 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdir, readFile } from 'node:fs/promises'
 import { writePrivateFile } from '../privateFile.js'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { isRecord } from '../isRecord.js'
+import { dataPaths } from '../paths.js'
 
 /**
  * MCP OAuth for HTTP servers (Figma first). Tokens live on the machine under
- * ~/.manor/mcp-oauth, never in the registry. A 401 starts a browser login; Test
+ * ~/.manor/mcp-oauth, or in the data folder a run was given, never in the registry. A 401 starts a browser login; Test
  * again after the callback writes the file.
  */
 
@@ -67,7 +67,8 @@ const OAUTH_FETCH_TIMEOUT_MS = 15_000
 /** Logins still waiting for their browser callback. */
 export const pendingMcpOAuthLogins = (): number => pending.size
 
-export const oauthDir = (home: string = homedir()): string => path.join(home, '.manor', 'mcp-oauth')
+export const oauthDir = (home?: string): string =>
+  home === undefined ? dataPaths().mcpOAuth : path.join(home, '.manor', 'mcp-oauth')
 
 const tokenPath = (resource: string, home?: string): string => {
   const hash = createHash('sha256').update(resource).digest('hex').slice(0, 16)

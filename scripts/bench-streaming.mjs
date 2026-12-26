@@ -13,10 +13,12 @@
 // Nothing reads or writes ~/.manor, the live app on 43179 or a provider sign-in.
 //
 // A scenario `NxK` creates N standalone Sessions with a finished reply each, opens every
-// one in the window so the renderer holds all N threads, leaves the last one on screen,
-// then streams a long mock reply in K of them at once: the one on screen and K-1 behind
-// it. With `--behind` all K stream behind it and the screen holds a finished reply, which
-// isolates what background work costs: sidebar marks and store updates.
+// one in the window and leaves the last one on screen. The window keeps only that one and
+// the two before it in memory (`threadEviction.ts`), so N above 3 adds sidebar rows and
+// stored history, not threads held by the page. It then streams a long mock reply in K of
+// them at once: the one on screen and K-1 behind it. With `--behind` all K stream behind
+// it and the screen holds a finished reply, which isolates what background work costs:
+// sidebar marks and store updates.
 // Measured over the middle of the stream:
 //   - resident memory (RSS) of every process in the Electron tree plus the server,
 //     sampled each second, mean and peak, also split by process role;
@@ -346,8 +348,7 @@ async function runScenario(total, streaming, runIndex) {
     await page.getByRole('navigation', { name: 'Destinations' }).waitFor({ timeout: 60_000 })
     await page.getByRole('navigation', { name: 'Destinations' }).getByRole('button', { name: 'Sessions', exact: true }).click()
 
-    // Open every Session in turn, oldest first, so the renderer holds all N threads and
-    // the newest stays on screen.
+    // Open every Session in turn, oldest first, so the newest stays on screen.
     const titles = chatIds.map((id) => driver.state.directory.chats.find((chat) => chat.id === id)?.title ?? '')
     const list = page.getByRole('navigation', { name: 'Sessions navigation' })
     for (let index = 0; index < total; index += 1) {

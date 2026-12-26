@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { discoverSkills, parseSkillDocument } from '../src/skills/discovery.js'
 import { parseSkillInvocations } from '../src/skills/invocation.js'
 import { materializeSkills, validBundlePath } from '../src/skills/materialize.js'
-import { defaultSkillUsagePath, readSkillUsage, recordSkillUsage, withSkillUsage } from '../src/skills/usage.js'
+import { readSkillUsage, recordSkillUsage, withSkillUsage } from '../src/skills/usage.js'
 import { createMockDriver } from '../src/drivers/mockDriver.js'
 import { ManorService } from '../src/service.js'
 import type { SkillBundleFile } from '../src/store.js'
@@ -258,10 +258,6 @@ describe('skill reader capability', () => {
 })
 
 describe('skill usage telemetry', () => {
-  it('uses Manor-owned host state rather than Claude Code hook state', () => {
-    expect(defaultSkillUsagePath('/Users/test')).toBe('/Users/test/.manor/skill-usage.json')
-  })
-
   it('serialises simultaneous provider increments without counting duplicate ids twice', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'manor-skill-usage-'))
     const usagePath = path.join(root, 'skill-usage.json')

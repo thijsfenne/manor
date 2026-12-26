@@ -117,7 +117,7 @@ export function parseNote(text: string): ParsedNote {
 export const fileTitle = (path: string): string => (path.split('/').at(-1) ?? path).replace(/\.md$/i, '')
 
 /**
- * Splits the leading `---` block off, without a YAML parser. Four scalar fields and
+ * Splits the leading `---` block off, without a YAML parser. Three scalar fields and
  * a tag list is the whole surface here, and a real parser would be a dependency
  * whose extra 95% is never read.
  */
@@ -151,7 +151,7 @@ export function readProperties(lines: string[]): NoteProperty[] {
     // Three shapes are all in this vault: a bare scalar, `[a, b]` on one line, and a
     // block list on the lines below.
     const values =
-      value === '' ? blockList(lines, index) : value.startsWith('[') ? inlineList(value) : [value]
+      value === '' ? blockList(lines, index) : value.startsWith('[') && value.endsWith(']') ? inlineList(value) : [value]
     properties.push({ key: field[1] as string, line: index, values })
   }
   return properties
@@ -160,7 +160,7 @@ export function readProperties(lines: string[]): NoteProperty[] {
 /**
  * Where the prose starts, as a character offset. The editor opens its caret here
  * rather than at zero: a note is opened to write in, and landing inside the
- * frontmatter would greet every ⌘E with raw YAML instead of the properties panel.
+ * frontmatter would greet every edit with raw YAML instead of the properties panel.
  */
 export function bodyOffset(text: string): number {
   if (!FRONTMATTER_OPEN.test(text)) return 0

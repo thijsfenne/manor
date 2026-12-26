@@ -238,7 +238,7 @@ interface ComposerProps {
   onRemoveReply?: () => void
   /** False while the socket is down, creation is in flight, or no destination exists. */
   canSend: boolean
-  /** Why sending is off, shown instead of the keyboard hint. */
+  /** Why sending is off. */
   blockedNote: string
   /** Focus the input when it is the primary action on an empty stage. */
   autoFocus?: boolean
@@ -1356,7 +1356,7 @@ export function Composer({ prediction, agents, commandContext, household, overri
           // each picks its own alignment. Tailwind resolves a duplicated property by
           // stylesheet order, not by which class was appended last.
           const shell = `flex w-full cursor-pointer gap-2 rounded-md border-0 px-[9px] py-1.5 text-left text-[13px] text-text [font:inherit] ${highlight}`
-          // mousedown, so the pick happens before the textarea loses focus.
+          // mousedown, so the pick happens before the draft loses focus.
           const grab = (event: { preventDefault: () => void }) => {
             event.preventDefault()
             pick(row)
@@ -1798,8 +1798,8 @@ export function Composer({ prediction, agents, commandContext, household, overri
             onPaste={handlePaste}
           />
         )}
-        {/* No keyboard hint anywhere: Enter-to-send is table stakes. The line only
-            speaks when something is wrong — a refused image or a blocked send. */}
+        {/* No keyboard hint in the note line: Enter-to-send is table stakes. It only
+            speaks of a refusal, a read in progress or a blocked send. */}
         {/* A size container, so a control in the row can shorten itself by the
             composer's width rather than the window's (split panes, side panel). */}
         {/* In the row the plus and the send are the card's own cells, either side of the text. */}

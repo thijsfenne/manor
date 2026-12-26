@@ -30,7 +30,7 @@ test('reads the attachment folder setting the way Obsidian does', () => {
   assert.ok(attachmentFolderFor('../../x', 'a.md').includes('\0'))
 })
 
-test('resolves an embed relative to the note, from the root, in the attachment folder, then by name', () => {
+test('resolves an embed relative to the note, in the attachment folder, then by name', () => {
   const images = { 'inbox/pic.png': 'a', '+/pic.png': 'b', 'deep/folder/only.png': 'c', 'x/only.png': 'd', 'root.png': 'e' }
   assert.equal(resolveVaultImage('pic.png', 'inbox/note.md', images, '+'), 'inbox/pic.png')
   assert.equal(resolveVaultImage('pic.png', 'other/note.md', images, '+'), '+/pic.png')

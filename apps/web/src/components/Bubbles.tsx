@@ -60,7 +60,7 @@ export function TurnHeader({
   avatarShape?: string
   avatarTone?: number
   avatarFinish?: AvatarFinish
-  /** Her turn is still running, which is the one thing her face here is allowed to say. */
+  /** Her turn is still running. */
   working?: boolean
   /** What that turn is doing, for the face to show. See `Avatar`. */
   face?: FaceState
@@ -138,14 +138,14 @@ function useOneLineMark(candidate: boolean): RefObject<HTMLDivElement> {
   return ref
 }
 
+const NO_INLINE_QUOTES: readonly InlineQuote[] = []
+const NO_SESSIONS: readonly SessionMention[] = []
+
 /**
  * The single human in the room. `pending` is the same bubble before the server has
  * written the message down: dimmed rather than styled apart, because it is the same
  * message and will not move when it settles.
  */
-const NO_INLINE_QUOTES: readonly InlineQuote[] = []
-const NO_SESSIONS: readonly SessionMention[] = []
-
 export function UserBubble({
   text,
   agents,
@@ -495,7 +495,7 @@ const FALLBACK_IMAGE_SIZE = { width: 320, height: 240 }
 
 /**
  * A picture in a message. The frame owns the size: a stored image arrives with its
- * pixel size, anything else falls back to a fixed ratio, and loading, failing and
+ * pixel size, anything else starts at a fixed ratio, and loading, failing and
  * retrying all fill that same frame, so scrolling back never jumps. A link that fails
  * offers another try; a data URL that fails cannot improve.
  */
@@ -683,8 +683,8 @@ function AgentBubbleView({ color, text, agents, images = [], live = false, bubbl
 /**
  * Every finished reply in the transcript re-rendered on every streaming delta, which
  * is the whole idle cost of a long thread. The props were already stable bar the
- * empty image list, so this needs no comparator: `state.ts` hands out one shared
- * `NO_IMAGES` and the rest are strings and the roster.
+ * empty image list, so this needs no comparator: `transcriptState.ts` hands out one
+ * shared `NO_IMAGES` and the rest are strings and the roster.
  */
 export const AgentBubble = memo(AgentBubbleView)
 
@@ -784,8 +784,8 @@ export function ProjectFileWriteCard({ write, projectName }: { write: ProjectFil
 
 /**
  * What a reply wrote to memory through the memory tool, as one footnote under it:
- * "Saved 1 line to notes.md" for a project thread, "Saved 1 rule" for an agent. It
- * opens to the lines themselves, each with its own Undo.
+ * "Saved 1 line to notes.md" for a project thread, "Saved 1 line to its notes" for an
+ * agent. It opens to the lines themselves, each with its own Undo.
  */
 export function FileWriteFootnote({ writes }: { writes: readonly ProjectFileWrite[] }) {
   const [open, setOpen] = useState(false)

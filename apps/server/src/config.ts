@@ -91,7 +91,7 @@ const capUnusable = (value: string) =>
 
 /**
  * Reads the per-message delegation budget. Fatal rather than silently defaulted: a
- * typo'd cap that quietly becomes 3 is the failure mode this guard exists to
+ * typo'd cap that quietly becomes the default is the failure mode this guard exists to
  * prevent, since nothing about the running server would show the setting was
  * ignored. Zero is a real setting, it turns delegation off without unconfiguring
  * the chief of staff.
@@ -321,7 +321,7 @@ const authUnknown = (value: string) =>
  * default, because the two answer the same question: a server holding the user's real
  * chats is reachable from the internet, an in-memory one is a scratch process on a
  * laptop. `MANOR_AUTH=off` is the deliberate way out for local dev and the tests;
- * `on` without credentials is fatal rather than degraded, since a server that
+ * `on` with a memory store is fatal rather than degraded, since a server that
  * silently stopped checking tokens looks exactly like one that is checking them.
  * With auth on, the desktop shell on this Mac opens the door with the local access
  * token and every other device with the token it got from pairing.

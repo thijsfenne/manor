@@ -153,9 +153,9 @@ interface AutoRulesPageProps {
  * descriptions. Reachable on a host without Auto too, because the cards need no classifier.
  *
  * A save replaces the file whole, which is why an unread file disables both Save and
- * Add: a form seeded from nothing would otherwise write its own emptiness over six
- * rules. The server validates again and answers a bad rule with the reason, so the
- * checks here are the same schemas run early rather than a second set of rules.
+ * Add: a form seeded from nothing would otherwise write its own emptiness over the
+ * file's rules. The server validates again and answers a bad rule with the reason, so
+ * the checks here are the same schemas run early rather than a second set of rules.
  */
 export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissNotice, onDirtyChange, onRequest }: AutoRulesPageProps) {
   const reduce = useReducedMotion() ?? false
@@ -241,7 +241,7 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
                 className="m-0 overflow-hidden"
                 // Only a rule someone just added grows into place. The file's own rules
                 // arrive after this list has mounted, so `AnimatePresence initial` cannot
-                // see them, and six rows springing open read as the dialog assembling
+                // see them, and every row springing open read as the dialog assembling
                 // itself rather than as anything anyone did.
                 initial={row.id === addedId && !reduce ? { height: 0, opacity: 0 } : false}
                 animate={{ height: 'auto', opacity: 1 }}
@@ -301,9 +301,9 @@ export function AutoRulesPage({ rules, notice, requestEvents, onSave, onDismissN
 
 /**
  * One rule: what the classifier matches on, and the runtime it lands on. The runtime
- * fields are the persona form's row of Provider, Model and Effort, under the smaller
- * labels the runtime menus use for the same three words, because this row repeats
- * once per rule and the dialog's own label size read as six stacked forms.
+ * fields are a row of Provider, Model and Reasoning, under the smaller labels the
+ * runtime menus use for the same three words, because this row repeats once per rule
+ * and the dialog's own label size read as a stack of separate forms.
  */
 function RuleFields({
   row,

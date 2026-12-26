@@ -69,7 +69,7 @@ interface WorkspaceNavInput {
   hasMail: boolean
   /** The host has said whether it has a mailbox. */
   hasMailStatus: boolean
-  /** RemCTL or remindctl on this host. Announced on connect just before the vault status. */
+  /** RemCTL or remindctl on this host. Announced on connect before the vault status. */
   hasReminders: boolean
   /** The Electron host is present. Known at mount, so there is no pending status. */
   hasBrowser: boolean
@@ -553,7 +553,7 @@ export function useWorkspaceNav({
     if (saved !== null) {
       const location = saved.location
       if (location.kind === 'routines' && !hasRoutines) return
-      // Host capabilities land just before the vault status, so that status also says
+      // Host capabilities land before the vault status, so that status also says
       // whether this host has Reminders.
       if ((location.kind === 'knowledge' || location.kind === 'reminders') && !hasVaultStatus) return
       if (location.kind === 'artifacts' && !hasArtifactsStatus) return

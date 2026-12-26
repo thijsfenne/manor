@@ -23,7 +23,7 @@ export { readOnlyToolNames, type McpProbeResult }
  *
  * The second reason is price. An eagerly loaded server costs roughly 0,42 tokens per
  * character of tool schemas plus the server's `instructions` block, per persona, per
- * turn (measured against Context7 and Supabase; see the idea note). `schemaChars` is
+ * turn (measured against Context7 and Supabase). `schemaChars` is
  * what that estimate multiplies.
  */
 

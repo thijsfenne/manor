@@ -29,7 +29,7 @@ export function resolveMcpHttpHeaders(
   return headers
 }
 
-/** Provider configs reference the variable; they never receive its resolved value. */
+/** Provider config files reference the variable, never its value. Antigravity's protocol takes the value. */
 export function mcpHttpHeaderEnvMap(server: McpServerLike): Record<string, string> {
   return Object.fromEntries((server.httpHeaders ?? []).map(({ name, envKey }) => [name, envKey]))
 }

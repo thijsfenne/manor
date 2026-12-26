@@ -287,7 +287,7 @@ export class MailModule {
   }
 
   /**
-   * The plain-text thread, from the cache while the thread's Inbox messages are the ones
+   * The thread, from the cache while the thread's Inbox messages are the ones
    * it was read with, else from the source. Marks it opened here only: the server's
    * unread flag is never touched. Throws with a reason the user can read.
    */

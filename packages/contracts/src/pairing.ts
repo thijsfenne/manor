@@ -39,8 +39,8 @@ export const PairedDeviceSchema = z.object({
 export type PairedDevice = z.infer<typeof PairedDeviceSchema>
 
 /**
- * What Tailscale on the Mac can do for Manor. Every state but `ready` names what the
- * user has to fix, so the panel never has to guess.
+ * What Tailscale on the Mac can do for Manor. Every state but `checking` and `ready` names
+ * what the user has to fix, so the panel never has to guess.
  */
 export const TailscaleStatusSchema = z.discriminatedUnion('state', [
   /** Not asked yet since the server started. */

@@ -29,8 +29,7 @@ afterEach(clearDrafts)
 
 describe('what the composer takes', () => {
   // The menu itself only exists once it is opened, so what is asserted here is the
-  // picker standing behind it: it is the promise the row makes, and the row's own
-  // label is checked where the menu is rendered open.
+  // picker standing behind it: it is the promise the row makes.
   it('keeps one picker for pictures and text alike', () => {
     const html = render()
 
@@ -116,9 +115,8 @@ describe('reading a file for the wire', () => {
 })
 
 /**
- * The slow half of attaching, lifted out of the composer so it can be run here at
- * all: the component's own copy of this loop could only be exercised through a DOM
- * this app's tests do not have.
+ * The slow half of attaching, lifted out of the composer so it can be run here
+ * without a DOM.
  */
 describe('reading a batch of picked files', () => {
   it('keeps what it can read and reports what it cannot, in order', async () => {

@@ -39,7 +39,7 @@ export default function TabStack({ segment }: { segment: string }) {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.background },
-          // The left edge belongs to the house menu. Only a screen one level inside a
+          // The left edge belongs to the house menu. Only a screen inside a
           // room turns the back swipe on; the rooms themselves replace each other.
           gestureEnabled: false,
           // A screen two or more steps under the top stops re-rendering on every
@@ -55,7 +55,7 @@ export default function TabStack({ segment }: { segment: string }) {
         <Stack.Screen name="new-chat" options={{ gestureEnabled: true }} />
         <Stack.Screen name="chat/[id]" options={{ gestureEnabled: true }} />
         <Stack.Screen name="subagent/[callId]" options={{ gestureEnabled: true }} />
-        {/* A DM's Files, one step behind the chat; back lands on the chat. */}
+        {/* A DM's Library, one step behind the chat; back lands on the chat. */}
         <Stack.Screen name="files/[chatId]" options={{ gestureEnabled: true }} />
         {/* A DM's agent overview and its read-only lists, behind the chat. */}
         <Stack.Screen name="agent/[chatId]/index" options={{ gestureEnabled: true }} />

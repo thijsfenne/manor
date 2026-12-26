@@ -107,7 +107,7 @@ describe('EffectBroker', () => {
   })
 
   // The card offers no free line here, because a typed answer is not an approval:
-  // `approved` only reads the exact allow label, so a third row could only deny.
+  // only the exact allow label approves, so a third row could only deny.
   it('marks the approval question as one its own options answer', async () => {
     const ask = vi.fn().mockResolvedValue({ allow_effect: 'Allow once' })
     await new EffectBroker({ request: ask }).authorize(request())

@@ -46,7 +46,7 @@ function DirectOrLimited() {
 }
 
 /**
- * The messaging inbox: the chief of staff is the fixed way into the house, while
+ * The messaging inbox: pinned personas stay on top, while
  * every other DM and group keeps the recency order supplied by chatList. A persona
  * with no DM yet is still a row; tapping her creates it before navigating.
  */

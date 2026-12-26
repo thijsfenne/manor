@@ -114,9 +114,9 @@ export interface ToolStep {
  * file changes of ordinary turns — a bigger lie than the one this prevents, told far
  * more often.
  *
- * One predicate rather than a status check at each call site, because the two call
- * sites are the trace and the summary card under it, and a turn whose trace and card
- * disagree about what changed is worse than either being wrong alone.
+ * One predicate rather than a status check at each call site, because the trace and
+ * the summary card under it both read it, and a turn whose trace and card disagree
+ * about what changed is worse than either being wrong alone.
  */
 export const landed = (step: ToolStep): boolean => step.status === 'done' && step.unconfirmed !== true
 
@@ -231,13 +231,6 @@ export interface TurnWork {
   breaks?: Set<string>
 }
 
-/**
- * The turn as it reads. A message ends the block before it and the next step opens a
- * new one, so the record never runs past the sentence that explains it. The sentences
- * are in the order they were written; inside one block the steps and the changes are
- * each gathered once instead of interleaved, so a single act reads as a single act.
- * `TurnRow.timeline` keeps the true order for anything that needs it.
- */
 export interface TurnTodo {
   kind: 'todo'
   key: string
@@ -280,6 +273,13 @@ export interface TurnFiles {
   files: DeliveredFile[]
 }
 
+/**
+ * The turn as it reads. A message ends the block before it and the next step opens a
+ * new one, so the record never runs past the sentence that explains it. The sentences
+ * are in the order they were written; inside one block the steps and the changes are
+ * each gathered once instead of interleaved, so a single act reads as a single act.
+ * `TurnRow.timeline` keeps the true order for anything that needs it.
+ */
 export type TurnStanding = TurnReply | TurnTodo | TurnAsk | TurnDraft | TurnUser | TurnFiles
 export type TurnSegment = TurnWork | TurnReply | TurnEdits | TurnTodo | TurnAsk | TurnDraft | TurnUser | TurnFiles
 type TurnTimelineItem = TurnActivity | TurnTodo | TurnAsk | DraftItem | TurnUser | TurnFiles
@@ -495,8 +495,8 @@ export interface TurnRow {
   /** A memory-off persona's lasting rule, offered as a line for its instructions. */
   instructionsOffer?: string
   /**
-   * In a project thread: the lines this turn wrote to preferences.md or notes.md, in
-   * order. Clients show them as one footnote under the reply, not as rows of their own.
+   * The lines this turn wrote to memory, in order: thread files and cards, an agent's
+   * notes or the mail filter. Clients show them as footnotes, not as rows of their own.
    */
   fileWrites?: ProjectFileWrite[]
   /** Measured worktree changes for this finished turn, when snapshots succeeded. */
@@ -901,13 +901,13 @@ export interface WorkResult {
   files: number
   /** Who passed the diff, when the result changed code and so had to be reviewed. */
   reviewer?: string
-  /** What Accept approves. Merge needs `mergeInto`, which is only known for a worktree Session. */
+  /** What Confirm approves. Merge needs `mergeInto`, which is only known for a worktree Session. */
   operation: 'none' | 'commit'
   mergeInto?: string
   /** The Session runs in a worktree, so the merge branch is worth asking for. */
   worktree: boolean
   decision: 'open' | 'accepted' | 'closed'
-  /** After Accept: whether the lead's commit or merge actually landed. */
+  /** After Confirm: whether the commit or merge actually landed. */
   completion?: {
     status: 'ready' | 'pending' | 'complete' | 'blocked'
     operation: 'none' | 'commit' | 'merge'
@@ -915,12 +915,12 @@ export interface WorkResult {
     message?: string
     /** On a blocked one: why Retry is not offered. Absent means it is. */
     retryRefused?: string
-    /** Manor's own merge after the lead's commit: its place in the folder's queue, or the conflict fix it holds for the user. */
+    /** Manor's own merge after the commit: its place in the folder's queue, or the conflict fix it holds for the user. */
     merge?: WorkMergeView
   }
   /** Screenshots the lead named, shown as thumbnails under the result. Empty when there are none. */
   evidence: readonly { name: string; src: string; width?: number; height?: number }[]
-  /** Decisions the report leaves to the user, under "Your call". Absent when it names none. */
+  /** Decisions the report leaves to the user. Absent when it names none. */
   choices?: readonly GoalChoice[]
 }
 
@@ -1648,7 +1648,7 @@ function withConfirmCards(rows: Row[], handoffs: readonly WorkHandoff[]): Row[] 
 
 /**
  * The card a Session's result reads as in that Session's own bar above the composer:
- * the same row its briefing DM carries, while the result waits on the user. Gone while the
+ * the same row its briefing chat carries, while the result waits on the user. Gone while the
  * Session works again, since a bar saying Ready then is a lie (2026-10-14).
  */
 export function sessionReadyRow(
@@ -2158,7 +2158,7 @@ export function workCardLine(row: WorkHandoffRow): { summary: string; status: Wo
   if (status === null || (status.tone !== 'ok' && status.tone !== 'dim')) return null
   const files = landedFiles(row.report)
   if (files !== undefined) return { summary: files, status }
-  return { summary: firstSentence(splitWorkOutcome(row.report?.result ?? row.result ?? '').lead), status }
+  return { summary: firstSentence(workOutcomeLead(row.report?.result ?? row.result ?? '')), status }
 }
 
 /** "3 files" for a confirmed result whose commit or merge Git shows landed; undefined otherwise. */
@@ -2198,7 +2198,7 @@ export function closedWorkHandoff(row: WorkHandoffRow): 'Rejected' | 'Deleted' |
   return row.status === 'Settled' && row.acceptedAt === null && row.workChatId === null ? 'Rejected' : null
 }
 
-/** One kind of write to one file, as a footnote under a project thread reply names it. */
+/** One kind of write to one file, as a footnote under a reply names it. */
 export interface FileWriteGroup {
   label: string
   lines: string[]
@@ -2299,13 +2299,12 @@ export function workCardInView(card: ScreenSpan, view: ScreenSpan): boolean {
 }
 
 /**
- * The outcome writer puts its conclusion alone on the first line; cards set that line
- * apart from what follows. Splitting on the line break, not the first period, keeps
+ * The outcome writer puts its conclusion alone on the first line, which a finished
+ * card reads. Splitting on the line break, not the first period, keeps
  * "Dr." or "e.g." inside the conclusion.
  */
-export function splitWorkOutcome(result: string): { lead: string; rest: string } {
-  const [lead = '', ...rest] = result.trim().split('\n')
-  return { lead: lead.trim(), rest: rest.join('\n').trim() }
+function workOutcomeLead(result: string): string {
+  return result.trim().split('\n', 1)[0]!.trim()
 }
 
 /** The question a chat is blocked on, with the persona whose turn is waiting on it. */
@@ -2396,24 +2395,6 @@ function hideOwnPictures(turn: TurnRow): void {
 const isMemoryLog = (segment: TurnEdits): boolean =>
   segment.edits.every((edit) => edit.path.includes('memory/daily/'))
 
-/**
- * Cuts the timeline into folded work and the assistant text that stays in the chat.
- *
- * The sentence is the boundary, and the only one. A message closes the block before
- * it and the next step opens a new one, so within one block the steps gather into a
- * single run and the file changes into a single group however the two interleaved.
- * That costs strict chronology inside a block and buys back what the block is: one
- * act, already named by the sentence above it. "I'll move that" splitting into three
- * edit groups because a read fell between them showed three acts where there was one.
- * A DM keeps every provider-authored message standing as its own beat. Work preserves
- * the older reading: intermediate narration folds with the work and adjacent closing
- * messages become one output. Tool calls, reasoning and edits remain in the existing
- * fold. A trailing card still stands where the answer boundary puts it, so asks,
- * todos and drafts keep their settled behaviour.
- *
- * Nothing is moved out of `activities`: this is a second reading of the same list, so
- * the record stays whole no matter how it is presented.
- */
 function joinReplyText(before: string, after: string): string {
   if (before.length === 0) return after
   if (after.length === 0) return before
@@ -2530,6 +2511,24 @@ function withSteers(turn: TurnRow): TurnTimelineItem[] {
   return out
 }
 
+/**
+ * Cuts the timeline into folded work and the assistant text that stays in the chat.
+ *
+ * The sentence is the boundary, and the only one. A message closes the block before
+ * it and the next step opens a new one, so within one block the steps gather into a
+ * single run and the file changes into a single group however the two interleaved.
+ * That costs strict chronology inside a block and buys back what the block is: one
+ * act, already named by the sentence above it. "I'll move that" splitting into three
+ * edit groups because a read fell between them showed three acts where there was one.
+ * A DM keeps every provider-authored message standing as its own beat. Work preserves
+ * the older reading: intermediate narration folds with the work and adjacent closing
+ * messages become one output. Tool calls, reasoning and edits remain in the existing
+ * fold. A trailing card still stands where the answer boundary puts it, so asks,
+ * todos and drafts keep their settled behaviour.
+ *
+ * Nothing is moved out of `activities`: this is a second reading of the same list, so
+ * the record stays whole no matter how it is presented.
+ */
 function segmentsOf(
   turn: TurnRow,
   running: boolean,

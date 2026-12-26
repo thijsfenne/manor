@@ -10,6 +10,7 @@ import remarkGfm from 'remark-gfm'
 import { Icon } from '../Icon'
 import { ContextMenu, type ContextMenuItem } from '../ui/ContextMenu'
 import { ScrollFade } from '../ui/ScrollFade'
+import { COLUMN_WIDTH } from './noteColumn'
 import { ownStep } from './noteSyntax'
 import { tableCellChange, tableCellValue, type TableCellAddress } from './tableCells'
 import {
@@ -386,7 +387,7 @@ export const tablePreviewField = StateField.define<DecorationSet>({
 // reading measure, then scrolls inside it. The room around it comes from the live
 // preview's block gap, like every other block.
 export const tablePreviewTheme = EditorView.theme({
-  '.cm-manor-table': { maxWidth: '46rem', marginLeft: 'auto', marginRight: 'auto', minWidth: '0', contain: 'inline-size', cursor: 'text' },
+  '.cm-manor-table': { maxWidth: COLUMN_WIDTH, marginLeft: 'auto', marginRight: 'auto', minWidth: '0', contain: 'inline-size', cursor: 'text' },
   // The add strips have their room whether they show or not, so hovering never moves
   // the note. They sit outside the scroller: a wide table in the narrow dock scrolls,
   // and both strips stay at the visible edge.

@@ -5,16 +5,17 @@ import { MAX_VAULT_IMAGE_BYTES, MAX_VAULT_IMAGE_NAME, embedWithWidth, imageEmbed
 import { useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { ImageLightbox } from '../ui/ZoomableImage'
+import { COLUMN_WIDTH } from './noteColumn'
 import { enclosing, frontmatterRange, inFrontmatter, noteTree, ownStep } from './noteSyntax'
 
 /**
  * Pictures in a note, the way a block editor handles them, while the file stays plain
  * Obsidian markdown. A line that holds one picture embed and nothing else draws as the
- * picture; with the caret on that line the source shows above it, like every other
- * marker in the live preview. The picture can be dragged to another line (its source
- * line moves), resized from its right edge (the width lands in the embed as `|400`),
- * and opened large. A paste or drop saves the file through the server into Obsidian's
- * attachment folder and inserts `![[name]]` where it landed.
+ * picture; with the caret on that line the source shows above it. The picture can
+ * be dragged to another line (its source line moves), resized from its right edge
+ * (the width lands in the embed as `|400`), and opened large. A paste or drop saves
+ * the file through the server into Obsidian's attachment folder and inserts
+ * `![[name]]` where it landed.
  */
 
 export interface NoteImageConfig {
@@ -660,7 +661,7 @@ const pasteAndDrop = EditorView.domEventHandlers({
 })
 
 const imageTheme = EditorView.theme({
-  '.cm-manor-image-block': { maxWidth: '46rem', marginLeft: 'auto', marginRight: 'auto', padding: '6px 0' },
+  '.cm-manor-image-block': { maxWidth: COLUMN_WIDTH, marginLeft: 'auto', marginRight: 'auto', padding: '6px 0' },
   '.cm-manor-image-row': { display: 'flex', minWidth: '0', cursor: 'text' },
   '.cm-manor-image-open': { paddingTop: '2px' },
   '.cm-manor-image-figure': { position: 'relative', margin: '0', maxWidth: '100%', minWidth: `${MIN_WIDTH}px`, lineHeight: '0' },

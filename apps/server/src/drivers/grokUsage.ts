@@ -6,6 +6,7 @@ import { EffortSchema, GROK_MODEL_PREFIX, type Effort, type ListedModel, type Pr
 import { childProcessEnv } from '../childEnv.js'
 import type { GrokChildLike, GrokSpawnFn } from './grokDriver.js'
 import { isRecord } from '../isRecord.js'
+import { dataPaths } from '../paths.js'
 import { cliShutdownStarted, terminateCliTree, trackCliChild } from './childTermination.js'
 
 /**
@@ -154,7 +155,7 @@ export interface GrokUsageProbeOptions {
 /** Handshake and ask only; creating a chat session would load tools for no reason. */
 export async function readGrokProviderUsage(options: GrokUsageProbeOptions): Promise<ProviderUsage> {
   const now = options.now ?? Date.now
-  const usageHome = options.usageHome ?? path.join(os.homedir(), '.manor', 'grok-usage-home')
+  const usageHome = options.usageHome ?? dataPaths().grokUsageHome
   const grokHome = options.grokHome ?? path.join(os.homedir(), '.grok')
   try {
     await mkdir(usageHome, { recursive: true })

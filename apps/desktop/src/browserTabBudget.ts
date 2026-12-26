@@ -3,8 +3,8 @@ import { execFile } from 'node:child_process'
 /**
  * Which parked page drops its renderer when the browser holds too many, or when the Mac
  * runs short of memory. No clock decides it: a tab stays live however long the user is
- * away, and goes only when it is the least recently seen one over the cap, the way
- * desktop browsers unload tabs.
+ * away, and goes only when the cap or memory pressure takes it, the way desktop
+ * browsers unload tabs.
  */
 export interface LiveTab {
   chatId: string

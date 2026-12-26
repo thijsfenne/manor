@@ -24,14 +24,14 @@ export function threadOf(state: WorkspaceShape, chatId: string): ThreadShape {
 
 /**
  * The roster plus the one voice that is not on it: the side chat's, which is a model
- * rather than a persona and so has no row to be listed in. Two readers, and both name
- * a speaker rather than offering one: a transcript labelling whoever spoke, and the
- * usage view naming whoever spent. Everywhere else reads `state.agents`.
+ * rather than a persona and so has no row to be listed in. One reader, which names
+ * a speaker rather than offering one: the side chat panel labelling whoever spoke.
+ * Everywhere else reads `state.agents`.
  */
 export const wholeRoster = (state: WorkspaceShape): AgentConfig[] => [...state.agents, SIDE_CHAT_SPEAKER]
 
 /**
- * The side voice as the two naming surfaces need it: an id, a name and a colour, with
+ * The side voice as the naming surface needs it: an id, a name and a colour, with
  * the rest filled in so it satisfies `AgentConfig`. It never reaches a driver, so none
  * of the rest is read.
  */
@@ -63,7 +63,7 @@ export interface SubagentGroup {
   /**
    * Every running child, plus a finished one whose own child still runs so that one
    * does not hang loose, in start order with each child's own children right under it.
-   * A finished line leaves the sidebar; the Subagents panel keeps the full record.
+   * A finished line leaves the sidebar; the subagent view keeps the full record.
    */
   children: SidebarSubagent[]
   /** How far below the row a child sits: 0 for its own, 1 for a child's child. */
@@ -198,8 +198,8 @@ export interface ChatStanding {
 }
 
 /**
- * One reading of a chat's standing for every list that shows it (sidebar cards, the
- * sessions overview), so the spinner, Waiting and the unread dot never disagree.
+ * A chat's own reading of its standing, for a sidebar card with no Session status to read.
+ * A Session's marks come from `overviewMarks`.
  */
 export const standingOf = (activity: ChatActivity): ChatStanding => ({
   unread: activity.unread,
@@ -268,7 +268,7 @@ export interface InboxChat extends SidebarChat {
   projectColor: string
   /** The Session has no project: its room is the memory system, which reads as "No project". */
   noProject?: true
-  /** Started by its project's thread; the phone names that, the Mac leaves the row out. */
+  /** Started by its project's thread; the Mac's inbox names that, and the phone leaves the row out. */
   viaThread?: true
 }
 
@@ -289,7 +289,7 @@ export type InboxSettleLanding =
  * Where the stage should land when its active inbox chat is settled. Prefer the row
  * below, so working down the list keeps moving forward; at the bottom, keep the last
  * remaining row. An emptied inbox becomes a new draft; the workspace chooses its room
- * from the newest project thread, the same rule as every other New chat entrance.
+ * by the same rule as every other New chat entrance.
  */
 export function inboxSettleLanding(
   unsettled: readonly InboxChat[],
@@ -307,16 +307,16 @@ export function inboxSettleLanding(
  * endless threads, and one carrying a stamp from before that rule still reads as
  * unsettled here — the store no longer writes them, this ignores the ones it did.
  */
-// A run settles the same way a project chat does, and is born settled when its
-// routine did not ask to be told. A dm and a group never settle.
+// A run settles the same way a project chat does, and is born settled when a
+// repeating routine did not ask to be told. A dm and a group never settle.
 export const isSettled = (chat: Chat): boolean =>
   (chat.kind === 'project' || chat.kind === 'run') && chat.settledAt !== null
 
 /**
  * Whether a chat sits under Settled as its settle control shows it. A Session reads its
  * shared status, so a confirmed result the user did not stamp is settled here too; any
- * other chat keeps its own stamp. A quiet `done` Session shares the overview's Settled
- * fold but was never settled, so it stays live here and keeps Settle (2026-11-24).
+ * other chat keeps its own stamp. A quiet `done` Session was never settled,
+ * so it stays live here and keeps Settle (2026-11-24).
  */
 export function sitsSettled(state: Pick<ListedState, 'projects' | 'workHandoffs' | 'activity' | 'subagents' | 'backgroundWork'>, chat: Chat, live = sessionLiveOf(state)) {
   const handoff = handoffIndex(state).byWorkChat.get(chat.id)
@@ -327,22 +327,21 @@ export function sitsSettled(state: Pick<ListedState, 'projects' | 'workHandoffs'
 const isSettledStatus = (status: SessionStatus): boolean => status === 'confirmed' || status === 'settled'
 
 /**
- * Whether a settled chat can be put back on the inbox. A project chat always can:
- * settling it is the user's own act and the way back belongs with it. A run never
- * can: it is not an inbox row, so an unsettle would invent one.
- */
-/**
  * A project chat is a Session, and the server titles it "New chat" until a title is
  * written. The row says what it is meanwhile; the stored title stays the server's.
  */
 export const withSessionTitle = (chat: Chat): Chat =>
   chat.kind === 'project' && chat.title === 'New chat' ? { ...chat, title: 'New Session' } : chat
 
+/**
+ * Whether a settled chat can be put back on the inbox. A project chat always can:
+ * settling it is the user's own act and the way back belongs with it. A run never
+ * can: it is not an inbox row, so an unsettle would invent one.
+ */
 export const canUnsettle = (chat: Chat): boolean => chat.kind !== 'run'
 
 /**
- * Opening a finished run is reading it. The sidebar orb stays green only while
- * that stamp is still empty, so this is what turns it back into a hollow ring.
+ * Opening a finished run is reading it, and the settle stamp keeps it out of pushes.
  * A turn still in flight waits: settling mid-run would hide a finish you have
  * not actually seen yet if you leave before it ends.
  */
@@ -362,7 +361,7 @@ export const isArchiveExpired = (archivedAt: number, now: number, keepMs = ARCHI
 /**
  * Every *project* chat as one flat list, split by whether it has been settled,
  * newest activity first on both sides. The split is the client's: the server orders
- * on `last_message_at` and says nothing about which list a chat belongs in, so
+ * on `lastMessageAt` and says nothing about which list a chat belongs in, so
  * settling one moves it between these two without a round trip. A dm, a group
  * and a run are left out: the first two never settle, and a run already has a
  * row under its routine.
@@ -618,7 +617,7 @@ export interface SessionOverview extends Record<SessionOverviewGroup, SessionOve
  * The sessions a project thread started, newest first, in the groups its overview
  * shows (decided 2026-10-11), each from the Session's shared status. Needs you holds
  * a proposal to accept, a question, a result to confirm or a blocked commit, all of them
- * the user's move, even mid-turn. Working is a running turn. Waiting
+ * the user's move; a question counts even mid-turn. Working is a running turn. Waiting
  * (2026-11-18) is a turn that ended while work it started still runs (a Manor helper, or
  * a provider's helper or shell in its live session), whose end wakes it; the overview
  * shows that fold only while it has rows. Settled is the stamp, the user's or Manor's
@@ -682,7 +681,7 @@ export type SessionsDot = 'waiting' | 'finished' | 'working'
 
 /**
  * The one dot a project thread's Sessions button wears, strongest first: a question,
- * proposal, result to confirm or blocked commit (`needsthe user`), then a Session that
+ * proposal, result to confirm or blocked commit (`needsUser`), then a Session that
  * finished with an answer the user has not opened, then any running one. Opening a Session
  * clears its unread mark, which is what clears the green.
  */
@@ -710,7 +709,7 @@ const overviewGroup = (status: SessionStatus) => status === 'done' ? 'working' :
 
 /**
  * A Session row's Standing marks from its status, so its spinner and Waiting say what
- * the card says. Waiting stands for a question or a proposal, the spinner for working.
+ * the card says. Waiting stands for `waiting` and `proposed`, the spinner for working.
  */
 const overviewMarks = (status: SessionStatus, unread: boolean) => ({
   unread,
@@ -779,11 +778,11 @@ export interface ProjectThreadRow {
   chat: Chat
   selected: boolean
   unread: boolean
-  /** Its overview's Working count, "1 running". */
+  /** Its Sessions whose status is working, "1 running". */
   running: number
-  /** A started Session needs the user (`needsthe user`), or the thread's own question waits. */
+  /** A started Session needs the user (`needsUser`), or the thread's own question waits. */
   waiting: boolean
-  /** The newest message in the thread or any session it started. */
+  /** The newest message in the thread or any session in Needs you or Working. */
   lastActivityAt: number
 }
 
@@ -933,7 +932,8 @@ export interface ChatListRow {
 }
 
 /**
- * Every persona, plus every group, ordered by what happened last. A
+ * Every persona that can be messaged, plus every group and every pair with a message,
+ * ordered by what happened last. A
  * persona with no DM yet has nothing to order on and sits at the bottom in roster
  * order, which is the household's own order and not an alphabet nobody chose.
  *
@@ -965,6 +965,8 @@ export function chatList(state: ListedState): ChatListRow[] {
     } else if (chat.kind === 'group') {
       groups.push(chat)
     } else if (chat.kind === 'pair' && chat.lastMessagePreview !== null) {
+      // Pair rows are created before their opening event can be stored. Keep that
+      // implementation gap out of the Agents list; a standing channel begins with its first ask.
       pairs.push(chat)
     }
   }
@@ -1009,8 +1011,6 @@ export function chatList(state: ListedState): ChatListRow[] {
 
   for (let i = 0; i < pairs.length; i += 1) {
     const chat = pairs[i]!
-    // Pair rows are created before their opening event can be stored. Keep that
-    // implementation gap out of the Agents list; a standing channel begins with its first ask.
     const names = chat.memberIds.map((id) => state.agents.find((agent) => agent.id === id)?.name ?? id)
     rows.push({
       key: `chat:${chat.id}`,

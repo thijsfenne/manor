@@ -4,7 +4,7 @@
  * A single wall-clock cap cannot tell a hung CLI from a working one: a turn that
  * is halfway through a real implementation dies exactly like a turn that stopped
  * talking an hour ago. So the clock that usually fires is the idle one, reset on
- * every runtime event the parser emits. The overall cap is off by default; it used
+ * every line the CLI writes. The overall cap is off by default; it used
  * to kill real work at twenty minutes. A caller that wants one (chat naming, 60s)
  * still pins it, and `MANOR_TURN_TIMEOUT_MS` puts one back on every turn.
  */
@@ -32,7 +32,7 @@ export function backgroundCapNote(holdMs: number, running: readonly string[], pr
 export interface TurnTimeoutOptions {
   /** Overall cap for the whole turn. Zero means none. */
   timeoutMs?: number
-  /** Longest silence tolerated between two runtime events. */
+  /** Longest silence tolerated between two lines of CLI output. */
   idleTimeoutMs?: number
 }
 
@@ -77,7 +77,7 @@ const inSeconds = (ms: number) => `${Math.round(ms / 1000)}s`
 const inMinutes = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)}m` : inSeconds(ms))
 
 export interface TurnTimers {
-  /** Call for every runtime event: this is what makes the idle clock start over. */
+  /** Call for every line of CLI output: this is what makes the idle clock start over. */
   touch(): void
   /**
    * Stop the idle clock without ending the turn. Used while Manor itself is
@@ -180,7 +180,7 @@ export class TurnIdleGate {
     if (next === 1) this.clocks.get(key)?.pause()
   }
 
-  /** True while ask-user (or any other hold) is keeping this turn's clocks paused. */
+  /** True while ask-user (or any other hold) is keeping this turn's idle clock paused. */
   held(chatId: string, agentId: string): boolean {
     return (this.holds.get(idleKey(chatId, agentId)) ?? 0) > 0
   }

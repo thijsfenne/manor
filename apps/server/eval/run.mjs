@@ -96,7 +96,7 @@ function setUp(run, entry, model, effort, shift) {
     if (script !== undefined) execFileSync('/bin/bash', ['-c', script], { cwd: repo, env, stdio: 'ignore' })
   }
   mkdirSync(path.join(run, 'home/Library'), { recursive: true })
-  // The CLI finds the existing sign-in through this link; tearDown removes it first.
+  // The CLI finds the existing sign-in through this link; it is removed before the run folder is.
   symlinkSync(path.join(userInfo().homedir, 'Library/Keychains'), path.join(run, 'home/Library/Keychains'))
   if (shift !== 0) writeFileSync(path.join(run, 'bin/date'), `#!/bin/sh\nexec /bin/date -v${shift < 0 ? '-' : '+'}${Math.round(Math.abs(shift) / 1000)}S "$@"\n`, { mode: 0o755 })
   writeFileSync(path.join(run, 'bin/claude'), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(here, 'claude-shim.mjs'))} "$@"\n`, { mode: 0o755 })

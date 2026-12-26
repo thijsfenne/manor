@@ -553,13 +553,13 @@ describe('a result card that tells the truth (2026-10-14)', () => {
   const card = (record: Partial<WorkHandoff>, running = false) => projectWorkHandoffs([created], [{ ...handoff, acceptedAt: 1, goalReachedAt: 3, version: 2, ...record }], [target], [project], [lead, { ...lead, id: 'argus', name: 'Argus' }], {},
     () => ({ running, background: false, asking: false })).at(-1) as WorkHandoffRow
 
-  it('offers Follow up and Close on a report with nothing to commit, with its choices and no reviewer', () => {
+  it('offers Follow up and Close on a report with nothing to commit, with its choices', () => {
     const report = card({ goalReport: { result: 'HTML can look native in the chat.', choices }, goalCompletion: none }).report!
     expect(workResultActionLabels(report)).toEqual({ secondary: 'Follow up', primary: 'Close', pending: 'Closing…' })
     expect(workResultChoiceList(report)).toEqual({ choices: choices.slice(0, 3), more: 1 })
   })
 
-  it('keeps Request changes and Confirm on a result that commits files, choices or not', () => {
+  it('keeps Request changes and Confirm on a result that commits files, even with choices', () => {
     const report = card({ goalReport: { result: 'Export works.', choices: choices.slice(0, 1) }, goalCompletion: commit, goalChangedFiles: ['/repo/src/a.ts'] }).report!
     expect(workResultActionLabels(report)).toEqual({ secondary: 'Request changes', primary: 'Confirm', pending: 'Confirming…' })
     expect(workResultChoiceList(report).choices).toHaveLength(1)

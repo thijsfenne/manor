@@ -99,12 +99,6 @@ const silentFailure = (store: Store) => async (routine: Routine, chatId: string)
 
 const routineOf = async (store: Store, id: string) => (await store.listRoutines()).find((entry) => entry.id === id)
 
-/** The transcript of a routine's newest run, which is where its answers now land. */
-const lastRunEvents = async (store: Store, routineId: string) => {
-  const [newest] = await store.listRuns(routineId)
-  return newest === undefined ? [] : store.loadEvents(newest.id)
-}
-
 /** A turn held open, so a second caller arrives while the first one is still in it. */
 function deferred() {
   let resolve!: () => void
@@ -126,7 +120,7 @@ describe('tickRoutines, the claim', () => {
   })
 
   // The whole reason the claim is a conditional update rather than a read: `pnpm dev`
-  // on 8787 and the stable server on 43179 hit the same database, so both tick.
+  // on 8787 and the stable server on 43179 hit the same database, so both can tick.
   it('is exclusive: two schedulers over one store run the routine exactly once', async () => {
     const { store, routine } = await house('2026-08-14T09:00:00Z')
     const runs: Routine[] = []
@@ -189,7 +183,7 @@ describe('tickRoutines, the grace window', () => {
   it('rolls forward once across many missed slots, however long the gap', async () => {
     const { store, routine } = await house('2026-08-14T09:00:00Z')
     const runs: Routine[] = []
-    // Eight days later. Eight 07:00s went by and exactly one skip comes out.
+    // Nine days later. Nine 07:00s went by and exactly one skip comes out.
     const now = AT('2026-08-23T10:00:00Z')
 
     expect((await tickRoutines({ store, runTurn: answering(store, runs), now })).kind).toBe('skipped')
@@ -284,14 +278,14 @@ describe('tickRoutines, failure bookkeeping', () => {
     const off = await routineOf(store, routine.id)
     expect(off?.consecutiveFailures).toBe(ROUTINE_FAILURE_LIMIT)
     expect(off?.enabled).toBe(false)
-    // The constraint the database holds too: a disabled routine carries no fire
-    // time, so there is nothing left for a tick to claim.
+    // A disabled routine carries no fire time, so there is nothing left for a tick
+    // to claim.
     expect(off?.nextRunAt).toBeNull()
     expect(off?.disabledReason).toContain('sage')
 
     // One note, in the run that turned it off. Searched across the runs rather than
     // taken off the newest, because the clock is frozen here and every thread carries
-    // the same `lastMessageAt`.
+    // the same `createdAt`.
     const threads = await store.listRuns(routine.id)
     const notes = (await Promise.all(threads.map((run) => store.loadEvents(run.id))))
       .flat()

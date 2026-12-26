@@ -10,6 +10,7 @@ import {
   FILES_MIN_WIDTH,
   useRightPanelSize,
 } from '../src/useFilesPanel'
+import { NAV_RAIL_WIDTH } from '../src/components/NavRail'
 import { CHAT_STAGE_MIN_WIDTH as CHAT_MIN_WIDTH, rightPanelOverlays } from '../src/useRightPanel'
 
 describe('files panel width', () => {
@@ -40,7 +41,7 @@ describe('browser panel width', () => {
 
   it('keeps the default between its own bounds, which are not the files panel’s', () => {
     // The track, not the page: 375 of page plus the 8px gutter the card floats in
-    // and the 16px well the native view sits in.
+    // and the 16px well the page sits in.
     expect(BROWSER_MIN_WIDTH).toBe(399)
   })
 
@@ -101,7 +102,7 @@ describe('a panel on a window that changes size', () => {
     }
   })
 
-  const RESERVED = 288 + 44
+  const RESERVED = 288 + NAV_RAIL_WIDTH
 
   /** The shared right-panel width as the hook reports it at a given window width. */
   const widthAt = (viewportWidth: number) => {
@@ -139,10 +140,10 @@ describe('a panel on a window that changes size', () => {
 describe('what a panel measures the chat against', () => {
   it('is the stage, not the window: the sidebar and the rail are already spent', () => {
     const browser = { minWidth: BROWSER_MIN_WIDTH, maxWidth: FILES_MAX_WIDTH }
-    const reserved = 288 + 44
+    const reserved = 288 + NAV_RAIL_WIDTH
 
     // Against the bare viewport the panel would happily leave the chat 288px of
-    // sidebar and 44px of rail wide, which is exactly no chat at all.
+    // sidebar and the rail wide, which is exactly no chat at all.
     expect(clampPanelWidth(1_500, 1_440, browser)).toBe(1_440 - CHAT_MIN_WIDTH)
     expect(clampPanelWidth(1_500, 1_440 - reserved, browser)).toBe(1_440 - reserved - CHAT_MIN_WIDTH)
   })

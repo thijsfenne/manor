@@ -8,7 +8,7 @@ import { PagerSwipe } from '@/components/ThreadPager'
 import { rubberBand } from '@/lib/rubberBand'
 import { colors, fonts, transcriptMark } from '@/theme'
 
-/** How far the thread slides to show its times: room for "11:03 AM" with the feed's edge beside it. */
+/** How far the thread slides to show its times: room for "11:03" with the feed's edge beside it. */
 const REVEAL_WIDTH = 76
 /** Sideways travel before the swipe is the reveal's; the vertical give before it is a scroll instead. */
 const ACTIVE_X = 14

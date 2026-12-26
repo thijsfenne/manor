@@ -448,7 +448,7 @@ function describeSearch(body: string): { detail: string; subject?: string; targe
 
 /**
  * Converts a shell-shaped tool into the user-shaped action Manor renders.
- * Codex emits every file action as a command; Claude's bypassPermissions path
+ * Codex reads files through commands; Claude's bypassPermissions path
  * rewrites Read/Edit through Bash. Same translation, so the transcript does
  * not depend on which CLI still has a native tool for the job.
  *

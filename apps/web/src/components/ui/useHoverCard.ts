@@ -37,9 +37,8 @@ interface HoverCardState<E extends HTMLElement> {
 }
 
 /**
- * The timing and the anchor behind a row's hover card. Two rows in the sidebar wear
- * one, on the same two delays, and the pair of timers plus the exit-hold state is
- * the whole of what they had in common.
+ * The timing and the anchor behind a row's hover card: the two delays above, the pair
+ * of timers and the exit-hold state.
  */
 export function useHoverCard<E extends HTMLElement>({
   onHoldPeek,

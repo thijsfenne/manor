@@ -109,7 +109,7 @@ describe('Reminders door', () => {
     expect(html).toContain('RemCTL could not read Reminders.')
   })
 
-  it('in plain mode drops the private tiles and sections and says so once', () => {
+  it('in plain mode drops the private tiles and sections and says so', () => {
     const html = renderToStaticMarkup(
       <RemindersSidebar
         scope={{ kind: 'tile', tile: 'today' }}

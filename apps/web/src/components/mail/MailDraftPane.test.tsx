@@ -41,8 +41,6 @@ const thread: MailThread = {
 const agent = { id: 'chief', name: 'Avery', color: 'teal', isCos: true } as unknown as AgentConfig
 
 let view: ReactTestRenderer
-/** The thread the pane is open for; one test gives it an attachment. */
-let open: MailThread
 let calls: { start: [string | undefined, string | undefined][]; stop: number; send: [string, string, string][]; close: number }
 let state: MailDraftsState
 let reply: MailReply
@@ -51,7 +49,7 @@ const draft = (status: MailDraft['status'], text: string, draftId = 'd1', messag
   ({ draftId, threadId: 't1', status, text, ...(message === undefined ? {} : { message }) })
 
 const pane = () => (
-  <MailDraftPane thread={open} agent={agent} reply={reply} drafts={state}
+  <MailDraftPane thread={thread} agent={agent} reply={reply} drafts={state}
     onChange={(change) => {
       reply = { ...reply, ...change }
       view.update(pane())
@@ -88,7 +86,6 @@ beforeEach(() => {
   calls = { start: [], stop: 0, send: [], close: 0 }
   state = { draft: undefined, sending: false }
   reply = { to: thread.reply.to, cc: thread.reply.cc, body: '' }
-  open = thread
   composer.props = null
   act(() => { view = create(pane()) })
 })

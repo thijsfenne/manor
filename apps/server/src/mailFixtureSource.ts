@@ -157,7 +157,7 @@ export const FIXTURE_THREAD = {
 /**
  * Eleven threads modelled on the design's Inbox; `now` anchors their times. Two carry
  * HTML, the rest plain text only. Three are automatic mail that still matters: a result
- * waiting in a patient portal, a receipt and a sign-up confirmation. The last is the
+ * waiting in a patient portal, a receipt and a sign-up confirmation. Another is the
  * review request that follows the receipt, which is marketing.
  */
 function seed(now: number): FixtureMessage[] {

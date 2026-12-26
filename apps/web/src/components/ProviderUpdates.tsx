@@ -292,7 +292,7 @@ export function ProviderUpdateRailButton({ entries, onUpdate }: { entries: Provi
       <Popover
         open={open}
         origin="bottom-left"
-        // Clear of the rail's edge: 12px from the button to the border, then 8px of air.
+        // Clear of the rail's edge: 7px from the button to it, then 13px of air.
         className="absolute left-[calc(100%+20px)] bottom-0 z-20 w-[300px] rounded-xl border border-line surface-floating p-2.5 shadow-menu"
         aria-label="Provider updates"
       >

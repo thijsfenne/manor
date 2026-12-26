@@ -173,8 +173,7 @@ const PAGE_CONTEXT_CANCEL_EXPRESSION = `globalThis.__manorCancelPageContext?.()`
 
 /**
  * Runs inside the inspected page. The overlay belongs to the page rather than the
- * Manor renderer because a native BrowserPageView is painted above React and cannot
- * be targeted by a DOM layer in the app shell.
+ * Manor renderer because a DOM layer in the app shell cannot reach the page's elements.
  */
 const PAGE_CONTEXT_SELECTION_EXPRESSION = `(() => new Promise((resolve) => {
   globalThis.__manorCancelPageContext?.()
@@ -1022,7 +1021,7 @@ export class BrowserTab {
     this.view?.webContents.stop()
   }
 
-  /** Find on page; resolves with Chromium's final count for this request, or no matches after a second. */
+  /** Find on page; resolves with Chromium's final count for this request, or the last one seen after a second. */
   find(query: string, forward: boolean, next: boolean): Promise<BrowserFindResult> {
     if (typeof query !== 'string' || query === '' || query.length > 1000) throw new Error('Type something to find on the page.')
     const contents = this.visibleContents()
@@ -1243,7 +1242,7 @@ export class BrowserTab {
 
     // A fresh WebContents has no committed document yet. CDP domain activation can
     // wait forever in that state, which leaves the first navigate call stuck behind
-    // initialization. Commit the inert page before attaching the debugger.
+    // initialization. Commit a page before attaching the debugger.
     try { await this.initializeView(view) }
     catch (error) { view.close(); throw error }
   }
@@ -1281,8 +1280,8 @@ export class BrowserTab {
    * Fetched here, in the main process, over the browser's own session — the same
    * session that just loaded the page, so the request carries nothing Manor's app
    * shell would have added and looks like what it is. Inlined as a data URL because
-   * the renderer's content policy allows `data:` images and deliberately allows no
-   * remote ones: pointing an `<img>` in Manor's own window at a visited site would
+   * the renderer's content policy allows `data:` images and deliberately allows none
+   * from visited sites: pointing an `<img>` in Manor's own window at a visited site would
    * make the app shell fetch from every page the browser has ever been on.
    *
    * Every failure is silent and leaves the globe. A tab without its mark still says

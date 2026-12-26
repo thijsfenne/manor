@@ -27,7 +27,7 @@ const MAX_BACKING_WIDTH = 1280
 /** Detects host byte order once so packed Uint32 writes match ImageData's RGBA bytes. */
 const LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1
 
-/** Precomputed 8×8 Bayer threshold matrix, matching the recursive bayer8() formula. */
+/** Precomputed 8×8 Bayer threshold matrix. */
 const BAYER8 = new Float32Array(64)
 for (let y = 0; y < 8; y += 1) {
   for (let x = 0; x < 8; x += 1) {

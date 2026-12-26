@@ -60,13 +60,7 @@
         "rule": "design-system-color",
         "value": "#f3f4f6",
         "createdAt": "2026-08-25T22:15:43.691Z",
-        "reason": "Manor DESIGN.md defines #f3f4f6 as the light Night Canvas token."
-      },
-      {
-        "rule": "design-system-color",
-        "value": "#eceef2",
-        "createdAt": "2026-08-25T22:15:43.738Z",
-        "reason": "Manor DESIGN.md defines #eceef2 as the light Inhabited Fill token."
+        "reason": "Manor DESIGN.md defines #f3f4f6 as the light Composer Tray token."
       }
     ]
   }

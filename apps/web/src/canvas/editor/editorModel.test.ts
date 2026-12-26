@@ -134,7 +134,7 @@ describe('drawing a layer', () => {
     expect(drawParent([])).toBeNull()
   })
 
-  it('lands in the chosen parent as its last child, with the drawn style', () => {
+  it('lands in the chosen parent, with the drawn style', () => {
     const { tree } = importHtml('<section style="display: flex"><p>Hello</p></section>')
     const [section] = tree.roots
     const paragraph = section === undefined ? undefined : tree.layers[section]

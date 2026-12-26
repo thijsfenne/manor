@@ -79,7 +79,7 @@ describe('Turn into', () => {
     expect(run('«> a\nb»', turnInto('quote'))).toBe('«> a\n> b»')
   })
 
-  it('leaves frontmatter and tables alone', () => {
+  it('leaves frontmatter alone', () => {
     expect(run('---\n‸k: v\n---', turnInto('h1'))).toBeNull()
   })
 
@@ -221,7 +221,7 @@ describe('typing rules', () => {
   })
 })
 
-describe('moving and duplicating lines', () => {
+describe('moving lines', () => {
   it('moves the current line and renumbers the list it is in', () => {
     expect(run('a\n‸b\nc', moveLines('up'))).toBe('‸b\na\nc')
     expect(run('‸a\nb\nc', moveLines('down'))).toBe('b\n‸a\nc')

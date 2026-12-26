@@ -37,7 +37,7 @@ describe('server memory, DB, and latency optimizations', () => {
       const [agent] = await store.loadRoster()
       const chat = await store.createChat({ kind: 'project', projectId: project!.id, title: 'Long thread', memberIds: [], mode: 'single' })
 
-      // Append enough turns to exceed NEWEST_BYTES (512 KB) so the snapshot is genuinely partial.
+      // Append enough turns to exceed NEWEST_BYTES (64 KB) so the snapshot is genuinely partial.
       const bigBody = 'detail line for testing partial newest-first snapshots. '.repeat(260) // ~14 KB
       for (let i = 0; i < 60; i += 1) {
         const turnId = `t_${i}`
@@ -361,7 +361,7 @@ describe('server memory, DB, and latency optimizations', () => {
     }
   })
 
-  it('patches a single event without full transcript loads and keeps usage/image metadata intact', async () => {
+  it('patches a single event and keeps usage/image metadata intact', async () => {
     const dir = makeTempDir('manor-opt-patch-')
     const store = createSqliteStore({ filename: path.join(dir, 'manor.sqlite'), seed: true })
     try {

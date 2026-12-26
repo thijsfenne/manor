@@ -18,12 +18,12 @@ The household roster and the routines page are separate rail destinations. `Agen
 Preconditions: spike healthy, start from `home`.
 
 - **Roster.** `click --role button --name Agents --exact --within navigation`. Expect `heading "Agents"` (level 2) and rows `Marlow Chief of staff`, `Sage Generalist`, `Smith Engineer`.
-- **DM.** `click --role button --name "Sage Generalist"`. Expect `heading "Message Sage"` in `main`.
+- **DM.** `click --role button --name "Sage Generalist"`. Before her first message, expect `heading "Sage"` in `main`.
 - **Scheduled.** `click --role button --name "Scheduled tasks" --exact --within navigation`, `wait-settle`. Expect `heading "Scheduled tasks"` (level 1), `tablist "Scheduled task kind"` with `Recurring` selected, `New task`, and `Nothing recurring yet`.
 - **Proof.** `snapshot --aria` and `screenshot` on the Scheduled page and the roster.
 
 ## Gotchas
 
-- An open DM's header also has a `Scheduled tasks` button, so the rail click needs `--within navigation` (the first navigation landmark is the rail).
+- An open DM's Agent settings also have a `Scheduled tasks` row, so the rail click needs `--within navigation` (the first navigation landmark is the rail).
 - After a message, a roster row's accessible name grows with its time and preview (`Marlow Chief of staff now Marlow here…`); match the row without `--exact`.
-- The live household (Smith, Wren, Argus) is never on the spike.
+- The live household (Wren, Argus) is never on the spike.

@@ -46,8 +46,7 @@ class RoutineRecords extends SqliteRecords<Routine> {
 }
 /**
 * A checked draft as a stored persona. Absent optional avatar settings stay absent
-* rather than becoming undefined keys, so an uncustomized persona reads here exactly
-* the way null columns read in the database.
+* rather than becoming undefined keys.
 */
 const toAgent = (draft: AgentDraft, id: string): AgentConfig => ({
   id,
@@ -85,7 +84,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
   const projects = new SqliteRecords<Project>(db, 'projects')
   const chats = new SqliteRecords<Chat>(db, 'chats')
   /**
-  * When each chat was last picked back up, mirroring the database's `unsettled_at`.
+  * When each chat was last picked back up.
   * Kept beside the chat rather than on it, because the wire contract has no field
   * for it: only the sweep and the quiet re-settle read it.
   */
@@ -101,21 +100,21 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     driver?: AgentConfig['driver']
     seededThroughEventId?: string
   }>(db, 'sessions')
-  /** The side chats' own CLI sessions, mirroring the `side_session_id` column. */
+  /** The side chats' own CLI sessions. */
   const sideSessions = new SqliteRecords<{
     sessionId: string
     contextEventId?: string
     seededThroughEventId?: string
     parentSeededThroughEventId?: string
   }>(db, 'sideSessions')
-  /** Provider/model/effort pins, `chatId::agentId` → the pin, mirroring `chat_overrides`. */
+  /** Provider/model/effort pins, `chatId::agentId` → the pin. */
   const pins = new SqliteRecords<ChatOverride>(db, 'pins')
-  /** Per-chat worktree mapping, mirroring `chat_worktrees`. Empty is current checkout. */
+  /** Per-chat worktree mapping. Empty is current checkout. */
   const worktrees = new SqliteRecords<ChatWorktree[]>(db, 'worktrees')
   const mcpServers = new SqliteRecords<McpServerConfig>(db, 'mcpServers')
   const skills = new SqliteRecords<SkillConfig>(db, 'skills')
   const skillBundles = new SqliteBundles(db)
-  /** Scheduled turns, keyed by id, mirroring the `routines` table. */
+  /** Scheduled turns, keyed by id. */
   const routines = new RoutineRecords(db, 'routines')
   const workHandoffs = new SqliteRecords<WorkHandoff>(db, 'workHandoffs')
   const outboundThreadDecisions = new SqliteRecords<OutboundThreadDecision>(db, 'outboundThreadDecisions')
@@ -156,9 +155,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     const checked = checkChatDraft(draft)
     if (checked.projectId !== null && !knownRoom(checked.projectId)) throw new Error(`unknown project ${checked.projectId}`)
     if (checked.routineId !== null && !routines.has(checked.routineId)) throw new Error(`unknown routine ${checked.routineId}`)
-    // A DM is created lazily on first send, so asking twice is normal and answering
-    // with the chat that already exists is what the database's partial unique index
-    // does under the same request.
+    // A DM is created lazily on first send, so asking twice is normal and answers
+    // with the chat that already exists.
     if (checked.kind === 'dm') {
       const existing = [...chats.values()].find((chat) => chat.kind === 'dm' && chat.memberIds[0] === checked.memberIds[0])
       if (existing !== undefined)
@@ -172,7 +170,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         return existing
     }
     // The same lazy shape one parent up: the rail item opens the panel rather than
-    // creating it, and the partial unique index is what makes a second open idempotent
+    // creating it, and this lookup is what makes a second open idempotent
     // rather than a second thread.
     if (checked.kind === 'side') {
       if (!chats.has(checked.parentChatId ?? '')) {
@@ -212,15 +210,15 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     return chat
   }
   const dropChat = (chatId: string): void => {
-    // `chats.parent_chat_id` cascades in the database, and this is that cascade: a side
-    // chat is a panel on one conversation and has nothing to hang off once it is gone.
+    // A side chat goes with its parent: it is a panel on one conversation and has
+    // nothing to hang off once that is gone.
     // Before the delete below, so the child is still findable.
     for (const chat of [...chats.values()]) {
       if (chat.parentChatId === chatId)
         dropChat(chat.id)
     }
-    // `routines.chat_id on delete cascade`: a schedule targeting this continuing
-    // conversation has nowhere to land once the DM is gone.
+    // A schedule targeting this continuing conversation has nowhere to land once
+    // the DM is gone.
     for (const routine of [...routines.values()]) {
       if (routine.chatId === chatId)
         dropRoutine(routine.id)
@@ -268,9 +266,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     }
   }
   /**
-  * A routine and the runs it owns. `chats.routine_id` cascades in the database and
-  * this is that cascade: the run threads exist only under their routine, so nothing
-  * would list them once it is gone.
+  * A routine and the runs it owns: the run threads exist only under their routine,
+  * so nothing would list them once it is gone.
   */
   const dropRoutine = (routineId: string): void => {
     routines.delete(routineId)
@@ -288,8 +285,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (key.endsWith(`::${agentId}`))
         pins.delete(key)
     }
-    // `routines.agent_id` cascades: a schedule addressed to a voice that no longer
-    // exists can never run, and its runs go with it.
+    // A schedule addressed to a voice that no longer exists can never run, and its
+    // runs go with it.
     for (const routine of [...routines.values()]) {
       if (routine.agentId === agentId)
         dropRoutine(routine.id)
@@ -369,8 +366,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       ...(meta?.ended === undefined ? {} : { lastTurnEnding: meta.ended }),
     }
   }
-  // Newest activity first, the way the database orders it, each chat carrying who
-  // has worked in it — read off the transcript here, off `chat_participants` there.
+  // Newest activity first, each chat carrying who has worked in it, read off the
+  // transcript.
   // Batch-loads metadata, worktrees and single pins once instead of per chat.
   const listedChats = (handoffsOf = handoffsByChat()): Chat[] => {
     const metaMap = events.allMetadata()
@@ -405,7 +402,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       addChat({ projectId: seeded.id })
     })
   }
-  /** A published, unconfirmed result in an open Multiple Session can still be reopened. */
+  /** A published, unconfirmed result in an open Session can still be reopened. */
   const awaitingFeedback = (held: WorkHandoff): boolean => {
     const room = held.workChatId === null ? undefined : chats.get(held.workChatId)
     // Single has a goal too since 2026-10-11, so its result takes feedback and reopens the same way.
@@ -573,7 +570,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (chat === undefined)
         throw new Error(`unknown chat ${chatId}`)
       chats.set(chatId, { ...chat, sideModel: model, sideEffort: effort })
-      // The session goes with the pick, the way the column does: an id minted by one
+      // The session goes with the pick: an id minted by one
       // CLI means nothing to the next.
       sideSessions.delete(chatId)
       return undefined
@@ -626,8 +623,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     deleteProject(projectId) {
       if (projectId === HOME_PROJECT_ID) throw new Error('the home room is built in and cannot be deleted')
-      // Mirrors `routines.project_id on delete cascade`; dropping the routine then
-      // drops its run chats through the same ownership path.
+      // The project's routines go too; dropping a routine drops its run chats
+      // through the same ownership path.
       for (const routine of [...routines.values()]) {
         if (routine.projectId === projectId)
           dropRoutine(routine.id)
@@ -646,8 +643,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     updateProject(projectId, name, repoPaths, icon, color, memoryScope, mark) {
       const project = projects.get(projectId)
-      // An update naming a project nobody holds is a no-op here the way it is one
-      // row-count in the database; the service refuses it before it gets this far.
+      // An update naming a project nobody holds is a no-op; the service refuses it
+      // before it gets this far.
       if (project === undefined)
         return undefined
       projects.set(projectId, {
@@ -707,8 +704,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       if (settled && (chat.kind === 'dm' || chat.kind === 'group'))
         throw new Error('A DM or a group never settles.')
       const now = Date.now()
-      // Picking a chat back up records when, the way the database column does, so
-      // the sweep below can tell a rescue from a chat nobody has touched.
+      // Picking a chat back up records when, so the sweep below can tell a rescue
+      // from a chat nobody has touched.
       if (!settled)
         unsettledAt.set(chatId, now)
       chats.set(chatId, { ...chat, settledAt: settled ? now : null,
@@ -1155,8 +1152,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     loadRoster: () => [...roster.values()].map((agent) => ({ ...agent, allowedTools: [...PERSONA_TOOLS] })),
     saveAgent(draft: AgentDraft) {
       const at = draft.id === undefined ? -1 : ([...roster.values()].findIndex((agent) => agent.id === draft.id))
-      // An update naming an id nobody holds throws the way the database's own
-      // "no row matched" does, rather than quietly creating a second persona.
+      // An update naming an id nobody holds throws rather than quietly creating a
+      // second persona.
       if (draft.id !== undefined && at === -1)
         throw new Error(`unknown agent ${draft.id}`)
       const id = draft.id ?? deriveAgentId(draft.name, [...roster.values()].map((agent) => agent.id))
@@ -1174,8 +1171,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     deleteAgent(agentId) {
       roster.delete(agentId)
-      // `agent_sessions.agent_id` cascades in the database, so a deleted persona takes
-      // its CLI sessions with it here too; a resurrected name must start fresh.
+      // A deleted persona takes its CLI sessions with it; a resurrected name must
+      // start fresh.
       dropAgentRows(agentId)
       for (const chat of [...chats.values()]) {
         if (chat.kind === 'pair' && chat.memberIds.includes(agentId))
@@ -1408,8 +1405,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     clearSessions(chatIds) {
-      // Prefixes rather than a split, the same way `deleteChat` drops one chat's
-      // sessions twenty lines up. One way to do one thing.
+      // Prefixes rather than a split, the same way `dropChat` drops one chat's
+      // sessions. One way to do one thing.
       for (const chatId of chatIds) {
         for (const key of [...sessions.keys()]) {
           if (key.startsWith(`${chatId}::`))
@@ -1441,7 +1438,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
       return undefined
     },
     setChatOverride(chatId, agentId, override) {
-      // Both foreign keys: a pin on a chat that is gone, or on a persona who is, is
+      // A pin on a chat that is gone, or on a persona who is, is
       // refused rather than stored.
       if (!chats.has(chatId))
         throw new Error(`unknown chat ${chatId}`)
@@ -1469,7 +1466,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         ...(override.autoResolved === true || (chats.get(chatId)!.kind !== 'dm' && pins.get(key)?.autoResolved === true) ? { autoResolved: true } : {}),
         ...(override.lastOn === undefined ? {} : { lastOn: override.lastOn }),
       }
-      // Nothing left in it is the delete the `chat_overrides_not_empty` check forces.
+      // Nothing left in it deletes the pin.
       if (pin.driver === undefined &&
         pin.model === undefined &&
         pin.effort === undefined &&
@@ -1485,11 +1482,11 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     usageRuns: () => events.usageRuns(),
     searchMessages: (query, options) => events.searchMessages(query, options),
     findInChat: (chatId, query, limit) => events.findInChat(chatId, query, limit),
-    // Newest first, the way the database orders the list the Routines view draws.
+    // Newest first.
     listRoutines: () => [...routines.values()].sort((a, b) => b.createdAt - a.createdAt).map((routine) => ({ ...routine })),
     saveRoutine(draft) {
       const checked = checkRoutineDraft(draft, Date.now(), draft.id === undefined ? undefined : routines.get(draft.id))
-      // Both possible target foreign keys, plus the persona: a schedule pointing
+      // Both possible targets, plus the persona: a schedule pointing
       // into something gone is refused rather than saved to fail later.
       if (checked.projectId !== null && !knownRoom(checked.projectId)) {
         throw new Error(`unknown project ${checked.projectId}`)
@@ -1600,8 +1597,8 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
         .filter((routine) => routine.enabled &&
         routine.nextRunAt !== null &&
         routine.nextRunAt <= now &&
-        // Excluded from the candidates rather than only refused by the claim,
-        // the way the database's own select does it: a routine whose run outlives
+        // Excluded from the candidates rather than only refused by the claim:
+        // a routine whose run outlives
         // its next slot must not be the one row that starves the others.
         free(routine, now))
         .sort((a, b) => (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0))[0]
@@ -1611,7 +1608,7 @@ export function createSqliteStore(options: SqliteStoreOptions): Store & {
     },
     claimRoutine(routineId, now) {
       const routine = routines.get(routineId)
-      // A disabled routine has no `next_run_at` to compare on, so there is nothing
+      // A disabled routine has no `nextRunAt` to compare on, so there is nothing
       // here that could be claimed exclusively; the service refuses the hand run
       // before it gets this far.
       if (routine === undefined || !routine.enabled || routine.nextRunAt === null)

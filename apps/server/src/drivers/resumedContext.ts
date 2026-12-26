@@ -6,12 +6,16 @@ import { setLru } from '../setLru.js'
 const UNCONFIRMED = 'unconfirmed'
 
 interface Delivered {
-  /** Hash of the persona, for CLIs that retain startup instructions. */
+  /** Hash of the persona, when it last travelled in a message. */
   character?: string
   blocks: Map<VolatileBlockKey, string>
 }
 
 const digest = (value: string): string => createHash('sha256').update(value).digest('hex')
+
+/** A persona as one hash, so a live process can say which one it started with. */
+export const characterDigest = (agent: TurnInput['agent']): string =>
+  digest(JSON.stringify([agent.id, agent.model, agent.character]))
 
 export const blockHeader = (key: VolatileBlockKey): string =>
   `[Manor context: ${key}] This replaces any earlier "${key}" block in this conversation.`
@@ -43,8 +47,11 @@ export interface PreparedContext {
  * forgets the session so the next turn resends them all.
  *
  * `retainsCharacter` is for CLIs that keep their startup instructions across a resume
- * (Grok): a changed persona goes out whole as an update in the message. Claude
- * and Codex receive the persona natively every turn, so only the blocks travel.
+ * (Grok, Antigravity without a system prompt): a changed persona goes out whole as an
+ * update in the message. Claude and Codex receive the persona natively when their
+ * process starts, so only the blocks travel. The exception is a live process, which
+ * keeps the persona it started with: its `characterDigest` goes in as `startedWith`,
+ * and a persona edited since then goes out in the message too.
  */
 export function createResumedContext(options: { retainsCharacter: boolean }) {
   const delivered = new Map<string, Delivered>()
@@ -55,13 +62,13 @@ export function createResumedContext(options: { retainsCharacter: boolean }) {
     if (sessionId !== undefined) delivered.delete(sessionId)
   }
 
-  const prepare = (input: TurnInput): PreparedContext => {
+  const prepare = (input: TurnInput, startedWith?: string): PreparedContext => {
     const sessionId = input.sessionId
     const prior = sessionId === undefined ? undefined : delivered.get(sessionId)
-    const character = options.retainsCharacter
-      ? digest(JSON.stringify([input.agent.id, input.agent.model, input.agent.character]))
-      : undefined
-    const refresh = character !== undefined && sessionId !== undefined && prior?.character !== character
+    // What the CLI goes by now: the persona last sent in a message, else its startup one.
+    const holds = prior?.character ?? startedWith
+    const character = options.retainsCharacter || holds !== undefined ? characterDigest(input.agent) : undefined
+    const refresh = character !== undefined && sessionId !== undefined && holds !== character
     const blocks = (input.volatileBlocks ?? []).filter((block) => block.text.trim().length > 0)
     const hashes = new Map(blocks.map((block) => [block.key, digest(block.text)]))
     // A resent persona replaces the instructions the blocks were correcting, so they all follow it.
@@ -76,7 +83,7 @@ export function createResumedContext(options: { retainsCharacter: boolean }) {
     // if present next turn, or is withdrawn again if absent.
     if (prior !== undefined) {
       for (const key of [...sent.map((block) => block.key), ...withdrawn]) prior.blocks.set(key, UNCONFIRMED)
-      if (refresh) delete prior.character
+      if (refresh) prior.character = UNCONFIRMED
     }
 
     const contextBlock = [
@@ -117,6 +124,7 @@ export function createResumedContext(options: { retainsCharacter: boolean }) {
           let answered: string | undefined
           let sawResult = false
           for await (const event of handle.events) {
+            if (event.type === 'compaction') prepared.invalidate()
             if (event.type === 'result') {
               sawResult = true
               answered = event.sessionId ?? resumed

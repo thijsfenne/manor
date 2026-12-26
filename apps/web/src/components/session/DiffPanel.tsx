@@ -82,8 +82,8 @@ interface DiffPanelProps {
 /**
  * What changed, beside the chat. Whole Session by default, which is exactly what Confirm
  * or Commit would land; one turn when opened from that turn's changed-files card. Every
- * file is a card in one scrolling list, stacked by default, with a strip of one tick per
- * file along the edge and a menu to jump between them.
+ * file is a card in one scrolling list, stacked by default, with a strip of marks for
+ * the changed lines along the edge and a menu to jump between files.
  */
 export function DiffPanel({
   hasSession, sessionChanges, scope, turns, onScope, sessionDiff, onRead, turnFiles, goal, actions,
@@ -355,8 +355,8 @@ function OptionsButton({ items }: { items: ContextMenuItem[] }) {
 }
 
 /**
- * Turns: which turn's own diff to read, newest first. Shows the turn and its totals
- * while one is open; the Whole Session pill is the way back.
+ * Turns: which turn's own diff to read, newest first. Shows the turn while one is
+ * open; the Whole Session pill is the way back.
  */
 function TurnsPill({ turns, scope, onScope }: {
   turns: readonly DiffTurn[]

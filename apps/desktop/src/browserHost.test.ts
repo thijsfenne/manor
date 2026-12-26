@@ -328,7 +328,7 @@ describe('BrowserHost pins', () => {
 })
 
 describe('BrowserHost tab discard', () => {
-  it('lists live tabs least recently seen first, keeping pinned and audible ones', async () => {
+  it('lists live tabs with when each was last seen, keeping pinned and audible ones', async () => {
     vi.useFakeTimers()
     const host = new BrowserHost(new BrowserWindow(), browserSession() as never)
     const start = tabHarness.instances.length

@@ -106,7 +106,7 @@ function NoticeCard({ entry, stackTop, onOpen }: { entry: NoticeEntry; stackTop:
                 disabled={opens === null}
                 accessibilityRole={opens === null ? (kind === 'failed' || kind === 'error' || sticky ? 'alert' : 'summary') : 'button'}
                 accessibilityLabel={spoken}
-                {...(opens === null ? {} : { accessibilityHint: 'Opens the chat' })}
+                {...(opens === null ? {} : { accessibilityHint: 'chatId' in opens ? 'Opens the chat' : 'Opens Scheduled' })}
                 // A swipe has no screen reader equivalent, so Dismiss is an action and the escape gesture.
                 accessibilityActions={[{ name: 'dismiss', label: 'Dismiss' }]}
                 onAccessibilityAction={(event) => { if (event.nativeEvent.actionName === 'dismiss') noticeStore.dismiss(key) }}

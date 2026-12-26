@@ -37,7 +37,7 @@ export type WorkspaceView =
 interface SidebarProps {
   /** Everyone in the household plus every group, for the Agents list. */
   chats: ChatListRow[]
-  /** Every chat in the house, split settled from unsettled, for the Work list. */
+  /** Sessions, split settled from unsettled, for the Work list. */
   inbox: Inbox
   /** The household, so a row can put a face to the ids its chat carries. */
   agents: AgentConfig[]
@@ -120,7 +120,7 @@ interface SidebarProps {
   subagentGroups?: Record<string, SubagentGroup>
   /** The child whose view lies over each chat, which is the row that is active instead of the chat's own. */
   activeSubagents?: Readonly<Record<string, string>>
-  /** Opens a parent with one child, or its whole list (null), in the Subagents panel. */
+  /** Opens a parent with one child, or its whole list (null), over the parent chat. */
   onOpenSubagent?: (parentChatId: string, toolCallId: string | null) => void
   /** The Projects section above the Sessions list (2026-10-10). */
   projectThreads: ProjectThreadRow[]

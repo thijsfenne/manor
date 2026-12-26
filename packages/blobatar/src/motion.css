@@ -1,9 +1,9 @@
 /**
- * blobatar — motion layer. See docs/motion-spec.md.
+ * blobatar — motion layer.
  *
  * Import once, anywhere:
  *
- *   import "blobatar/motion.css";
+ *   import "@manor/blobatar/motion.css";
  *
  * Only blobatars rendered with `animate` set carry these classes, so importing
  * this without using `animate` costs the stylesheet and nothing else.
@@ -18,12 +18,12 @@
 }
 
 /**
- * Expression — the pose channels. See docs/expression-spec.md.
+ * Expression — the pose channels.
  *
  * Registration is what makes the morph exist. An unregistered custom property
  * flips discretely, so `happy` would snap; registered as `<number>` these
  * interpolate, and the whole transition between any two expressions is what a
- * transition on these ten values does. There are no per-expression keyframes
+ * transition on these thirteen values does. There are no per-expression keyframes
  * and no `.mo-happy` selectors anywhere in this file, by design — the poses
  * themselves live once, in `src/expression.ts`.
  *
@@ -76,7 +76,7 @@
  * being tried (see `makeParts`).
  *
  * So the asymmetry is carried by an inherited property the whole blobatar shares,
- * and each eye picks its own share of it out of the one thing that *does* differ
+ * and each eye picks its own share of it out of a thing that *does* differ
  * per eye and never varies with the pose: `--mo-wrap`'s sign. See `--mo-sel` on
  * `.mo-eye`.
  *
@@ -206,7 +206,7 @@
  * moves the blobatar 2 units down-right as it grows instead of growing in place,
  * and the breathe drifted diagonally rather than pulsing. Both read as "close
  * enough" in isolation and neither is what was designed; the divergence only
- * became measurable when `bakePose` — which is explicit about scaling around
+ * became measurable when `bakePose` — which was explicit about scaling around
  * (50, 50) — gave the composition something exact to be compared against.
  *
  * `transform-box` is stated rather than assumed. Its initial value is
@@ -240,7 +240,7 @@
  * `--mo-amp` eases over 400ms: that is the idle layers fading up, and it should
  * feel like the creature waking rather than switching on.
  *
- * `transform` is the hover reaction (§4.1) — the element the pointer arrives at
+ * `transform` is the hover reaction — the element the pointer arrives at
  * responding immediately. It is a transition and not a keyframe animation
  * because a pointer sweeping across a grid retargets constantly, and keyframes
  * restart from zero on every re-entry.
@@ -264,8 +264,8 @@
    *
    * The asymmetry works the same way the hover one does: a transition takes the
    * duration declared in the state it is heading *to*. `.mo-expr` is present on
-   * any non-idle expression, so adopting one reads 420ms out of that rule and
-   * clearing it reads 560ms out of this one.
+   * any non-idle expression, so adopting one reads 300ms out of that rule and
+   * clearing it reads 400ms out of this one.
    *
    * Declared here rather than on the `<svg>`, where the properties are actually
    * set: these are inherited, so a change upstream changes this element's
@@ -339,7 +339,7 @@
  * transition is symmetric in both directions for nothing.
  *
  * The attribute stays in the markup and is not dead weight: it is what an app
- * that forgot `import "blobatar/motion.css"` renders, and it is what the static
+ * that forgot `import "@manor/blobatar/motion.css"` renders, and it is what the static
  * path — which has no stylesheet at all — has always used.
  *
  * The body is selected structurally rather than through a class of its own,
@@ -437,11 +437,6 @@
  * The last spreads the movement across the duration it claims to take while
  * still leaving immediately — there is no dead start, which an ease-in-out
  * would give and which would make a triggered expression feel late.
- *
- * Rerun `scripts/probe-compose.ts` after touching this. Check C bounds the
- * *shape* of the curve at fractions of whatever duration is set here, so it
- * catches a front-loaded curve and a dead start without pinning the speed —
- * duration is a taste dial and the gate deliberately does not own it.
  */
 .mo-root.mo-expr {
   --mo-morph: calc(300ms * var(--mo-rate, 1));
@@ -571,7 +566,7 @@
  * This comment used to add "and every keyframe below reads only `--mo-amp` and
  * the seeded `--mo-look-*`, none of which is ever transitioned". That was not
  * true. Two transitioned values are read from keyframes and always were:
- * `--mo-amp`, which every keyframe in this file reads and which `.mo-root`
+ * `--mo-amp`, which the idle keyframes read and which `.mo-root`
  * transitions over 400ms on hover, and `--mo-shake`, which is a pose channel in
  * `--mo-tp` and is read by `@keyframes mo-shake`.
  *
@@ -593,7 +588,7 @@
  * data — fixed, whatever is done to it. The wrapper cannot: a `<g>`'s fill box
  * is its children's *rendered* geometry, so it moves when the shape inside it
  * moves. That is the whole of a bug that shipped: `mo-blink` collapses the shape
- * to ~12% of its height, Gecko recomputes the wrapper's fill box around the
+ * to ~8% of its height, Gecko recomputes the wrapper's fill box around the
  * shrunken child, and the pose's anisotropic scale — 1.72 × 0.30 on `happy` —
  * multiplies the resulting origin shift into ~30 viewBox units of travel, out
  * and back, every blink. Measured on `mad`, the left eye left the frame for the
@@ -615,9 +610,8 @@
   /*
    * Which eye this is, as a number, and this eye's own three channels.
    *
-   * `--mo-wrap` is -1 on the left eye and +1 on the right, it is constant per
-   * eye, and it is the only per-eye value in the markup that is allowed to
-   * exist — nothing in `parts.inner` may vary with the expression. Mapping it to
+   * `--mo-wrap` is -1 on the left eye and +1 on the right and constant per
+   * eye: nothing in `parts.inner` may vary with the expression. Mapping it to
    * 0/1 turns it into a selector: multiply the right eye's differential by it
    * and the left eye gets nothing while the right gets all of it.
    *
@@ -667,9 +661,9 @@
    * The expression's eye offset.
    *
    * It belongs on each eye rather than on the `.mo-eyes` group because that
-   * group's `transform` is reserved for the pointer-driven gaze layer (§4.5) and
+   * group's `transform` is reserved for the pointer-driven gaze layer and
    * its `translate` is the saccade's. Two eyes moving by the same amount is the
-   * pair moving, so nothing is lost. `px` is a user unit here, `fill-box`
+   * pair moving, so nothing is lost. `px` is a user unit here, `view-box`
    * notwithstanding — that only governs origins and percentages.
    *
    * Convergence rides `--mo-wrap`'s sign, so a positive `edx` moves each eye
@@ -711,8 +705,7 @@
    * The three individual properties above resolve in a fixed order —
    * `translate`, then `rotate`, then `scale`, then `transform` — which is
    * exactly `bakePose`'s: offset the centre, lean the capsule, scale it in its
-   * own frame. `scripts/probe-compose.ts` check A measures the two against each
-   * other at every pose.
+   * own frame.
    */
   transform: rotate(calc(var(--mo-lean, 0) * 1deg)) scaleX(var(--mo-x))
     scaleY(var(--mo-y)) rotate(calc(var(--mo-lean, 0) * -1deg));
@@ -738,7 +731,7 @@
    * every pose but one. The gate is affordable and wrong: removing `.mo-expr`
    * stops the loop, `--mo-rockp` snaps back to its initial 1, and the shared
    * half of the offset jumps by up to `edy2 · rock` in the same frame the pose
-   * begins easing out — a hop at the front of a 560ms morph. Always-running has
+   * begins easing out — a hop at the front of a 400ms morph. Always-running has
    * nothing to start, nothing to stop and nothing to snap, which is the argument
    * `--mo-shake` already made and the reason that channel is built the same way.
    * The touch-device query below is where the cost is actually clawed back.
@@ -881,7 +874,7 @@
  * a way that is hard to name and easy to feel.
  *
  * Uses the `translate` property rather than `transform`, leaving `transform`
- * free on this element for the pointer-driven gaze layer (§4.5) to claim later
+ * free on this element for the pointer-driven gaze layer
  * without the two fighting over one property.
  *
  * **If that layer ever puts a scale or a rotation here, it needs an explicit
@@ -1091,7 +1084,7 @@
    * …and, having established that amplitude is pinned at zero here, stop
    * paying for the loops that amplitude scales.
    *
-   * The rule three hundred lines up — that the idle layers run continuously
+   * The rule far above — that the idle layers run continuously
    * rather than pausing, because Firefox will re-resolve a paused effect but
    * not interpolate one, and so jump-cuts on hover-out — is a statement about
    * hover-out. Under this query there is no hover-out: the rule above forces
@@ -1100,7 +1093,7 @@
    * on every frame, forever, and the only thing they produce is work.
    *
    * That work is not small at scale, which is the case this library invites —
-   * a grid meant to read as a crowd. Eight effects per blobatar, most of them
+   * a grid meant to read as a crowd. Ten effects per blobatar, most of them
    * driving registered custom properties, which are style-recalculated on the
    * main thread rather than composited. Sixty blobatars on a landing page came
    * to roughly 480 live animations and 6.7s of style and layout in a Lighthouse
@@ -1123,7 +1116,7 @@
   }
 
   /*
-   * …except the seesaw, which is the one loop here that is not ambient.
+   * …except the seesaw and the tremor, the two loops here that are not ambient.
    *
    * Everything the rule above stops is gated on `--mo-amp`, which this query has
    * already pinned to zero — so pausing it stops nothing that was moving.
@@ -1135,8 +1128,10 @@
    * Scoped to `.mo-expr` rather than to `.mo-eye` alone so the crowd case keeps
    * paying nothing: sixty idle blobatars in a grid stay completely still, and only
    * a blobatar actually wearing an expression runs the two loops back. `.mo-eye`
-   * carries no other animation, so this un-pauses exactly one thing.
+   * carries no other animation, and the root's own is `mo-shake`, gated on
+   * `--mo-shake` in the same way, so this un-pauses exactly those two.
    */
+  .mo-root.mo-expr:not(.mo-always),
   .mo-root.mo-expr:not(.mo-always) .mo-eye {
     animation-play-state: running;
   }

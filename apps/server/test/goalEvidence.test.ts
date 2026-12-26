@@ -99,6 +99,8 @@ describe('goalEvidenceBlock', () => {
   it('asks a check, not a picture, for a deleted file', () => {
     const gone = { ...card, deleted: true as const }
     expect(goalEvidenceBlock({ changes: [gone], ...none })).toContain('last successful test')
+    // A picture taken later shows some other screen, never the file that is gone.
+    expect(goalEvidenceBlock({ changes: [gone], ...none, screenshotsTakenAt: [1_100] })).toContain('last successful test')
     expect(goalEvidenceBlock({ changes: [gone], ...none, checksAt: [1_100] })).toBeUndefined()
   })
 
@@ -136,7 +138,6 @@ describe('evidence inputs', () => {
     for (const command of ['git diff', 'grep -n checkbox styles.css', 'sed -n 1,20p a.ts']) expect(runsCheck(shell(command))).toBe(false)
     expect(runsCheck(shell('cd /repo/apps/server && pnpm exec vitest run 2>&1 | tail -40'))).toBe(true)
     expect(runsCheck(shell('CI=1 pnpm --filter @manor/web typecheck'))).toBe(true)
-    // Words that only name a check, and a check whose failure is swallowed, prove nothing.
     // Codex wraps every command in a login shell; scripts and builds of other stacks count too.
     for (const command of [
       "/bin/zsh -lc 'npm run build'", 'cargo build', 'go vet ./...', 'python3 scripts/verify.py', 'bash scripts/verify.sh',

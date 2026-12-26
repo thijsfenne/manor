@@ -37,7 +37,6 @@ const windowOptions = (id: string) =>
 const REFRESH_GIVE_UP_MS = 15_000
 
 interface UsageViewProps {
-  /** "Usage" on the stage, "Usage & limits" under Settings. */
   title: string
   report: UsageReport | null
   providerUsage: readonly ProviderUsage[]
@@ -69,7 +68,6 @@ export function UsageView({
   onRefreshLimits,
   now = Date.now,
 }: UsageViewProps) {
-  // Ids per mount: the stage view and Settings' page can both be in the document.
   const id = useId()
   const preferences = useSyncExternalStore(usagePreferencesStore.subscribe, usagePreferencesStore.get, usagePreferencesStore.get)
   const { tab, windowDays } = preferences

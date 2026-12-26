@@ -481,11 +481,11 @@ describe('side chat context', () => {
     expect(seen.at(1)?.mcpServers).toBeUndefined()
   })
 
-  it('cannot hand a file into the thread from the panel', async () => {
-    const allowDeliver: boolean[] = []
+  it('gives the panel none of the interaction tools: no question, draft or file', async () => {
+    const offered: string[] = []
     const { orchestrator, store, parent } = await harness(createMockDriver({ deltaDelayMs: 0 }), cosRoster, {
-      interactionMcp: (_chatId, _agent, _turnId, _allowAsk, permissions) => {
-        allowDeliver.push(permissions?.allowDeliver ?? false)
+      interactionMcp: (chatId) => {
+        offered.push(chatId)
         return interactionMcpAttachment('http://127.0.0.1:8787/internal/user-input', 'capability', { allowAsk: false })
       },
     })
@@ -494,7 +494,7 @@ describe('side chat context', () => {
     await orchestrator.submitUserMessage(parent.id, 'anything doing?')
     await orchestrator.submitUserMessage(side.id, 'what is he up to?')
 
-    expect(allowDeliver).toEqual([true, false])
+    expect(offered).toEqual([parent.id])
   })
 })
 
@@ -523,7 +523,7 @@ describe('the side chat row', () => {
     expect(await store.getChat(side.id)).toBeUndefined()
   })
 
-  it('refuses a shape the database would refuse', async () => {
+  it('refuses a side chat with no parent or with members, and a parent on any other chat', async () => {
     const { store, parent } = await harness(createMockDriver({ deltaDelayMs: 0 }))
 
     await expect(store.createChat({ kind: 'side' })).rejects.toThrow('a side chat hangs off exactly one chat')

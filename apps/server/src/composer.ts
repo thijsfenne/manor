@@ -286,7 +286,7 @@ export const HOUSE_STYLE_HEADING = '[Manor] Style for every reply:'
  * is a family trait, not a persona trait. It was flagged on 2026-08-11 that answers,
  * the Claude personas' especially, cost them real energy to read; three of the six
  * prompts carried some brevity rule and three carried none, which is exactly the
- * patch-the-instance shape. One block here covers the whole household, both drivers
+ * patch-the-instance shape. One block here covers the whole household, all drivers
  * (the character is the shared boundary every driver delivers), and any seventh
  * persona that gets hired later.
  *
@@ -303,7 +303,7 @@ const DM_ARTIFACT_EXCEPTION =
 const WORK_OUTPUT_EXCEPTION =
   'Exception: work output that is not a reply to the user (a handoff or brief to another persona, review findings, code, a commit, the per-claim evidence for a reached goal) keeps its full form. Questions, status and results they read follow the rules above.'
 
-/** House style for every room except a DM. */
+/** House style for every room except a DM or one in Single mode. */
 export const HOUSE_STYLE_BLOCK = [
   HOUSE_STYLE_HEADING,
   'Answer in the first sentence. After that, only the fact that changes what the user does next.',
@@ -404,7 +404,7 @@ export function dmStatusLine(text: string): { text: string; status?: string } {
  * reply really has several parts. Only a DM projects each message as its own bubble
  * (`dmBeats` in client-runtime), which is why the bubble rules ride only here: a
  * sentence before a tool call shows at once, and `DM_BUBBLE_BREAK` cuts one message.
- * Sessions and project threads keep `HOUSE_STYLE_BLOCK`.
+ * Other rooms keep `HOUSE_STYLE_BLOCK`; Single mode takes neither.
  *
  * The length, bullet and waiting lines read as firmly as they do because softer wording
  * lost on a real driver: "an ordinary answer is one or two sentences" still got two
@@ -497,8 +497,9 @@ const trailsTheTrigger = (event: ThreadEvent): boolean =>
   event.type === 'system_note' || (event.type === 'user_message' && event.source === 'project_thread')
 
 /**
- * Where Claude and Grok put raster attachments: a path list in the user turn.
- * Codex has `-i`, so it never passes this. Assembled as data in `composeCatchUp`,
+ * Where Claude, Grok and an Antigravity without image input put raster attachments:
+ * a path list in the user turn. Codex sends `localImage` items, so it never passes this.
+ * Assembled as data in `composeCatchUp`,
  * never scanned out of the rendered prompt, because a quoted heading in the
  * question would otherwise steal the insert point.
  */
@@ -929,10 +930,6 @@ export const SESSION_PLAN_RULE =
   'Work with three or more steps always starts with a plan: before anything else, call your todo or plan tool (TodoWrite, update_plan or a todo tool; load it through tool search if it is deferred) with one short line per step. Work the steps in order and keep exactly one step in progress: mark a step completed before you start the next, and mark the last step completed before your final reply. When something you learn changes the work, call the tool again with the full revised list: add, split, rename or remove steps, keep completed steps completed, and only remove an unfinished step once it no longer matters. Work with one or two steps publishes no plan.'
 
 /**
- * A Single Session opened without a goal still shows its plan as a tasks card, so it
- * gets the same plan rule; the project thread and DMs never do.
- */
-/**
  * What a running Session's lead reads beside start_work (2026-12-21): separate work it found
  * goes to its project's thread as a card the user accepts, never into its own goal.
  */
@@ -943,6 +940,10 @@ export function withSessionProposalRule(agent: AgentConfig): AgentConfig {
   return { ...agent, character: `${agent.character}\n\n[Manor] Separate work you find:\n${SESSION_PROPOSAL_RULE}` }
 }
 
+/**
+ * A Single Session opened without a goal still shows its plan as a tasks card, so it
+ * gets the same plan rule; the project thread and DMs never do.
+ */
 export function withSessionPlanRule(agent: AgentConfig): AgentConfig {
   return { ...agent, character: `${agent.character}\n\n[Manor] Plan in this Session:\n${SESSION_PLAN_RULE}` }
 }
@@ -961,7 +962,7 @@ const GOAL_COMMIT_RULE =
 /**
  * A Single Session opened from an accepted handoff (2026-10-11). It has the goal and the
  * result card Multiple has, without the team: one voice, no nudge and no chain, and
- * significant changes follow SINGLE_SUBAGENT_RULE, without a server review gate.
+ * significant changes follow `singleSubagentRule`, without a server review gate.
  */
 export function withSingleGoalRule(agent: AgentConfig): AgentConfig {
   const block = [
@@ -1283,7 +1284,7 @@ export function withWorkHandoffRule(agent: AgentConfig, projects: readonly { id:
 
 /**
  * Only the skills selected in the originating user message. Attachment makes a skill
- * eligible; it does not put anything in the prompt by itself. Every driver receives
+ * eligible and puts only its name and description in the prompt. Every driver receives
  * this as the turn's `selected-skills` block.
  */
 export function selectedSkillsText(
@@ -1384,8 +1385,8 @@ export interface CatchUpInput {
    */
   contextBlock?: string
   /**
-   * Materialised attachment paths for this turn. Claude and Grok only: they have
-   * no image flag, so the path list has to live in the prompt. Codex uses `-i`.
+   * Materialised attachment paths for this turn, for Claude, Grok and an Antigravity
+   * without image input: the path list has to live in the prompt. Codex sends `localImage` items.
    */
   imagePaths?: readonly string[]
 }
@@ -1793,7 +1794,7 @@ function catchUpSpeaker(event: ThreadEvent, label: (agentId: string) => string, 
       }
       if (event.source === 'background_wake') return `[Manor] ${text}`
       if (event.forwardedFrom !== undefined) {
-        return `${USER_LABEL} (sent on from the project thread, as a follow-up on this Session's work): ${text}\n[Manor] If it changes code, finish it the way this Session finishes work: your report, then review before Done. Single reviews only significant changes under SINGLE_SUBAGENT_RULE; smaller diffs skip review. Multiple keeps Argus review for code changes.`
+        return `${USER_LABEL} (sent on from the project thread, as a follow-up on this Session's work): ${text}\n[Manor] If it changes code, finish it the way this Session finishes work: your report, then review before Done. Single reviews only significant changes, as your instructions define them; smaller diffs skip review. Multiple keeps Argus review for code changes.`
       }
       if (event.source === 'agent_relay') {
         const author = event.authorAgentId === undefined ? 'another agent' : label(event.authorAgentId)
@@ -1912,7 +1913,7 @@ export function renderCatchUpEvents(events: readonly ThreadEvent[], agents: read
  * newest event. `from` is a slice index into the events handed in, and `trimmed` says
  * whether anything older than it was left out.
  *
- * Exported because the orchestrator needs the same answer for a different reason:
+ * Exported because `turnContext` needs the same answer for a different reason:
  * `materialiseImages` used to walk the whole catch-up and re-write every picture the
  * thread ever contained to disk for the CLI, including the ones this cut means the
  * persona will never be shown. Both callers ask this function, so the prompt and the

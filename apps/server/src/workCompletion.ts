@@ -696,6 +696,9 @@ async function ownChangeBase(
   }
 }
 
+/** Maps repo-relative dirty file paths in `sourcePath` to the shared-checkout Session titles that edited them. */
+export type DirtyOwnersLookup = (sourcePath: string, files: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]>>
+
 /**
  * Success comes from Git, never from an agent's final sentence, and it asks one thing:
  * are this Session's confirmed changes on the branch they were meant for. That is the
@@ -716,9 +719,6 @@ async function ownChangeBase(
  * cannot answer for a repo at all (a folder or branch gone), the held status stays and
  * only the steps the other reads prove are added.
  */
-/** Maps repo-relative dirty file paths in `sourcePath` to the shared-checkout Session titles that edited them. */
-export type DirtyOwnersLookup = (sourcePath: string, files: readonly string[]) => Promise<ReadonlyMap<string, readonly string[]>>
-
 export async function observeWorkCompletion(
   held: WorkCompletion,
   events: readonly ThreadEvent[] = [],

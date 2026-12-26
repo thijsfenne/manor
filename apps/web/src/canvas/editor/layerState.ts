@@ -57,7 +57,7 @@ export function toggleLayers(tree: CanvasLayerTree, ids: readonly string[], kind
 
 /**
  * Each layer that is hidden or locked, by itself or through a layer that holds it, as the
- * list greys a row out and the canvas passes over it. `own` is set only by the layer itself.
+ * list greys a row out and the canvas passes over it.
  */
 export function layerStates(tree: CanvasLayerTree) {
   const hidden = new Set<string>()

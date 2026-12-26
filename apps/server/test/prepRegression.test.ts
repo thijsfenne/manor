@@ -57,7 +57,7 @@ describe('turn preparation regression check', () => {
 
   it('passes a normal sample and ignores small absolute jitter on already fast turns', () => {
     const baseline = spread(20, 8, [120, 140, 150, 160, 170, 180, 190, 200, 220, 250])
-    // 2.2x ratio on p50/p90, but delta is well below the 500ms / 1000ms floors.
+    // At least 2x on p50/p90, but delta is well below the 500ms / 1000ms floors.
     const recent = spread(6, 0.2, [250, 280, 300, 320, 340, 360, 380, 400, 460, 520])
 
     const report = checkPrepRegression([...baseline, ...recent], NOW)

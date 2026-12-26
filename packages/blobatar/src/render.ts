@@ -56,12 +56,12 @@ export interface BlobatarOptions {
   /**
    * Idle animation. Off by default.
    *
-   * Requires `import "blobatar/motion.css"`, and requires the blobatar to be
+   * Requires `import "@manor/blobatar/motion.css"`, and requires the blobatar to be
    * inline SVG — content inside an `<img>` is an isolated document that hover
-   * cannot reach. `@blobatar/react` and `@blobatar/vue` switch rendering mode
+   * cannot reach. `@manor/blobatar/react` switches rendering mode
    * for you; the string API is already inline.
    *
-   * **Honored by the framework adapters (`@blobatar/react`, `@blobatar/vue`)
+   * **Honored by the React adapter (`@manor/blobatar/react`)
    * only.** `blobatar()` returns static markup regardless: a branch on
    * `animate` inside it keeps the motion module alive for every caller,
    * animating or not, which measured at ~190 B. An animated string API wants
@@ -69,10 +69,10 @@ export interface BlobatarOptions {
    */
   animate?: Animate;
   /**
-   * Which pose the blobatar holds. Import one from `blobatar/expression`.
+   * Which pose the blobatar holds. Import one from `@manor/blobatar/expression`.
    *
    * ```ts
-   * import { happy } from "blobatar/expression";
+   * import { happy } from "@manor/blobatar/expression";
    * blobatar(name, { expression: happy });
    * ```
    *
@@ -132,7 +132,7 @@ export interface Style<L> {
  * Applies a static pose, if an expression was asked for.
  *
  * The animated path deliberately does not come through here: there, the pose is
- * eight custom properties and the CSS composes it, so baking it into geometry as
+ * custom properties and the CSS composes it, so baking it into geometry as
  * well would apply it twice.
  */
 function posed<L>(l: L, opts: BlobatarOptions, animate?: unknown) {
@@ -201,8 +201,8 @@ export interface Backdrop {
 /**
  * The backdrop is the style's concern to default, not the renderer's.
  *
- * Returns the path rather than a serialized `<path>` because the framework
- * adapters (React, Vue) have to draw it as a real element: it sits *outside*
+ * Returns the path rather than a serialized `<path>` because the React
+ * adapter has to draw it as a real element: it sits *outside*
  * the motion root, so it cannot ride along in the innerHTML string that the
  * root `<g>` now owns.
  */
@@ -281,8 +281,8 @@ export function makeBlobatar<L>(style: Style<L>) {
 /**
  * The blobatar in the pieces a renderer that owns the outer element needs.
  *
- * Split out from `makeBlobatar` because the framework adapters (React, Vue)
- * have to own the `<svg>` when animating — they need real element props on it
+ * Split out from `makeBlobatar` because the React adapter
+ * has to own the `<svg>` when animating — it needs real element props on it
  * — and recovering the inner markup by regex-stripping a serialized `<svg>` is
  * the kind of thing that works until someone passes a `title` containing a `>`.
  *
@@ -298,8 +298,6 @@ export function makeBlobatar<L>(style: Style<L>) {
  * in place, and the backdrop comes back as geometry because it belongs outside
  * the root `<g>` — a plate that hover-lifts with the creature stops being a
  * plate.
- *
- * `test/expression.test.ts` pins the invariant directly.
  */
 export function makeParts<L>(style: Style<L>) {
   return (

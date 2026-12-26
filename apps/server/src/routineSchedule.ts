@@ -30,8 +30,8 @@ export function intervalAfter(cron: string, timezone: string, at: number): numbe
 /**
  * The cron string as it will be stored, or a throw naming the rule it broke.
  *
- * Unlike the other rules in `checkRoutineDraft` this one has no check constraint
- * behind it: Postgres holds a cron as text and would take `every tuesday` happily.
+ * Unlike the other rules in `checkRoutineDraft` this one had no check constraint
+ * behind it: the historical Postgres schema held a cron as text, `every tuesday` too.
  * It is checked here anyway because both stores compute `next_run_at` from it on the
  * way in, so an unparseable schedule is a row that cannot be written at all — and a
  * refusal that says so beats a parser's error surfacing three layers up.

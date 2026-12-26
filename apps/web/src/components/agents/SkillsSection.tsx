@@ -11,7 +11,7 @@ interface SkillsSectionProps {
   onChange: (skillIds: string[]) => void
 }
 
-/** Eligibility only. A checked skill costs no context until the user invokes it with `$`. */
+/** Eligibility only. A checked skill's instructions load only when a turn uses it. */
 export function SkillsSection({ draft, skills, onChange }: SkillsSectionProps) {
   const held = new Set(draft.skillIds ?? [])
   const toggle = (skillId: string) => {
@@ -33,9 +33,8 @@ export function SkillsSection({ draft, skills, onChange }: SkillsSectionProps) {
   return (
     <div className={formFieldClass}>
       <span className={formLabelClass}>Skills</span>
-      {/* The same pills as the toolset above: this is the same kind of decision, a
-          set of names that are each on or off. The descriptions were never what was
-          being picked, so they are one hover away rather than thirty rows tall. */}
+      {/* Pills: a set of names that are each on or off. The descriptions were never
+          what was being picked, so they are one hover away rather than thirty rows tall. */}
       <div className="flex flex-wrap gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 py-2.5">
         {skills.map((skill) => (
           <Pill

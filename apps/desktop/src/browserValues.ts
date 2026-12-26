@@ -126,7 +126,7 @@ export function normalizeBrowserKey(raw: string): { key: string; code: string; w
 /**
  * Bounds how long anyone waits on one browser action, never the action itself. A CDP
  * command against a blocked renderer can hang forever, and the caller holds the
- * panel's actor line for as long as it waits; losing this race
+ * chat's action queue for as long as it waits; losing this race
  * is reported as a failed tool call, which is the honest thing to hand an agent
  * whose page stopped answering.
  */
@@ -252,7 +252,7 @@ export function chromeUserAgent(electronUserAgent: string): string {
 
 /**
  * Mirrors the constants in `@manor/contracts` because desktop keeps contract imports
- * type-only at runtime (`runtimeImportsSmoke`); `browserTab.test.ts` guards parity.
+ * type-only at runtime (`runtimeImportsSmoke`).
  */
 export const BROWSER_HUMAN_INTERRUPTED_MESSAGE = 'Browser action interrupted by human input. Take a fresh browser_snapshot before continuing.'
 export const BROWSER_AGENT_STOPPED_MESSAGE = 'Browser agent use stopped.'

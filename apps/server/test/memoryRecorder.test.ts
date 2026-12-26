@@ -172,6 +172,9 @@ describe('memoryRecorder privacy and growth analysis', () => {
     expect(formatReport(shortAnalysis)).toContain('under 1 hour')
     expect(formatReport(shortAnalysis)).toContain('n/a')
     expect(slopeMbPerHour([[0, 100], [2, 130]])).toBe(15)
+
+    const minutes = analyzeSamples(Array.from({ length: 48 }, (_, i) => ({ ...samples[0]!, t: base + i * 60_000 })))
+    expect(minutes.timeline.length).toBeLessThanOrEqual(24)
   })
 
   it('installs and removes a StartInterval LaunchAgent plist cleanly in --no-load mode using Manor\'s own Node', () => {

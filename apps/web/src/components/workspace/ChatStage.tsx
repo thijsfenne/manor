@@ -312,15 +312,10 @@ export function ChatStage({
   const sidebarPane = (thread: Chat) => <ProjectSidebarPane key={thread.id} kit={kit} thread={thread} />
 
   return (
-    // The rail sits outside the positioned box below it, so an expanded files
-    // panel covers the chat and never the way back out of it.
     <div className="grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] bg-bg">
     {/* The stage takes a sidebar drag anywhere, the chat's side panel included;
         the pane it would open is the right half, or the right pane of a split. */}
     <div ref={splitStage} className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,1fr)_auto] bg-bg">
-      {/* The composer is a row, not an overlay. It grows with the draft, and a
-          transcript that reserved a fixed strip for it lost its last message the
-          moment the draft outgrew the guess. */}
       <div className="relative grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_auto] bg-bg">
       {visibleSplit !== null ? renderSplitFrame(
         draftSide === 'left' ? renderDraftPane('left') : leftSplitChat === null ? renderEmptyPane('left') : chatPane(leftSplitChat, 'left'),

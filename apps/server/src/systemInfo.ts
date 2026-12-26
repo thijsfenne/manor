@@ -133,9 +133,9 @@ export function folderStates(input: {
 }
 
 /**
- * Settings' About, Providers and Memory & vault. Versions and the commit cost a
- * process each, so they are asked once on first use and kept for the process; the
- * log list is checked on every read because a log appears when something first
+ * Settings' About, Providers & keys and Memory & knowledge. Versions and the commit
+ * cost a process each, so they are asked once on first use and kept for the process;
+ * the log list is checked on every read because a log appears when something first
  * writes it.
  */
 export function createSystemInfo(sources: SystemInfoSources): () => Promise<SystemInfo> {

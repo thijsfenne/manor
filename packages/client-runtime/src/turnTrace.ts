@@ -624,7 +624,7 @@ const MCP_TOOL = /^mcp__(.+?)__(.+)$/
 const DRAFT_TOOLS = /^(mail_draft|prepare_outbound_draft|create_draft|update_draft)$/
 const SAVE_TOOLS = /^(update_notes|update_project_file|write_instructions)$/
 const HELP_TOOLS = /^(delegate_task|task_result|message_agent)$/
-/** A file under the user's memory folder, by the same path rule `isMemoryWrite` reads the daily log with. */
+/** A file under the user's memory folder, matched on its path as `isMemoryWrite` does for the daily log. */
 const MEMORY_PATH = /(^|\/)memory\//
 
 /**

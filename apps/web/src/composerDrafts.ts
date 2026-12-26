@@ -19,8 +19,8 @@ export interface ComposerDraft {
 export const EMPTY_DRAFT: ComposerDraft = { text: '', images: [], files: [], documents: [] }
 
 /**
- * The new-chat stage's own slot. Every other key is a chat id, and those are
- * uuids, so this cannot be one of them.
+ * The new-chat stage's own slot. Chat ids are uuids, so this cannot be one of
+ * them.
  */
 export const NEW_CHAT_DRAFT_KEY = 'new-chat'
 

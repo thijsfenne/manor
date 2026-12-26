@@ -15,7 +15,7 @@ export const MAX_VAULT_FILES = 5_000
 export interface Vault {
   /** Absolute, symlinks already resolved. Every path guard compares against this. */
   root: string
-  /** The folder's basename, which is what the tab is called. */
+  /** The folder's basename, which the app shows as the vault's name. */
   name: string
 }
 
@@ -127,7 +127,7 @@ async function linkTarget(vault: Vault, link: string): Promise<{ kind: 'folder' 
 }
 
 /** Whether a resolved path is in the vault and not under a dot-folder. */
-const isListed = (vault: Vault, resolved: string) =>
+export const isListed = (vault: Vault, resolved: string) =>
   isInside(vault.root, resolved) && !path.relative(vault.root, resolved).split(path.sep).some((part) => part.startsWith('.'))
 
 /** The walk plus every note's first words, for the tree. */
@@ -367,7 +367,7 @@ function cleanImageStem(name: string): string {
 }
 
 /**
- * Saves a pasted or dropped picture next to the note it belongs in, the way Obsidian
+ * Saves a pasted or dropped picture for a note, the way Obsidian
  * does. The folder comes from the vault's attachment setting; the name is cleaned, given
  * the extension the bytes call for and made unique across every vault picture, because
  * `![[name.png]]` resolves by name alone. The file is created exclusively, so two saves

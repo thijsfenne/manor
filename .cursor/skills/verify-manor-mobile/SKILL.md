@@ -30,7 +30,7 @@ node $C cleanup     # always, right after the last screenshot
 - **`launch`** needs no setup. It waits its turn for the one phone Simulator, installs what is missing, boots `Manor Verify`, and returns once the Agents tab is on screen. Start it as a background command and wait for that one job; with other chats queueing it can take long. Run no drive command before it is ready, and do other work meanwhile.
 - **`refresh`** after an edit to app code. It bundles the new JavaScript and restarts the app on the booted Simulator. `home` only restarts the app, on the old code. Do not `cleanup` and `launch` between edits.
 - **`cleanup`** frees the Simulator for the next chat. Evidence stays.
-- **Exit 3 from a drive command** means another run has the screen, after more than 5 idle minutes here. Run `launch` again. **Exit 3 from `launch`** means the queue is stuck: report the work without screenshots, say so, and do not ask the user what to do.
+- **Exit 3 from a drive command** means another run has the screen, after more than 5 idle minutes here. Run `launch` again. **Exit 3 from `launch`** means the queue is stuck or another chat's run holds this checkout: report the work without screenshots, say so, and do not ask the user what to do.
 - **Exit 2** means this machine cannot run a Simulator. Report the proof as blocked, with no web substitute.
 
 ## Drive
@@ -59,7 +59,7 @@ One-step commands: `tap --name <label>`, `long-press --name <label>`, `fill --na
 
 ## Evidence
 
-- Check state through text. Take a screenshot only for a state you claim, or where only pixels can answer. It waits for the screen to come to rest; after a tap that opens another screen, first wait for something on that screen with `extendedWaitUntil`.
+- Check state through text. Take a screenshot only for a state you claim, or where only pixels can answer. A `takeScreenshot` step waits for the screen to come to rest; after a tap that opens another screen, first wait for something on that screen with `extendedWaitUntil`.
 - Look at the `preview` a screenshot prints, never at the full-size file. Hand the full-size `path` to `goal_reached`.
 - Write under `.cursor/skills/verify-manor-mobile/evidence/<feature>/`: the action and the screen it led to. `snapshot --path <file>` saves the whole element tree for a reviewer; do not read it.
 - Motion does not show in a screenshot. Record with `xcrun simctl io <udid> recordVideo --codec h264 --force <file>.mp4`, stop it with an interrupt signal, and cut a frame sheet with `ffmpeg` (`fps=20,crop=…,tile=1x16`).
@@ -71,4 +71,4 @@ One-step commands: `tap --name <label>`, `long-press --name <label>`, `fill --na
 
 ## When something is off
 
-Run `doctor`, then read `reference/launch.md`: the queue, stale runs, dev client builds, Metro and its cache, pairing, Reduce Motion and every environment variable. This file, `reference/` and `features/` hold all you need to drive the run; do not read the scripts for it.
+Run `doctor`, then read `reference/launch.md`: the queue, stale runs, dev client builds, Metro and its cache, pairing, Reduce Motion and environment variables. This file, `reference/` and `features/` hold all you need to drive the run; do not read the scripts for it.

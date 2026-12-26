@@ -36,13 +36,13 @@ export const colors = {
   warning: adaptive('#8a5d00', '#f2c94c'),
   ok: adaptive('#056b4b', '#10b981'),
   busy: adaptive('#1155cc', '#4a9eff'),
-  // `busy` at 14%: the ground under an image or quote pill in a sent message.
+  // `busy` at 14% (18% in dark): the ground under an image or quote pill in a sent message.
   // Written out because a dynamic colour cannot be mixed at use time.
   busyWash: adaptive('rgba(17, 85, 204, 0.14)', 'rgba(74, 158, 255, 0.18)'),
   // The Mac's `--color-skill`: the one chromatic mark a skill or a cleared suggestion wears.
-  skill: adaptive('#7c4ddb', '#a78bfa'),
+  skill: adaptive('#7646d6', '#a78bfa'),
   // The Mac's `--color-worktree`: a Session that works in its own git worktree.
-  worktree: adaptive('#7c4ddb', '#a78bfa'),
+  worktree: adaptive('#7646d6', '#a78bfa'),
   // A diff's line tints: `ok` and `danger` at 15%, the same mix the Mac paints, so a
   // change reads the same on both screens. Written out because a dynamic colour
   // cannot be mixed at use time.

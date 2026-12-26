@@ -65,7 +65,7 @@ function makeRepo() {
 }
 
 describe('native-fingerprint', () => {
-  it('ignores JS source edits, scripts, devDependencies and other workspace lockfile entries', () => {
+  it('ignores JS source edits, scripts and devDependencies', () => {
     const root = makeRepo()
     const before = computeNativeFingerprint(root)
     assert.equal(before.iosHash, null)
@@ -84,7 +84,7 @@ describe('native-fingerprint', () => {
     assert.deepEqual(afterEdit, before)
   })
 
-  it('changes sourceHash on native dependency, lockfile, app.json, plugin or module edits', () => {
+  it('changes sourceHash on native dependency, lockfile, app.json or module edits', () => {
     const root = makeRepo()
     const base = computeNativeFingerprint(root)
 
@@ -139,7 +139,7 @@ describe('native-fingerprint', () => {
     assert.equal(fingerprintMatches(built, edited), false)
   })
 
-  it('caches built .app bundles, writes installed metadata, and prunes old entries', () => {
+  it('caches built .app bundles and writes installed metadata', () => {
     const cacheDir = mkdtempSync(join(tmpdir(), 'verify-mobile-cache-'))
     const fakeApp = mkdtempSync(join(tmpdir(), 'verify-mobile-app-'))
     folders.push(cacheDir, fakeApp)

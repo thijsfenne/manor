@@ -11,8 +11,8 @@ export const CUA_DRIVER_PATH = '/Applications/CuaDriver.app/Contents/MacOS/cua-d
 /**
  * Upstream Cua's own MCP mode. It launches the driver daemon through LaunchServices,
  * so macOS attributes Accessibility and Screen Recording to CuaDriver.app rather
- * than to Manor. Multiple uses persona attachments; a Single session receives every
- * registered connector, this one included. The lease is per turn.
+ * than to Manor. Multiple uses persona attachments; a Single session gets this one
+ * without an attachment. The lease is per turn.
  *
  * A release Manor.app carries its own driver; see `embeddedComputerDraft`. The
  * registry row keeps this path either way, because a checkout and the app share it.

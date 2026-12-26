@@ -63,7 +63,7 @@ type ServerAnswer = { query: string; messages: SearchMessageHit[]; notes: Search
 /**
  * The search palette: a card over the whole workspace, opened from the top bar's
  * search button or ⌘K. At rest it lists the latest threads; a query searches chats,
- * messages, notes and reminders into one ranked list (the rule is in `search.ts`).
+ * messages, notes and reminders into one ranked list (the rule is in `searchRanking.ts`).
  * Message content and note bodies are searched on the host, chat titles and reminders
  * here from lists the client already holds. Every route out (a pick, Escape, the
  * backdrop) closes it, and the caller owns what opening each kind means.

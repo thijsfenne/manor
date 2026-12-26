@@ -579,7 +579,6 @@ describe('BrowserManager DM tab memory', () => {
     finishRestore()
     await assertion
     expect(snapshot).not.toHaveBeenCalled()
-    // The settled, unseen DM browser closed; the next action restores it again.
     harness.restore = () => Promise.resolve()
     await manager.snapshot('dm_1')
     expect(snapshot).toHaveBeenCalledOnce()

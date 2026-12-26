@@ -61,7 +61,7 @@ interface RoutinesViewProps {
   loaded: boolean
   /** Run threads by routine, newest first, for project tasks. */
   runs: Record<string, Chat[]>
-  /** Fires inside a continuing DM, keyed by routine; absent until asked for. */
+  /** Every kind of task's runs, keyed by routine; absent until asked for. */
   histories: Record<string, { chatId: string | null; runs: readonly RoutineRun[] }>
   projects: Project[]
   chats: Chat[]
@@ -330,7 +330,7 @@ export function RoutinesView({
 interface RoutineRowProps {
   rowRef: (node: HTMLButtonElement | null) => void
   routine: Routine
-  /** Absent only in the beat between a persona's delete and the routines that follow it. */
+  /** Absent for a single-agent task, before the roster lands, and just after a persona's delete. */
   agent: AgentConfig | undefined
   /** A run with a result or a failure that has not been on screen yet. */
   waiting: boolean

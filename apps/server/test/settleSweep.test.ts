@@ -38,7 +38,7 @@ describe('sweepIdleChats', () => {
     expect(await settledAtOf(store, fresh.id)).toBeNull()
   })
 
-  // The whole point of `unsettled_at`: a chat the user just pulled back out of the
+  // The whole point of `unsettledAt`: a chat the user just pulled back out of the
   // settled list must not be put straight back by the next hour's sweep.
   it('leaves a chat the user picked back up inside the window alone', async () => {
     vi.useFakeTimers()

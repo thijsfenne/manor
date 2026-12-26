@@ -22,7 +22,7 @@ const PLUGIN_ENV_KEYS = [
   'CUA_REPL_NODE_REPL_PATH',
 ] as const
 
-/** Host values the engine inherits; the effect proxy has already cut its own env to these. */
+/** Host values the engine inherits; the effect proxy has already narrowed its own env. */
 const HOST_ENV_KEYS = ['HOME', 'PATH', 'TMPDIR', 'LANG', 'LC_ALL'] as const
 
 export interface CodexComputerLaunch {

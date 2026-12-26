@@ -37,6 +37,12 @@ describe('derivedRowDraft', () => {
     ])
   })
 
+  it('keeps the effect policy the user chose in Settings', () => {
+    const derived = mailMcpDraft({ execPath: '/usr/bin/node', execArgv: [], entryPath: '/tmp/mailMcp.ts' })
+    const existing = { ...derived, id: 'mcp_1', tools: ['mail_search'], readOnlyTools: [], schemaChars: 1, effectPolicy: 'trusted' as const }
+    expect(derivedRowDraft(existing, derived).effectPolicy).toBe('trusted')
+  })
+
   it('drops the desktop runtime key when a plain Node server re-derives the row', () => {
     const derived = remindersMcpDraft({ execPath: '/usr/bin/node', execArgv: [], entryPath: '/tmp/remindersMcp.ts' })
     const fromApp = {

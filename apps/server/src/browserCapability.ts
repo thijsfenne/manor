@@ -59,7 +59,7 @@ export class BrowserCapabilities {
     }
   }
 
-  /** Revalidate after a queued approval without spending a second logical call. */
+  /** Revalidate after a queued approval. */
   assertActive(token: string | undefined): BrowserCapability {
     if (token === undefined || token === '') throw new InvalidBrowserCapabilityError('Invalid or expired browser capability.')
     const capability = this.entries.get(token)

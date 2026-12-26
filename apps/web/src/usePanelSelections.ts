@@ -14,7 +14,7 @@ import type { Manor } from './useWorkspace'
 export function usePanelSelections(manor: Manor, rightPanel: ReturnType<typeof useRightPanel>) {
   const [selectedFiles, setSelectedFiles] = useState<Record<string, string | null>>({})
   const [selectedNotes, setSelectedNotes] = useState<Record<string, string | null>>({})
-  /** What each chat's diff pane shows, and the last turn opened in it from a card. */
+  /** What each chat's diff pane shows. */
   const [diffViews, setDiffViews] = useState<Record<string, DiffScope>>({})
 
   // A note renamed in Knowledge stays selected under its new path.

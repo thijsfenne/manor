@@ -202,7 +202,7 @@ await settle()
 socket.send(JSON.stringify({ type: 'send_message', chatId: cosDm, text: `Ask ${WORST.agents[0].name} wat de stand van de rapportage is.` }))
 await settle()
 
-// A quote chip: the chief of staff's last reply, quoted whole.
+// A quote chip: the start of the chief of staff's last reply.
 socket.send(JSON.stringify({ type: 'open_chat', chatId: cosDm }))
 const snapshot = await next((message) => message.type === 'snapshot' && message.chatId === cosDm)
 const reply = [...(snapshot.events ?? [])].reverse().find((event) => event.type === 'agent_message' && event.text.length > 20)

@@ -207,7 +207,7 @@ function Workspace({
    * is what the wait used to look like coming off the new-chat stage: a session you
    * had closed, flashing back for a moment.
    *
-   * Sending stays gated on the snapshot (`canSend` below), because an optimistic
+   * Sending stays gated on the snapshot (`canSend` in `ChatPane`), because an optimistic
    * bubble needs a thread to sit in.
    */
   const open = visibleSplit !== null && focusedSplitChatId(visibleSplit) === null ? null : pending ?? shown

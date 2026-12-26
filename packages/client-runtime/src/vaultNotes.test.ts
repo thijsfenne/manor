@@ -170,9 +170,9 @@ describe('frontmatter as properties', () => {
     ])
   })
 
-  it('does not mistake a bracketed scalar for a list, or a URL for one', () => {
+  it('does not mistake a bracketed scalar for a list', () => {
     expect(readProperties(['title: [draft] the offer', 'tags: [a, b]'])).toEqual([
-      { key: 'title', line: 0, values: ['draft] the offer'] },
+      { key: 'title', line: 0, values: ['[draft] the offer'] },
       { key: 'tags', line: 1, values: ['a', 'b'] },
     ])
   })

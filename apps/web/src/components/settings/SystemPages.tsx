@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NOTE_AI_DEFAULTS, isAttendedOnly, type HouseSettings, type ProviderConnection, type ProviderUpdate, type SystemInfo } from '@manor/contracts'
+import { copyText } from '../../clipboard'
 import type { Notice } from '../../state'
 import { ProviderMark } from '../ProviderMark'
 import { SideRuntimeMenu } from '../SideRuntimeMenu'
@@ -21,7 +22,7 @@ const PROVIDER_NAME: Record<SystemInfo['providers'][number]['driver'], string> =
   mock: 'Mock',
 }
 
-/** Read once on the way in; these pages show what the Mac runs and change nothing. */
+/** Asks on the way in for what the Mac runs. */
 function useSystemInfo(onRequest: () => void) {
   useEffect(() => onRequest(), [onRequest])
 }
@@ -361,12 +362,7 @@ export function AboutPage({ info, notice, onRequest, onRevealLog, onDismissNotic
   const copy = async () => {
     if (info === null) return
     const text = JSON.stringify({ ...info, client: navigator.userAgent }, null, 2)
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied('yes')
-    } catch {
-      setCopied('failed')
-    }
+    setCopied(await copyText(text) ? 'yes' : 'failed')
   }
 
   return (

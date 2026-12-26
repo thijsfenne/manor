@@ -126,6 +126,11 @@ describe('vault picture route', () => {
     expect((await get(signed('linked-folder/secret.png'))).status).toBe(404)
   })
 
+  it('refuses a symlink that points into a dot-folder of the vault', async () => {
+    symlinkSync(path.join(root, '.obsidian', 'hidden.png'), path.join(root, 'pics', 'hidden.png'))
+    expect((await get(signed('pics/hidden.png'))).status).toBe(404)
+  })
+
   it('refuses what is not a picture: a text file named .png, a note and a folder', async () => {
     expect((await get(signed('pics/text.png'))).status).toBe(415)
     expect((await get(signed('pics/note.md'))).status).toBe(415)

@@ -382,7 +382,7 @@ export function ChatPanelRegion({
   const expandedTile = tiled
     ? [...cells].reverse().find((cell) => (cell.id === 'files' || cell.id === 'knowledge' || cell.id === 'browser') && expandedPanels[cell.id])?.id ?? null
     : null
-  // The desktop page sits above every DOM layer, so under another tile's expand it
+  // The desktop page's layer is above an expanded panel, so under another tile's expand it
   // steps out rather than taking the clicks meant for the document. Its tabs stay.
   const browserPageVisible = ownsBrowserView && (expandedTile === null || expandedTile === 'browser')
   const floating = panelOverlay && expandedTile === null
@@ -658,8 +658,8 @@ export function ChatPanelRegion({
             // synthetic voice for naming a transcript, and offering it as a routine's
             // persona would build a routine the server refuses to save.
             agents: workspace.agents,
-            // Never blanked while a dialog is open, the way the agents card's is: the
-            // dialog is the surface a refused save has to be readable on.
+            // Never blanked while a dialog is open: the dialog is the surface a refused
+            // save has to be readable on.
             notice: workspace.notice,
             requestEvents: manor.requestEvents,
             onRequestHistory: manor.getRoutineRuns,

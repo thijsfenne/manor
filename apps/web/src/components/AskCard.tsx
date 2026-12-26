@@ -79,9 +79,10 @@ interface AskCardProps {
 
 /**
  * The question an agent is blocked on, one step at a time. Picking an option answers
- * and moves on in a single click; the free line and the last step are the only places
- * Next is a separate act. Skip passes one question, the cross passes the rest: both
- * send, because a card that merely disappeared would leave the turn hanging forever.
+ * and moves on in a single click; only the free line, a question that takes several
+ * answers and a card that can close without one need a separate act. Skip passes one
+ * question, the cross passes the rest: both send, because a card that merely disappeared
+ * would leave the turn hanging forever.
  */
 export function AskCard({ questions, accent, connected = true, more = 0, onSubmit, advice, onCancel }: AskCardProps) {
   const [step, setStep] = useState(0)

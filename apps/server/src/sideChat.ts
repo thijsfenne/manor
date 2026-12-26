@@ -14,7 +14,7 @@ import {
  * configured per persona, so a row there only meant a name to keep out of the Agents
  * screen and a runtime that took a database edit to change. What is left is a
  * character with no toolset, which is code, and a model with an effort, which is two
- * columns on the chat.
+ * fields on the chat.
  *
  * Built here rather than merged into whatever the caller holds, so there is exactly
  * one description of what a panel may do. It holds no tools, no MCP, no skills and no
@@ -46,9 +46,9 @@ export function sideAgentFor(chat: Pick<Chat, 'sideModel' | 'sideEffort'>): Agen
 }
 
 /**
- * The whole prompt a side chat's voice gets, beside the house style and the parent
- * transcript. It says three things the lines themselves cannot: whose conversation it
- * is reading, that it cannot act, and that it cannot be heard over there.
+ * The whole prompt a side chat's voice gets, beside the house style, the user's name
+ * and the parent transcript. It says three things the lines themselves cannot: whose
+ * conversation it is reading, that it cannot act, and that it cannot be heard over there.
  */
 export const SIDE_CHAT_CHARACTER = [
   "You are the side chat: a quick second read in the panel beside one of the user's chats.",

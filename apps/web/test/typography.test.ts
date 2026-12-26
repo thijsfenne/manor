@@ -6,11 +6,10 @@ import { describe, expect, it } from 'vitest'
 const SRC = fileURLToPath(new URL('../src', import.meta.url))
 const TINY_TEXT = /text-\[(?:10|10\.5|11|11\.5)px\]|font-size:\s*(?:10|10\.5|11|11\.5)px/
 /**
- * Tab titles in the browser strip, documented in `desktop-and-browser.md`, and the role
- * chip, documented in `interface-and-visuals.md`: worn beside a name it is a mark on a
- * person rather than a line of its own, and at 12px it read as a second label.
+ * The role chip: worn beside a name it is a mark on a person rather than a line of
+ * its own, and at 12px it read as a second label.
  */
-const TINY_TEXT_EXCEPTIONS = new Set(['components/BrowserPanel.tsx', 'components/ui/RoleBadge.tsx'])
+const TINY_TEXT_EXCEPTIONS = new Set(['components/ui/RoleBadge.tsx'])
 
 describe('the compact typography floor', () => {
   it('keeps readable text at 12px or larger', () => {

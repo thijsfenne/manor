@@ -131,7 +131,7 @@ function NewChatFlow() {
   const namedProjects = pickerProjects.filter((project) => project.unlisted !== true)
   const listing = workspace.dirs.listing
   // The `@` menu's files, for the project this chat is about to open in. Re-listed
-  // rather than cached: the listing is one `git ls-files`, and a menu offering files
+  // rather than cached: the listing is a quick `git ls-files`, and a menu offering files
   // that were renamed an hour ago is worse than the round trip.
   const repoFiles = selectedProjectId === '' ? undefined : workspace.repoFiles[repoListingKey(selectedProjectId)]
   const repoPaths = selectedProject?.repoPaths.join('\0') ?? ''

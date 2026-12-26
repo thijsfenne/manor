@@ -226,7 +226,7 @@ import { ManorService } from './service.js'
 import { SETTLE_SWEEP_INTERVAL_MS, sweepIdleChats } from './settleSweep.js'
 import { SPIKE_SWEEP_INTERVAL_MS, stopUnregisteredSpikes, sweepSpikes } from './spikeSweep.js'
 import { defaultSkillRoots, discoverSkills } from './skills/discovery.js'
-import { defaultSkillUsagePath, readSkillUsage, recordSkillUsage } from './skills/usage.js'
+import { readSkillUsage, recordSkillUsage } from './skills/usage.js'
 import { createChatMedia } from './chatMedia.js'
 import { createRemoteImages } from './remoteImages.js'
 import { createStaticHandler } from './static.js'
@@ -400,7 +400,7 @@ async function main(): Promise<void> {
   let skillRegistry = await store.listSkills()
   const skills = () => skillRegistry
   const skillRoots = defaultSkillRoots(homedir())
-  const skillUsagePath = defaultSkillUsagePath(homedir())
+  const skillUsagePath = paths.skillUsage
 
   // Rows imported before bundles existed have their owned SKILL.md but no supporting
   // files. Upgrade those once from the same source folder. A later local edit does
@@ -597,15 +597,6 @@ async function main(): Promise<void> {
   const externalLinks = createExternalLinkOpener()
   const externalFiles = createExternalFileOpener()
 
-  // The vault is Mac-local by nature, so "there is no vault here" is an ordinary
-  // state rather than a misconfiguration: on the VPS the variable is simply unset and
-  // the Knowledge tab does not exist.
-  //
-  // An unusable path is loud but never fatal, and that is the one place this setting
-  // deliberately breaks the house rule that a bad setting kills the process. The
-  // store and the delegation cap are fatal because a server that runs without them
-  // looks exactly like one that has them; a missing vault announces itself twice
-  // over, in this line and in the tab that is not on screen.
   // Apple Reminders lives on this Mac. The CLIs are looked up again on every read, so
   // RemCTL installed beside remindctl needs no restart; with neither there is no door.
   // A mock run only sees a CLI in its own HOME, so it can never read the real list.
@@ -627,9 +618,14 @@ async function main(): Promise<void> {
     ? new OpenLoopsSync({
       source: remindersSource,
       ledgerPath: openLoopsLedger,
-      statePath: path.join(homedir(), '.manor', 'open-loops-sync.json'),
+      statePath: paths.openLoopsSync,
     })
     : undefined
+  // An unusable path is loud but never fatal, and that is the one place this setting
+  // deliberately breaks the house rule that a bad setting kills the process. The
+  // store and the delegation cap are fatal because a server that runs without them
+  // looks exactly like one that has them; a missing vault announces itself twice
+  // over, in this line and in the tab that is not on screen.
   const vaultDir = resolveVaultDir(process.env, homedir(), savedFolders.knowledgeDir, savedFolders.knowledgeDirChosen)
   let vault: Vault | undefined
   if (!vaultDir.ok) {
@@ -879,6 +875,12 @@ async function main(): Promise<void> {
 
   await outboundDrafts.reconcileStarted()
 
+  const keepAwake = createKeepAwake()
+  // A count over in-memory maps, so it runs at every moment the mode or the work may change.
+  const syncKeepAwake = () => { keepAwake.sync(service.currentSettings().keepAwake, service.activeWork()) }
+  // The one simulator view, reached only through the signed proxy; see `simulatorProxy.ts`.
+  let simulator: SimulatorHost | undefined
+  const simulatorProxy = createSimulatorProxy({ hubPort: () => simulator?.hubPort(), allowedOrigins: origins.origins })
   /**
    * Everything the house says, plus one listener.
    *
@@ -888,12 +890,6 @@ async function main(): Promise<void> {
    * orchestrator would mean finding them one at a time and missing the two that
    * are not the happy one.
    */
-  const keepAwake = createKeepAwake()
-  // A count over in-memory maps, so it runs at every moment the mode or the work may change.
-  const syncKeepAwake = () => { keepAwake.sync(service.currentSettings().keepAwake, service.activeWork()) }
-  // The one simulator view, reached only through the signed proxy; see `simulatorProxy.ts`.
-  let simulator: SimulatorHost | undefined
-  const simulatorProxy = createSimulatorProxy({ hubPort: () => simulator?.hubPort(), allowedOrigins: origins.origins })
   const broadcast = (message: ServerMessage) => {
     send(message)
     // Every turn, a subagent child's included, starts and ends with a `turn_state`. A
@@ -982,7 +978,7 @@ async function main(): Promise<void> {
   })
   const usage = new ProviderUsageService({
     // The mock has no subscription, so the spike gets a made-up reading for the
-    // Limits view; diagnostics and updates above still see no provider at all.
+    // Limits view; diagnostics and updates still see no provider at all.
     drivers: forceMock
       ? {
           claude: { readProviderUsage: async () => mockProviderUsage('claude', Date.now()) },
@@ -1063,7 +1059,7 @@ async function main(): Promise<void> {
       roster = [...next]
     },
     mcpServers,
-    browserTargetContext: (chatId, agent, freshRequest) => browserTargetContext(browser, chatId, { id: agent.id, name: agent.name }, freshRequest),
+    browserTargetContext: (chatId, agent) => browserTargetContext(browser, chatId, { id: agent.id, name: agent.name }),
     computerTargetReady: (turnId) => { desktopLease.admit(turnId) },
     browserTabsNote: (sessionId, agent) => browserTabsNote(browser, sessionId, { id: agent.id, name: agent.name }),
     providerUsage: () => connectedUsage(usage.message().perProvider, providerConnections.message().providers),
@@ -1305,11 +1301,6 @@ async function main(): Promise<void> {
     usageRates: createRateLoader({ cacheFile: paths.usageRates }),
   })
 
-  // The database is also written by maintenance tools and, deliberately, by an agent's
-  // own routine capability. Bring those rows through the same live cells and wire
-  // messages as an in-app edit, without asking the process to restart.
-  // Serialize invalidations: two writes can emit back-to-back, and an older slow
-  // select must never land after a newer fast one and put stale data back in memory.
   await service.reconcileProjectSetup()
     .catch((error: unknown) => console.error('[manor] could not reconcile project setup', error))
   await service.primeHouseholdState()
@@ -1364,6 +1355,11 @@ async function main(): Promise<void> {
     })
   }
 
+  // The database is also written by maintenance tools and, deliberately, by an agent's
+  // own routine capability. Bring those rows through the same live cells and wire
+  // messages as an in-app edit, without asking the process to restart.
+  // Serialize invalidations: two writes can emit back-to-back, and an older slow
+  // select must never land after a newer fast one and put stale data back in memory.
   let householdRefresh = Promise.resolve()
   const stopHouseholdChanges = store.subscribeHouseholdChanges(
     (change) => {

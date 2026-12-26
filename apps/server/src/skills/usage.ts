@@ -14,9 +14,6 @@ export type SkillUsageDriver = Exclude<AgentConfig['driver'], 'mock'>
 const LastUsedAtSchema = z.string().datetime({ offset: true })
 const writes = new Map<string, Promise<void>>()
 
-export const defaultSkillUsagePath = (home: string): string =>
-  path.join(home, '.manor', 'skill-usage.json')
-
 /**
  * Reads only the aggregate count and last-used timestamp from Manor's host-local
  * sidecar. Provider detail stays private to the host and out of registry state.

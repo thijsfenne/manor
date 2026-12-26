@@ -19,7 +19,7 @@ const SKILLS: SkillConfig[] = [
 const render = (text: string) =>
   renderToStaticMarkup(<AgentBubble color="#3b82f6" text={text} agents={ROSTER} />)
 
-/** The chip's own padding, which nothing else in a bubble wears (its avatar included). */
+/** The chip's own attribute, which nothing else in a bubble wears (its avatar included). */
 const chips = (html: string) => html.match(/data-agent-chip/g)?.length ?? 0
 
 describe('mentions inside an agent reply', () => {

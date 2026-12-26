@@ -552,7 +552,7 @@ describe('copyIncludes', () => {
     expect(existsSync(path.join(dest, 'local-state/sub/credentials.json'))).toBe(false)
   })
 
-  it('handles literal brackets in ignored paths and skips node_modules unless listed', async () => {
+  it('handles literal brackets in ignored paths and skips node_modules', async () => {
     const source = repo('manor-wt-bracket-', {
       'README.md': 'hi\n',
       '.gitignore': '.env\nnode_modules/\n',

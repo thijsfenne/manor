@@ -49,8 +49,9 @@ export type OutboundSendResult =
   | { ok: false; certainty: 'safe' | 'uncertain'; message: string }
 
 /**
- * The last centimetre: Manor never auto-sends. Submit is the only caller, and the
- * recording implementation keeps the boundary testable without touching a mailbox.
+ * The last centimetre: Manor never auto-sends. The user's Submit and Send are the only
+ * callers, and the recording implementation keeps the boundary testable without
+ * touching a mailbox.
  */
 export interface OutboundSendPort {
   send(request: OutboundSendRequest): Promise<OutboundSendResult>
@@ -74,7 +75,7 @@ export type OutboundRoute =
 export interface ComposioOutbound {
   /** False when this host has no Composio key: no account can exist and no link can be made. */
   available(): boolean
-  /** The connected account to send from, preferring the personal alias. */
+  /** The connected account to send from: the one under the personal alias. */
   account(toolkit: OutboundChannel): Promise<string | undefined>
   execute(toolSlug: string, accountId: string, arguments_: Record<string, unknown>): Promise<ComposioExecution>
 }
@@ -200,7 +201,7 @@ function recipient(value: string): string | undefined {
 
 /**
  * The human-confirmed Gmail path. Agents still cannot send: they can only leave a
- * draft in the transcript, and this port is reached exclusively by the UI's Submit.
+ * draft in the transcript, and only the user's Submit or Send reaches `send`.
  */
 export class ConfirmedOutboundSend implements OutboundSendPort {
   constructor(

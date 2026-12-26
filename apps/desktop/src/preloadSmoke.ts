@@ -179,7 +179,7 @@ app.whenReady().then(async () => {
     const modelsHeard = await window.webContents.executeJavaScript('globalThis.__modelsPushed') as string[]
     if (modelsHeard.join(',') !== 'pulled,pushed') throw new Error(`The models channel delivered ${JSON.stringify(modelsHeard)}.`)
 
-    // The push channel is the one string main and preload must agree on, and the
+    // The push channel is a string main and preload must agree on, and the
     // preload cannot import it. A disagreement is a tab strip that never updates.
     // Parked on a global first: `send` from this process would otherwise race the
     // renderer getting round to registering the listener at all.

@@ -20,7 +20,7 @@ interface CommitDialogProps {
 }
 
 /**
- * Commit for a Session nobody set a goal for. Only this Session's uncommitted files are
+ * Commit while no result waits for Confirm. Only this Session's uncommitted files are
  * listed, all ticked; an unticked one stays as it is, and nothing outside the list is
  * ever taken. An empty message asks Manor to write one from the diff. The dialog
  * closes once Manor takes the commit on; the checks run after, in the background.

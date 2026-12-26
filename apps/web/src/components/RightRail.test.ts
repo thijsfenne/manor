@@ -8,7 +8,7 @@ const chat = { kind: 'group' } as Chat
 const ids = (projectThread: boolean) => chatRailItems(chat, { ...options, projectThread }).map((item) => item.id)
 
 describe('chatRailItems', () => {
-  it('keeps only Files, Browser and Context in a project thread', () => {
+  it('keeps no Session, Side chat or Knowledge door in a project thread', () => {
     expect(ids(true)).toEqual(['files', 'browser', 'memory'])
   })
   it('leaves Context to the project sidebar where it fits', () => {
@@ -117,7 +117,7 @@ describe('chatRailItems', () => {
       expect(offers('group', { projectThread: true })).toBe(false)
       expect(offers('group', { roomSession: true })).toBe(false)
       expect(offers('pair')).toBe(false)
-      expect(offers('dm', { phone: true })).toBe(false)
+      expect(offers('group', { phone: true })).toBe(false)
     })
   })
 })

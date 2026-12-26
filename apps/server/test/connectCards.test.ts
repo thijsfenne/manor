@@ -176,6 +176,15 @@ describe('connect cards', () => {
     await vi.waitFor(() => expect(run.statuses().at(-1)).toMatchObject({ status: 'connected', nextMessage: true }))
   })
 
+  it('clears a card nobody clicked when a login started elsewhere, such as Test in Settings, lands', async () => {
+    const run = harness()
+    await run.cards.request(context, { kind: 'mcp_oauth', serverId: 'srv_figma', app: 'figma' })
+    await run.cards.settleLogin('srv_figma', { status: 'failed', reason: 'The sign-in was cancelled.' })
+    expect(run.statuses()).toEqual([])
+    await run.cards.settleLogin('srv_figma', { status: 'connected' })
+    expect(run.statuses().at(-1)).toMatchObject({ status: 'connected' })
+  })
+
   it('settles every waiting card for one row from whichever login landed', async () => {
     const afterLogin = vi.fn(async () => undefined)
     const run = harness({ afterLogin })

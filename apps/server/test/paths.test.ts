@@ -20,5 +20,15 @@ describe('data paths', () => {
     expect(live.trash).toBe(path.join(shared, 'trash'))
     expect(empty.trash.startsWith(shared)).toBe(false)
     expect(empty.skills).toBe(live.skills)
+    expect([live.mcpOAuth, live.skillUsage, live.openLoopsSync, live.grokUsageHome].map((file) => path.dirname(file))).toEqual(Array(4).fill(shared))
+    const named = dataPaths(shared, { ephemeral: true })
+    expect(named.scratch.startsWith(shared)).toBe(false)
+    expect(named.worktrees.startsWith(shared)).toBe(false)
+    expect(named.trash.startsWith(shared)).toBe(false)
+  })
+
+  it('keeps logins and sidecars inside the data folder a run was given', () => {
+    const run = dataPaths('/tmp/manor-run')
+    expect([run.mcpOAuth, run.skillUsage, run.openLoopsSync, run.grokUsageHome].map((file) => path.dirname(file))).toEqual(Array(4).fill('/tmp/manor-run'))
   })
 })

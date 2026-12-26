@@ -350,7 +350,7 @@ describe('MailView', () => {
     expect(shown()).toEqual(['a', 'b', 'c'])
   })
 
-  it('sets a label by key, keeps the thread open off its tab, and says when a view is empty', () => {
+  it('sets a label by key, and says when a view is empty', () => {
     mount()
     press('j')
     press('2')

@@ -49,7 +49,7 @@ describe('workspaceShortcut', () => {
     expect(workspaceShortcut(press('d', { repeat: true }))).toBe(null)
   })
 
-  it('claims no key the composer or the browser already owns', () => {
+  it('leaves ⌘K, ⌘S and ⌘B to their own handlers', () => {
     expect(workspaceShortcut(press('k'))).toBe(null)
     expect(workspaceShortcut(press('s'))).toBe(null)
     expect(workspaceShortcut(press('b'))).toBe(null)

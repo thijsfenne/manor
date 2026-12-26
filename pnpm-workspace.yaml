@@ -13,7 +13,7 @@ auditConfig:
     # decode-uri-component <=0.5.0 is slow on long runs of percent signs. expo-router's query-string pins 0.2, and
     # the fix is in 0.5.1 only. The phone parses its own links.
     - GHSA-qr28-fpjm-wq7f
-    # node-forge <=1.4.0 RSA signature check, via expo>@expo/cli (dev server only, not shipped in the app).
-    - GHSA-86w9-cpqp-85rv
+    # decode-uri-component again, same caller. The fixed release is ESM only and query-string 7 loads it with require.
+    - GHSA-vcc3-ghjq-m6fr
     # braces <=3.0.3 nested-pattern stack overflow, via @expo/cli>@expo/metro-file-map>micromatch (dev bundler, patterns are ours).
     - GHSA-vfj7-8cjw-p6xm

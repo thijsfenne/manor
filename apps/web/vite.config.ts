@@ -27,9 +27,8 @@ const cached = (process.env.MANOR_COMPILER_CACHE ?? (process.env.VITEST === unde
   && existsSync(path.join(import.meta.dirname, installed))
 
 export default defineConfig({
-  // Relative assets let the same build load from Electron's file URL and from the
-  // Node static server. Manor has no client-side route whose trailing slash can
-  // change that resolution.
+  // Relative assets resolve against the page that loads them. Manor has no client-side
+  // route whose trailing slash can change that resolution.
   base: './',
   plugins: [
     hugeiconsDeepImports(import.meta.dirname),
@@ -48,7 +47,7 @@ export default defineConfig({
   } : {}),
   server: {
     port: 5173,
-    // Artifact thumbnails and note pictures stay same-origin in production. Mirror those
+    // Artifact thumbnails, note pictures, project icons and the simulator stay same-origin in production. Mirror those
     // paths in Vite so development needs no wider CSP and no credentials in the renderer.
     proxy: {
       '/internal/mymind-thumbnail': { target: serverOrigin },

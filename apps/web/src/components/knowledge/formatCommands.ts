@@ -147,7 +147,7 @@ function atomsOn(state: EditorState, from: number, to: number): Atom[] {
  * A range that partly overlaps one is refused; one that wholly holds it wraps it
  * from outside (a link never wraps another link). Inside inline code only the code
  * toggle works, inside a link only the label takes marks, inside a URL or a
- * wikilink nothing does. An empty range is a caret: refused strictly inside.
+ * wikilink nothing does. An empty range is a caret: refused strictly inside, but not in a label.
  */
 function atomsAllow(state: EditorState, from: number, to: number, mark: InlineMark | 'link'): boolean {
   for (const atom of atomsOn(state, from, to)) {

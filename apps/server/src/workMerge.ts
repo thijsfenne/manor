@@ -353,7 +353,7 @@ async function tipSkippedHook(cwd: string, branch: string): Promise<boolean> {
   return !/^commit(?:\s*\((?:amend|initial)\))?:/i.test(reflog.stdout.trim())
 }
 
-/** The branch tips the lead's commit turn left that actually passed `pre-commit` (never a rebased tip). */
+/** The branch tips the commit left that actually passed `pre-commit` (never a rebased tip). */
 export async function committedTips(completion: WorkCompletion): Promise<Record<string, string>> {
   const tips: Record<string, string> = {}
   for (const repo of completion.repos) {
@@ -454,7 +454,7 @@ async function fixDiff(cwd: string, repo: string, to: string, against: readonly 
 
 /**
  * One merge at a time per linked folder, in Confirm order. Confirm reserves a place while
- * the lead's commit turn runs; `add` makes it runnable, and the turn's end releases a
+ * the commit runs; `add` makes it runnable, and the attempt's end releases a
  * reservation nothing made runnable. A Session with worktrees in several linked folders waits for all of
  * them, and nobody behind it in any of its folders passes it.
  */
@@ -471,7 +471,7 @@ export class MergeLanes {
     return this.running.has(id) || this.waiting.some((job) => job.id === id && job.ready)
   }
 
-  /** Holds a place in each folder's line for a merge whose commit turn still runs. */
+  /** Holds a place in each folder's line for a merge whose commit still runs. */
   reserve(id: string, folders: readonly string[]): void {
     if (this.running.has(id) || this.waiting.some((job) => job.id === id)) return
     this.waiting.push({ id, folders: [...new Set(folders)], ready: false })

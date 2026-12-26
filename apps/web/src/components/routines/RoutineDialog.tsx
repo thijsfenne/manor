@@ -54,8 +54,9 @@ const HOURS: SelectOption<string>[] = [2, 3, 4, 6, 8, 12].map((hours) => ({
 
 /**
  * Everything the presets need at once, so switching between them keeps the time
- * that was already picked instead of resetting it. Only ever read back out through
- * `writeCron`: the cron string on the draft stays the single stored schedule.
+ * that was already picked instead of resetting it. A repeating one is only read back
+ * out through `writeCron`: the cron string on the draft stays its single stored
+ * schedule.
  */
 interface ScheduleShape {
   kind: ShapeKind
@@ -113,9 +114,8 @@ interface RoutineDialogProps {
 
 /**
  * One routine, whole: what it is called, where it posts, who answers, what it says
- * and when it fires. Modelled on `PersonaDialog` down to the settle rule — the form
- * holds its own values so a refused save keeps every one of them, and only the
- * server's own routines list closes it.
+ * and when it fires. The form holds its own values so a refused save keeps every
+ * one of them, and a save closes it only once the server acks it.
  */
 export function RoutineDialog({
   initial,
@@ -587,9 +587,9 @@ export function RoutineDialog({
         </FormField>
       ) : null}
 
-      {/* The one inbox rule, as a switch rather than a guess. Off means the run's
-          thread is born settled: it exists and is readable under this routine, and
-          never asks for attention. */}
+      {/* The one inbox rule, as a switch rather than a guess. Off means a repeating
+          routine's run thread is born settled: it exists and is readable under this
+          routine, and never asks for attention. */}
       <FormField label="When it finishes" custom>
         <label className="flex cursor-pointer items-start gap-2.5 text-label text-muted">
           <Checkbox className="mt-0.5" checked={draft.notify} onChange={(notify) => edit({ notify })} />

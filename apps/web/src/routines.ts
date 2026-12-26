@@ -22,7 +22,7 @@ export { SCHEDULED_ATTENTION_MS, DEFAULT_KIND, scheduledSections, shownKind, typ
 export const DEFAULT_ROUTINE_TIMEZONE = 'Europe/Amsterdam'
 export const MAX_ROUTINE_DESCRIPTION_LENGTH = 500
 
-/** The client-side twin of the contract and database constraint. */
+/** The client-side twin of the contract's and the store's limit. */
 export function routineDescriptionProblem(description: string | undefined): string | null {
   return (description ?? '').length > MAX_ROUTINE_DESCRIPTION_LENGTH
     ? `A routine description can be at most ${MAX_ROUTINE_DESCRIPTION_LENGTH} characters.`
@@ -188,7 +188,7 @@ export function looksLikeCron(cron: string): boolean {
  * The clock time this schedule was meant to fire at, or null when it has none.
  *
  * Only a schedule with a literal hour and minute has one: `every 6 hours` fires at
- * six different times and any single one of them would be a made-up answer. It is
+ * four different times and any single one of them would be a made-up answer. It is
  * what the row compares the actual run against, which is the whole of `ran 09:14,
  * scheduled 07:00`.
  */

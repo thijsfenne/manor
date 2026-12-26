@@ -351,8 +351,9 @@ export interface AttachWorktreesInput {
  * A live leftover is reused. If the request named a different branch than the
  * leftover actually has, Manor tries `git switch` there, or refuses: it never
  * writes a mapping for the leftover's old branch while a different name was asked.
- * A missing or broken leftover is created from the source HEAD, after a clean
- * leftover directory is removed. A dirty or unreadable leftover is a refusal.
+ * A missing or broken leftover is created on the branch if it exists, else from
+ * the source HEAD, after a clean leftover directory is removed. A dirty or
+ * unreadable leftover is a refusal.
  */
 export async function attachWorktrees(input: AttachWorktreesInput): Promise<WorktreeResult> {
   const roots = await gitRoots(input.repoPaths)

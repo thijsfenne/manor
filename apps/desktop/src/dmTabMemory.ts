@@ -4,7 +4,7 @@ import path from 'node:path'
 /** Same ceiling as a live host. A remembered list cannot grow a browser past it. */
 const MAX_SAVED_TABS = 50
 
-/** One DM's tab strip, remembered without keeping WebContentsViews alive. */
+/** One chat's tab strip, remembered without keeping pages alive. */
 export interface DmTabSnapshot {
   urls: string[]
   activeIndex: number

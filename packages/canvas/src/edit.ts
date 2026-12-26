@@ -157,15 +157,6 @@ export function moveLayers(tree: CanvasLayerTree, ids: readonly string[], index:
   return order.every((id, place) => id === siblings[place]) ? tree : withSiblings(tree, first, order)
 }
 
-/**
- * A new tree in which the layers `ids` stand together in element `parent` (null for the
- * roots) at `index`, in the order the tree shows them; the index counts the parent's
- * children without them, so it is where the first one lands. A layer may come from any
- * parent. Only the tree changes: a style that placed a layer in its old parent stays as it
- * is, so the caller works out a new place for a layer positioned absolutely. Throws when a
- * layer would go inside itself, into a text layer, or deeper than the limit. The same tree
- * comes back when nothing changes place.
- */
 /** The selected ids that no other selected id holds, so a group move shifts each layer once. */
 export function outermost(selection: readonly string[], parentOf: (id: string) => string | null) {
   const picked = new Set(selection)
@@ -175,6 +166,15 @@ export function outermost(selection: readonly string[], parentOf: (id: string) =
   })
 }
 
+/**
+ * A new tree in which the layers `ids` stand together in element `parent` (null for the
+ * roots) at `index`, in the order the tree shows them; the index counts the parent's
+ * children without them, so it is where the first one lands. A layer may come from any
+ * parent. Only the tree changes: a style that placed a layer in its old parent stays as it
+ * is, so the caller works out a new place for a layer positioned absolutely. Throws when a
+ * layer would go inside itself, into a text layer, or deeper than the limit. The same tree
+ * comes back when nothing changes place.
+ */
 export function moveLayersInto(tree: CanvasLayerTree, ids: readonly string[], parent: string | null, index: number) {
   for (const id of ids) findLayer(tree, id)
   // A layer inside another that moves goes along with it, so it is not moved on its own.

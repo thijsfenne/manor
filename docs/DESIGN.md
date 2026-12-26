@@ -2,14 +2,14 @@
 name: Manor
 description: A quiet, rounded workspace where personas carry the color.
 colors:
-  night-canvas: "light-dark(#eef0f3, #0c0d0e)"
+  night-canvas: "light-dark(#f7f8fa, #0c0d0e)"
   room-surface: "light-dark(#ffffff, #0f1011)"
   inset-charcoal: "light-dark(#f5f6f8, #191a1b)"
   raised-charcoal: "light-dark(#ffffff, #191a1b)"
   composer-fill: "light-dark(#ffffff, #171819)"
-  inhabited-fill: "light-dark(#eceef2, #26262b)"
+  inhabited-fill: "light-dark(#e8eaee, #26262b)"
   user-bubble-fill: "light-dark(#e3e5e9, #26262b)"
-  bubble-fill: "light-dark(#e8eaee, #191a1b)"
+  bubble-fill: "light-dark(#eff1f4, #191a1b)"
   picked-fill: "light-dark(#d2d6dd, #6b6f78)"
   quiet-hairline: "light-dark(rgb(0 0 0 / 11%), rgb(255 255 255 / 8%))"
   house-ink: "light-dark(#16181b, #f7f8f8)"
@@ -19,25 +19,25 @@ colors:
   primary-hover: "light-dark(#383a3c, #d4d5d5)"
   on-primary: "light-dark(#ffffff, #08090a)"
   control: "light-dark(#3d4451, #26262b)"
-  skill-violet: "light-dark(#7c4ddb, #a78bfa)"
+  skill-violet: "light-dark(#7646d6, #a78bfa)"
   success: "light-dark(#056b4b, #10b981)"
   warning: "light-dark(#8a5d00, #f2c94c)"
   warning-fill: "light-dark(#b58800, #f2c94c)"
   danger: "light-dark(#b02c24, #eb5757)"
   busy: "light-dark(#1155cc, #4a9eff)"
-  syntax-comment: "light-dark(#68707e, #787f8a)"
-  syntax-keyword: "light-dark(#7c3fb4, #c084fc)"
-  syntax-string: "light-dark(#347845, #86b88f)"
-  syntax-number: "light-dark(#9a5b16, #e5ad67)"
-  syntax-type: "light-dark(#15718e, #67b7d1)"
-  syntax-function: "light-dark(#285fac, #7aaaf5)"
-  syntax-property: "light-dark(#3b4048, #d3d7de)"
-  syntax-operator: "light-dark(#565b66, #b0b5bd)"
+  syntax-comment: "light-dark(#646d76, #788592)"
+  syntax-keyword: "light-dark(#cf222e, #f97583)"
+  syntax-string: "light-dark(#032f62, #9ecbff)"
+  syntax-number: "light-dark(#005cc5, #79b8ff)"
+  syntax-type: "light-dark(#6f42c1, #b392f0)"
+  syntax-function: "light-dark(#6f42c1, #b392f0)"
+  syntax-property: "light-dark(#005cc5, #79b8ff)"
+  syntax-operator: "light-dark(#24292e, #e1e4e8)"
   persona-accent: "var(--accent)"
   persona-accent-foreground: "var(--accent-fg)"
 typography:
   display:
-    fontFamily: "Season Mix, Geist Variable, SF Pro Rounded, ui-rounded, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontFamily: "Geist Variable, SF Pro Rounded, ui-rounded, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
     fontSize: "24px"
     fontWeight: 500
     letterSpacing: "-0.02em"
@@ -77,25 +77,21 @@ components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    typography: "{typography.body}"
     rounded: "{rounded.button}"
     padding: "6px 14px"
   button-secondary:
     backgroundColor: "color-mix(in srgb, var(--color-text) 8%, transparent)"
     textColor: "{colors.house-ink}"
-    typography: "{typography.body}"
     rounded: "{rounded.button}"
     padding: "6px 14px"
   button-ghost:
     backgroundColor: "transparent"
     textColor: "{colors.quiet-silver}"
-    typography: "{typography.body}"
     rounded: "{rounded.button}"
     padding: "6px 14px"
   button-danger:
     backgroundColor: "color-mix(in srgb, var(--color-danger) 12%, transparent)"
     textColor: "{colors.danger}"
-    typography: "{typography.body}"
     rounded: "{rounded.button}"
     padding: "6px 14px"
   input:
@@ -111,9 +107,9 @@ components:
     padding: "0 12px"
     height: "36px"
   pill-picked:
-    backgroundColor: "{colors.picked-fill}"
+    backgroundColor: "color-mix(in srgb, var(--color-busy) 15%, transparent)"
     textColor: "{colors.house-ink}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.button-sm}"
     padding: "2px 8px"
   dialog:
     backgroundColor: "{colors.room-surface}"
@@ -157,7 +153,7 @@ The palette is a quiet room built from near black, paper white, charcoal, and si
 
 ### Secondary
 
-- **Skill Violet** (light #7c4ddb / dark #a78bfa): Identifies invoked knowledge such as skill mentions. It is semantic, not decorative.
+- **Skill Violet** (light #7646d6 / dark #a78bfa): Identifies invoked knowledge such as skill mentions. It is semantic, not decorative.
 
 ### Tertiary
 
@@ -178,14 +174,14 @@ their code surfaces.
 
 ### Neutral
 
-- **Night Canvas** (light #eef0f3 / dark #0c0d0e): The outer room.
+- **Night Canvas** (light #f7f8fa / dark #0c0d0e): The outer room.
 - **Room Surface** (light #ffffff / dark #0f1011): Holds persistent chrome and cards.
 - **Inset Charcoal** (light #eef0f3 / dark #191a1b): Carries hover states, fields, and inset areas.
 - **Raised Charcoal** (light #ffffff / dark #191a1b): Reserved for genuinely floating surfaces such as menus and popovers.
 - **Composer Fill** (light #ffffff / dark #171819): The composer card. A hair darker than Raised Charcoal in the night room.
 - **Composer Tray** (light #f3f4f6 / dark #121314): The checkout strip under the composer and the Changed files card, and the desktop sidebar in dark. A hair lighter than Room Surface in the night room, still darker than the rejected #141516 lift; one grey step below the white stage in light.
-- **Inhabited Fill** (light #eceef2 / dark #26262b): Marks selected rows and the user's own message surface.
-- **Picked Fill** (light #d2d6dd / dark #6b6f78): Separates selected pills from idle tonal controls.
+- **Inhabited Fill** (light #e8eaee / dark #26262b): Marks selected rows.
+- **Picked Fill** (light #d2d6dd / dark #6b6f78): Fills the effort slider up to its thumb and hovers the small buttons on connect cards.
 - **Quiet Silver** (light #565b66 / dark #8a8f98): The first supporting text tier beneath House Ink.
 - **Distant Silver** (light #616773 / dark #62666d): The quietest readable text tier on desktop.
 - **Quiet Hairline** (light rgb(0 0 0 / 11%) / dark rgb(255 255 255 / 8%)): Separates adjacent regions without becoming a visible frame.
@@ -203,7 +199,7 @@ The desktop window is an L-frame (`--color-frame`, `--color-sidebar`, `--color-s
 
 ## Typography
 
-**Display Font:** Season Mix Medium on trial (`--font-display` on the Mac, `fonts.display` on the phone) for place and document titles only, once per screen: page headings, the sidebar and house menu name, the sign-in welcome. Never chat, dialogs, sheets or rows. The trial files are gitignored on both platforms, so a fresh checkout falls back to Geist Medium. Without the trial the display stack is Geist, with SF Pro Rounded behind it on Apple devices and the system face as the portable fallback.
+**Display Font:** Geist Medium (`--font-display` on the Mac, `fonts.display` on the phone) for place and document titles only, once per screen: page headings, the sidebar and house menu name, the sign-in welcome. Never chat, dialogs, sheets or rows. The display stack is Geist, with SF Pro Rounded behind it on Apple devices and the system face as the portable fallback.
 
 **Body Font:** Geist, same stack.
 
@@ -223,7 +219,7 @@ The desktop window is an L-frame (`--color-frame`, `--color-sidebar`, `--color-s
 - **Label** (weight 500, 13px, line-height 18px): Field labels, hints, menu rows, and supporting controls.
 - **Metadata** (weight 400, 12px, line-height 16px): The smallest text role and the hard readability floor.
 
-Markdown inside a message is the one place sized in em rather than pixels, because the reading size is per column, 15px on the stage (DMs and Sessions alike) and 14px in the side panel. Its headings step to 1.25em, 1.15em and 1.08em above the body, and the last two ranks fall below it in the muted color instead of climbing further.
+Markdown inside a message is the one place sized in em rather than pixels, because the reading size is per column, 15px on the stage, 14px in the side panel and in a Session its project thread started. Its headings step to 1.25em, 1.15em and 1.08em above the body, and the last two ranks fall below it in the muted color instead of climbing further.
 
 ### Named rules
 
@@ -237,17 +233,17 @@ Markdown inside a message is the one place sized in em rather than pixels, becau
 
 ## Layout
 
-Manor is a desktop workspace arranged around one central stage. A resizable left sidebar runs from 232px to 420px with 288px as its default. The right rail is 44px wide and opens task specific panels beside the stage. The agents panel occupies 372px, while content heavy panels may resize or expand over the stage. Desktop Work can split that stage into two threads, each with its own transcript, composer and rail, divided by a draggable hairline. Both occupied sidebar rows keep static selected fills; focus is shown inside the panes without a travelling fill between thread cards. Both rails keep their own open panel and selection across focus changes. Each panel keeps its chosen width as its owning pane resizes, floats over that chat when docking would leave less than 375px for the transcript, and only narrows when the pane cannot contain it. The pane clips outgoing motion. A 24% canvas wash quiets the whole unfocused pane; its title in the top bar turns Quiet Silver while its panel doors and close stay at full strength. The breadcrumb sets the project name and the thread title in 14px type beside a 15px project icon, so long titles keep more of their words before they truncate.
+Manor is a desktop workspace arranged around one central stage. A resizable left sidebar runs from 232px to 420px with 288px as its default. Panel doors in the top bar open task specific panels beside the stage. The agents panel occupies 372px, while content heavy panels may resize or expand over the stage. Desktop Work can split that stage into two threads, each with its own transcript, composer and doors, divided by a draggable hairline. Both occupied sidebar rows keep static selected fills; focus is shown inside the panes without a travelling fill between thread cards. Both panes keep their own open panel and selection across focus changes. Each panel keeps its chosen width as its owning pane resizes, floats over that chat when docking would leave less than 375px for the transcript, and only narrows when the pane cannot contain it. The pane clips outgoing motion. A 24% canvas wash quiets the whole unfocused pane; its title in the top bar turns Quiet Silver while its panel doors and close stay at full strength. The breadcrumb sets the thread title in 14px type with the project badge after it, so long titles keep more of their words before they truncate.
 
-The desktop chrome is an L-frame. A 46px rail runs down the left and continues as a 38px top bar across the full width; the sidebar and the stage sit together in one inset with a 4px frame gutter on the right and bottom, and 26px corners (`--radius-frame`, a docked panel's 18px plus the 8px gutter it keeps, so the two are concentric). The top bar is laid out on the content's columns: the lead area over rail and sidebar holds the traffic lights (macOS window only), then the sidebar toggle, Back and Forward; full screen and the plain browser move those three over the rail instead, so with the sidebar pinned nothing right of its column moves. Each pane's breadcrumb starts at that pane's left edge behind a 20px hairline, its panel doors and close at its right; the first hairline stands over the sidebar's seam, or close after Forward when the sidebar is folded or the page has none, and a split's stands exactly over the pane border. Both follow a resize. Fields in the bar sit on the stage colour so they read as wells in the frame. The right panels share the sidebar's fill and its deeper light fills (`.sidebar-surface`); documents inside them, diffs and file previews, stay on the stage. Pages with a heading open it 40px below the bar, list pages start 32px down. The pane itself carries no header. Connecting… and Offline sit at the far right, before the last group's doors. The phone keeps its in-place header and one conversation.
+The desktop chrome is an L-frame. A 46px rail runs down the left and continues as a 38px top bar across the full width; the sidebar and the stage sit together in one inset with a 4px frame gutter on the right and bottom, and 26px corners (`--radius-frame`, a docked panel's 18px plus the 8px gutter it keeps, so the two are concentric). The top bar is laid out on the content's columns: the lead area over rail and sidebar holds the traffic lights (macOS window only), then the sidebar toggle, Back, Forward and Search; full screen and the plain browser move those four over the rail instead, so with the sidebar pinned nothing right of its column moves. Each pane's breadcrumb starts at that pane's left edge behind a 20px hairline, its panel doors and close at its right; the first hairline stands over the sidebar's seam, or close after Search when the sidebar is folded or the page has none, and a split's stands exactly over the pane border. Both follow a resize. Fields in the bar sit on the stage colour so they read as wells in the frame. The right panels share the sidebar's fill and its deeper light fills (`.sidebar-surface`); documents inside them, diffs and file previews, stay on the stage. Pages with a heading open it 40px below the bar, list pages start 32px down. The pane itself carries no header. Connecting… and Offline sit at the far right, before the last group's doors. The phone keeps its in-place header and one conversation.
 
-Each split pane has a minimum width of 375px including its rail, so splitting requires at least 750px of stage space.
+Each split pane has a minimum width of 375px, so splitting requires at least 750px of stage space.
 
-Conversation stays in a centered 780px reading column with 32px between major turns. The new chat surface may grow to 900px so its question and composer have room to breathe. The composer remains a row in layout; its transparent footer overlaps the transcript by one corner radius so messages pass behind the rounded card without a rectangular cutoff.
+Conversation stays in a centered 780px reading column with 32px between major turns. The new chat surface may grow to 900px so its question and composer have room to breathe. The composer remains a row in layout; its transparent footer lies over the transcript so messages pass behind the rounded card without a rectangular cutoff.
 
 Spacing is compact and deliberately local. Repeated rows use 2px to 6px gaps, control clusters use 8px to 12px, cards and dialogs use 12px to 20px, and major conversational rhythm uses 32px. Arbitrary values are acceptable only when they solve a measured alignment or interaction seam already present in the interface.
 
-The desktop layout remains the primary work surface. The native phone companion has its own inbox first information architecture rather than inheriting the desktop sidebar. It opens to active project chats above collapsible Settled history. Menu, search, and Compose sit in a rounded native glass control cluster at the bottom, clear of the scrolling rows.
+The desktop layout remains the primary work surface. The native phone companion has its own inbox first information architecture rather than inheriting the desktop sidebar. Native tabs hold Agents, Sessions, Knowledge and Search. Sessions lists project threads and Sessions, keeps Settled history behind one line that opens a sheet, and floats a glass New session button over the rows.
 
 The mobile inbox is a plain messaging inbox, visually Manor through Quiet House neutrals, flat edge to edge rows, restrained semantic color, and rounded platform chrome. On iPad, the native reading column stays centered at a maximum width of 760 points instead of stretching rows across the full screen.
 
@@ -265,7 +261,7 @@ Manor is tonal by default and uses as little shadow as possible. Luminance, fill
 
 Light theme elevations add a subtle contact layer because diffuse shadow alone disappears on white. They remain exceptions, not decoration.
 
-Native glass is reserved for platform chrome that genuinely floats above content, including the bottom menu, search, and Compose controls. Inbox rows remain flat and shadowless.
+Native glass is reserved for platform chrome that genuinely floats above content, including the menu button, the tab bar, and the New session button. Inbox rows remain flat and shadowless.
 
 ### Named rules
 
@@ -292,7 +288,7 @@ The global radius scale is 1.25. Small marks start at the extra small and small 
 
 ### Chips
 
-- **Style:** Toggle pills use two solid tonal fills and no border. Unselected is Inhabited Fill with Quiet Silver. Selected is Picked Fill with House Ink.
+- **Style:** Toggle pills use a hairline outline. Unselected has no fill and Quiet Silver text; small pills inside a card rest on Inset Charcoal. Selected is a Busy Blue wash with a soft blue edge and House Ink.
 - **State:** The full pill is one control and one tab stop. Information stays in a tooltip rather than creating a second nested control.
 - **Segmented navigation:** The group stays transparent. Only the selected segment receives Inhabited Fill; never draw one capsule behind the entire control.
 - **Compact segmented choice:** 28px segments that hug their content, for a choice sharing a row with its label (the theme in the account popover). Icons alone where the row already names the choice.
@@ -313,15 +309,15 @@ The global radius scale is 1.25. Small marks start at the extra small and small 
 
 ### Navigation
 
-Sidebar and rail navigation use tonal rows instead of outlined tabs. Rows are 36px high in the primary navigation and may become 28px in nested lists. Active rows use Inhabited Fill. Hover uses Inset Charcoal. Icons are HugeIcons Pro core stroke rounded, with solid variants reserved for selected states. The repository explorer uses Trees' compact density with 14px labels in 32px rows, an 8px outer inset, smaller folder chevrons, neutral Tree Hover, one-level expansion, flattened empty directories, complete file marks, and hides the implied root when only one folder is linked. Search heads the tree column in 12px type and replaces the tree with flat 12px filename and path results. Only the matched characters carry weight, semibold in both halves, so the row shows why it qualified. Both halves truncate independently inside the fixed tree width, and searching suppresses the viewer's idle empty state. Files opens at 570px and resizes down to a 360px track, with a fixed 240px tree and at least 320px of file content when both columns fit. Its single top toolbar keeps the tree toggle and closable active file tab left, with Save, Open, expand, and panel close right; the file column carries its own breadcrumb row below. Open uses a local 14px label, then collapses to one app icon at the tightest widths. That icon opens the application menu, so functionality does not disappear. Below the two-column threshold, an active file keeps the viewer and hides the tree, while an empty viewer yields to the tree. The toggle swaps between them without discarding the editor, closing the active tab clears the viewer, and widening restores both columns. Safe text files autosave after a short idle beat and retain a manual Save action. Markdown opens in reading view, with one code or preview icon in the file header switching modes. When pinned navigation removes the room that a wide Files panel used, Files floats over the chat and keeps its resize edge available; the chat retains its 375px layout floor underneath. Only the explicit expand action may take the full stage. A host-advertised split button keeps the selected app and opens the saved file only from its primary logo and Open action. Its docked width may grow until only the transcript floor remains. Code files use the GitHub syntax palette with monospace line numbers, and the file header names the full path as breadcrumbs. Knowledge docks beside a thread on the same Files track (570px default, 360px floor, 240px tree), already in the live-preview editor, with idle autosave, a live disk refresh of the open note, and the 46rem reading measure. The sidebar Knowledge row docks that panel when a thread is on stage and still opens the full vault home when it is not. Phone keeps the dedicated Knowledge screen. Folder and control icons outside the repository explorer stay HugeIcons.
+Sidebar and rail navigation use tonal rows instead of outlined tabs. Rows are 36px high in the primary navigation and may become 28px in nested lists. Active rows use Inhabited Fill. Hover uses Inset Charcoal. Icons are HugeIcons core free stroke rounded, with solid variants reserved for selected states. The repository explorer uses Trees' compact density with 14px labels in 32px rows, an 8px outer inset, smaller folder chevrons, neutral Tree Hover, one-level expansion, flattened empty directories, complete file marks, and hides the implied root when only one folder is linked. Search heads the tree column in 12px type and replaces the tree with flat 12px filename and path results. Only the matched characters carry weight, semibold in both halves, so the row shows why it qualified. Both halves truncate independently inside the fixed tree width, and searching suppresses the viewer's idle empty state. Files opens at 570px and resizes down to a 360px track, with a fixed 240px tree and at least 320px of file content when both columns fit. Its single top toolbar keeps the tree toggle and closable active file tab left, with Save, Open, expand, and panel close right; the file column carries its own breadcrumb row below. Open uses a local 14px label, then collapses to one app icon at the tightest widths. That icon opens the application menu, so functionality does not disappear. Below the two-column threshold, an active file keeps the viewer and hides the tree, while an empty viewer yields to the tree. The toggle swaps between them without discarding the editor, closing the active tab clears the viewer, and widening restores both columns. Safe text files autosave after a short idle beat and retain a manual Save action. Markdown opens in reading view, with one code or preview icon in the file header switching modes. When pinned navigation removes the room that a wide Files panel used, Files floats over the chat and keeps its resize edge available; the chat retains its 375px layout floor underneath. Only the explicit expand action may take the full stage. A host-advertised split button keeps the selected app and opens the saved file only from its primary logo and Open action. Its docked width may grow until only the transcript floor remains. Code files use the GitHub syntax palette with monospace line numbers, and the file header names the full path as breadcrumbs. Knowledge docks beside a thread on the same Files track (570px default, 360px floor, 240px tree), already in the live-preview editor, with idle autosave, a live disk refresh of the open note, and the 46rem reading measure. The sidebar Knowledge row docks that panel when a thread is on stage and still opens the full vault home when it is not. Phone keeps the dedicated Knowledge screen. Folder and control icons outside the repository explorer stay HugeIcons.
 
-The window has one notice stack, top right under the top bar and above Settings (full width at the top on a narrow window): newest on top, at most three cards. Each card is a 28px mark (a 20px kind icon in Ok, Warn, Danger or Distant Silver), a 14px title and a 12px line with the chat or Session name; the whole card opens its chat. Its close button is a 20px round button on the top left corner, half over the edge, shown while the pointer is on the card or it has keyboard focus (always on a screen without hover), so it never takes room from the text or an action on the right. A direct message reply wears the agent's 32px face at the top left instead, with the message in up to three lines and no name line: one line centres on the face, more lines get even space above and below; a project thread reply sits under the project name. A memory write is the only card with a button, Undo. A merge after Confirm says Merged into its branch and takes the place of its Waits on Confirm card; a settled Session that the thread opened again says Session reopened. Chat news shows only while the window has focus and the chat is not on screen; an unfocused window gets the system banner instead, never both. News leaves after six seconds and an action toast (saved, deleted, removed, copied, or what failed) after a few, both paused while the pointer or focus rests on the stack; a card that waits on the user stays until it is opened or closed. Esc closes the top card when no dialog owns it. Cards drop in on `TOAST_IN` and lift on `TOAST_OUT`, or fade with reduced motion. The phone shows the same news while it is in front, as glass cards over every sheet, and keeps push for the background. A phone card has no close button: it is swiped up, following the finger 1:1, and on release a fling or 32pt of travel sends it off the top with the fling's speed while anything shorter springs back. Its mark is 32pt (a 24pt icon or the face).
+The window has one notice stack, top right under the top bar and above Settings (full width at the top on a narrow window): newest on top, at most three cards. Each card is a 28px mark (a 20px kind icon in Ok, Warn, Danger or Quiet Silver), a 14px title and a 12px line with the chat or Session name; the whole card opens its chat. Its close button is a 20px round button on the top left corner, half over the edge, shown while the pointer is on the card or it has keyboard focus (always on a screen without hover), so it never takes room from the text or an action on the right. A direct message reply wears the agent's 32px face at the top left instead, with the message in up to three lines and no name line: one line centres on the face, more lines get even space above and below; a project thread reply sits under the project name. A memory write is the only card with a button, Undo. A merge after Confirm says Merged into its branch and takes the place of its Waits on Confirm card; a settled Session that the thread opened again says Session reopened. Chat news shows only while the window has focus and the chat is not on screen; an unfocused window gets the system banner instead, never both. News leaves after six seconds and an action toast (saved, deleted, removed, copied, or what failed) after a few, both paused while the pointer or focus rests on the stack; a card that waits on the user stays until it is opened or closed. Esc closes the top card when no dialog owns it. Cards drop in on `TOAST_IN` and lift on `TOAST_OUT`, or fade with reduced motion. The phone shows the same news while it is in front, as glass cards over every sheet, and keeps push for the background. A phone card has no close button: it is swiped up, following the finger 1:1, and on release a fling or 32pt of travel sends it off the top with the fling's speed while anything shorter springs back. Its mark is 32pt (a 24pt icon or the face).
 
-A provider CLI with a newer release announces itself in the same stack. A warning mark and a one line title sit over the version jump, followed by Update for one provider, or Review updates and Update all for several. The mark centres on the title's line, and the close button sits on the top left corner as on every notice card. Dismissing it holds for that release only and moves the update to a dotted button at the foot of the right rail, which opens the same rows with a per-provider Update. A running update becomes a pill with a spinner, which swaps in place to a check and the providers updated, then leaves after a few seconds. A failure returns as a card with the updater's reason and Retry. The toast drops 10px on `TOAST_IN` and lifts on `TOAST_OUT`. The phone shows none of it, because the update runs on the Mac.
+A provider CLI with a newer release announces itself in the same stack. A warning mark and a one line title sit over the version jump, followed by Update for one provider, or Review updates and Update all for several. The mark centres on the title's line, and the close button sits on the top left corner as on every notice card. Dismissing it holds for that release only and moves the update to a dotted button at the foot of the rail, which opens the same rows with a per-provider Update. A running update becomes a pill with a spinner, which swaps in place to a check and the providers updated, then leaves after a few seconds. A failure returns as a card with the updater's reason and Retry. The toast drops 10px on `TOAST_IN` and lifts on `TOAST_OUT`. The phone shows none of it, because the update runs on the Mac.
 
-The rail's foot holds the provider-update door, the usage rings and the account face. The face opens a 320px popover hung 12px off the rail: photo and name, a one-line Usage row with each provider's mark and percentage left beside the label (no "left" word, no chevron; 320px is what four plans at 100% need), an inline theme choice, and Settings with its ⌘, hint. Settings itself is a large modal over the whole window (at most 1120 by 860px, on the scrim, the workspace mounted and inert underneath): a 240px page list on the left (the Settings title and search, group headers in 12px Distant Silver, 32px rows with the travelling selection fill), the page on the right, and a close button in the top right corner. Escape, the close button or a press outside closes it; it rises in and sinks out through motion/react and reopens on the page shown last. Usage is not a Settings page; it is its own page with a plain title header, from the rings' pop-up or the account popover's Usage row. Form pages read in a 720px column; list-and-detail pages use the page width. A page scrolls as one, its title included; on Agents the agent list sticks beside the form while it scrolls. Appearance picks the mode from three cards, System first, each a miniature Manor (sidebar, clouds, composer) drawn from the picked theme's palette in `colorThemes.ts`, System split light and dark down the middle; the chosen card wears a 2px House Ink ring and the arrows move the choice. Below it each colour theme is a card with two orbs, light left and dark right, each its own bubble fading into its accent; a picked orb wears a 2px House Ink ring and a sun or moon badge. Manor writes no CSS; any other theme is one generated sheet over the same tokens, its derived steps following the relations of Manor's own values. Rows are label, one line of why, and the control, divided by Quiet Hairlines with no card behind them. Pages with an explicit Save end in a sticky bar with the saved state, Discard and Save.
+The rail's foot holds the provider-update door, the usage rings and the account face. The face opens a 320px popover hung 12px off the face: photo and name, a one-line Usage row with each provider's mark and percentage left beside the label (no "left" word, no chevron; 320px is what four plans at 100% need), an inline theme choice, and Settings with its ⌘, hint. Settings itself is a large modal over the whole window (at most 1120 by 860px, on the scrim, the workspace mounted and inert underneath): a 240px page list on the left (the Settings title and search, group headers in 12px Distant Silver, 32px rows with the travelling selection fill), the page on the right, and a close button in the top right corner. Escape, the close button or a press outside closes it; it rises in and sinks out through motion/react and reopens on the page shown last. Usage is not a Settings page; it is its own page with a plain title header, from the rings' pop-up or the account popover's Usage row. Form pages read in a 720px column; list-and-detail pages use the page width. A page scrolls as one, its title included; on Agents the agent list sticks beside the form while it scrolls. Appearance picks the mode from three cards, System first, each a miniature Manor (sidebar, clouds, composer) drawn from the picked theme's palette in `colorThemes.ts`, System split light and dark down the middle; the chosen card wears a 2px House Ink ring and the arrows move the choice. Below it each colour theme is a card with two orbs, light left and dark right, each its own bubble fading into its accent; a picked orb wears a 2px House Ink ring and a sun or moon badge. Manor writes no CSS; any other theme is one generated sheet over the same tokens, its derived steps following the relations of Manor's own values. Rows are label, one line of why, and the control, divided by Quiet Hairlines with no card behind them. Pages with an explicit Save end in a sticky bar with the saved state, Discard and Save.
 
-Native mobile navigation begins at the project inbox rather than the desktop sidebar, household, or a direct message directory. Active project chats lead, Settled history collapses beneath them, and Menu, search, and Compose use native rounded glass controls. Dedicated direct message agent navigation is deferred.
+Native mobile navigation is a native tab bar rather than the desktop sidebar. Agents, the direct message list, comes first, then Sessions, Knowledge and Search.
 
 ### Composer
 
@@ -329,15 +325,11 @@ The composer is Manor's primary work surface. It uses Composer Fill, Composer Li
 
 The desktop model picker has a stepped effort slider and a frozen trigger label. Each stop comes from the selected model's supported efforts. The slider stays open while adjusting. Reset restores the original persona or Single default, preserving that preference even when the current model displays a supported fallback. Reset is disabled when the displayed effort already matches that effective default. Where the model has a fast tier, a Flash toggle sits top left in the slider header, opposite reset; stroke when Standard, solid and selected when Fast, and it keeps the picker open like the slider. It replaces the old Speed rows; the side chat never shows it. It uses a 32px tonal track, a 36px House Ink thumb from `--spacing-slider-thumb` that overhangs the track, and a 44px input target. The model list scrolls independently above the slider. The roster panel grows to 640px so a provider's whole model list fits; only a short window makes the list scroll. While open, the original model, provider mark and speed badge keep sizing the trigger invisibly beneath “Select effort”; the label fades using `TEXT_SWAP`, with no motion when reduced motion is enabled. Width updates only on dismissal. Native mobile retains its platform sheet and named effort rows, reading the same shared capability rules.
 
-On native mobile, Compose opens one platform sheet. It offers an existing project or a folder browser backed by the connected Mac, then carries that project into the first message draft. The selected folder stays on the Mac because the phone is a companion to the host runtime, not a second filesystem.
+On native mobile, New session opens one screen. It offers an existing project or a folder browser backed by the connected Mac, then carries that project into the first message draft. The selected folder stays on the Mac because the phone is a companion to the host runtime, not a second filesystem.
 
 ### Ask card
 
-The ask card is a compact walk through one question at a time. It wears the right panel's surface (`SIDE_SURFACE`: Composer Tray with a hairline, the same as the Session proposal card, the outbound draft card and the plan), tonal option rows, a persona tinted step chip, and measured height transitions. It sits directly above the composer while active and becomes a quiet transcript record after completion.
-
-### Persona toolset
-
-The persona dialog's toolset uses plain capability rows with one short explanation and a group switch. Partial groups show a centered thumb and “Some on”; these switches use checkbox semantics so assistive technology can announce the mixed state. A gear button to the left of each switch reveals the individual tool names below its row. Background work, scheduling, provider features and extra names live under a collapsed Advanced disclosure. Claude and Grok expose the controls their drivers support, with the linked-folder and implicit-tool exceptions stated alongside them. Codex and Mock show disabled saved preferences with an explanation, never implied per-tool permissions. Viewing, changing provider or saving without tool edits preserves the original `allowedTools` list, including unknown names and order.
+The ask card is a compact walk through one question at a time. It wears the right panel's surface (`SIDE_SURFACE`: the sidebar fill with a hairline, the same as the Session proposal card), tonal option rows, a persona tinted step chip, and measured height transitions. It sits directly above the composer while active and becomes a quiet transcript record after completion.
 
 ### Persona faces
 

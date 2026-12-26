@@ -27,7 +27,7 @@ export const memoryFileHeading = (filePath: string): string => `--- ${filePath} 
  * different words, and reading both would spend the budget proving it.
  *
  * `AGENTS.md` is a fallback, not a Codex branch. This block is composed once per turn
- * and applied to the persona, so both drivers get the same text whichever file it came
+ * and applied to the persona, so every driver gets the same text whichever file it came
  * out of; a project that only ever wrote `AGENTS.md` was previously invisible to
  * everyone, Claude personas included.
  */

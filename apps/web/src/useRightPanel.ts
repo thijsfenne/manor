@@ -25,13 +25,13 @@ export function rightPanelShortcut(
  */
 export const RIGHT_PANEL_MOTION_MS = 200
 
-/** The agents card and the padding around it. 372 so the card itself lands on 360. */
+/** The agents card and the padding around it. 372 so the card itself lands on 364. */
 export const AGENTS_PANEL_WIDTH = 372
 /**
- * Alone, the list panels keep a fixed width of their own and stay out of the shared
- * one: a run, a routine or a helper is one row of text, and dragging it wider only
- * adds air. A little wider than the roster so a preview and its state fit on one row.
- * Beside other panels it is only where their column starts; see `columnDefaultWidth`.
+ * Alone, the runs list keeps a fixed width of its own and stays out of the shared
+ * one: a run is one row of text, and dragging it wider only adds air. A little wider
+ * than the roster so a preview and its state fit on one row.
+ * Beside other panels it is only where their column starts.
  */
 export const LIST_PANEL_WIDTH = 412
 /** Agent settings: a column of rows and short fields. 428 so the card itself lands on 420. */
@@ -181,12 +181,8 @@ export function useLingeringPanel<Panel extends string>(
 
 /**
  * True while the region is opening, closing or rearranging panels (`panel` is the
- * layout's key). A `WebContentsView`
- * is a native layer painted over the whole window, so it cannot pass behind the rail
- * the way the panel's own chrome does; a page sliding in would cross in front of the
- * rail for the length of the animation. Nothing that cannot be stacked correctly is
- * allowed to move, so the view stands down while the chrome travels and lands when
- * it arrives.
+ * layout's key). The Browser panel holds its empty and loading states back meanwhile,
+ * so no line of text flickers in and out during the move.
  */
 export function useRegionSettling(panel: string | null, ms = RIGHT_PANEL_MOTION_MS) {
   const [settling, setSettling] = useState(false)
@@ -204,7 +200,7 @@ export function useRegionSettling(panel: string | null, ms = RIGHT_PANEL_MOTION_
   }, [panel, ms])
 
   // The first changed render happens before the effect above. Returning true on
-  // that render keeps the native view from flashing once at its old rectangle.
+  // that render keeps that text from flashing once.
   return settling || changed
 }
 

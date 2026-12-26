@@ -210,13 +210,13 @@ const PLAN_ENDS: readonly PlanEnd[] = ['running', 'compacting', 'ended', 'reache
 /** A live turn reshapes its plan on every stream frame; the same plan keeps the same lines. */
 const shapedPlans = new WeakMap<TaskLine[], (TaskLine[] | undefined)[]>()
 
+const attemptsOf = (completion: WorkCompletion) => [completion.requestEventId, ...(completion.retries ?? [])]
+
 /**
  * Every completion Manor holds for a request, the current round's and earlier ones. A
  * request is Confirm's own or one of its Retries; only the newest attempt reads the live
  * status, since an earlier one ended blocked or Retry would not have run.
  */
-const attemptsOf = (completion: WorkCompletion) => [completion.requestEventId, ...(completion.retries ?? [])]
-
 export function completionFor(handoffs: readonly WorkHandoff[], requestEventId: string): WorkCompletion | undefined {
   const attempt = (completion: WorkCompletion | undefined) => {
     if (completion === undefined) return undefined

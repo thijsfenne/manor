@@ -105,14 +105,14 @@ export function AgentPage({ agent, chatId, swipe }: AgentPageProps) {
   )
 }
 
+/** The two fields of hers typed as text. */
+type TextField = 'name' | 'role'
+
 /**
  * Name and Title, each saved on its own as it is left, as the Mac saves without a button.
  * A field shows what is typed, then what was sent until the roster answers, else the
  * roster. A name left empty goes back to the stored one; a refused save says why.
  */
-/** The two fields of hers typed as text. */
-type TextField = 'name' | 'role'
-
 function IdentityFields({ agent, live, onSave }: { agent: AgentConfig; live: boolean; onSave: (edit: Partial<AgentEdit>) => Promise<void> }) {
   const [editing, setEditing] = useState<{ field: TextField; value: string } | null>(null)
   const [sent, setSent] = useState<Partial<Pick<AgentEdit, TextField>>>({})

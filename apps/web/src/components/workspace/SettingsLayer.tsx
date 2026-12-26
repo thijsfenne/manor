@@ -45,7 +45,7 @@ export function useSettingsDoors(settings: SettingsController, dismissNotice: ()
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [settings.location, openSettings])
 
-  /** Leaves Settings first, asking about an unsaved edit, then goes where the rail points. */
+  /** Leaves Settings first, asking about an unsaved edit, then runs `act`. */
   const leaveSettingsThen = useCallback(
     <Args extends unknown[]>(act: (...args: Args) => void) =>
       (...args: Args) => {

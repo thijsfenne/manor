@@ -9,10 +9,9 @@ const AT = (iso: string) => new Date(iso).getTime()
 /**
  * The routine half of the store, against the memory implementation.
  *
- * The rules asserted here are the ones `20260815090000_routines.sql` holds as check
- * constraints and foreign keys. They live in a test because the memory store has to
- * be a fair stand-in for Postgres rather than a laxer one: a rule only the database
- * enforces is a rule the whole suite runs without.
+ * The rules asserted here are the ones the historical Postgres schema
+ * (`20260815090000_routines.sql`) held as check constraints and foreign keys. SQLite
+ * holds none of them, so the store runs them in code and they are tested here.
  */
 async function house(now = '2026-08-14T09:00:00Z') {
   vi.useFakeTimers()
@@ -74,7 +73,7 @@ describe('checkRoutineDraft', () => {
     const base = draft('project_1')
     const at = AT('2026-08-14T09:00:00Z')
     expect(checkRoutineDraft(base, at).nextRunAt).toBe(AT('2026-08-15T05:00:00Z'))
-    // The `routines_disabled_has_no_next_run` constraint: a disabled row carrying a
+    // The old `routines_disabled_has_no_next_run` constraint: a disabled row carrying a
     // fire time is a row the claim could still take.
     expect(checkRoutineDraft({ ...base, enabled: false }, at).nextRunAt).toBeNull()
   })
@@ -131,7 +130,7 @@ describe('memoryStore, routines', () => {
     expect(edited).toMatchObject({ consecutiveFailures: 2, lastRunAt: at })
   })
 
-  it('refuses what the database refuses: both keys, both non-empty rules, the cron', async () => {
+  it('refuses a bad draft: both keys, both non-empty rules, the cron', async () => {
     const { store, projectId } = await house()
 
     await expect(store.saveRoutine({ ...draft(projectId), projectId: 'project_gone' })).rejects.toThrow(

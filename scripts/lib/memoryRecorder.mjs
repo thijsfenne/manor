@@ -156,7 +156,8 @@ export function classifyProcesses(table, { serverPid = null, desktopPid = null, 
   // 2. Desktop tree (Electron main, main window renderer, GPU, browser guest renderers, utilities, embedded CUA).
   if (desktopPid !== null && byPid.has(desktopPid) && !excluded.has(desktopPid)) {
     const desktopTree = descendantsOf(byPid, byParent, desktopPid, excluded)
-      // If the desktop app spawned a bundled server, keep that server and its children in the server/helper buckets.
+      // If the desktop app spawned a bundled server, keep that server and its connector helpers in
+      // their own buckets. Its other children, such as provider CLIs, have no kind yet and are sorted below.
       .filter((row) => !kindsByPid.has(row.pid))
 
     const renderers = desktopTree.filter((row) => row.command.includes('--type=renderer'))
@@ -377,7 +378,7 @@ export function analyzeSamples(samples) {
     }
     timeline = [...byHour.entries()].map(([hour, group]) => timelineRow(`+${hour}h`, group))
   } else {
-    const step = Math.max(1, Math.ceil(ordered.length / 24))
+    const step = Math.max(1, Math.ceil((ordered.length - 1) / 23))
     timeline = ordered
       .filter((_, idx) => idx % step === 0 || idx === ordered.length - 1)
       .map((s) => timelineRow(s.ts.slice(11, 19), [s]))

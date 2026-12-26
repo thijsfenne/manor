@@ -33,7 +33,7 @@ const motion = (mode: Animate, e?: Expression, shading?: BlobatarOptions["shadin
   // class in step with the pose without a second notion of "is this idle".
   //
   // The palette goes in because a tinting pose emits its colour endpoints from
-  // here — see `hotVars`. `poseVars` ignores it, which is what keeps the colour
+  // here — see `tintWith`. `poseVars` ignores it, which is what keeps the colour
   // code out of every bundle that imports no hot expression.
   const pose = e ? e.vars(e.p) : {};
   const c = e?.tint ? e.tint(p, e.p) : p;
@@ -67,7 +67,7 @@ const motion = (mode: Animate, e?: Expression, shading?: BlobatarOptions["shadin
 /**
  * The `<svg>` contents and its motion custom properties, separately.
  *
- * For renderers that own the outer element themselves — `@blobatar/react` when
+ * For renderers that own the outer element themselves — the React component when
  * animating. Underscored because the shape of this object is not public API.
  */
 export function _parts(name: string, opts: BlobatarOptions = {}) {
@@ -94,9 +94,7 @@ export function _layout(name: string, opts: BlobatarOptions = {}) {
   const l = style.layout(t, opts.shape) as Layout;
   // Posed here rather than by the caller, so the geometry tests assert against
   // the same numbers the static renderer draws. Only the baked half comes back:
-  // the body-level `transform` is the renderer's business, and the test that
-  // cares about it (frame containment under a pose that scales the body) applies
-  // the pose itself rather than parsing a matrix back out.
+  // the body-level `transform` is the renderer's business.
   const e = opts.expression;
   const posed = e ? e.bake(l as never, e.p).l : l;
   return {

@@ -114,7 +114,7 @@ interface InspectorProps {
   /** Auto layout for the targets and its removal, as Shift+A and Alt+Shift+A give them. */
   onAutoLayout: () => void
   onRemoveAutoLayout: () => void
-  /** Lines the selected layers up, or spaces them evenly, as the Alt keys do. */
+  /** Lines the selected layers up, as the Alt keys do, or spaces them evenly. */
   onAlign: (to: AlignTo) => void
   onDistribute: (axis: 'horizontal' | 'vertical') => void
   /** Takes the targets out of their auto layout parent's flow, or puts them back. */

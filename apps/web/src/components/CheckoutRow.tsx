@@ -62,8 +62,8 @@ export function checkoutView(base: CheckoutBase, status: CheckoutStatus | null):
 /**
  * What picking a name in the branch list does. A branch is not a worktree: the list
  * names destinations, and isolation is how Manor reaches one the linked folders are
- * not on. The new-chat stage uses `home` as return to current checkout when the draft
- * is on a worktree. Occupied in someone else's copy stays blocked.
+ * not on. Picking the `home` row returns to the current checkout. Occupied in someone
+ * else's copy stays blocked.
  */
 export function pickBranch(
   row: CheckoutBranch,
@@ -315,8 +315,8 @@ const hintClass = 'mx-0 mt-1.5 mb-0 border-t border-line px-2 pt-1.5 pb-0.5 text
  * card's `bg-composer`, because depth here is luminance and an outline would make the
  * tray a second card. Padding and corner are the user's
  * own numbers off the live row (2026-08-19): the top carries the hidden third, and the
- * 24px corner is read against the card's 27.5px rather than derived from it, so it is
- * the one radius in the app that will not follow `--radius-scale`.
+ * 24px corner is read against the card's 27.5px rather than derived from it, so it
+ * does not follow `--radius-scale`.
  */
 const barClass = 'mx-5 -mt-3 flex min-w-0 items-center rounded-b-[24px] bg-composer-tray px-2 pt-3.5 pb-1'
 

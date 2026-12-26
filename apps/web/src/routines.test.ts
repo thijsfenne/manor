@@ -157,7 +157,7 @@ describe('what a routine row says about time', () => {
     expect(routineNextRun(routine({ enabled: false }), AT_0700)).toBe('Not scheduled while off')
   })
 
-  // `every 6 hours` fires at six different times, so there is no one slot to compare
+  // `every 6 hours` fires at four different times, so there is no one slot to compare
   // the run against and inventing one would be a made-up answer.
   it('names no slot for a schedule that has no fixed time', () => {
     expect(routineStatus(routine({ cron: '0 */6 * * *', lastRunAt: AT_0914 }), AT_0914).text).toBe('Ran 09:14')

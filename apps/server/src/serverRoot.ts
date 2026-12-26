@@ -44,7 +44,7 @@ export interface BuildInfo {
 }
 
 /**
- * Written by the bundle build next to the entry file. Its presence is what "bundled"
+ * Written by the bundle build at the bundle's root. Its presence is what "bundled"
  * means: the server's folder is then read-only and part of an app, so nothing may be
  * written beside it and there is no checkout to ask git about.
  */

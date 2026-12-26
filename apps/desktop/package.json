@@ -37,7 +37,7 @@
     "@types/node": "^22.0.0",
     "electron": "43.8.8",
     "electron-builder": "^26.16.1",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "build": {
     "appId": "com.thijsfenne.manor",

@@ -109,7 +109,7 @@ describe('a routine turn', () => {
     expect(first).toMatchObject({
       type: 'user_message',
       text: 'What changed overnight?',
-      // Never a the user bubble: the transcript renders this as a centred routine line,
+      // Never a user bubble: the transcript renders this as a centred routine line,
       // because a prompt the user did not type must not appear as words they said.
       source: 'routine',
       routineId: 'routine_1',
@@ -305,10 +305,11 @@ describe('a routine turn delegates nothing', () => {
   )
 
   /**
-   * The mutation test decision 5 asks for. Delete the `if (origin !== undefined)
-   * continue` guard in `runUserMessage`'s delegation loop and this fails: Smith's
-   * reply mentions somebody on his own allowlist, in the room, not yet summoned and
-   * inside the budget, which is every condition the summon path checks.
+   * The mutation test decision 5 asks for. Delete the
+   * `if (origin?.source === 'routine') continue` guard in `runUserMessage`'s delegation
+   * loop and this fails: Smith's reply mentions somebody on his own allowlist, in the
+   * room, not yet summoned and inside the budget, which is every condition the summon
+   * path checks.
    */
   it('summons nobody off its reply, even a persona on the actor’s own allowlist', async () => {
     const seen: TurnInput[] = []
@@ -492,7 +493,7 @@ describe('a file a routine delivers', () => {
     expect(run.result).toMatchObject({ routineOutcome: 'publish' })
   })
 
-  it('survives the outcome nudge once, whatever the second answer says', async () => {
+  it('survives the outcome nudge once, unless the second answer is quiet', async () => {
     const first = { deliver: ['/tmp/log.html'], events: reply('Chart made.') }
 
     const published = await fire('dm', [first, { events: reply(`Chart ready.\n${DM_ROUTINE_PUBLISH_MARKER}`) }])

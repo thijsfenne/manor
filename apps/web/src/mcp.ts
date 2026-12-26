@@ -15,8 +15,7 @@ const LISTED_TOKENS_PER_TOOL = 10
 
 /**
  * Input tokens per character of tool schemas plus the server's `instructions` block,
- * once they are loaded. Fitted against Context7 and Supabase on real `claude -p` turns;
- * see `.claude/ideas/2026-08-07-mcp-in-manor.md`.
+ * once they are loaded. Fitted against Context7 and Supabase on real `claude -p` turns.
  */
 const LOADED_TOKENS_PER_CHAR = 0.42
 
@@ -33,7 +32,7 @@ export const attachedServers = (draft: AgentDraft, registry: McpServerConfig[]):
 export const attachmentOf = (draft: AgentDraft, serverId: string): McpAttachment | undefined =>
   draft.mcpServers.find((attachment) => attachment.serverId === serverId)
 
-/** 7.342 reads better than 7342 in a form, and matches how the notes write numbers. */
+/** 7.3k reads better than 7342 in a form. */
 export const formatTokens = (tokens: number): string =>
   tokens < 1_000 ? String(tokens) : `${(tokens / 1_000).toFixed(1)}k`
 

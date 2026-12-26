@@ -15,7 +15,7 @@ import { isRecord } from '../isRecord.js'
  * draft.
  *
  * IMAP with an app password fixes the first (app passwords do not expire), selective
- * part fetching fixes the second (only the text/plain node is ever downloaded), and
+ * part fetching fixes the second (a read downloads only the text part), and
  * the tool list below fixes the third.
  *
  * Deliberately no send tool. This connector can only put a draft in the mail client.
@@ -105,7 +105,7 @@ function tools() {
       name: 'mail_read',
       description:
         `Read the plain text of messages in ${account} by uid, with quoted reply trailers and signatures removed. ` +
-        'Only the text part is downloaded, never HTML or attachments. Ask for the few uids you actually need. ' +
+        'Only the text part is downloaded, or the HTML part as text when there is no other, never attachments. Ask for the few uids you actually need. ' +
         'Each Gmail message includes a thread object; pass it unchanged to prepare_outbound_draft when replying, ' +
         'so Later, Ignore and thread context work across routine runs. ' +
         'Attachments come back as names and sizes only: an empty body with an attachment listed means the sender ' +

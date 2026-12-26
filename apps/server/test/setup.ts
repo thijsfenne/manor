@@ -47,7 +47,7 @@ process.env.MANOR_GROK_HOME = path.join(testData, 'grok-home')
  * `composeProjectMemory` otherwise reads the real `~/.claude` of whoever runs the
  * tests, which would make assertions about a persona's prompt depend on the machine:
  * green on a laptop with no global config, red on the user's. Cases that care about the
- * layer pass an explicit `globalRoot` pointing at a temp directory they built.
+ * layer point an explicit `globalRoot`, or this variable, at a temp directory they built.
  */
 process.env.MANOR_GLOBAL_CLAUDE_DIR = ''
 

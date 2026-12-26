@@ -144,6 +144,8 @@ it('names the prompt block, server or model that moved between two turns of a se
   expect(prefixChanges(prefixParts(base), prefixParts(base))).toEqual([])
   const edited = { ...base, agent: { ...base.agent, model: 'claude-opus-5-5', character: base.agent.character.replace('- Round', '- Square') } }
   expect(prefixChanges(prefixParts(base), prefixParts(edited))).toEqual(['model', 'system:Project preferences for Manor'])
+  const attached = (toolsDigest: string) => ({ ...base, mcpServers: [{ ...attachedMcpServers[0]!, toolsDigest }] })
+  expect(prefixChanges(prefixParts(attached('one')), prefixParts(attached('two')))).toEqual([`tools:${attachedMcpServers[0]!.server.name}`])
   const [persona, preferences, style] = base.agent.character.split('\n\n[Manor]')
   const moved = { ...base, agent: { ...base.agent, character: `${persona}\n\n[Manor]${style}\n\n[Manor]${preferences}` } }
   expect(prefixChanges(prefixParts(base), prefixParts(moved))).toEqual(['system:order'])

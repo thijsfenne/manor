@@ -62,7 +62,7 @@ export interface AgentFilesProps {
 }
 
 /**
- * The Files page of a DM's agent settings: everything attached to and made in that DM,
+ * The Library page of a DM's agent settings: everything attached to and made in that DM,
  * newest first. A row opens the viewer over the files of the filter it is listed under.
  */
 export function AgentFiles({ chatId, name, files, revision, status, agents, user, onLoad, onShowInChat, query = '', grid = false, emptyLine }: AgentFilesProps) {

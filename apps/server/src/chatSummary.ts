@@ -87,7 +87,7 @@ export class ChatSummaryTooLong extends Error {
   }
 }
 
-/** One provider-neutral disposable turn, tried on the same cheap-provider order as titles. */
+/** One provider-neutral disposable turn, tried on a short list of cheap providers. */
 export function createChatSummaryGenerator({
   attempts,
   ensureScratchDir,

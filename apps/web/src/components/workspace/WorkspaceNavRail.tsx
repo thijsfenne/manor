@@ -12,8 +12,7 @@ import type { Manor } from '../../useWorkspace'
 
 /**
  * The rail with what its doors and pinned faces show: who is waiting or unread, and which
- * door the stage is behind. The rail stays beside Settings, so its doors leave Settings
- * on the way out.
+ * door the stage is behind.
  */
 export function WorkspaceNavRail({
   manor,

@@ -2,10 +2,9 @@ import { plainCommand } from './plainCommand'
 import { isToolStep, type ToolStep, type TurnActivity, type TurnRow } from './state'
 
 /**
- * How a tool call reads in prose. Shared, because the same step is named twice on
- * screen: once inside the turn's own timeline and once on the status bar above the
- * composer, which is the only place still visible after a long turn has scrolled its
- * header away. Two spellings of "Reading state.ts" would be two labels to keep in
+ * How a tool call reads in prose. Shared, because the same step is named in several
+ * places on screen: the turn's timeline, its folded run and a subagent's row, on both
+ * Mac and phone. Two spellings of "Reading state.ts" would be two labels to keep in
  * sync, and one of them would eventually lie.
  */
 const readTools = /^(read|view|open)/i

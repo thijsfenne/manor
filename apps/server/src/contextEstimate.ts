@@ -3,7 +3,7 @@ import { contextWindowFor, type AgentConfig, type AttachedMcpServer, type Contex
 /**
  * What the provider said about this turn's window, as the driver handed it over.
  * Every field is optional because every driver answers a different subset: Codex
- * names a window, Claude only a fill, Grok and mock neither.
+ * and Antigravity name a window, Claude and Grok only a fill, mock neither.
  */
 export interface ReportedContext {
   model: string | undefined
@@ -119,7 +119,7 @@ export function estimateContext(input: {
     ...estimate,
     used: measured(reported.contextTokens),
     // A catalog constant is a real number and a useful denominator, but it is not a
-    // reading, so it says so. Only Codex gets to claim `measured` here.
+    // reading, so it says so. Only Codex and Antigravity get to claim `measured` here.
     window: reported.contextWindow !== undefined && reported.contextWindow > 0
       ? { source: 'measured', tokens: Math.round(reported.contextWindow) }
       : { source: 'estimated', tokens: contextWindowFor(input.driver, reported.model) },

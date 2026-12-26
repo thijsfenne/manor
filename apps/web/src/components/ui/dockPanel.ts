@@ -9,7 +9,7 @@ import { useState } from 'react'
  * first; files and browser followed once the two treatments were on screen together.
  *
  * The right sidebar's surface: the left sidebar's step with the panel's hairline. Cards
- * in the chat that wait on the user (a question, a proposal, a draft, a plan) wear it too,
+ * in the chat that wait on the user (a question, a proposal) wear it too,
  * so on the stage they read as the same kind of thing as the panel beside them. Inside,
  * fills drawn for the stage go one step deeper; a field that has to stay on white asks
  * for `stage`. Each caller adds its own corner.

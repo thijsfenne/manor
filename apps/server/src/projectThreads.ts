@@ -749,8 +749,8 @@ export class ProjectThreads {
 
   /**
    * Sends the user's latest thread message on to a Session this thread started, as their own
-   * message there. Only a thread turn their message started holds the tool, and the
-   * capability says so again here: a wake for a Session's report, result or question
+   * message there. Every thread turn holds the tool; only one their message started may
+   * use it, as the capability says here: a wake for a Session's report, result or question
    * never forwards, so a Session can never set off a message back into a Session. Each
    * of their messages reaches one Session once. The thread shows it under their bubble.
    */

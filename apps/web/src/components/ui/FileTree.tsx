@@ -362,7 +362,7 @@ function FolderRow({
   )
 }
 
-/** Same one-pixel, two-on/three-off rail as the session sidebar's subagents. */
+/** A one-pixel, two-on/three-off rail for each folder level above a row. */
 function FolderGuides({ depth, previousDepth, nextDepth }: { depth: number; previousDepth: number; nextDepth: number }) {
   return Array.from({ length: depth }, (_, ancestor) => (
     <span

@@ -1,25 +1,8 @@
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { PromptFingerprint, TurnInput } from '@manor/contracts'
 import { claudeBuiltInTools } from './drivers/claudeDriver.js'
 
 const digest = (value: string): string => createHash('sha256').update(value).digest('hex').slice(0, 16)
-
-/**
- * A Manor-owned MCP server's tool names, descriptions and schemas live in its entry
- * file, so the file's bytes stand in for them. Read per turn: the CLI spawns the
- * server per turn too, so an edited file is what the next turn's model is offered.
- */
-const BUILT_IN_ENTRY = /Mcp\.(ts|mjs)$/
-function entryDigest(args: readonly string[]): string | undefined {
-  const entry = args.find((arg) => BUILT_IN_ENTRY.test(arg))
-  if (entry === undefined) return undefined
-  try {
-    return digest(readFileSync(entry, 'utf8'))
-  } catch {
-    return undefined
-  }
-}
 
 type OfferedInput = Pick<TurnInput, 'agent' | 'repoPaths' | 'imagePaths' | 'mcpServers'>
 
@@ -28,7 +11,7 @@ function toolEntries(input: OfferedInput): { label: string; value: unknown }[] {
   // The built-in selection as Claude, the driver whose cache prefix this measures, renders it.
   return [
     { label: 'builtin', value: input.repoPaths.length > 0 ? { builtIn: 'default' } : { builtIn: claudeBuiltInTools(input) } },
-    ...(input.mcpServers ?? []).map(({ server, disabledTools }) => ({
+    ...(input.mcpServers ?? []).map(({ server, disabledTools, toolsDigest }) => ({
       label: `tools:${server.name}`,
       value: {
         name: server.name,
@@ -39,7 +22,7 @@ function toolEntries(input: OfferedInput): { label: string; value: unknown }[] {
         tools: server.tools.filter((tool) => !disabledTools.includes(tool)),
         description: server.description,
         schemaChars: server.schemaChars,
-        code: entryDigest(server.args) ?? null,
+        definitions: toolsDigest ?? null,
       },
     })),
   ]
@@ -59,10 +42,10 @@ export interface PrefixParts {
  *
  * The tools hash covers the built-in selection and every attached server in order.
  * It takes the config the CLI is given (secret values and per-turn capabilities ride
- * in `runtimeEnv` and stay out) and the enabled tool names. Manor's own servers add
- * the entry file that defines their descriptions and schemas, so any edit to that
- * file counts, a handler-only one too. A registered server's definitions are known
- * only by their probed size, so a same-size edit there goes unseen.
+ * in `runtimeEnv` and stay out) and the enabled tool names. Manor's own servers add a
+ * hash of the names, descriptions, schemas and instructions they list. A registered
+ * server's definitions are known only by their probed size, so a same-size edit there
+ * goes unseen.
  *
  * `parts` names each piece for `prefixChanges`. The system prompt splits at each
  * `[Manor]` block, named by its heading up to the first comma, colon or full stop, so

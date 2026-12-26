@@ -40,7 +40,7 @@ export const ANTIGRAVITY_MODEL_PREFIX = 'antigravity:'
 /** Carried by the other brands Grok Build runs, such as Muse: `claude-opus-5-5` alone is Claude Code's own id. */
 export const GROK_MODEL_PREFIX = 'grok:'
 
-/** A model only an account's own list names. It comes and goes with that account, so nothing picks one by itself. */
+/** A model only an account's own list names. It comes and goes with that account, so only Antigravity's default is picked unasked. */
 export const isListedModel = (model: string): boolean =>
   model.startsWith(ANTIGRAVITY_MODEL_PREFIX) || model.startsWith(GROK_MODEL_PREFIX)
 

@@ -10,7 +10,7 @@ import { createMemoryStore } from '../src/stores/memoryStore.js'
 import { roster } from './helpers.js'
 
 /**
- * One-time reminders and checks (`.claude/plans/2026-09-27-once-routines.md`): a
+ * One-time reminders and checks: a
  * routine with `runAt` fires at most once, ends in a visible state, and survives a
  * sleeping Mac by firing late or expiring out loud.
  */

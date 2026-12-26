@@ -38,9 +38,12 @@ export function profile({ run, source, ports, claude }) {
 
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)))
 
+const hostOf = (request) => (URL.canParse(request.url ?? '') ? new URL(request.url).hostname : (request.headers.host ?? ''))
+
 /** Only TLS to the model's hosts leaves; every other address is written down and refused. */
 export async function egressProxy(refused) {
-  const server = createServer((_, response) => { response.writeHead(403).end() })
+  // Plain HTTP reaches a proxy as an absolute URL, not as a CONNECT.
+  const server = createServer((request, response) => { refused.push(hostOf(request)); response.writeHead(403).end() })
   server.on('connect', (request, socket, head) => {
     const [host, port] = (request.url ?? '').split(':')
     if (!MODEL_HOSTS.test(host) || port !== '443') { refused.push(host); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return }

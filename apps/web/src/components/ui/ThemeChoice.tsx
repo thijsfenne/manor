@@ -3,7 +3,7 @@ import type { ThemeChoice as Choice } from '../../useTheme'
 import { Icon } from '../Icon'
 import { SegmentedControl } from './SegmentedControl'
 
-/** The three choices in the order every theme control shows them. */
+/** The three theme choices. */
 export const THEME_CHOICES = [
   { value: 'light', label: 'Light', icon: Sun03Icon },
   { value: 'dark', label: 'Dark', icon: Moon02Icon },

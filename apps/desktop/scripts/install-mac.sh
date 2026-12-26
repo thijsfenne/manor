@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds Manor.app and swaps it into /Applications. Run from the repo root via
 # `pnpm desktop:install`. A failed build leaves the installed app untouched.
-# Safe to start from a Manor chat: the turn runs in the LaunchAgent server, not
+# Safe to start from a chat on the LaunchAgent server: the turn runs there, not
 # in the app this script quits.
 set -euo pipefail
 

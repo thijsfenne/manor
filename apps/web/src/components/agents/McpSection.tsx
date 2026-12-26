@@ -86,9 +86,8 @@ export function McpSection({ draft, registry, onChange }: McpSectionProps) {
                 <div className="border-t border-line px-2.5 py-2">
                   <PillGroup
                     label="Tools this persona may call"
-                    // Never "exclude all": that is the state the hint below spends a
-                    // sentence talking people out of, since it costs the instructions
-                    // block and grants nothing. Detaching is the way to zero.
+                    // Never "exclude all": that costs the instructions block and grants
+                    // nothing. Detaching is the way to zero.
                     action={
                       excluded === 0
                         ? undefined

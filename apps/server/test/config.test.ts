@@ -169,7 +169,7 @@ describe('resolveUnauthenticatedBind', () => {
 })
 
 describe('resolveDelegationCap', () => {
-  it('defaults to three delegated turns per message', () => {
+  it('defaults to five delegated turns per message', () => {
     expect(resolveDelegationCap({})).toEqual({ ok: true, cap: DEFAULT_DELEGATION_CAP })
     expect(resolveDelegationCap({ MANOR_DELEGATION_CAP: '' })).toEqual({ ok: true, cap: 5 })
   })

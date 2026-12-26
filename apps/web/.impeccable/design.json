@@ -7,7 +7,7 @@
       "night-canvas": {
         "role": "neutral",
         "displayName": "Night Canvas",
-        "canonical": "light-dark(#eef0f3, #0c0d0e)",
+        "canonical": "light-dark(#f7f8fa, #0c0d0e)",
         "tonalRamp": ["oklch(15% 0.006 260)", "oklch(25% 0.006 260)", "oklch(35% 0.006 260)", "oklch(45% 0.006 260)", "oklch(55% 0.006 260)", "oklch(65% 0.006 260)", "oklch(80% 0.006 260)", "oklch(95% 0.006 260)"]
       },
       "room-surface": {
@@ -19,7 +19,7 @@
       "inset-charcoal": {
         "role": "neutral",
         "displayName": "Inset Charcoal",
-        "canonical": "light-dark(#f5f6f8, #191a1b)",
+        "canonical": "light-dark(#eef0f3, #191a1b)",
         "tonalRamp": ["oklch(15% 0.006 260)", "oklch(25% 0.006 260)", "oklch(35% 0.006 260)", "oklch(45% 0.006 260)", "oklch(55% 0.006 260)", "oklch(65% 0.006 260)", "oklch(80% 0.006 260)", "oklch(96% 0.006 260)"]
       },
       "raised-charcoal": {
@@ -37,13 +37,13 @@
       "composer-tray": {
         "role": "neutral",
         "displayName": "Composer Tray",
-        "canonical": "light-dark(#ffffff, #121314)",
+        "canonical": "light-dark(#f3f4f6, #121314)",
         "tonalRamp": ["oklch(15% 0.004 260)", "oklch(25% 0.004 260)", "oklch(35% 0.004 260)", "oklch(45% 0.004 260)", "oklch(55% 0.004 260)", "oklch(65% 0.004 260)", "oklch(80% 0.004 260)", "oklch(98% 0.004 260)"]
       },
       "inhabited-fill": {
         "role": "neutral",
         "displayName": "Inhabited Fill",
-        "canonical": "light-dark(#eceef2, #26262b)",
+        "canonical": "light-dark(#e8eaee, #26262b)",
         "tonalRamp": ["oklch(15% 0.009 285)", "oklch(25% 0.009 285)", "oklch(35% 0.009 285)", "oklch(45% 0.009 285)", "oklch(55% 0.009 285)", "oklch(65% 0.009 285)", "oklch(80% 0.009 285)", "oklch(94% 0.009 285)"]
       },
       "picked-fill": {
@@ -85,7 +85,7 @@
       "primary-hover": {
         "role": "primary",
         "displayName": "House Action Hover",
-        "canonical": "light-dark(#000000, #ffffff)",
+        "canonical": "color-mix(in srgb, var(--color-primary) 85%, var(--color-bg))",
         "tonalRamp": ["oklch(10% 0 0)", "oklch(25% 0 0)", "oklch(35% 0 0)", "oklch(45% 0 0)", "oklch(55% 0 0)", "oklch(65% 0 0)", "oklch(80% 0 0)", "oklch(100% 0 0)"]
       },
       "on-primary": {
@@ -103,7 +103,7 @@
       "skill-violet": {
         "role": "secondary",
         "displayName": "Skill Violet",
-        "canonical": "light-dark(#7c4ddb, #a78bfa)",
+        "canonical": "light-dark(#7646d6, #a78bfa)",
         "tonalRamp": ["oklch(15% 0.16 300)", "oklch(25% 0.16 300)", "oklch(35% 0.16 300)", "oklch(45% 0.16 300)", "oklch(55% 0.16 300)", "oklch(65% 0.14 300)", "oklch(80% 0.10 300)", "oklch(95% 0.04 300)"]
       },
       "success": {
@@ -230,7 +230,7 @@
       "refersTo": "dialog",
       "description": "A titled form card separated by tone, one hairline, and no decorative shadow.",
       "html": "<section class=\"ds-dialog\"><h2>New persona</h2><p>Choose how this member of the household works.</p></section>",
-      "css": ".ds-dialog { max-width: 460px; border: 1px solid var(--color-line); border-radius: var(--radius-xl); padding: 20px; background: var(--color-surface); color: var(--color-text); font-family: var(--font-sans); } .ds-dialog h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; } .ds-dialog p { margin: 0; color: var(--color-muted); font-size: 16px; line-height: 1.6; } .ds-dialog:focus-within { border-color: var(--color-dim); }"
+      "css": ".ds-dialog { max-width: 460px; border: 1px solid var(--color-line); border-radius: var(--radius-xl); padding: 20px; background: var(--color-surface); color: var(--color-text); font-family: var(--font-sans); } .ds-dialog h2 { margin: 0 0 12px; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; } .ds-dialog p { margin: 0; color: var(--color-muted); font-size: 16px; line-height: 1.6; } .ds-dialog:focus-within { border-color: var(--color-dim); }"
     },
     {
       "name": "Composer",
@@ -261,7 +261,7 @@
     "rules": [
       { "name": "The One Chromatic Voice Rule", "body": "House chrome stays achromatic. Persona colors carry identity, while violet and status colors appear only when their semantics are active.", "section": "colors" },
       { "name": "The Theme Polarity Rule", "body": "Light is not an inversion of dark. Token roles stay fixed while the luminance stack reverses around a white upper surface.", "section": "colors" },
-      { "name": "The Nudge, Never Shout Rule", "body": "Emphasis stops at weight 600. Manor does not use bold as a substitute for hierarchy.", "section": "typography" },
+      { "name": "The Nudge, Never Shout Rule", "body": "Emphasis stops at weight 500. Manor does not use bold as a substitute for hierarchy.", "section": "typography" },
       { "name": "The House Sans Rule", "body": "Geist is the house sans on the Mac, the web and the phone. SF Pro Rounded and the system face only stand in until it has loaded.", "section": "typography" },
       { "name": "The Least Shadow Rule", "body": "Use tone first, a hairline second, and shadow only for unavoidable overlap. Resting cards, rows, and panels stay shadowless.", "section": "elevation" },
       { "name": "The One House Radius Rule", "body": "Use the shared radius tokens. A one off radius is justified only by a measured silhouette that the scale cannot express.", "section": "shapes" }
@@ -277,10 +277,10 @@
     "donts": [
       "Don't introduce a fixed chromatic brand accent beside persona colors.",
       "Don't add shadow to resting cards, rows, or panels when tone can separate them.",
-      "Don't use font weights above 600 or oversized type to manufacture hierarchy.",
+      "Don't use font weights above 500 or oversized type to manufacture hierarchy.",
       "Don't use emoji, ad hoc inline SVG, or a different icon family in product UI.",
       "Don't turn every section into an outlined card or every state into a bordered pill.",
-      "Don't treat the future mobile experience as a scaled down desktop shell."
+      "Don't treat the phone app as a scaled down desktop shell."
     ]
   }
 }

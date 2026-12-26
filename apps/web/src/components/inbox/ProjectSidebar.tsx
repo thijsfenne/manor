@@ -76,7 +76,7 @@ export interface ProjectSidebarProps {
   readyRowOf: (row: SessionOverviewRow) => WorkHandoffRow | undefined
   resultActions: WorkResultActions
   readiness: SessionReadiness
-  /** The Library and Context tabs, each told whether it is full screen, what to search, and when to reload. */
+  /** Library is told whether it is full screen and what to search, Context when to reload. */
   files: (options: { grid: boolean; query: string }) => ReactNode
   context: (refresh: number) => ReactNode
 }

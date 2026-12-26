@@ -102,7 +102,7 @@ export function DesignTitle({ title, onRename }: { title: string; onRename: ((ti
  * A design open large over the chat: the design's frames with their layers left, every
  * frame on one canvas in the middle with the drawing bar at its foot, the selection's
  * properties right. It draws a session the panel may also draw, so closing it
- * (Escape with nothing selected, or the button at the start of its header) goes back to
+ * (Escape with nothing selected, or its header's back or close button) goes back to
  * wherever it was opened from with every edit kept.
  */
 export function CanvasEditor({ session, closeLabel, onClose, onReload }: {

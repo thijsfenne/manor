@@ -11,12 +11,10 @@ backend with the mock driver and isolated scratch data on port 43180. It cannot 
 your own Manor data or a provider subscription. The desktop-only **Browser** item in
 the right rail opens the shared page.
 
-The browser is one live surface that the user and the agents share. The panel measures
-its own frame every animation frame and the main process keeps the active tab's
-`WebContentsView` over it; while one agent action runs, the host raises a transparent
-shield view over the page and moves keyboard focus back to Manor. `show`, `hide` and
-`close` are three different things: closing the panel parks the session, only the
-chat's own end destroys it.
+The browser is one live surface that the user and the agents share. Each page is a
+`<webview>` in the web app's window, which the app lays over the browser panel's frame,
+and the main process drives it over CDP. `show`, `hide` and `close` are three different
+things: closing the panel parks the session, the chat's own end destroys it.
 
 **`src/preload.ts` must stay self-contained.** It runs sandboxed, so its `require`
 resolves `electron` and a few Node built-ins and nothing else. One import of a sibling
@@ -34,15 +32,14 @@ runs `runtimeImportsSmoke` after compilation and fails before packaging if a run
 
 `BrowserTab` is one page, `BrowserHost` is one chat's tabs, and `BrowserManager` owns
 the chats plus their shared persistent storage profile. Only the active tab of the
-visible chat hangs in the Manor window; every other live page keeps rendering in that
-host's hidden parking window, because Electron suspends a hidden `WebContentsView` and
-a suspended one makes CDP screenshots hang. A user-owned CDP selection mode returns a
+visible chat is on screen; every other live page stays mounted out of sight and is woken
+for a capture, a preview or an agent's input. A user-owned CDP selection mode returns a
 bounded text or element quote to the composer without turning it into an agent action.
 The tab strip is pushed to the renderer over
 `manor:browser:state`, so a page an agent moved shows up without the panel polling.
-Closing a chat destroys its tabs but keeps remembered website logins. A direct
-message also remembers its tab URLs and active tab across idle teardown and restart,
-and restores that list when the DM is opened again. The browser panel's explicit
+Closing a chat destroys its tabs but keeps remembered website logins. A chat
+also remembers its tab URLs and active tab across teardown and restart,
+and restores that list when the chat is opened again. The browser panel's explicit
 clear action closes every tab, forgets those remembered strips, then clears the
 shared profile.
 
@@ -101,7 +98,8 @@ With both set, the app is signed with the hardened runtime and the entitlements 
 notarized and stapled. The DMG is then signed, notarized and stapled as well, and the
 script ends by checking both signatures and tickets, and the app with `spctl`. Keep the
 entitlements to what runs today: JIT for V8, Reminders through EventKit for the
-`remindctl` fallback, and Apple Events for scripts agents run. A child process
+`remindctl` fallback, Apple Events for scripts agents run, and the microphone for
+dictation. A child process
 such as a provider CLI counts as Manor for these checks. The usage descriptions in
 `build.mac.extendInfo` follow the same rule.
 

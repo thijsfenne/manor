@@ -26,7 +26,7 @@ const page = (disabledModels: string[], connections: ProviderConnection[] = []) 
 )
 
 describe('Settings, Models', () => {
-  it('keeps a provider that is not signed in, muted with the reason', () => {
+  it('keeps a provider that is not signed in, with the reason', () => {
     const grok: ProviderConnection = { provider: 'grok', installed: true, version: '1', signedIn: false, state: 'sign_in', canSignIn: true, canInstall: false }
     const html = page([], [grok])
     expect(html).toContain('Not signed in')

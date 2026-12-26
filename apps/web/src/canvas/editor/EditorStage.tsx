@@ -47,8 +47,7 @@ export type Measurer = (ids: readonly string[]) => ReadonlyMap<string, { metrics
 /**
  * Where layers would stand, in frame pixels from the place an absolutely positioned child of
  * `parent` (null for the roots) is placed from, if they kept their place on screen; read
- * from the page, with each layer's metrics. A layer that is not drawn is left out. `anchor`
- * is the size of that place, inside its border.
+ * from the page, with each layer's metrics. A layer that is not drawn is left out.
  */
 export type Placer = (ids: readonly string[], parent: string | null) => {
   /** The parent's padding box, in the coordinates `left` and `top` are given in. */

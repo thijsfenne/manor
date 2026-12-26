@@ -6,7 +6,7 @@ Vendored so the faces can be changed here instead of waiting on the npm package.
 
 - `react.tsx` is the React component, exported as `@manor/blobatar/react`. Upstream's `@blobatar/react` only re-exported it.
 - Only the entry points Manor imports are exported. Upstream's `./blob`, `./uri`, `./vue` and `./package.json` subpaths are dropped, and `vue.ts` and `blob.ts` are left out with them: Manor has no Vue, and nothing imported the renderer-only entry, the data-URI helper or the manifest. `uri.ts` stays because the React component draws its static `<img>` through it. Add a subpath back when a caller needs one.
-- Consumers read the TypeScript source directly, like the other workspace packages. There is no build step, so the bundler notes in `index.ts` and `internal.ts` describe upstream's build, not this one.
+- Consumers read the TypeScript source directly, like the other workspace packages. There is no build step.
 
 ## Entry points
 

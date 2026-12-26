@@ -1,6 +1,7 @@
 /**
- * Align and distribute, as the top of the inspector and the Alt keys run them, on plain boxes
- * so tests can check the sums. Each returns how far every box moves, in the boxes' own units.
+ * Align and distribute, as the top of the inspector runs them (the Alt keys only align), on
+ * plain boxes so tests can check the sums. Each returns how far every box moves, in the
+ * boxes' own units.
  */
 
 type Rect = { left: number; top: number; width: number; height: number }

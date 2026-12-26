@@ -119,8 +119,8 @@ app.whenReady().then(async () => {
   // First, because everything below reads where the server is.
   if (!(await ensureServer())) return
   // Denies the renderer's own `Notification` too, which is why done notices go out
-  // through the host bridge below rather than from the page. Clipboard writes and the
-  // dictation microphone are the grants; see `permissions.ts` for why.
+  // through the host bridge below rather than from the page. Clipboard writes, fullscreen
+  // and the dictation microphone are the grants; see `permissions.ts` for why.
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const owner = mainWindow
     const fromManorWindow =

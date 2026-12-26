@@ -24,7 +24,8 @@ const STEP_EASING = Easing.out(Easing.exp)
 
 /**
  * The question an agent is blocked on, one step at a time. Tapping an option answers
- * and moves on; the free line and the last step need Next or Send. Skip passes one
+ * and moves on; the free line, a question that takes several
+ * answers and a card that can close without one need Next or Send. Skip passes one
  * question. Every step's answer goes out together when the last step is left.
  */
 export function AskCard({

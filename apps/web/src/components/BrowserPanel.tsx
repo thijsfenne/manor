@@ -742,7 +742,7 @@ export function BrowserPanel({
                 active?.loading === true ? bridge.stopLoading(chatId) : bridge.reload(chatId))}
             />
             {/* Page actions live on this row, next to the address they act on, so the
-                tab strip only holds tabs, new tab, and the panel's own expand and close. */}
+                tab strip holds none of them. */}
             {onAddPageContext === undefined ? null : <IconButton
               icon={CursorAddSelection01Icon}
               label={
@@ -959,7 +959,7 @@ function BrowserAddressField({ addressRef, bridge, url, locked, consumeFocus, ot
   const suggestions = plan.rows
   const form = useRef<HTMLFormElement>(null)
   const listOpen = historyOpen && !locked && lookUp !== undefined
-  // The page is a native layer above the whole window, so a list drawn inside a raised
+  // The page is a guest in its own layer above the panels, so a list drawn inside a raised
   // panel lands behind it. Portalled and fixed, like the menus, it clears the page.
   const listPlacement = usePopupPlacement({ open: listOpen, triggerRef: form, maxHeight: 320, minHeight: 160 })
   const list = useRef<HTMLDivElement>(null)

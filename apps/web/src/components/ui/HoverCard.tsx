@@ -5,7 +5,7 @@ import { useDismiss } from './useDismiss'
 const GAP = 8
 const INSET = 8
 
-/** How long the leaving card stays mounted. Matches the `project-card-out` keyframes. */
+/** How long the leaving card stays mounted. Matches the `hover-card-out` keyframes. */
 export const CARD_EXIT_MS = 90
 
 interface HoverCardProps {
@@ -89,8 +89,8 @@ export function HoverCard({
     position === null
       ? ''
       : open
-        ? 'motion-safe:animate-[project-card-in_120ms_ease-out]'
-        : 'pointer-events-none motion-safe:animate-[project-card-out_90ms_ease-in_forwards]'
+        ? 'motion-safe:animate-[hover-card-in_120ms_ease-out]'
+        : 'pointer-events-none motion-safe:animate-[hover-card-out_90ms_ease-in_forwards]'
 
   return createPortal(
     <div

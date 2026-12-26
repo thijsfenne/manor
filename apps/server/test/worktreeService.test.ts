@@ -329,12 +329,12 @@ describe('ManorService worktrees', () => {
     await h.store.reachWorkGoal(handoff.id, { type: 'system_note', kind: 'info', text: 'Sage marked the goal reached.', workGoalHandoffId: handoff.id })
     const current = async () => (await h.store.listWorkHandoffs()).find((candidate) => candidate.id === handoff.id)!
 
-    // An untracked copy in the linked folder makes the mock lead's fast-forward refuse.
+    // An untracked copy in the linked folder makes Manor's fast-forward refuse.
     writeFileSync(path.join(source, 'mock-result.md'), 'by hand\n')
     await h.manor.handle({ type: 'confirm_work_goal', handoffId: handoff.id, mergeInto: 'main' }, h.reply)
     await vi.waitFor(async () => expect((await current()).goalCompletion?.status).toBe('blocked'), { timeout: 5_000 })
     const blocked = await current()
-    // Manor merges after the lead's commit and names the files and what to do, not Git's output.
+    // Manor merges after its own commit and names the files and what to do, not Git's output.
     expect(blocked.goalCompletion?.message).toBe('Commit or stash your changes to mock-result.md in the linked folder, then press Retry. The merge changes those files too.')
     expect(blocked.goalCompletion?.retryRefused).toBeUndefined()
     // The card offers Retry once the Confirm turn is over, not while it still runs.
@@ -808,7 +808,7 @@ describe('ManorService worktrees', () => {
     expect(readFileSync(path.join(dest, 'wip.txt'), 'utf8')).toBe('keep me\n')
   })
 
-  it('rolls back only newly created worktrees when the mapping cannot be saved', async () => {
+  it('rolls back newly created worktrees when the mapping cannot be saved', async () => {
     const source = repo()
     const worktreesRoot = mkdtempSync(path.join(os.tmpdir(), 'manor-wt-root-'))
     const inner = createMemoryStore({ agents: roster })

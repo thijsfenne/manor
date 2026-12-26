@@ -203,7 +203,7 @@ describe('ProviderUsageService', () => {
     clock = 5_000
     service.noteTurnEnded('claude')
     await settle()
-    // Inside the turn debounce, but past the refresh floor: The user asked, so it probes.
+    // Inside the turn debounce, but past the refresh floor: the user asked, so it probes.
     clock = 20_000
     service.refreshNow()
     await settle()

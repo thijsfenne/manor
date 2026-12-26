@@ -163,7 +163,7 @@ export class BrowserPasswordStore {
     `).all(requireOrigin(origin)).map(toSavedLogin)
   }
 
-  /** The decrypted credential, only for the moment it is filled into a page or revealed on request. */
+  /** The decrypted credential, only for the moment it is filled into a page. */
   credential(id: string): { origin: string; username: string; password: string } | null {
     const row = this.database.prepare('SELECT origin, username, password FROM browser_logins WHERE id = ?').get(id)
     if (!row) return null

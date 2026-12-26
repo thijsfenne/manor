@@ -18,8 +18,8 @@ export interface UnterminatedTurn {
 }
 
 /**
- * The turn ended on the record: a result, a note that was not the mid-turn "hit a
- * problem and carried on" kind, or the note of a turn that waits for a usage limit.
+ * The turn ended on the record: a result, a note other than an `info` one, or the
+ * note of a turn that waits for a usage limit.
  */
 const isEnd = (event: ThreadEvent): boolean =>
   event.type === 'turn_result' || (event.type === 'system_note' && (event.kind !== 'info' || event.pausedUntil !== undefined))

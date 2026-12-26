@@ -6,8 +6,8 @@ import { BROWSER_TOOL_NAMES, type AttachedMcpServer } from '@manor/contracts'
 export const BROWSER_BROKER_CAPABILITY_ENV = 'MANOR_BROWSER_BROKER_CAPABILITY'
 
 /**
- * The prefix every browser tool wears on both drivers. Reserved against the registry
- * in `service.ts`, because a built-in and a registry row sharing one name is a
+ * The prefix every browser tool wears on every driver. Reserved against the registry
+ * in `draft.ts`, because a built-in and a registry row sharing one name is a
  * silently overwritten capability rather than a visible conflict.
  */
 export const BUILT_IN_BROWSER_MCP_NAME = 'browser'
@@ -54,8 +54,8 @@ export function builtInMcpArgs(
 /**
  * Built per turn because the chat id and the persona are both capability boundaries.
  * It is not a registry row and cannot be detached from a persona: browser
- * availability is a property of the Manor desktop host, identical for Claude and
- * Codex. The opaque capability resolves to the chat and actor inside the server, so
+ * availability is a property of the Manor desktop host, identical on every
+ * driver. The opaque capability resolves to the chat and actor inside the server, so
  * neither can be changed by the MCP process or a shell command in the provider CLI.
  */
 export function browserMcpAttachment(

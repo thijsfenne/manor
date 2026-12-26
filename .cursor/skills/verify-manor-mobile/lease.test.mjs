@@ -349,7 +349,7 @@ describe('lease', () => {
       assert.deepEqual(idleWatchVerdict(readLease(path), 'A', TEN, { now: () => 1001 + TEN }), { action: 'shutdown' })
     })
 
-    it('never shuts down a run that has a command running', async () => {
+    it('keeps a run up while a command of it counts as use', async () => {
       const { path, checkout } = fresh()
       tryAcquire(path, me('A', checkout, detached().pid), { now: () => 1000 })
       const command = detached()

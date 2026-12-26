@@ -7,7 +7,7 @@ import { mailMcpDraft } from './mailAttachment.js'
  *
  * Unit tests cover the parsing; only this can tell you the credential works, the
  * folder names are right, and a body actually comes back as text. Run it after
- * setting the four env keys and before trusting the connector in a chat.
+ * setting the two env keys and before trusting the connector in a chat.
  *
  *   pnpm --filter @manor/server smoke:mail "from:someone newer_than:30d"
  */

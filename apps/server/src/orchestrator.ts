@@ -170,7 +170,7 @@ export interface OrchestratorOptions {
    */
   browserRecoveryWaitMs?: number
   /** Live context for an explicit @browser target, through the existing desktop broker. */
-  browserTargetContext?: (chatId: string, agent: AgentConfig, freshRequest: boolean) => Promise<string>
+  browserTargetContext?: (chatId: string, agent: AgentConfig) => Promise<string>
   /** Checks the desktop stop host before an explicit computer turn starts. */
   computerTargetReady?: (turnId: string) => void
   /** Tab titles and URLs for an ordinary browser session turn; never throws. */
@@ -288,7 +288,7 @@ export interface OrchestratorOptions {
   modelRules?: () => Promise<AutoRules | undefined>
   /** Models turned off in Settings, Models: subagents may not run them and Auto never lands on one. */
   offModels?: () => readonly string[]
-  /** Manor's subagent tools for a child that may delegate further, scoped to its turn. */
+  /** Manor's tools for a child that may ask or delegate further, scoped to its turn. */
   subagentMcp?: (chatId: string, agent: AgentConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
   /** Optional infrastructure work that starts only after the user message is durable. */
   onUserMessageStored?: (chatId: string, text: string) => void
@@ -296,7 +296,7 @@ export interface OrchestratorOptions {
   advanceChatSummary?: AdvanceChatSummary
   /** Disposable model judgment over mechanically observed memory reads. */
   generateMemoryTrace?: GenerateMemoryTrace
-  /** Manor's daily-log writer, run after a message's persona chain. Local checkout only. */
+  /** Manor's daily-log writer, run after a message's persona chain. */
   writeDailyLog?: WriteDailyLog
   /** Invisible responder selection for un-mentioned group messages only. */
   routeGroupTurn?: RouteGroupTurn
@@ -304,7 +304,7 @@ export interface OrchestratorOptions {
   selectAutoRuntime?: SelectAutoRuntime
   /** Absolute host paths that count as memory for the trace. */
   memoryRoots?: readonly string[]
-  /** Local `<memory dir>/memory/structured`, absent on a host without the checkout. */
+  /** Local `<memory dir>/memory/structured`. */
   structuredMemoryRoot?: string
   /** Fresh project-memory selection before every eligible persona turn. */
   rankStructuredMemory?: MemoryRowRanker
@@ -364,7 +364,7 @@ export interface RevocableSkillMcp {
 /**
  * Where a user message came from, when it did not come from the user.
  *
- * The one optional argument on `submitUserMessage`, and the whole of the routine
+ * The `origin` argument of `submitUserMessage` is the whole of the routine
  * seam: a routine is a third caller of the existing injection path, not a second
  * execution path. With this set the message is addressed rather than routed, and the
  * turn it starts brings nobody else in.
@@ -509,8 +509,8 @@ export interface ActiveTurnSummary {
  * the pair, stops first summons and drops pending delegated turns outside that
  * pair; anything else already in the errand stays a silent no-op. The code reviewer
  * is the one exception: one of the pair may still summon him, and he then walks only
- * the edge back to whoever did, on the same review budget. With no chief
- * of staff configured a message just sits in the chat as context. A goal Session
+ * the edge back to whoever did, on the same review budget. With nobody to
+ * fall back on, a message just sits in the chat as context. A goal Session
  * counts none of this and runs until its lead marks the goal reached.
  */
 export class Orchestrator {
@@ -2051,7 +2051,7 @@ export class Orchestrator {
     }
   }
 
-  /** Chats whose persona's live session still runs background work an ended turn started. */
+  /** Chats whose live session still runs background work, or whose turn waits out a usage limit. */
   backgroundChatIds(chatIds: readonly string[]): string[] {
     return Object.keys(this.backgroundWork(chatIds))
   }
@@ -2463,12 +2463,13 @@ export class Orchestrator {
     // continues the exchange — making the user re-type @Argus for every follow-up turns
     // a conversation into a series of summons. Only a lone answerer counts; once two
     // personas have replied "you" is ambiguous again and the chief of staff takes it,
-    // sees it through the normal catch-up. With no chief of staff configured the
-    // message simply lands in the thread, which is the reverse state of unconfiguring
-    // one. In a DM the default is the persona whose DM it is: the chief of staff
-    // answering a message meant for Smith is the whole point of a DM going missing.
+    // sees it through the normal catch-up. In a project chat the handoff's lead comes
+    // first and a Session persona stands in for a missing chief of staff. With nobody
+    // to take it the message simply lands in the thread. In a DM the default is the
+    // persona whose DM it is: the chief of staff answering a message meant for Smith
+    // is the whole point of a DM going missing.
     // In a group the chief of staff still takes it when it is in the room, and a
-    // group without one addresses nobody rather than everybody.
+    // group without one leaves the pick to the router below.
     const cos = room?.kind === 'project'
       ? this.agentsFor(handoff === undefined ? [] : [handoff.leadAgentId]).find(inRoom) ??
         [this.cos(), sessionFallbackAgent(this.options.agents(), room)].find((agent) => agent !== undefined && inRoom(agent))
@@ -2611,7 +2612,7 @@ export class Orchestrator {
         await this.append(chat, chatId, {
           type: 'system_note',
           kind: 'info',
-          // A group without the chief of staff has no default answerer by design:
+          // With no group router, a group without the chief of staff has no default answerer:
           // everybody answering is expensive and chaotic, and a per-group lead is
           // configuration for a problem Manor does not have yet.
           text:
@@ -2678,7 +2679,7 @@ export class Orchestrator {
         reviewerJoined(fromId, toId))
 
     // A goal chain counts nothing: it ends when the owner marks the goal reached, when
-    // the owner twice ends on nothing, on a failure with nothing left queued, on Stop,
+    // the owner twice ends on nothing, on a failure, on Stop,
     // or when a newer message from the user is waiting.
     // `ran` keeps a returning persona's feedback last in its catch-up, as `reviewHop`
     // does for the capped loop.

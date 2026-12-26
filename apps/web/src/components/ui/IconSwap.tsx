@@ -11,7 +11,7 @@ interface IconSwapProps {
 
 /**
  * One slot, two marks that mean different things: the composer's send arrow becoming
- * a stop square, the theme button walking sun to moon to screen. `transitions.dev`'s
+ * a stop square. `transitions.dev`'s
  * icon swap (09-icon-swap), which shrinks the outgoing mark away under blur while the
  * incoming one comes up the same path, so the two read as one thing changing rather
  * than as two things taking turns.

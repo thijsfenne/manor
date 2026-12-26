@@ -68,7 +68,7 @@ describe('the chat agents panel', () => {
 
     // The runs panel's surface and radius; the two dock in the same track.
     expect(html).toContain('rounded-dock')
-    expect(html).toContain('bg-surface')
+    expect(html).toContain('bg-sidebar')
     expect(html).toContain('px-1.5 py-1.5')
     expect(html).toContain('2</span> of 3 in this chat')
     expect(html.match(/>Active in this chat</g)).toHaveLength(2)

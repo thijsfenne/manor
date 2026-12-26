@@ -210,7 +210,7 @@ describe('mobile completion pushes', () => {
     })
   })
 
-  it('announces a notifying routine without exposing its name', async () => {
+  it('announces a notifying routine without exposing its prompt', async () => {
     const store = createMemoryStore({ agents: roster })
     const { projectId } = await seededChat(store)
     const routine = await store.saveRoutine({

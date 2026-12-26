@@ -111,16 +111,16 @@ export interface WorkspaceData {
   createdProject: { projectId: string; requestId?: string } | null
 }
 
-/**
- * Stable for the provider's lifetime: every command reads live state through refs,
- * so a component that only acts never re-renders on streaming.
- */
 /** The Mac's answer to one search, chat titles excluded: the phone matches those itself. */
 export interface SearchAnswer {
   messages: SearchMessageHit[]
   notes: SearchNoteHit[]
 }
 
+/**
+ * Stable for the provider's lifetime: every command reads live state through refs,
+ * so a component that only acts never re-renders on streaming.
+ */
 export interface WorkspaceActions {
   clearCreatedChat: () => void
   clearCreatedProject: () => void
@@ -220,7 +220,6 @@ export interface WorkspaceActions {
   loadMoreArtifacts: () => boolean
 }
 
-/** What the phone's agent overview edits. Everything else about an agent stays on the Mac. */
 /** What the phone edits of an agent: her Name and Title, and her face on the Face page. */
 export type AgentEdit = Pick<AgentConfig, 'name' | 'role' | 'color' | 'avatarShape' | 'avatarFinish' | 'avatarTone'>
 
@@ -372,11 +371,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const pushRefreshRef = useRef<() => void>(() => {})
   const signingOutRef = useRef(false)
   const ackWaiters = useRef(new Map<string, () => void>())
-  /** Result Accept and Request changes in flight, settled by the ack or notice carrying their id. */
+  /** Requests awaiting an ack, such as result Accept, settled by the ack or notice with their id. */
   const resultRequests = useRef(new Map<string, { resolve: () => void; reject: (error: Error) => void }>())
-  // An answer lost with the socket never arrives; the reconnect snapshot shows whether it landed.
   /** Searches in flight, settled by `search_results` or a notice carrying their id. */
   const searchRequests = useRef(new Map<string, { resolve: (answer: SearchAnswer) => void; reject: (error: Error) => void }>())
+  // An answer lost with the socket never arrives; the reconnect snapshot shows whether it landed.
   const dropResultRequests = () => {
     for (const waiting of resultRequests.current.values()) waiting.reject(new Error(WORK_RESULT_CONNECTION_LOST))
     resultRequests.current.clear()
@@ -1139,7 +1138,7 @@ export function useWorkspaceStatus(): ConnectionStatus {
   return required(useContext(WorkspaceStatusContext), 'useWorkspaceStatus')
 }
 
-/** Recently created chat/project replies; changes only on creation acks. */
+/** Recently created chat/project replies; changes only on creation acks and when one is cleared. */
 export function useWorkspaceCreated(): WorkspaceCreated {
   return required(useContext(WorkspaceCreatedContext), 'useWorkspaceCreated')
 }

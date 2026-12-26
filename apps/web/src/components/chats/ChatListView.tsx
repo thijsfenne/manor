@@ -213,7 +213,7 @@ export function ChatListView({
  * remain beside her name.
  *
  * Being lifted out of the list costs her nothing a row has: the same right-click
- * menu and the same confirm strip in the same place, because the thread behind the
+ * menu and the same delete confirm, because the thread behind the
  * face is an ordinary DM and the one act that can undo it must not depend on where
  * the list happens to draw its owner.
  */

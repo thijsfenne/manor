@@ -141,7 +141,7 @@ export interface ManorServiceOptions {
     canFillLogin: boolean,
   ) => AttachedMcpServer
   /** Live context for an explicit @browser target, through the existing desktop broker. */
-  browserTargetContext?: (chatId: string, agent: AgentConfig, freshRequest: boolean) => Promise<string>
+  browserTargetContext?: (chatId: string, agent: AgentConfig) => Promise<string>
   computerTargetReady?: (turnId: string) => void
   /** Tab titles and URLs for an ordinary browser session turn; never throws. */
   browserTabsNote?: (sessionId: string, agent: AgentConfig) => Promise<string>
@@ -197,7 +197,7 @@ export interface ManorServiceOptions {
       relay?: RelayTurnContext
     },
   ) => AttachedMcpServer
-  /** Manor's subagent tools for a child that may delegate further, scoped to its turn. */
+  /** Manor's tools for a child's turn: `ask_user`, and subagent tools if it may delegate. */
   subagentMcp?: (chatId: string, agent: AgentConfig, turnId: string, personaId: string, tools: { ask: boolean; delegate: boolean }) => AttachedMcpServer
   /** Server-owned routine writer, scoped to an ordinary turn in that persona's DM. */
   routineMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
@@ -205,7 +205,7 @@ export interface ManorServiceOptions {
   canvasMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
   /** Draws a frame in an open web window for `view_frame`; without it the tool says no window is open. */
   canvasPicture?: CanvasPictureOf
-  /** Server-owned Chat → Work handoff, scoped to one directly addressed turn. */
+  /** Server-owned Chat → Work handoff, scoped to one turn. */
   workMcp?: (chatId: string, agent: AgentConfig, turnId: string, mayPropose?: boolean, fromSession?: boolean) => AttachedMcpServer
   /** Server-owned read-only mymind tools, scoped to the active turn. */
   artifactMcp?: (chatId: string, agent: AgentConfig, turnId: string) => AttachedMcpServer
@@ -314,7 +314,7 @@ export interface ManorServiceOptions {
   externalBrowser?: 'dia'
   externalFiles?: ExternalFileOpener
   /** Connect cards: Open in browser and Retry land here. */
-  connectCards?: Pick<ConnectCards, 'open'>
+  connectCards?: Pick<ConnectCards, 'open' | 'settleLogin'>
   /** The Connectors page's Composio catalogue, connects and disconnects. */
   composioMarketplace?: Pick<ComposioMarketplace, 'handle'>
   /** The Composio key the Connectors page saves and removes. Only a client socket reaches it. */
@@ -731,6 +731,7 @@ export class ManorService {
       setMcpServers: options.setMcpServers,
       ...(options.skills === undefined ? {} : { skills: options.skills }),
       ...(options.setSkills === undefined ? {} : { setSkills: options.setSkills }),
+      onLogin: (serverId, result) => void options.connectCards?.settleLogin(serverId, result),
       ...(options.probeMcpServer === undefined ? {} : { probeMcpServer: options.probeMcpServer }),
       ...(options.hostEnv === undefined ? {} : { hostEnv: options.hostEnv }),
       ...(options.skillUsage === undefined ? {} : { skillUsage: options.skillUsage }),

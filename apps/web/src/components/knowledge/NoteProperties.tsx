@@ -11,6 +11,7 @@ import {
 import { useState, type KeyboardEvent } from 'react'
 import { Icon } from '../Icon'
 import { IconButton } from '../ui/IconButton'
+import { COLUMN } from './noteColumn'
 import { propertyText, type PropertyRow } from './frontmatterEdits'
 
 const propertyIcons = new Map([
@@ -52,7 +53,7 @@ export function NoteProperties({ rows, editable, onSet, onAdd, onRemove }: NoteP
   const [adding, setAdding] = useState(false)
 
   return (
-    <div className="mx-auto mb-3 max-w-[46rem] border-b border-line pb-4">
+    <div className={`mx-auto mb-3 ${COLUMN} border-b border-line pb-4`}>
       {rows.length === 0 ? null : (
         <dl aria-label="Properties" className="m-0 grid grid-cols-[minmax(0,min(32%,7.5rem))_minmax(0,1fr)] items-start gap-x-2 gap-y-0.5 text-label">
           {rows.map((row) => (

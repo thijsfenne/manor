@@ -112,7 +112,7 @@ export class BrowserWebviews {
   private readonly admit = (event: Electron.Event, preferences: WebPreferences, params: Record<string, string>) => {
     const view = [...this.views.values()].find((candidate) => candidate.src === params.src)
     if (!view || view.admitted || params.partition !== GUEST_PARTITION) { event.preventDefault(); return }
-    // The renderer knows an inert partition alias, never the Dia storage path.
+    // The renderer knows an inert partition alias, never the copied profile's storage path.
     // Electron must use the same managed Session as navigation, cookies and CDP.
     view.admitted = true
     preferences.session = this.profile

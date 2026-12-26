@@ -260,7 +260,7 @@ describe('Single subagent guidance', () => {
       id: 'forwarded', ts: 1, type: 'user_message', text: 'Fix the label.', mentions: [],
       forwardedFrom: { threadChatId: 'thread', eventId: 'message' },
     }], agents)
-    expect(rendered).toContain('Single reviews only significant changes under SINGLE_SUBAGENT_RULE; smaller diffs skip review')
+    expect(rendered).toContain('Single reviews only significant changes, as your instructions define them; smaller diffs skip review')
     expect(rendered).toContain('Multiple keeps Argus review for code changes')
   })
 })
@@ -412,7 +412,7 @@ describe('composeCatchUp', () => {
     expect(block).not.toContain('The user:')
   })
 
-  it.each([undefined, 'smith'])('labels an agent-authored Work kickoff and executor %s without inventing a the user message', (executor) => {
+  it.each([undefined, 'smith'])('labels an agent-authored Work kickoff and executor %s without inventing a user message', (executor) => {
     const block = composeCatchUp({
       events: [{
         id: 'evt_work',
@@ -1412,8 +1412,8 @@ describe('withHousehold', () => {
     const applied = withHousehold(cos, roster)
     expect(applied.character.startsWith('You are Marlow.')).toBe(true)
     expect(applied.character).toContain(HOUSEHOLD_HEADING)
-    // The chief of staff holds no summon authority either: since 2026-08-13
-    // only the user brings personas in, so its block forbids the @ like anyone's.
+    // The chief of staff holds no summon authority either: since 2026-08-13 a
+    // mention needs an allowlist, so without one its block forbids the @ like anyone's.
     expect(applied.character).toContain('does nothing, silently')
     expect(applied.character).not.toContain('@Sage')
     // Everything but the prompt is the same persona; the driver sees one object.

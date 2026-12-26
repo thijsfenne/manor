@@ -8,7 +8,7 @@ import { Button } from '../src/components/ui/Button'
 import type { RequestEvents, RequestResponse } from '../src/useRequest'
 import { sendWorkChanges } from '../src/workChanges'
 
-// The editor needs a DOM; these tests only read the field's buttons.
+// The editor needs a DOM; these tests only read the field's buttons and alert.
 vi.mock('../src/components/ComposerEditor', () => ({ ComposerEditor: () => null }))
 
 function socket() {

@@ -55,7 +55,7 @@ function forget<T>(queue: T[], expected: T | undefined): void {
 }
 
 /**
- * Watches human mouse, wheel and keyboard events for the lifetime of a WebContents,
+ * Watches human mouse, wheel and keyboard events until a person acts or input is stopped,
  * independent of individual BrowserInputAction lifetimes (which retire on navigation).
  * That ensures human input between steps of a multi-step run always advances the counter.
  */

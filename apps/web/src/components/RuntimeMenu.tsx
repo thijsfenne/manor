@@ -65,8 +65,8 @@ interface RuntimeMenuProps {
  * the provider this chat runs her on, and one dropdown holding provider,
  * model and reasoning together. A pick here pins the value for this chat only (the
  * roster keeps the default every new chat starts from), so the menu marks the roster
- * values as Default and choosing them back is what removes the pin. Above a handful
- * of personas `RuntimeControls` folds these into one panel instead.
+ * values as Default and choosing them back is what removes the pin. With more than
+ * one persona `RuntimeControls` folds these into one panel instead.
  */
 export function RuntimeMenu({
   agent,

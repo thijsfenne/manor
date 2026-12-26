@@ -42,7 +42,7 @@ describe('external file applications', () => {
     ])
   })
 
-  it('opens a folder as itself in every app, Finder and terminals included', async () => {
+  it('opens a folder as itself in Finder and Terminal', async () => {
     const run = vi.fn(async () => undefined)
     const opener = createExternalFileOpener({ platform: 'darwin', exists: () => true, run })!
     await opener.open('finder', '/tmp/repo', 'folder')

@@ -18,11 +18,11 @@ pnpm desktop:dev
 
 ### Pinned Node for installed LaunchAgents
 
-Contributors do not need a separate Node install to build, test or run Manor from source. The local LaunchAgent commands (`pnpm stable:install`, `pnpm stable:restart`, `pnpm --filter @manor/server backup:install`, `pnpm desktop:install`, `pnpm memory:watch:start`) install and use a pinned Node and pnpm under `~/.manor/tools/node` (`scripts/node-toolchain.conf`, verified against official checksums) so background services do not depend on Homebrew or another app's Node.
+Your own Node is enough to build, test and run Manor from source. The local LaunchAgent commands (`pnpm stable:install`, `pnpm stable:restart`, `pnpm --filter @manor/server backup:install`, `pnpm desktop:install`, `pnpm memory:watch:start`) install and use a pinned Node and pnpm under `~/.manor/tools/node` (`scripts/node-toolchain.conf`, verified against official checksums) so background services do not depend on Homebrew or another app's Node.
 
 To update the pinned Node version in one step, update `NODE_VERSION` and its official `SHASUMS256.txt` checksums in `scripts/node-toolchain.conf` (and `PNPM_VERSION` + `PNPM_SHA512` if updating pnpm, matching `packageManager` in `package.json`), then run `pnpm stable:restart` (or `pnpm node:install`).
 
-`pnpm install` also points git at the hooks in `.githooks`. The commit hook runs the tests of the packages you touched. Hook runs in one clone wait for each other, also across its worktrees, so a commit can sit for a while behind another one.
+`pnpm install` also points git at the hooks in `.githooks`. The commit hook runs the tests your change affects. Hook runs in one clone wait for each other, also across its worktrees, so a commit can sit for a while behind another one.
 
 To try a change without touching your own Manor data or a provider subscription, use the isolated server with the mock driver.
 
@@ -47,7 +47,7 @@ The first builds the app from your tree and opens it on an empty workspace, with
 - A change in server behaviour comes with a focused test for that behaviour.
 - A change in the interface comes with a screenshot or a short recording.
 - Keep the change to one subject. A fix and a refactor are two pull requests.
-- Files, comments and interface text are in English. The phone companion is partly Dutch for now.
+- Files, comments and interface text are in English.
 - `scripts/check-public.sh` must pass. The push hook runs it.
 - A change a user notices gets a line in `CHANGELOG.md`.
 
@@ -55,7 +55,7 @@ The first builds the app from your tree and opens it on an empty workspace, with
 
 - Anything from `~/.claude`, `~/.codex`, `~/.grok`, a `.env` file or another provider sign in folder.
 - Real chats, real names or real addresses in test data. Use invented ones. `scripts/check-public.sh` fails on the names a maintainer listed on their machine.
-- HugeIcons Pro glyphs, as SVG or as icon data. Their licence forbids a public repository. Use the free set, see `AGENTS.md`.
+- HugeIcons Pro glyphs, as SVG or as icon data. Their licence forbids a public repository. Use the free set.
 
 ## Security
 

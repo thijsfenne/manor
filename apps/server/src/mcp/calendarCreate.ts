@@ -198,7 +198,7 @@ const dayFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
 })
 
-/** `Fri 3 Oct 2026`. The date is a calendar day, so it is formatted in UTC on purpose. */
+/** `Sat 3 Oct 2026`. The date is a calendar day, so it is formatted in UTC on purpose. */
 export function dayLabel(date: string): string {
   return dayFormatter.format(new Date(`${date}T00:00:00Z`)).replace(/,/g, '')
 }

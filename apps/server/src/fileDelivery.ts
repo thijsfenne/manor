@@ -121,7 +121,7 @@ const describe = (bytes: number): string =>
 /**
  * Checks and reads a file a persona asked to hand over. Every refusal names what is
  * wrong in one sentence, since the persona relays it and the user acts on it. A viewport
- * is kept only on HTML, the one type the chat draws: absent is a visual answer at the
+ * is kept only on HTML, the one type the chat draws as a page: absent is a visual answer at the
  * column width, desktop or phone a mockup at that screen width. `worktrees` are the
  * asking Session's own checkouts under Manor's state.
  */

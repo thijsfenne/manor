@@ -367,7 +367,7 @@ async function runRoutine(
     ? undefined
     : (await store.loadEvents(target.id)).at(-1)?.id
 
-  // A target can disappear after the claim. The foreign key usually deletes the
+  // A target can disappear after the claim. The store's cascade usually deletes the
   // routine with it; recording below then loses its fence harmlessly.
   if (target === undefined) {
     const failures = oneTime ? routine.consecutiveFailures : routine.consecutiveFailures + 1

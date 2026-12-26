@@ -9,8 +9,7 @@ import {
 } from '../src/drivers/codexDriver.js'
 
 /**
- * The MCP attachment contract, on both drivers. Every expectation here traces to a
- * measurement in `.claude/ideas/2026-08-07-mcp-in-manor.md`; the ones that pin a
+ * The MCP attachment contract, on the Claude and Codex drivers. The ones that pin a
  * negative (no server means no flag, an attachment does not move the sandbox) are the
  * ones that keep the contract from quietly widening later.
  */

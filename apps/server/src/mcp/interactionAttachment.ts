@@ -46,7 +46,7 @@ export function interactionMcpAttachment(
      * list withholds only delegate_task, so children already running stay collectable.
      */
     subagents?: SubagentToolCatalog
-    /** Off where the user would never see the result: quiet routine fires and agent pairs. */
+    /** Off in agent pairs, where the user would never see the file, and in side chats. */
     allowDeliver?: boolean
     /** Every DM turn; the broker refuses a turn the user's own message did not start. */
     allowReact?: boolean

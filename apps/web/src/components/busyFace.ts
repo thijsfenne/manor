@@ -498,7 +498,7 @@ function start(host: HTMLElement, first: BusyLook): BusyRun | undefined {
   }
   drawn.style.visibility = 'hidden'
   drawn.after(eyes)
-  // The working body is fitted to its slot, so the library's lift on hover is off for as long as the face is rigged.
+  // The gaze waits for as long as the face is rigged.
   host.setAttribute('data-busy', '')
 
   /** An eye of the library as it shows right now, pose, blink and all, in the space the working eyes are drawn in. */

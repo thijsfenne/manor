@@ -42,7 +42,7 @@ export interface Traits {
  * function itself stays private: its return shape, its containment arithmetic
  * and its per-shape decoration would all become public API, and a caller who
  * replaced it would be one arithmetic slip away from eyes outside the body.
- * Overriding the input keeps every invariant in `styles/blob.ts` running.
+ * Overriding the input keeps every invariant in `styles/compose.ts` running.
  *
  * Sparse by design. Keys you omit still come from the seed, so
  * `{ shape: 0.95 }` means "always a sun, everything else per seed".

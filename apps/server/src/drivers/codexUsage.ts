@@ -46,7 +46,7 @@ const unavailable = (fetchedAt: number): ProviderUsage => ({
 /**
  * Codex names its windows only by length, so unlike Claude the label is derived.
  * The two it actually ships get the wording the panel wants; anything else still
- * renders, stated in the largest unit that divides it cleanly.
+ * renders, stated in minutes, hours or days by its size.
  */
 export function codexWindowLabel(minutes: number | undefined): string {
   if (minutes === undefined) return 'Limit'

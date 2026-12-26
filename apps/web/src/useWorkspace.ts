@@ -123,7 +123,7 @@ export interface WorkspaceAuth {
 /**
  * Where a chat about to be made will live. A room, or the household: a `dm` is with
  * exactly one persona and a `group` with two or more, and neither has a project. One
- * type for all three, because the server validates the same combinations either way
+ * type for every kind, because the server validates the same combinations either way
  * and a second creation path would drift from this one.
  */
 export type { NewChatTarget } from '@manor/client-runtime/commands'
@@ -139,7 +139,6 @@ export const consumeAttention = (current: ReadonlySet<string>, chatId: string): 
   return next
 }
 
-/** A frame edited by hand, as the Design editor sends it. */
 /** Each command returns false when the socket is not open. */
 export type CanvasCommands = {
   getDesigns: (chatId: string) => boolean
@@ -158,6 +157,7 @@ export type CanvasCommands = {
   save: (edit: CanvasHandEditRequest, requestId: string) => boolean
 }
 
+/** A frame edited by hand, as the Design editor sends it. */
 export type CanvasHandEditRequest = Omit<Extract<ClientMessage, { type: 'save_canvas_design' }>, 'type' | 'requestId'>
 
 export interface Manor {
@@ -269,7 +269,7 @@ export interface Manor {
   stopBackground: (chatId: string) => void
   /** Stops one Manor-run helper without its parent turn. False when the socket was down. */
   stopSubagent: (chatId: string, toolCallId: string) => boolean
-  /** Loads a subagent's child thread into its parent's Subagents panel, never onto the stage. */
+  /** Loads a subagent's child thread under its parent, without making it the open chat. */
   openSubagentThread: (childId: string, parentId: string) => void
   /** Asks for what subagents may run; the answer lands in `workspace.subagentPolicy`. */
   requestSubagentPolicy: () => void
@@ -512,7 +512,7 @@ export interface Manor {
   listMyMindObjects: (query?: string) => boolean
   /** Pulls the next streamed page for the active mymind listing. */
   loadMoreMyMindObjects: () => boolean
-  /** Reads one path from that listing. Returns false when no request left the browser. */
+  /** Reads one path from the `listRepoFiles` listing. Returns false when no request left the browser. */
   readRepoFile: (projectId: string, path: string, chatId?: string) => boolean
   /**
    * Saves one of those files back. `baseRevision` is the hash the panel read, which
@@ -602,11 +602,11 @@ export interface Manor {
   setChatOverride: (agentId: string, override: ChatOverride, chatId?: string) => boolean
 }
 
-/** The request prefix that marks a create as a Browser session, which must not take the stage. */
 /** How long a hidden window may hold a message back while the notch status shows its state. */
 const NOTCH_FRAME_DEADLINE_MS = 1_000
 /** The host beats every 15s; a value older than two beats is no longer evidence. */
 const PRESENCE_REPLAY_MS = 30_000
+/** The request prefix that marks a create as a Browser session, which must not take the stage. */
 const BROWSER_SESSION_REQUEST = 'browser-session-'
 
 /**
@@ -644,8 +644,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
   const framesRef = useRef<FrameQueue<ServerMessage> | null>(null)
   /**
    * Notices made during the fold, waiting to be announced. Queued here rather than
-   * announced in place because the fold runs inside a state updater, which React is
-   * free to run twice; the effect below is where exactly-once lives.
+   * announced in place because the effect below is where exactly-once lives.
    */
   const donePings = useRef<AppNotice[]>([])
   const sentPings = useRef(new Set<string>())
@@ -859,7 +858,7 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     return true
   }, [])
   const commands = useMemo(() => createWorkspaceCommands(send, setWorkspace), [send, setWorkspace])
-  // Built once per socket, so each is as stable as a `useCallback` over `send`.
+  // Built once over `send`, so each is as stable as a `useCallback` over it.
   const { stopTurn, stopBackground, stopSubagent, answerUserInput, answerSecretRequest, changeSessionAnswer, submitOutboundDraft, discardOutboundDraft, snoozeOutboundDraft, ignoreOutboundDraft, restoreOutboundDraft } = commands
   const openSubagentThread = useCallback(
     (childId: string, parentId: string) =>
@@ -901,8 +900,8 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
         setExternalBrowser(null)
         setRepoFileApps([])
         // Every running dot starts dark on a fresh socket. A turn that ended while
-        // this client was offline was announced to nobody, and only the chat below
-        // gets a snapshot; a chat still working re-lights its own dot on its next
+        // this client was offline was announced to nobody, and only the chats on screen
+        // get a snapshot; a chat still working re-lights its own dot on its next
         // frame, so the sidebar converges to truth either way.
         setWorkspace(clearRunningTurns)
         const heard = presenceRef.current
@@ -1736,9 +1735,9 @@ export function useWorkspace(url: string, auth?: WorkspaceAuth): Manor {
     [send],
   )
 
-  // A finished run that was opened is settled, which keeps it out of pushes and the
-  // inbox's unsettled list. It no longer drives the routine orb; `App` clears that
-  // from `unreadRunIds` while the thread is actually on the stage.
+  // A finished run that was opened is settled, which keeps it out of pushes. It no
+  // longer drives the routine orb; `App` clears that from `unreadRunIds` while the
+  // thread is actually on the stage.
   const openRun = chatOf(workspace, workspace.openChatId)
   const openRunBusy =
     openRun === null ? false : activityOf(workspace, openRun.id).runningTurns.length > 0

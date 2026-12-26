@@ -30,10 +30,15 @@ export function resolveAttachments(
   return resolved
 }
 
-/** Adds a live bearer from the on-disk OAuth store, never from the registry row. */
+/**
+ * Adds a live bearer from the on-disk OAuth store, never from the registry row. A Grok
+ * turn gets none: the login was granted to Manor's Claude and Codex clients (`oauth.ts`).
+ */
 export async function withMcpOAuth(
   attached: readonly AttachedMcpServer[],
+  driver: AgentConfig['driver'],
 ): Promise<AttachedMcpServer[]> {
+  if (driver === 'grok') return [...attached]
   return Promise.all(attached.map(async (item) => {
     const url = mcpHttpUrl(item.server)
     const token = url === undefined ? undefined : await accessTokenFor(url)

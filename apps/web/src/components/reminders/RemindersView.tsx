@@ -51,7 +51,7 @@ import {
 
 /** How often the open door re-reads Reminders, for edits made on the phone or by another person. */
 export const REMINDERS_POLL_MS = 30_000
-/** An answered write whose snapshot never moved (it changed nothing) stops overlaying after this. */
+/** How long the Undo of a completed reminder stays up. */
 const UNDO_MS = 6_000
 
 const SCOPE_KEY = 'manor:reminders-scope'

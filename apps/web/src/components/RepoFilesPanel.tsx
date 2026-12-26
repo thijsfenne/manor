@@ -812,9 +812,9 @@ function FilePreview({ path, result }: { path: string; result: RepoFileResult | 
         <MarkdownReadView text={result.content} />
       ) : (
         // CodeMirror is also the reader, so a language cannot change colour or
-        // geometry when Edit is pressed. Long lines wrap in both modes because this
-        // panel is often narrower than the source it shows.
-        <div className="min-h-0 overflow-y-auto bg-stage p-4">
+        // geometry when the file turns editable. Long lines wrap in both modes because
+        // this panel is often narrower than the source it shows.
+        <div className="min-h-0 overflow-y-auto bg-stage px-5 py-4">
           <TextEditor path={path} text={result.content} extensions={sourceTextExtensions(path, { firstLine: result.content.split('\n', 1)[0] })} />
         </div>
       )

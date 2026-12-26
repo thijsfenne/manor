@@ -2334,7 +2334,7 @@ describe('ManorService, chat overrides', () => {
    * A pin is a row now, so unlike the old Map write it can fail — and it fails inside
    * `create_chat`, upstream of both the acknowledgement and the opening message. The
    * chat is what was asked for; a refused pin must not swallow it or the first thing
-   * The user typed into it.
+   * the user typed into it.
    */
   it('a pin the store refuses costs the pin, not the chat or its opening message', async () => {
     const store = createMemoryStore({ agents: roster })
@@ -2741,7 +2741,7 @@ describe('the vault', () => {
     expect(named).toEqual([])
   })
 
-  it('refuses a chat with a persona nobody has, and one the database would refuse', async () => {
+  it('refuses a chat with a persona nobody has, and a group of one', async () => {
     const store = createMemoryStore({ agents: roster })
     const { manor, replies, reply } = service(store)
 
@@ -3432,8 +3432,7 @@ describe('ManorService, routines', () => {
   })
 
   it('refuses a model or provider pin on a side chat', async () => {
-    // The panel runs on the subscription the main chat is not spending; a pin is
-    // exactly what would move it onto the other one.
+    // The panel runs on its own model, so it takes no per-persona pin.
     const store = createMemoryStore({ agents: cosRoster })
     const { chatId } = await seededChat(store)
     const { manor, replies, reply } = service(store)

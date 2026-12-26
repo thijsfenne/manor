@@ -1,6 +1,6 @@
 /**
- * Markdown flattened to the words underneath it, for the two places a preview is
- * read as plain text: the sidebar row and the system banner. Neither renders
+ * Markdown flattened to the words underneath it, for places a preview is read as
+ * plain text, such as the sidebar row and the system banner. Neither renders
  * Markdown, so the syntax that reaches them is never emphasis; it is literal
  * asterisks in front of the reader ("1. **Middel:**") and a file path swallowed by
  * a link target.

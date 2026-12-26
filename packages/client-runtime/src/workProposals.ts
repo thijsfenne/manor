@@ -42,7 +42,7 @@ export function updateWorkProposal(handoffId: string, patch: WorkProposalEdits):
 
 /**
  * Results whose Request changes field is open. The card and its bar row share it, so
- * Request changes in the bar opens the field on the card it scrolls to.
+ * Request changes in the bar opens the field on the card.
  */
 const changesOpen = new Set<string>()
 
@@ -62,7 +62,7 @@ export function workProposalStart(row: Pick<WorkHandoffRow, 'proposedRuntime'>, 
 
 /**
  * The card's defaults with the user's edits on top. A card that starts in a project thread is
- * always Single (2026-11-17, DM briefs 2026-11-21), on the runtime the thread proposed; any other card is Multiple for a team and Single
+ * always Single (2026-11-17, DM briefs 2026-11-21), on the runtime the thread proposed, if any; any other card is Multiple for a team and Single
  * for one agent, or for a card that proposes a model, which only Single runs on. `household` is every agent, for the Multiple block; it defaults to `agents`.
  */
 export function workProposalDraft(row: WorkHandoffRow, agents: readonly AgentConfig[], changed = readWorkProposalEdits(row.handoffId), household: readonly AgentConfig[] = agents, off: readonly string[] = readOffModels()): WorkProposalDraft {

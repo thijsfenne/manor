@@ -212,7 +212,7 @@ export class ProjectModule {
    * A settled chat's worktree folders leave disk once every one is clean and its
    * branch is in the branch it was created from. Only settle counts, not archive
    * alone: unarchive restores nothing, while reopen and the next turn do. The mapping
-   * stays; a Manor-named branch is deleted and comes back from HEAD on restore. A chat with
+   * stays; a Manor-named branch is deleted and comes back from its base on restore. A chat with
    * a turn queued, running or kept alive for background work is skipped; the hourly
    * sweep tries again.
    */

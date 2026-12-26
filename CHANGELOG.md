@@ -1,6 +1,6 @@
 # Changelog
 
-What changed for someone who uses Manor, newest first. A version is a tag on `main`. The root, server, web, desktop, contracts and client runtime packages carry the same number. The phone companion and the blobatar copy keep their own.
+What changed for someone who uses Manor, newest first. A version is a tag on `main`. The root, server, web, desktop, contracts, client runtime and canvas packages carry the same number. The phone companion and the blobatar copy keep their own.
 
 ## Unreleased
 

@@ -25,7 +25,7 @@ node .cursor/skills/verify-manor/control-manor.mjs click --role button --name "N
 node .cursor/skills/verify-manor/control-manor.mjs fill --composer --value "ping"
 node .cursor/skills/verify-manor/control-manor.mjs click --role button --name Send --exact
 node .cursor/skills/verify-manor/control-manor.mjs click --role button --name Browser --exact --within banner
-node .cursor/skills/verify-manor/control-manor.mjs drag --role separator --name "Resize side panel panel" --dx 250
+node .cursor/skills/verify-manor/control-manor.mjs drag --role separator --name "Resize side panel" --dx 250
 node .cursor/skills/verify-manor/control-manor.mjs drag --role button --name Hobbyshop --exact --dx -500 --steps 30
 ```
 
@@ -33,13 +33,13 @@ The stub seeds every chat with pins `Gmail` and `Calendar` and ordinary tabs `in
 
 ## Gotchas
 
-- Without the stub the panel says the browser needs the desktop app, and without its `webviews` member it says to update the desktop app; both mean the init script did not load. It loads only on a fresh `launch`, so run `cleanup` first.
+- Without the stub there is no `Browser` door. Run `launch` again with `MANOR_VERIFY_INIT_SCRIPT` set; a changed script restarts the browser.
 - No page ever renders; only the chrome is real. Anything about page content needs the Electron spike.
 - Relaunch after a web change before taking after-evidence; `launch` rebuilds the dist when the tree changed, and a drive command refuses a stale one.
 
 ## Ad block switch
 
-The address field carries a shield on every web page: `Shield01` while blocking, its label giving the page's count (`7 ads and trackers blocked. Turn off ad blocking on <host>`), `ShieldOff` once switched off for that host (`Ad blocking is off on <host>. Turn it on`). Clicking it reloads the page. While a sign-in popup is open (`https://signin.example/`) the shield sits on the `Sign-in window` group and switches the popup's host, `login.example`. The stub keeps the switch per host for the spike's life; the real blocking, list cache and restart persistence are proven by `pnpm --filter @manor/desktop smoke:browser-adblock`.
+The address field carries a shield on every web page: `Shield01` while blocking, its label giving the page's count (`7 ads and trackers blocked. Turn off ad blocking on <host>`), `ShieldOff` once switched off for that host (`Ad blocking is off on <host>. Turn it on`). Clicking it reloads the page. While a sign-in popup is open (`https://signin.example/`) the shield sits on the `Sign-in window` group and switches the popup's host, `login.example`. The stub keeps the switch per host until the page reloads; the real blocking, list cache and restart persistence are proven by `pnpm --filter @manor/desktop smoke:browser-adblock`.
 
 ```bash
 node .cursor/skills/verify-manor/control-manor.mjs click --role button --name "Turn off ad blocking"

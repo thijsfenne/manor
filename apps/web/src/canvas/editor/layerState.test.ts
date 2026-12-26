@@ -46,7 +46,7 @@ describe('hide and lock', () => {
     expect(readStyle(styleOf(toggleLayers(again, ['l1'], 'hidden'), 'l1')).get('display')).toBe('flex')
   })
 
-  it('hides or locks a whole selection when any part is not yet, and passes over words', () => {
+  it('hides a whole selection when any part is not yet, and passes over words', () => {
     const tree = toggleLayers(load(CARD), ['l2'], 'hidden')
     const all = toggleLayers(tree, ['l2', 'l7', 'l3'], 'hidden')
     expect(ownHidden(all, 'l2') && ownHidden(all, 'l7')).toBe(true)

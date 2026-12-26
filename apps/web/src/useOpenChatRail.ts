@@ -65,7 +65,7 @@ export function useOpenChatRail({
   const composerProjectId = composerProject?.id
   const composerChatId = newChatDraft === null ? open?.id : undefined
 
-  // Re-listed rather than cached for the session: the listing is one `git ls-files`,
+  // Re-listed rather than cached for the session: the listing is a quick `git ls-files`,
   // and a menu offering files that were renamed an hour ago is worse than the round
   // trip. Opening a chat re-lists as well as switching project, so a file written
   // during the previous chat is mentionable in the next one; so does a change to the
@@ -109,8 +109,7 @@ export function useOpenChatRail({
   /**
    * The rail only offers what this chat can show. A group and a room with no linked
    * folders have nothing to browse, so Files is absent rather than present and dead.
-   * A DM gets its stored conversation memory instead of project memory. Browser and
-   * side chat are shared surfaces, so they remain available across chat kinds.
+   * A DM gets its agent settings instead of project memory.
    */
   // Flags first, so the list keeps its identity while a reply streams: the rail and the
   // header under it would otherwise redraw on every token.
@@ -148,7 +147,7 @@ export function useOpenChatRail({
   /**
    * No chat on screen, no rail: there is nothing for any panel to be about. A DM has
    * no agents or files door because both would repeat context already in its header,
-   * but it keeps the rail for its memory and the shared browser and side chat.
+   * but it keeps the rail for its agent settings and the shared browser.
    */
   const railShown =
     open !== null && railItems.length > 0 && stageShowsOpen

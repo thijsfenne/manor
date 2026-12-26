@@ -301,6 +301,7 @@ describe('McpHttpHost', () => {
       browserMcpServer,
       'turn_disconnect',
     )
+    expect(attached.toolsDigest).toMatch(/^[0-9a-f]{64}$/)
 
     const client = new AbortController()
     const pending = fetch(attached.server.url!, {

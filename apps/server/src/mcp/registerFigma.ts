@@ -9,8 +9,8 @@ import { probeFigmaRow } from './figmaRegistration.js'
  *
  *   pnpm --filter @manor/server register:figma
  *
- * The URL is Figma's hosted MCP. A 401 is expected: OAuth is the CLI's, not Manor's.
- * Authenticate once with the runtime that will call it, then attach the row to a
+ * The URL is Figma's hosted MCP. A 401 is expected: this command does not log in.
+ * Sign in with Test on the connector in Manor's Settings, then attach the row to a
  * persona. Idempotent.
  */
 async function main(): Promise<void> {
@@ -34,9 +34,7 @@ async function main(): Promise<void> {
   )
   if (probed.oauthPending) {
     process.stdout.write(
-      '  OAuth is pending in the CLI, not in Manor. Authenticate once:\n' +
-        '    claude mcp add --transport http figma https://mcp.figma.com/mcp\n' +
-        '    grok mcp add --transport http figma https://mcp.figma.com/mcp\n',
+      '  Not signed in yet. Open Settings, Connectors in Manor and press Test on this connector.\n',
     )
   }
 }

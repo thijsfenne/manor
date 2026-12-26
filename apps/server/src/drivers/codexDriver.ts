@@ -49,7 +49,7 @@ import { isRetryableProviderTransportError } from './retryableTransport.js'
 import { isRecord } from '../isRecord.js'
 import { collectGeneratedImages } from './generatedImages.js'
 import { compactTurnInput } from './sessionCompact.js'
-import { createResumedContext } from './resumedContext.js'
+import { characterDigest, createResumedContext } from './resumedContext.js'
 import {
   DEFAULT_BACKGROUND_HOLD_MS,
   backgroundCapNote,
@@ -61,13 +61,7 @@ import {
 } from './turnTimers.js'
 import { cliShutdownStarted, terminateCliTree, trackCliChild } from './childTermination.js'
 
-/**
- * The parser's stand-in for a `turn.failed` that carries no error message. The
- * driver holds an error with exactly this text back until the process closes,
- * where stderr and the resume check can name the actual failure; pushing it
- * straight through is how a broken resume once looped as a bare "failed turn"
- * on every retry, because the close handler's recovery path never ran.
- */
+/** The parser's stand-in for a failed turn that carries no error message. */
 export const EMPTY_TURN_FAILURE = 'the CLI reported a failed turn'
 
 /** The bits of a spawned process this driver touches; narrow so tests can fake it. */
@@ -83,7 +77,7 @@ export interface ChildLike {
 
 export interface CodexSpawnOptions {
   cwd: string
-  /** Full environment for the child; CODEX_HOME in here is the whole isolation story. */
+  /** Full environment for the child, with Manor's own CODEX_HOME. */
   env: NodeJS.ProcessEnv
 }
 
@@ -102,7 +96,7 @@ export interface CodexDriverOptions {
   installation?: CodexInstallation
   /** Overall cap for one turn; see `resolveTurnTimeouts` for the two clocks. */
   timeoutMs?: number
-  /** Longest silence tolerated between two runtime events. */
+  /** Longest silence tolerated between two lines of CLI output. */
   idleTimeoutMs?: number
   spawnFn?: CodexSpawnFn
   /** Per-invocation CLI policy for infrastructure turns such as chat naming. */
@@ -203,7 +197,7 @@ export async function discoverPersonalSkillManifests(
  * Persona application on this driver is AGENTS.md, per the briefing's per-driver
  * rule. Each persona gets its own subdirectory of the thread's scratch dir so two
  * personas in one thread do not overwrite each other's instructions, and the file
- * is rewritten before every turn so an edited character takes effect immediately.
+ * is rewritten before every app-server spawn so an edited character takes effect.
  *
  * This directory is also why a linked project repo can never become the cwd: the
  * write below would land on the repo's own AGENTS.md, a real file in the user's
@@ -410,7 +404,6 @@ const ENGINEERING_ROLE = /\b(engineer|reviewer)\b/i
 const knowledgeWorkTurn = (input: Pick<TurnInput, 'agent' | 'singleSession' | 'infrastructure'>): boolean =>
   input.singleSession !== true && input.infrastructure !== true && !ENGINEERING_ROLE.test(input.agent.role)
 
-/** The thread request is separate from argv so Fast reaches the provider protocol. */
 export const KNOWLEDGE_WORK_BASE = `You are an assistant in Manor, a personal workspace for knowledge work.
 Follow the persona and workspace instructions supplied in AGENTS.md. Answer the user's actual request in their language.
 Research, reason, plan, and write as the task requires. Do not turn a conversation into a coding task or edit files unless the request calls for it.
@@ -429,6 +422,7 @@ export const CODEX_LIVE_INSTRUCTIONS = `This chat wakes you when background work
 When a command will run longer than about a minute and your answer does not need its output now, or the user asks to hear when something is done, start it with a short yield so it keeps running, say what is running, and end your turn.
 Do not poll such a command with write_stdin or wait, and do not sleep to pass the time. Stay in the turn only when you need the output to continue the current task.`
 
+/** The thread request is separate from argv so Fast reaches the provider protocol. */
 export function buildCodexThreadRequest(
   input: TurnInput,
   workDir: string,
@@ -562,8 +556,8 @@ export function retryDetail(message: string | undefined) {
 }
 
 /**
- * The part Codex knows before and after a native file change. Contents never enter
- * exec JSON, so the live step gets paths while the successful result gets `edits`.
+ * The part Codex knows before and after a native file change: the live step gets
+ * paths while the successful result gets `edits`.
  */
 function describeFileChange(rawChanges: unknown) {
   const edits = editsFromCodexFileChanges(rawChanges)
@@ -1284,6 +1278,8 @@ interface CodexProcess {
   readonly agentId: string
   readonly model: string | undefined
   readonly effort: AgentConfig['effort']
+  /** The persona it started with, which it keeps for life (`characterDigest`). */
+  readonly startedWith: string
   readonly codexHome: string
   readonly workDir: string
   /** The per-turn MCP values the process env was spawned with, by key; an attached turn takes these over. */
@@ -1435,8 +1431,6 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
   }
 
   return {
-    // Reads account state only; it runs no turn and touches no persona workspace,
-    // so it gets a directory that exists rather than one of the per-agent dirs.
     describeRuntime: async () => {
       const active = await activeCommand()
       return active === null ? { command, version: null } : runtimeVersion(active)
@@ -1468,6 +1462,8 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
           prepareRuntime: () => installation.prepare(),
         }
       : {}),
+    // Reads account state only; it runs no turn and touches no persona workspace,
+    // so it gets a directory that exists rather than one of the per-agent dirs.
     readProviderUsage: async () => {
       const active = await activeCommand()
       if (active === null) return { provider: 'codex', status: 'unavailable', fetchedAt: Date.now(), windows: [] }
@@ -1481,7 +1477,9 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
     },
 
     startTurn(input: TurnInput): TurnHandle {
-      const context = prepareContext(input)
+      const parked = live.get(liveKey(input.threadId, input.agent.id))
+      const attaches = parked !== undefined && parked.parser.sessionId === input.sessionId
+      const context = prepareContext(input, attaches ? parked.startedWith : undefined)
       const { contextBlock: _given, ...rest } = input
       return context.track(runTurn(context.contextBlock === undefined ? rest : { ...rest, contextBlock: context.contextBlock }, false), input.sessionId)
     },
@@ -1945,7 +1943,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
           const workDir = proc?.workDir
           const located = enriched.type === 'tool_result' && enriched.edits !== undefined && workDir !== undefined
             ? { ...enriched, edits: withEditOrigins(enriched.edits, workDir, input.repoPaths) } : enriched
-          // A turn.failed on a resume that never opened its thread is a dead
+          // A failed turn on a resume that never opened its thread is a dead
           // session whatever the message says; the prefix routes it into the
           // orchestrator's clear-and-retry path instead of an endless retry loop.
           const resumeNeverStarted = input.sessionId !== undefined && !parser.sawThreadStarted
@@ -2143,6 +2141,7 @@ export function createCodexDriver(options: CodexDriverOptions): Driver {
             agentId: input.agent.id,
             model: input.agent.model,
             effort: input.agent.effort,
+            startedWith: characterDigest(input.agent),
             codexHome,
             workDir,
             held,

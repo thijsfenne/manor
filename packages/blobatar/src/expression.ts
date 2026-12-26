@@ -1,5 +1,5 @@
 /**
- * Expressions — `blobatar/expression`. See docs/expression-spec.md.
+ * Expressions — `@manor/blobatar/expression`.
  *
  * An expression is a named pose the consumer sets and the library holds. It is
  * a separate axis from the idle loop in `animate.ts`: idle motion is ambient and
@@ -21,8 +21,7 @@
  * It is also why the exports below are plain object literals over shared
  * function references rather than calls to a `make()` factory. A top-level
  * function call is not provably side-effect-free, so every expression would
- * survive tree-shaking whether or not it was imported — the same trap already
- * documented on `_parts` in `blobatar.ts`.
+ * survive tree-shaking whether or not it was imported.
  */
 
 import {
@@ -49,7 +48,7 @@ import {
  * they are the only channels with no headroom, since frame containment binds at
  * roughly `bsx: 1.08` and a 3° lean puts a body outside the viewBox — so they
  * break the frame before they get loud enough to read; and in this variant the
- * silhouette *is* the identity. Six shapes, a seeded lopsidedness and a seeded
+ * silhouette *is* the identity. The shapes, a seeded lopsidedness and a seeded
  * lean are what make a grid read as a crowd, and squashing that per-expression
  * is the one move that makes a blobatar stop looking like itself.
  *
@@ -260,15 +259,14 @@ export function poseVars(p: Pose): Record<string, string> {
  * and pops on the way out: the hot endpoint is a custom property the expression
  * emits, so clearing the expression deletes it in the same frame `--mo-heat`
  * begins easing back, and the fill snaps to base while everything else takes
- * 560ms. Resolving the colour here instead means the stylesheet only ever sees a
+ * 400ms. Resolving the colour here instead means the stylesheet only ever sees a
  * finished colour, and `transition: fill` carries it symmetrically in both
  * directions for free.
  *
  * The pair is derived per seed rather than authored as one colour, because
  * `blob` flips its eye between near-black and near-white with the body's
  * lightness and no fixed red clears 4.5:1 against both. `tinted()` keeps that
- * guarantee across the whole mix, not merely at its ends; `test/color.test.ts`
- * verifies it at every hue, tone, heat **and target**.
+ * guarantee across the whole mix, not merely at its ends.
  *
  * The target is a parameter rather than a constant because the roster now has
  * more than one tinting pose. Every one of them goes through this single walk —
@@ -298,10 +296,10 @@ export const heatTint = (pal: Palette, p: Pose) => tintWith(pal, p, HOT);
  *
  * Baking lands the eye where the CSS does, because the CSS composes in the same
  * order the geometry does. `pill` scales by `rx`/`ry` and *then* rotates,
- * and `.mo-eye` applies the pose scale innermost (in `@keyframes mo-blink`) and
- * the tilt outside it (in `mo-wrap`'s `rotate`). The offsets commute with both,
+ * and `.mo-eye` applies the pose scale innermost (in its `transform`) and
+ * the tilt outside it (in its `rotate`). The offsets commute with both,
  * since the rotation and scale are about each eye's own center —
- * `transform-box: fill-box` on the animated side, the eye's own `cx`/`cy` here.
+ * a per-eye `transform-origin` on the animated side, the eye's own `cx`/`cy` here.
  * Only the ends differ: a baked pill has round ones in any pose, where the CSS
  * squashes the ones it has. `pill`'s `scale` draws ends that come out round after that.
  *
@@ -337,7 +335,7 @@ export function bakePose<L extends Posable>(
         // expression *is* `--mo-sel` at phase +1, on both eyes, because `wrap`
         // is ±1. So the stagger baked here is exactly the loop's own extreme,
         // with no compensating term anywhere and nothing to keep in step by
-        // hand. `probe-compose.ts` check A measures the two against each other.
+        // hand.
         cy: e.cy + p.edy + (i ? p.edy2 : 0),
         // The `*2` differential lands on the right eye only, which is
         // `--mo-sel`'s job on the animated side. It is added *before* the
@@ -353,7 +351,7 @@ export function bakePose<L extends Posable>(
         // The animated path cannot bake it away — the lean is already in the
         // path's coordinates — so it subtracts the same amount on `.mo-eye`'s
         // `rotate` instead. Both resolve to R(tilt·wrap) · scale about the eye's
-        // own centre; `probe-compose.ts` check A measures that they agree.
+        // own centre.
         rot: e.rot * (1 - p.lock) + (p.tilt + (i ? p.tilt2 : 0)) * (i ? 1 : -1),
       })),
     },
@@ -369,7 +367,7 @@ export function bakePose<L extends Posable>(
  * *which* channels carry — eye height, then convergence, then vertical offset,
  * with tilt nearly free of signal on a tall capsule — and then set them
  * timidly: eyes scaled by 1.06–1.14 and squashed to 0.5–0.72. Measured against
- * the reference frames in `docs/references/`, that is roughly half the amplitude
+ * the reference frames, that is roughly half the amplitude
  * a face needs to read as anything at a glance.
  *
  * The numbers below come off measurement rather than taste alone. Across 4000
@@ -384,10 +382,8 @@ export function bakePose<L extends Posable>(
  *
  * `sad` and `mad` are still the pair at risk and are still separated by three
  * channels disagreeing at once, never by one: `sad` is small eyes, far apart and
- * low; `mad` is wide flat bars, tilted hard into a V, over a compressed body.
+ * low; `mad` is wide flat bars, tilted hard into a V.
  * Exaggeration makes that separation easier, not harder.
- *
- * Tune these in the tuning grid's paired mode, not in this file.
  */
 export const idle: Expression = { p: IDENT, vars: poseVars, bake: bakePose };
 
@@ -401,7 +397,7 @@ export const happy: Expression = {
     edx: 1.5,
     // A touch of asymmetry, well short of a wink. The pair reads as *drawn*
     // rather than as stamped twice, which is the whole reason the channel
-    // exists — see `docs/references/asymmetric.png` for the loud version.
+    // exists.
     esx2: 0.08,
     esy2: 0.05,
     tilt2: -16,
@@ -439,10 +435,10 @@ export const sad: Expression = {
 };
 
 /**
- * A hard `\ /` of flat bars over a body that compresses, leans and runs hot.
+ * A hard `\ /` of flat bars over a body that sinks, trembles and runs hot.
  *
- * The only pose that spends `heat` and `shake`, and the reason both channels
- * exist: `docs/references/angry-red.png` is a brow-down V on a body turned red
+ * The first pose to spend `heat` and `shake`, and the reason both channels
+ * exist: the angry reference is a brow-down V on a body turned red
  * and vibrating, and two capsule eyes with no brows cannot reach that on
  * geometry alone. `esx` widens the capsules until the tilt has a bar to work on;
  * `edx` stays slightly positive because the widening already closes the inner
@@ -476,7 +472,7 @@ export const mad: Expression = {
  * below is data on channels that already existed, so `motion.css` does not learn
  * a single new thing and a consumer who imports none of them pays nothing.
  *
- * They were chosen against §2's ceiling rather than against a list of emoji.
+ * They were chosen against the pose-only ceiling rather than a list of emoji.
  * The rule that picked them: a pose has to differ from its nearest neighbour on
  * **three channels at once**, and the nearest neighbour is usually not the one
  * the name suggests. `sleepy` is not near `sad`, it is near `mad` — both are flat
@@ -487,19 +483,19 @@ export const mad: Expression = {
  * the one shape in this vocabulary that no amount of amplitude on a symmetric
  * pose can imitate.
  *
- * Signs, since §2.2 is the trap that ate a whole tuning pass: the capsule's
+ * Signs, the trap that ate a whole tuning pass: the capsule's
  * natural aspect is about 2.2:1 portrait, so a pose that leaves `esy` near or above 1
  * is still portrait and reads the *opposite* way from a pose that flattens it
  * past square. On a portrait capsule positive `tilt` is the angry direction; on
  * a landscape bar it is the worried one. `surprised` and `scared` are portrait
- * and lean negative; `smug` and `sleepy` are landscape and lean positive.
+ * and lean negative; `smug` is landscape and leans positive.
  */
 
 /**
  * Eyes enlarged rather than squashed — the one direction the first roster never
  * went, and the reason this is the safest addition of the six.
  *
- * Every other pose in the library reduces `esy`; against three poses that all
+ * Every earlier pose reduces `esy`; against three poses that all
  * live between 0.26 and 0.56, a pose at 1.34 cannot be mistaken for any of them
  * at any size. It is the antipode of `mad` on the load-bearing channel.
  *
@@ -532,7 +528,7 @@ export const surprised: Expression = {
 
 /**
  * One eye a flat arc, the other open — the pose the per-eye differentials were
- * built for, and the only one in the roster whose meaning *is* the asymmetry.
+ * built for, and one whose meaning *is* the asymmetry.
  *
  * `esy2` does the work at −0.56 against a shared 0.76, which leaves the right
  * eye at 0.2 — closed by this vocabulary's standards — while the left stays
@@ -570,7 +566,7 @@ export const wink: Expression = {
  * The nearest neighbour is `mad`, not `sad` — both are landscape bars, and at
  * 44px the silhouette of a flat capsule is most of what reads. The separation is
  * `tilt` (0 against −33), `edy` (+2.4 against +0.4) and the tint and tremor
- * `mad` carries and this does not. That is three channels, which is the §2 rule
+ * `mad` carries and this does not. That is three channels, which is the rule
  * and the reason this pose is safe rather than a second angry face.
  *
  * `tilt: 0` under `lock: 1` is not a no-op: it cancels the seeded lean, which is
@@ -601,7 +597,7 @@ export const sleepy: Expression = {
 /**
  * Half-lidded, lifted, and leaning in parallel.
  *
- * `tilt2 = −2 × tilt` exactly, which is the `proud-flat.png` trick `happy`
+ * `tilt2 = −2 × tilt` exactly, which is the trick `happy`
  * already uses: the mirroring makes the left eye `−tilt` and the right
  * `tilt + tilt2`, so setting the differential to `−2t` puts both at `−t` and the
  * pair tilts *together* rather than symmetrically. A symmetric tilt is a brow
@@ -712,10 +708,9 @@ export const scared: Expression = {
  * never that anger is special — it was that `hot()` was a red with the walk that
  * keeps the contrast guarantee baked into it. Generalising that walk to a `Tint`
  * is the whole enabling change: these three poses are numbers, and the guarantee
- * they inherit is the same one `mad` has always had, verified across every hue,
- * tone, heat *and* target in `test/color.test.ts`.
+ * they inherit is the same one `mad` has always had.
  *
- * Colour is the loudest channel in the vocabulary (§11) and it is the only one
+ * Colour is the loudest channel in the vocabulary and it is the only one
  * that does not have to fight two capsule eyes for legibility — so the rule for
  * spending it is the rule that already governs every other channel, not a softer
  * one. **A tint is never the only thing separating two poses.** `sick` is not a
@@ -730,8 +725,7 @@ export const scared: Expression = {
  * The targets themselves live in `color.ts` beside `HOT`: `ROSE` is warmth
  * rather than heat, `BLUSH` is pale by construction, and `BILE` is the only one
  * that is not on the warm half of the wheel. They sit there so that the module
- * owning the contrast guarantee owns every endpoint it has to hold for, and so
- * the suite can iterate them.
+ * owning the contrast guarantee owns every endpoint it has to hold for.
  */
 
 /**
@@ -778,7 +772,7 @@ export const love: Expression = {
  *
  * The nearest neighbour is `sad`, and the honest reading is that this is the
  * closest pair in the roster: both are small eyes sitting low. They separate on
- * eye *height* (0.45 against 0.56 — squeezed rather than merely small), on how
+ * eye *height* (0.5 against 0.56 — squeezed rather than merely small), on how
  * far each sinks, and on the tint. `BLUSH` pulls only 0.4 of the way and lands
  * pale on purpose; a shy blobatar that goes as red as an angry one is an angry
  * one.
@@ -809,7 +803,7 @@ export const shy: Expression = {
  * Flat bars slumped into a `/ \`, over a body that sinks, greens and trembles.
  *
  * The tilt is positive and that is not a typo — on a *landscape* bar the sign
- * inverts (§2.2), so +20 raises the inner ends into the worried `/ \` while
+ * inverts, so +20 raises the inner ends into the worried `/ \` while
  * `mad`'s −33 drops them into the angry `\ /`. Same channel, opposite reading,
  * and no test in the suite can see the difference.
  *
@@ -862,15 +856,15 @@ export const sick: Expression = {
  * attention held elsewhere, and a seed's lean turns that into suspicion.
  *
  * The nearest neighbour is `unsure`, not `sleepy` — the two asymmetric faces —
- * and the §2 rule clears on four channels: `edy2` (−2.6 against 0), `rock` (0.7
- * against 0), `esy` (0.50 against 1.02) and `esx2` (0.02 against 0.24). The
+ * and the three-channel rule clears on four: `edy2` (−8.4 against 0), `rock` (0.8
+ * against 0), `esy` (0.62 against 1.02) and `esx2` (0.02 against −0.2). The
  * sentences differ too, which is the part the table cannot show: `unsure` is
  * eyes of mismatched *size*, this is eyes at mismatched *height*, and mismatched
  * height is the only one of the two that has anywhere to go.
  *
  * `edy` is positive on a pose that reads as lifted, and that is not a typo. The
- * pair's mean sits at `edy + edy2/2` — +1.0 and −1.3 — so the eyes straddle the
- * idle line 0.3 units high with the stagger hung across it, rather than the
+ * pair's mean sits at `edy + edy2/2`, so the eyes straddle the
+ * idle line with the stagger hung across it, rather than the
  * whole pair riding low and the right eye alone reaching up.
  */
 export const thinking: Expression = {

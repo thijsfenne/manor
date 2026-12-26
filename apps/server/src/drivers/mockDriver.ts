@@ -27,7 +27,7 @@ export interface MockDriverOptions {
   /** Pause between deltas so streaming is actually visible in the UI. */
   deltaDelayMs?: number
   /**
-   * The roster as it stands right now, so a scripted chief of staff has somebody real
+   * The roster as it stands right now, so a scripted persona has somebody real
    * to delegate to. Read per turn, not captured: a persona added while the server runs
    * is delegatable on the very next turn.
    */
@@ -62,7 +62,7 @@ function nativeBackgroundFor(input: TurnInput): { seconds: number; title: string
 /**
  * The context reading each real provider gives, so the composer's context card has
  * something to show on the spike: Claude reports a fill and the compaction point Manor
- * passed in, Codex reports a fill and its own window, Grok nothing.
+ * passed in, Codex reports a fill and its own window. The other providers get none here.
  */
 function mockContextReading(driver: AgentConfig['driver']): Pick<Extract<RuntimeEvent, { type: 'result' }>, 'contextTokens' | 'contextWindow' | 'autoCompactTokens'> {
   if (driver === 'claude') return { contextTokens: 138_000, autoCompactTokens: 300_000 }
@@ -112,14 +112,15 @@ const SOURCES_REPLY = [
 ]
 
 /**
- * A built-in's broker URL, read from its stdio flag. Manor now serves its built-ins over
- * HTTP, which drops those flags; the brokers keep their fixed paths on the same origin.
+ * A built-in's broker URL, read from its stdio flag. Outside `MANOR_DRIVER=mock`, Manor serves its built-ins
+ * over HTTP, which drops those flags; the brokers keep their fixed paths on the same origin.
  */
 const BROKER_PATHS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   builtin_manor: {
     '--broker-url': '/internal/user-input', '--relay-url': '/internal/agent-relay', '--subagent-url': '/internal/subagent',
     '--deliver-url': '/internal/deliver-file', '--goal-url': '/internal/goal-claims', '--secret-url': '/internal/secret-request',
-    '--react-url': '/internal/react',
+    '--react-url': '/internal/react', '--draft-url': '/internal/outbound-draft', '--project-url': '/internal/project-thread',
+    '--instructions-url': '/internal/agent-instructions',
   },
   builtin_work: { '--broker-url': '/internal/work-tool' },
   builtin_browser: { '--broker-url': '/internal/browser-tool' },
@@ -615,7 +616,7 @@ async function mockGit(cwd: string, args: string[]): Promise<void> {
  * the persona's notes in the memory folder the server resolves, so the memory mark
  * can be proved, together with "Ask Sage" in the same message as well. Nothing is
  * written: the mark is built from the recorded edit, so a run on the real HOME never
- * touches the user's memory. Without a local checkout there is no memory and no edit.
+ * touches the user's memory.
  */
 function mockMemoryEdit(input: TurnInput): Extract<RuntimeEvent, { type: 'tool_use' }> | undefined {
   // Only the user's own message: a relayed question or answer quoting it writes nothing.
@@ -1525,7 +1526,7 @@ export function createMockDriver(options: MockDriverOptions = {}): Driver {
           return
         }
         // "mock plan: A | B | C" publishes a plan and works through it a step at a time,
-        // with reasoning and a read and an edit per step, so the spike can show the tasks
+        // with reasoning and a read per step, so the spike can show the tasks
         // card staying in view while activity streams under it. "mock messy plan: …" sends
         // what agents get wrong: the next step in progress beside the current one, and no
         // final plan before the turn ends. "mock plan with compaction: …" compacts the

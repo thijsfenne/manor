@@ -36,9 +36,8 @@ type RemarkPlugins = NonNullable<ComponentProps<typeof ReactMarkdown>['remarkPlu
 const chat: Components = {
   p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
   // Sized in em against the message body rather than in pixels, because the body is
-  // not one size: the stage reads at 17px and the side panel at 14px, so a fixed 17px
-  // heading was level with the text on the stage and a shout in the panel. Weight is
-  // 500 everywhere in this app, which leaves size as the only rank a heading has.
+  // not one size: each column sets its own `--msg-size`. Weight is 500 everywhere in
+  // this app, which leaves size as the only rank a heading has.
   h1: ({ children }) => <h2 className="mt-4 mb-2 text-[1.25em] leading-snug font-medium first:mt-0">{children}</h2>,
   h2: ({ children }) => <h3 className="mt-4 mb-2 text-[1.15em] leading-snug font-medium first:mt-0">{children}</h3>,
   h3: ({ children }) => <h4 className="mt-3 mb-1.5 text-[1.08em] font-medium first:mt-0">{children}</h4>,
@@ -65,8 +64,7 @@ const chat: Components = {
   ),
   input: ({ type, checked, disabled }) =>
     type !== 'checkbox' ? null : (
-      // Read-only on purpose: ticking a box is a write, and every write in this tab
-      // is one the user pressed Save on.
+      // Read-only on purpose: ticking a box is a write.
       <input
         type="checkbox"
         checked={checked === true}
@@ -566,7 +564,7 @@ const CONTINUATION: Record<keyof typeof variants, string> = {
 
 interface MarkdownProps {
   text: string
-  /** How the text is read, which is the only thing that changes between the two. */
+  /** How the text is read. */
   variant?: keyof typeof variants
   /**
    * The seam a vault note needs: its `[[wikilinks]]` are its own vocabulary, not
@@ -585,7 +583,7 @@ interface MarkdownProps {
   /** Custom plugins opt in only when they operate independently on each block. */
   stableBlocks?: boolean
   /**
-   * Whether web links read as sources (pills inline, site icons on a Sources list).
+   * Whether web links read as sources (site icons on a Sources list).
    * On for a reply, off for a note and for what the user wrote themself.
    */
   sources?: boolean

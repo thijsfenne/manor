@@ -32,10 +32,7 @@ import { ProjectIdentityField } from './ProjectIdentityField'
 const quietButtonClass =
   'flex-none cursor-pointer rounded-md border border-line bg-transparent px-[9px] py-0.5 text-[12px] enabled:hover:border-dim disabled:cursor-default disabled:opacity-40 [font:inherit]'
 
-/**
- * What the dialog is holding. It lives above the dialog so that closing never
- * costs the user a typed name; only Cancel, the explicit no, throws it away.
- */
+/** What the dialog is holding; `ProjectDialogHost` keeps it for one opening. */
 export interface ProjectDraft {
   name: string
   icon: ProjectIcon
@@ -90,7 +87,6 @@ export function normaliseProjectColor(value: string): string {
 }
 
 interface ProjectDialogProps {
-  /** Creating names and closes differently; everything between them is identical. */
   mode: 'create' | 'edit'
   draft: ProjectDraft
   /** Every edit also makes the server's last answer stale; the owner clears it. */
@@ -105,7 +101,7 @@ interface ProjectDialogProps {
   onSubmit: () => void
   /** The explicit no: closes and forgets what was typed. */
   onCancel: () => void
-  /** Escape and the backdrop: closes and keeps the draft for the next open. */
+  /** Escape and the backdrop: the owner asks first when there are edits to lose. */
   onClose: () => void
   /**
    * Deletes the project being edited, chats and all. Only offered in edit mode;
@@ -160,8 +156,7 @@ export function ProjectDialog({
     ...(offer === undefined ? {} : { repoIconOffer: offer.src, repoIconOfferPicked: sameRepoIcon(picked, offer), onRepoIcon: () => onDraft({ ...draft, mark: { folder: offer.folder, path: offer.path } }) }),
     ...(pickedSrc === undefined ? {} : { repoIconSrc: pickedSrc }),
   }
-  // Whether the picker is unfolded. Deliberately not part of the draft: a
-  // reopened dialog shows the folders it holds, not the walk that found them.
+  // Whether the picker is unfolded. View state, so not part of the draft.
   const [browsing, setBrowsing] = useState(false)
   const [typed, setTyped] = useState('')
   // A typed path is checked by listing it, which writes nothing: the server answers with
@@ -450,8 +445,8 @@ export function Picker({ dirs, typed, onTyped, onWalk, onPick, onDone }: PickerP
 
   const commitTyped = () => {
     const clean = typed.trim()
-    // The server has the last word on whether it is a folder; it answers the
-    // write with a notice when it is not.
+    // The server has the last word on whether it is a folder; it answers with
+    // a notice when it is not.
     if (clean !== '') onPick(clean)
   }
 

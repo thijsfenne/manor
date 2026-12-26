@@ -69,7 +69,7 @@ function text(value: unknown, name: string, max: number): string | undefined {
   return trimmed === '' ? undefined : trimmed
 }
 
-/** `Fri 3 Oct 2026` or `Fri 3 Oct 2026, 14:00`. */
+/** `Sat 3 Oct 2026` or `Sat 3 Oct 2026, 14:00`. */
 export function dueLabel(due: ReminderDue): string {
   return due.allDay ? dayLabel(due.day) : `${dayLabel(dateKey(wallTime(due.at)))}, ${clock(due.at)}`
 }

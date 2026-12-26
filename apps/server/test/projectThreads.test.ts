@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { modelTextOf, type AgentConfig, type PreferenceSource, type ServerMessage, type UserInputAnswers, type WorkHandoff } from '@manor/contracts'
+import { modelTextOf, type AgentConfig, type AttachedMcpServer, type PreferenceSource, type ServerMessage, type UserInputAnswers, type WorkHandoff } from '@manor/contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { applyThreadLineOp, archiveCompletedNotes, ensureProjectThreadFiles, newCard, PREFERENCES_BUDGET, preferencesBlock, projectThreadPaths } from '../src/projectFiles.js'
 import * as projectFiles from '../src/projectFiles.js'
@@ -2099,7 +2099,7 @@ describe('preferences budget', () => {
 })
 
 describe('project thread turns', () => {
-  async function turns(driver?: import('@manor/contracts').Driver, providerUsage?: () => import('@manor/contracts').ProviderUsage[], workArgs: string[] = [], options: Partial<import('../src/orchestrator.js').OrchestratorOptions> = {}) {
+  async function turns(driver?: import('@manor/contracts').Driver, providerUsage?: () => import('@manor/contracts').ProviderUsage[], options: Partial<import('../src/orchestrator.js').OrchestratorOptions> = {}) {
     const { Orchestrator } = await import('../src/orchestrator.js')
     const { interactionMcpAttachment } = await import('../src/mcp/interactionAttachment.js')
     const { createMockDriver } = await import('../src/drivers/mockDriver.js')
@@ -2118,7 +2118,7 @@ describe('project thread turns', () => {
     const seen: import('@manor/contracts').TurnInput[] = []
     // What each turn's capability lets through, in turn order, next to what it sees.
     const grants: { mayAnswer: boolean; mayForward: boolean; mayPropose: boolean | undefined; fromSession?: boolean }[] = []
-    const work = { server: { id: 'builtin_work', name: 'work', command: '/node', args: workArgs, envKeys: [], description: '', writes: true, effectPolicy: 'trusted' as const, tools: ['start_work'], readOnlyTools: [], schemaChars: 0 }, disabledTools: [] }
+    const work: AttachedMcpServer = { toolsDigest: 'first', server: { id: 'builtin_work', name: 'work', command: '/node', args: [], envKeys: [], description: '', writes: true, effectPolicy: 'trusted' as const, tools: ['start_work'], readOnlyTools: [], schemaChars: 0 }, disabledTools: [] }
     const orchestrator = new Orchestrator({
       agents: () => agents,
       store,
@@ -2143,18 +2143,16 @@ describe('project thread turns', () => {
     const tools = (index: number) => (seen[index]?.mcpServers ?? []).flatMap((attached) => attached.server.tools)
     const fingerprints = async () => (await store.loadEvents(thread.id))
       .flatMap((event) => event.type === 'turn_result' && event.promptFingerprint !== undefined ? [event.promptFingerprint] : [])
-    return { orchestrator, seen, store, thread, looseChatId, tools, paths, fingerprints, grants, root }
+    return { orchestrator, seen, store, thread, looseChatId, tools, paths, fingerprints, grants, root, work }
   }
 
   it('fingerprints the offered prefix: stable across identical turns and a notes write, new after a tool description change', async () => {
-    const entry = path.join(await mkdtemp(path.join(tmpdir(), 'manor-work-entry-')), 'registeredMcp.ts')
-    await writeFile(entry, "const tool = { name: 'start_work', description: 'Propose one Work assignment.' }\n")
-    const t = await turns(undefined, undefined, [entry, '--broker-url', 'http://127.0.0.1:1/internal/work-tool'])
+    const t = await turns()
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     await writeFile(t.paths.notes, `${await readFile(t.paths.notes, 'utf8')}- Fingerprint landed\n`)
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
-    await writeFile(entry, "const tool = { name: 'start_work', description: 'Propose one project Work assignment.' }\n")
+    t.work.toolsDigest = 'edited'
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     const [first, second, afterNotes, afterTool] = await t.fingerprints()
     console.info('[prompt-fingerprint]', JSON.stringify({ first, second, afterNotes, afterTool }, null, 1))
@@ -2286,12 +2284,10 @@ describe('project thread turns', () => {
     const driver = scripted((input) => input.sessionId === undefined
       ? [{ type: 'result', text: 'Answered.', sessionId: `s${++fresh}` }]
       : [{ type: 'error', message: `${RESUME_FAILURE_PREFIX}gone` }], [])
-    const entry = path.join(await mkdtemp(path.join(tmpdir(), 'manor-work-entry-')), 'registeredMcp.ts')
-    await writeFile(entry, "const tool = { description: 'Propose one Work assignment.' }\n")
-    const t = await turns(driver, undefined, [entry, '--broker-url', 'http://127.0.0.1:1/internal/work-tool'])
+    const t = await turns(driver)
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     await writeFile(t.paths.preferences, `${await readFile(t.paths.preferences, 'utf8')}- Labels stay one word\n`)
-    await writeFile(entry, "const tool = { description: 'Propose one project Work assignment.' }\n")
+    t.work.toolsDigest = 'edited'
     await t.orchestrator.submitUserMessage(t.thread.id, 'And now?')
     const retry = t.seen.at(-1)
     expect(retry?.sessionId).toBeUndefined()
@@ -2303,21 +2299,19 @@ describe('project thread turns', () => {
 
   it('keeps the reason a report-back retry resumed on', async () => {
     const { scripted } = await import('./helpers.js')
-    const entry = path.join(await mkdtemp(path.join(tmpdir(), 'manor-work-entry-')), 'registeredMcp.ts')
-    await writeFile(entry, "const tool = { description: 'Propose one Work assignment.' }\n")
     let calls = 0
     const driver = scripted(() => ++calls === 2
       ? [{ type: 'tool_use', toolCallId: 'read', tool: 'Read' }, { type: 'tool_result', toolCallId: 'read', outcome: 'success' }, { type: 'result', text: '', sessionId: 's1' }]
       : [{ type: 'result', text: 'Answered.', sessionId: 's1' }], [])
-    const t = await turns(driver, undefined, [entry, '--broker-url', 'http://127.0.0.1:1/internal/work-tool'])
+    const t = await turns(driver)
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
-    await writeFile(entry, "const tool = { description: 'Propose one project Work assignment.' }\n")
+    t.work.toolsDigest = 'edited'
     await t.orchestrator.submitUserMessage(t.thread.id, 'Look it up.')
     expect(calls).toBe(3)
     expect((await t.fingerprints()).at(-1)?.changed).toEqual(['tools:work'])
   })
 
-  it('keeps the offered prefix identical across the user turns and wakes of every reason', async () => {
+  it('keeps the offered prefix identical across user turns and report, question and result wakes', async () => {
     const t = await turns()
     await t.orchestrator.submitUserMessage(t.thread.id, 'What is next?')
     // A brief wake must leave a card, which the mock does not, so it ends in an error without a result.
@@ -2405,7 +2399,7 @@ describe('project thread turns', () => {
     let rules: import('@manor/contracts').AutoRules | undefined = rule('gpt-6.1-sol')
     const { interactionMcpAttachment } = await import('../src/mcp/interactionAttachment.js')
     const subagents = { models: [{ model: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'codex', efforts: ['high'] }], maxConcurrent: 2, lead: 'claude' }
-    const t = await turns(undefined, undefined, [], {
+    const t = await turns(undefined, undefined, {
       // With subagents on: their rule names the thread's own provider and never reads the map.
       interactionMcp: (_chatId, _agent, _turnId, allowAsk) => interactionMcpAttachment('http://127.0.0.1:1/internal/user-input', 'capability', { allowAsk, subagents }),
       modelRules: () => Promise.resolve(rules),
@@ -2438,7 +2432,7 @@ describe('project thread turns', () => {
   it('hands a DM agent that holds start_work the same rules and models in its message, never in its prompt', async () => {
     const rule = (model: string) => ({ performance: { description: 'Make it faster.', driver: 'codex' as const, model, effort: 'high' as const } })
     let rules = rule('gpt-6.1-sol')
-    const t = await turns(undefined, undefined, [], { modelRules: () => Promise.resolve(rules), unavailableProviders: () => ['grok'] })
+    const t = await turns(undefined, undefined, { modelRules: () => Promise.resolve(rules), unavailableProviders: () => ['grok'] })
     const dm = await t.store.createChat({ kind: 'dm', memberIds: ['sage'], title: 'Sage' })
     const block = (index: number) => t.seen[index]?.volatileBlocks?.find((entry) => entry.key === 'runtimes')?.text ?? ''
     await t.orchestrator.submitUserMessage(dm.id, 'Can someone speed up the list?')

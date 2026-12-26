@@ -212,7 +212,7 @@ describe('the shared browser panel', () => {
       .not.toContain('New from the page')
   })
 
-  it('takes every control away for exactly the length of one agent action', () => {
+  it('takes the page controls away for exactly the length of one agent action', () => {
     const idle = panel()
     expect(control(idle, 'Address')).not.toContain('disabled=""')
     expect(control(idle, 'New tab')).not.toContain('disabled=""')
@@ -238,8 +238,7 @@ describe('the shared browser panel', () => {
   })
 
   it('says nothing at all while the panel is travelling', () => {
-    // The native view stands down for those 200 ms because it cannot pass behind
-    // the rail, and a line of text arriving and leaving with it is a flicker.
+    // A line of text arriving and leaving within those 200 ms is a flicker.
     const markup = panel({ settling: true })
     expect(markup).not.toContain('No tabs open')
     expect(markup).not.toContain('parked while this dialog is open')

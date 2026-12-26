@@ -3,9 +3,9 @@
  *
  * The roster rides the wire to every client on every change, so the picture is
  * shrunk here rather than sent as picked: a 4MB photo would land on every open
- * tab every time any persona is edited. 128px square is what the UI actually
- * draws at (a 44px preview on a 2x screen and nothing larger), and WebP at that
- * size is a few kilobytes, so the whole roster stays smaller than one snapshot.
+ * tab every time any persona is edited. 128px square is enough for every size
+ * the UI draws, and WebP at that size is a few kilobytes, so the whole roster stays
+ * smaller than one snapshot.
  *
  * The server caps what it accepts and answers anything over the cap with a
  * notice; that cap is the contract, this is the client keeping its side of it.
@@ -17,7 +17,7 @@ export const AVATAR_PX = 128
 /** The server's hard cap on the data URI, in characters. Kept in step with it. */
 export const AVATAR_MAX_CHARS = 96_000
 
-/** What the file input offers, and what the server will accept back. */
+/** What the file input offers. */
 export const AVATAR_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/heic'
 
 /**

@@ -56,9 +56,10 @@ interface ProjectPickerProps {
 }
 
 /**
- * Which room a Session is about to be started in, as the one chip in the bar above the
- * composer. A search field over the list rather than a plain dropdown, because the house
- * grows and the project the user wants is usually one they can name faster than they can find.
+ * Which room a Session is about to be started in, as a chip in the tray under the
+ * composer or inline in the stage heading. A search field over the list rather than a
+ * plain dropdown, because the house grows and the project the user wants is usually one
+ * they can name faster than they can find.
  *
  * Focus stays in the search field the whole time and the list is driven by
  * `aria-activedescendant`, the same shape `ui/Select` uses, so typing and the

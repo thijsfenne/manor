@@ -383,8 +383,8 @@ async function captureMemoryInfra(cdp) {
 }
 
 function startLocalPages() {
-  // Realistic local pages: DOM nodes, CSS animations, a 2D canvas, decoded SVG/PNG data,
-  // ~4 MB of JS objects per tab, and a cross-site iframe on page 1.
+  // Realistic local pages: DOM nodes, CSS animations, a 2D canvas,
+  // JS objects held per tab, and a cross-site iframe on page 1.
   const page = (index) => `<!doctype html><title>Bench site ${index}</title>
 <style>
   body { font: 15px/1.5 system-ui; margin: 24px; color: #222; background: #fafafa; }
@@ -404,7 +404,7 @@ ${index === 1 ? `<iframe src="http://localhost:${PAGES_PORT}/frame" width="320" 
   const g = ctx.createLinearGradient(0, 0, 640, 360);
   g.addColorStop(0, '#3b82f6'); g.addColorStop(1, '#10b981');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 640, 360);
-  // Hold ~3 MB of realistic SPA state (normalized store + strings)
+  // Hold realistic SPA state (normalized store + strings)
   window.__spaState = Array.from({ length: 1500 }, (_, i) => ({
     id: 'item-' + i,
     title: 'Document item number ' + i + ' on bench site ${index}',
@@ -504,7 +504,7 @@ async function populateChat(title, projectId, turns, toolsPerTurn) {
   createdChats.push({ id: chat.id, title, turns, events: count })
 }
 
-// 2 huge chats (~640 events each, ~1.8 MB JSON each)
+// 2 huge chats (~640 events each)
 await populateChat('Huge Architecture Thread', projects[0].id, 80, 5)
 await populateChat('Huge Renderer Audit', projects[0].id, 80, 5)
 // 10 medium chats (~120 events each)

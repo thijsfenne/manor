@@ -5,11 +5,11 @@ import path from 'node:path'
 import { MAX_REPO_FILE_BYTES } from '@manor/contracts'
 
 /**
- * Reading and writing one text file on the machine Manor runs on, for the two
- * places that do it: the vault and a project's linked folders.
+ * Reading and writing one text file on the machine Manor runs on, for the
+ * places that do it: the vault, a project's linked folders and the context files.
  *
  * Only the mechanics live here. Which paths are allowed is the caller's question and
- * the two answer it differently — the vault vets a path by its own rules so a note
+ * each answers it differently — the vault vets a path by its own rules so a note
  * can be created before it exists, a linked folder vets it by membership of the
  * `git ls-files` listing. Neither guard would be safe applied to the other's paths,
  * so neither is in this file.

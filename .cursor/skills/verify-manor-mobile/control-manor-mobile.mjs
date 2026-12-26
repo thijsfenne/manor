@@ -358,8 +358,8 @@ function cleanupIn(ownerDir, runId, extra = []) {
 /**
  * Why a port is held, and by whom, as `{ message, wait }`. A leftover run holds the fixed
  * ports until somebody cleans it up: when it is stale (over a day old, or its owning chat
- * has no running turn) its own checkout's `cleanup` stops it, which signals only the groups
- * that run recorded and claimed. A run whose checkout is gone is stale as well and has no
+ * has no running turn and nobody used it for 15 minutes) its own checkout's `cleanup` stops
+ * it, which signals only the processes that run recorded, claimed or marked. A run whose checkout is gone is stale as well and has no
  * cleanup left, so its own group is stopped. A verify run that is not stale comes back with
  * `wait: true`, its listener `pid` and `who` it is, so launch waits for it; anything else is a
  * refusal with its owner named.
@@ -1267,7 +1267,7 @@ function armIdleWatch(runId) {
  * `cleanup --idle-after` to stop it. Everything is decided by the lease (see idleWatchVerdict) and
  * again, atomically, inside that cleanup, so a run driven meanwhile or a launch queued meanwhile
  * keeps its simulator. Ends once this checkout's run is no longer the one it watches, which it
- * notices within WATCH_MAX_SLEEP_MS, also when the checkout was removed. Nothing signals it.
+ * notices within WATCH_MAX_SLEEP_MS, also when the checkout was removed.
  */
 async function cmdIdleWatch() {
   const runId = flag('--run')

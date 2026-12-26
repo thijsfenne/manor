@@ -545,7 +545,7 @@ export function todoTrigger(state: EditorState, from: number, to: number, text: 
 }
 
 // ---------------------------------------------------------------------------
-// Moving and duplicating lines
+// Moving lines
 
 function capture(command: StateCommand, state: EditorState): Transaction | null {
   let captured: Transaction | null = null

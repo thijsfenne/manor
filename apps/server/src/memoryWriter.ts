@@ -26,7 +26,7 @@ import { INFRASTRUCTURE_COLOR } from './agents.js'
  * it owes is bounded: decide whether a turn deserves a line, and which existing line
  * it supersedes. A `replace` whose `old` no longer matches the file degrades to an
  * `add` in `applyDailyOps`, so a weaker model's worst case is a duplicate line the user
- * can see, not a lost or corrupted one. See `project_manor_auto_models`.
+ * can see, not a lost or corrupted one.
  */
 export const MEMORY_WRITER_MODEL = 'claude-haiku-5-5'
 export const MEMORY_WRITER_FALLBACK_MODEL = 'gpt-6-luna'

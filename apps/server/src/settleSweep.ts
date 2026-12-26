@@ -7,7 +7,7 @@ import type { Store } from './store.js'
  */
 export const AUTO_SETTLE_AFTER_MS = 2 * 24 * 60 * 60 * 1000
 
-/** How often the sweep runs while the server is up. Cheap: one conditional update. */
+/** How often the sweep runs while the server is up. Cheap: one pass over the chats. */
 export const SETTLE_SWEEP_INTERVAL_MS = 60 * 60 * 1000
 
 export interface SettleSweepOptions {

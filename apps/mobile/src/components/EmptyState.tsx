@@ -15,7 +15,7 @@ import { colors, fonts, radius, spacing, squircle } from '@/theme'
  * content container to grow as well.
  *
  * `compact` is the same picture one size down, for a section of a list: only as tall
- * as its title, quieter than the heading above it and without a second line, as on the Mac.
+ * as what it holds, quieter than the heading above it and without a second line, as on the Mac.
  */
 export function EmptyState({ icon, title, body, action, compact = false, style }: {
   icon: ComponentProps<typeof HugeiconsIcon>['icon']

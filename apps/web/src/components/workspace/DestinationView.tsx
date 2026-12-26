@@ -44,9 +44,9 @@ export const isDestinationView = (view: WorkspaceView): view is DestinationViewI
   view !== 'chat' && view !== 'new-chat' && view !== 'empty-chat'
 
 /**
- * The stage when a rail door other than Agents or Sessions is open: Knowledge, the
- * Browser place, Reminders, Artifacts, Design, Usage, Plugins and Scheduled tasks. Each is a
- * page of its own; the chat stage beside them stays with `Workspace`.
+ * The stage when a rail door other than Agents or Sessions is open: Knowledge, the Browser
+ * place, Reminders, Mail, Artifacts, Design, Usage, Plugins and Scheduled tasks. Each is a page
+ * of its own; the chat stage beside them stays with `Workspace`.
  */
 export function DestinationView({
   view,

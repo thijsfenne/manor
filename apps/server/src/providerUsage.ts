@@ -13,7 +13,7 @@ import type { ProviderUsageHistory } from './providerUsageHistory.js'
 
 export type UsageProvider = ProviderUsage['provider']
 
-/** Least often a provider is asked, however many turns end in that window. */
+/** Most often a provider is asked, however many turns end in that window. */
 const DEBOUNCE_MS = 60_000
 /** Background refresh while somebody is watching. */
 const REFRESH_MS = 15 * 60_000

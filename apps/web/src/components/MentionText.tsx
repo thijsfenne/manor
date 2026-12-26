@@ -233,10 +233,6 @@ function SentQuoteChip({ number, quote, content, agents, showAuthor, onOpenSourc
 }
 
 /**
- * The number a picture answers to, on its thumbnail in the composer tray and in a sent
- * message whose text refers to its pictures. Over the picture, so it reads on any of them.
- */
-/**
  * A Session of the project a thread message names by title. In the draft it is a label;
  * once sent, a press opens that Session.
  */
@@ -267,6 +263,10 @@ export function SessionRefChip({ number, session, onOpen }: {
   )
 }
 
+/**
+ * The number a picture answers to, on its thumbnail in the composer tray and in a sent
+ * message whose text refers to its pictures. Over the picture, so it reads on any of them.
+ */
 export function ImageNumberBadge({ number }: { number: number }) {
   return (
     <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1 rounded-full bg-media-scrim px-1.5 py-px text-[12px] leading-4 font-medium text-on-media">

@@ -83,13 +83,13 @@ export function chatRailItems(
     hasRoster: boolean
     /** A linked git folder: the roster's door opens the Session panel, with Changes and Branch. */
     hasRepo?: boolean
-    /** A project's curated thread: Single, keeps only Files, Browser and Context (no Session, Side chat or Knowledge door). */
+    /** A project's curated thread: Single, keeps only Files, Browser, Design and Context (no Session, Side chat or Knowledge door). */
     projectThread?: boolean
     /** The project thread's sidebar fits beside it and holds Context as a tab, so the rail drops that door (2026-11-30). */
     sidebar?: boolean
     /**
-     * A session its project thread started (decided 2026-10-11): slim, so only the
-     * Session door with its Changes stays, and only where the Session has a repo.
+     * A session its project thread started (decided 2026-10-11): slim, so of the doors
+     * only Session (or Subagents) and Simulator stay.
      */
     roomSession?: boolean
     /** The chat has subagents: its panel then holds their Subagents section, repo or not. */

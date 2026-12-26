@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { subagentChoices, type AgentConfig, type Effort, type SubagentPolicy } from '@manor/contracts'
+import { subagentChoices, type Effort, type SubagentPolicy } from '@manor/contracts'
 import { MODELS, STANDARD_EFFORTS } from '../../runtimes'
 import { ALL_EFFORTS, SUBAGENT_DRIVERS, inOrder, modelsInOrder, providerLabel } from '../../subagentPolicy'
 import { formFieldClass, formHintClass, formLabelClass } from '../ui/FormField'
@@ -10,19 +10,14 @@ import { useOffModels } from '../../useOffModels'
 /** One persona's narrowing: absent means she uses the global lists as they stand. */
 export type PersonaSubagents = SubagentPolicy['personas'][string] | undefined
 
-/** Only these drivers hand a persona the delegate tools today. */
-const DELEGATING_DRIVERS: ReadonlySet<AgentConfig['driver']> = new Set(['claude', 'codex'])
-
 const OFF_IN_SETTINGS = 'Off in Settings, so no agent can use it.'
 
 /**
- * What this persona's subagents may run, beside her other capabilities but apart
- * from "Delegate and use skills", which bundles provider features. It can only
+ * What this persona's subagents may run. It can only
  * narrow Settings: a choice Settings rules out shows, disabled, with the reason.
  */
-export function SubagentsSection({ agentId, driver, policy, own, onChange }: {
+export function SubagentsSection({ agentId, policy, own, onChange }: {
   agentId: string
-  driver: AgentConfig['driver']
   /** Null until the server has answered; the section waits rather than guessing. */
   policy: SubagentPolicy | null
   own: PersonaSubagents
@@ -31,15 +26,6 @@ export function SubagentsSection({ agentId, driver, policy, own, onChange }: {
   const hintId = useId()
   const off = useOffModels()
   const restricted = own !== undefined
-
-  if (!DELEGATING_DRIVERS.has(driver)) {
-    return (
-      <section className={formFieldClass} aria-label="Subagents">
-        <span className={formLabelClass}>Subagents</span>
-        <p className={`m-0 ${formHintClass}`}>Only Claude and Codex agents can start subagents for now.</p>
-      </section>
-    )
-  }
 
   if (policy === null) {
     return (

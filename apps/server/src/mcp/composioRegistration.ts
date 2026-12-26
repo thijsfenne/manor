@@ -127,9 +127,10 @@ async function parseComposioSessionResponse(response: Response): Promise<Composi
 /**
  * Makes the Gmail connections named in `MANOR_COMPOSIO_GMAIL_ACCOUNTS` addressable by
  * their durable names. With none named it does nothing and asks Composio nothing. The
- * preflight refuses another account that already owns a named alias; only the mapped
- * records may be renamed. A project that holds none of the mapped accounts, in any
- * status, is somebody else's: it is left alone and runs in full mode.
+ * preflight accepts another account that already holds a named alias, as after a
+ * reconnect, and refuses two under one alias; only the mapped records may be renamed.
+ * A project that holds none of the mapped accounts, in any status, is somebody else's:
+ * it is left alone and runs in full mode.
  */
 export async function migrateComposioAccountAliases(
   apiKey: string,

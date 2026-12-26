@@ -1,27 +1,20 @@
 import { useEffect, useRef } from 'react'
-import { Cancel01Icon } from '@hugeicons/core-free-icons'
+import { Delete02Icon } from '@hugeicons/core-free-icons'
 import { Icon } from './Icon'
 import { Modal } from './Modal'
 import { Button } from './ui/Button'
 
-export const iconButtonClass =
-  'grid h-5 w-5 flex-none cursor-pointer place-items-center rounded-chip border-0 bg-transparent text-[15px] leading-none text-muted opacity-0 group-hover/project-head:opacity-100 group-focus-within/project-head:opacity-100 group-hover/project-repo:opacity-100 group-focus-within/project-repo:opacity-100 group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100 [@media(hover:none)]:opacity-100'
-
-/**
- * The quiet half of an undoing: invisible until the row is hovered or focused,
- * and it only ever arms a confirm, never acts on its own. Used for both
- * kinds of undoing a row offers, deleting it and unlinking what it points at.
- */
+/** The quiet half of an undoing: it only ever arms a confirm, never acts on its own. */
 export function DeleteButton({ label, onArm }: { label: string; onArm: () => void }) {
   return (
     <button
       type="button"
-      className={`${iconButtonClass} hover:bg-bg hover:text-danger`}
+      className="grid h-7 w-7 flex-none cursor-pointer place-items-center rounded-chip border-0 bg-transparent text-muted hover:bg-bg hover:text-danger"
       title={label}
       aria-label={label}
       onClick={onArm}
     >
-      <Icon icon={Cancel01Icon} size={12} />
+      <Icon icon={Delete02Icon} size={15} />
     </button>
   )
 }

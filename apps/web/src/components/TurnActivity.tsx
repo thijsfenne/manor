@@ -69,7 +69,7 @@ interface TurnActivityProps {
   agents: readonly AgentConfig[]
   connected?: boolean
   draftActions?: DraftActions
-  /** Opens one helper in the Subagents panel, by its launch call id. Absent where there is nowhere to open it. */
+  /** Opens one helper's view, by its launch call id. Absent where there is nowhere to open it. */
   onOpenSubagents?: (toolCallId: string) => void
   /** The turn is waiting on another agent's reply, so it is not thinking. */
   waitingOnAgent?: boolean
@@ -109,7 +109,7 @@ function columnGap(node: HTMLElement): { side: 'marginTop' | 'marginBottom'; px:
 /**
  * The icon says what kind of step it was, not whether it worked. A column of
  * identical checkmarks is unreadable at twenty steps, and success is already the
- * default — only failure is worth a status glyph, and it gets the red one below.
+ * default — only failure is worth a status glyph.
  */
 function toolIcon(tool: string) {
   if (isReadTool(tool)) return ViewIcon

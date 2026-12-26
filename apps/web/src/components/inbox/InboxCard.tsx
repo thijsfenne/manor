@@ -74,9 +74,7 @@ interface InboxCardProps {
  * line and the faces to stay a one-liner, so this is where they go: the whole title
  * as written, the room it lives in, who worked in it and when it last moved.
  *
- * Placed exactly like the sidebar's project card, down to the keyframes, because
- * they are the same gesture on two neighbouring rows and two tempos would read as
- * two different things. Both wear `ui/HoverCard` for that reason.
+ * It wears `ui/HoverCard` like the other hover cards, so they share one tempo.
  */
 export function InboxCard({
   title,

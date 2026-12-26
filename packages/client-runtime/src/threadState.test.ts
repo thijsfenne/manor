@@ -4,7 +4,7 @@ import { rowHasQuoteSource, rowsOf } from './transcriptState'
 import { emptyThread, reduceThread } from './threadState'
 
 describe('live turn replacement', () => {
-  it('keeps a running turn’s live context, and ignores one for a turn already settled', () => {
+  it('keeps a running turn’s live context, and ignores one for a turn it does not hold', () => {
     let state = reduceThread(emptyThread, {
       type: 'turn_state', chatId: 'work', turnId: 'turn_a', agentId: 'single', state: 'running', startedAt: 10,
     }, 10)
@@ -402,7 +402,7 @@ describe('steers inside a Work turn', () => {
     expect(turn.tail.map((segment) => segment.kind)).toEqual(['reply', 'user'])
   })
 
-  it('keeps hints and forwards on the wrapped steer row through a live projection', () => {
+  it('keeps hints on the wrapped steer row through a live projection', () => {
     const events: ThreadEvent[] = [
       first, tool('t1', 3), steer('user_2', 4, 'Wait'),
       { id: 'hint', ts: 5, type: 'system_note', kind: 'info', text: 'Noted', hintFor: 'user_2' },

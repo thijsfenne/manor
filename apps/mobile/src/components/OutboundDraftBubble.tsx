@@ -315,12 +315,12 @@ function CardHeader({ channel, expanded, onToggle, status, danger, action }: {
   )
 }
 
-/** One header line of the mail, label muted, divided from the next by a hairline. */
 /** A subject or address list wraps to show all of it; a pasted line break becomes a space. */
 function oneLine(value: string): string {
   return value.replace(/\r?\n/g, ' ')
 }
 
+/** One header line of the mail, label muted, divided from the next by a hairline. */
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={styles.field}>

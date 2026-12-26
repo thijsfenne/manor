@@ -2,7 +2,7 @@ import type { Chat } from '@manor/contracts'
 import type { WorkspaceView } from './components/Sidebar'
 import type { SidebarView } from './useSidebar'
 
-/** The places the left rail leads to, in the order it lists them. */
+/** The places the left rail leads to. */
 export type NavDestination = 'chats' | 'work' | 'browser' | 'knowledge' | 'reminders' | 'artifacts' | 'design' | 'routines' | 'mail' | 'plugins'
 
 /** The destinations that bring a list of their own into the sidebar. */

@@ -179,7 +179,7 @@ export class ConnectCards {
    * follows it, and a success also clears that row's failed and unclicked cards, since the
    * row now holds a token whatever an older attempt reported.
    */
-  private async settleLogin(serverId: string, result: McpOAuthResult): Promise<void> {
+  async settleLogin(serverId: string, result: McpOAuthResult): Promise<void> {
     const waiting = [...this.cards.values()].filter((card) =>
       card.request.kind === 'mcp_oauth' && card.request.serverId === serverId &&
       (card.state === 'waiting' || (result.status === 'connected' && card.state !== 'connected')))

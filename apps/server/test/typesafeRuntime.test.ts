@@ -133,7 +133,7 @@ describe('TypeSafe runtime selection', () => {
     await expect(createTypesafeRuntimeSelector('test-key')(sage, 'Task')).resolves.toEqual(expected)
   })
 
-  it('accepts a pick at 0.5, below the 0.7 the other TypeSafe routers keep', async () => {
+  it('accepts a pick at 0.5, below the 0.7 default', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer('routine', 0.5)))
     await expect(createTypesafeRuntimeSelector('test-key')(sage, 'Task')).resolves.toMatchObject({ category: 'routine', confidence: 0.5 })
   })

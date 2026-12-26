@@ -11,3 +11,5 @@
  * one read cramped.
  */
 export const COLUMN = 'max-w-[46rem]'
+/** The same measure for the editor's own style sheets, which take a value rather than a class. */
+export const COLUMN_WIDTH = '46rem'

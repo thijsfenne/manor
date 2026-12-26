@@ -71,7 +71,7 @@ import {
 
 /**
  * The server's answer to a request that went nowhere, an unusable project folder
- * so far. Transient: one at a time, replaced by the next answer and cleared by the
+ * for one. Transient: one at a time, replaced by the next answer and cleared by the
  * UI that asked. Kept out of `events` on purpose, it is a fact about a request
  * rather than something that happened in a chat.
  */
@@ -362,7 +362,7 @@ export interface WorkspaceState {
   routines: Routine[]
   /** False until the first routines document lands, so empty is never guessed offline. */
   hasRoutines: boolean
-  /** Lazy, reply-only run histories for continuing-DM routines, keyed by routine id. */
+  /** Lazy, reply-only run histories, keyed by routine id. */
   routineHistories: Record<string, { chatId: string | null; runs: RoutineRun[] }>
   /** False until the first directory lands, so the sidebar can tell empty from unknown. */
   hasDirectory: boolean
@@ -381,7 +381,7 @@ export interface WorkspaceState {
    * or a limit that ran out while offline is not announced as if it just happened.
    */
   unheard: readonly ('routines' | 'provider_usage')[]
-  /** The chat whose thread is on screen. Only ever changes when a snapshot lands. */
+  /** The chat whose thread is on screen. Moves to another chat only when its snapshot lands. */
   openChatId: string | null
   /** Selected, waiting for its snapshot. The open chat stays rendered until it arrives. */
   pendingChatId: string | null
@@ -442,15 +442,15 @@ export interface WorkspaceState {
   /** Where the folder picker is standing. Empty whenever no picker is open. */
   dirs: DirBrowse
   /**
-   * Mentionable files keyed by `repoListingKey`. A chat that is isolated has its
-   * own listing; the new-chat draft still keys by project because it has no id yet.
+   * Mentionable files keyed by `repoListingKey`. Each chat has its own listing,
+   * since it may be isolated; the new-chat draft still keys by project because it has no id yet.
    */
   repoFiles: Record<string, RepoFiles>
   /** The latest requested preview, keyed the same way as `repoFiles`. */
   repoFilePreviews: Record<string, RepoFilePreview>
   /** The answer to the latest save, keyed the same way as `repoFiles`. */
   repoFileWrites: Record<string, RepoFileWrite>
-  /** A DM's file library as last listed, keyed by chat. Asked for by its Files page. */
+  /** A DM's file library as last listed, keyed by chat. Asked for by its Library page. */
   dmFiles: Record<string, readonly DmFile[]>
   /** The designs made in each chat, keyed by chat, as last listed or pushed after a canvas write. */
   canvasDesigns: Record<string, readonly CanvasDesignSummary[]>
@@ -525,8 +525,9 @@ export interface WorkspaceState {
    */
   autoRules: AutoRules | null
   /**
-   * Delegated children as the directory lists them: every running one plus the three
-   * most recent finished ones per parent. Their threads are not in `chats`.
+   * Delegated children as the directory lists them: every running one, those of a turn
+   * still running, the three most recent other finished ones per parent, and the
+   * ancestors of all of these. Their threads are not in `chats`.
    */
   subagents: SubagentSummary[]
   /** Provider-run helpers running now, which the sidebar lists beside `subagents`. */
@@ -555,7 +556,7 @@ export interface WorkspaceState {
   /** The pairing link this client asked for last. Held only in memory, for the open page. */
   pairingLink: PairingLink | null
   /**
-   * Child threads opened in a Subagents panel, by child id to parent id. An older child
+   * Child threads opened in a subagent view, by child id to parent id. An older child
    * falls out of `subagents` once three newer ones finish, and its thread would go with
    * it; this keeps it as long as its parent is listed, the way `sideChats` does.
    */
@@ -786,12 +787,12 @@ function keepLive<T>(map: Record<string, T>, live: Set<string>): Record<string, 
 }
 
 
-/** Longest one-line preview a sidebar row shows; the `chat_previews` cut, mirrored. */
+/** Longest one-line preview a sidebar row shows; the server's `MAX_PREVIEW_CHARS`, mirrored. */
 const PREVIEW_LIMIT = 120
 
 /**
  * What the row says under the title, from the event that just landed. Only spoken
- * messages count, the same rule the server's `chat_previews` applies, so a tool step
+ * messages count, the same rule the server's `previewLine` applies, so a tool step
  * or a system note never becomes what the chat is about. Whitespace collapses because
  * a Markdown reply would otherwise smuggle newlines into a single-line row, and an
  * image-only message leaves the previous line standing rather than blanking it.
@@ -845,12 +846,12 @@ const flattenPreview = (chat: Chat): Chat => {
 }
 
 /**
- * The three things about a sidebar row that an arriving event settles: when the chat
- * last moved, who moved it, and what was said. All three are what the server writes
- * when it stores the same event, so this only spares the round trip.
+ * What an arriving event settles about a sidebar row: when the chat last moved, who
+ * moved it, what was said, its task count and how the turn ended. The server writes
+ * the same when it stores the event, so this only spares the round trip.
  *
- * The speaker goes to the front, which is the order `chat_participants` promises
- * (most recent first) and the order the memory store's own scan produces. Without
+ * The speaker goes to the front, which is the order the server lists participants in
+ * (most recent first). Without
  * it the avatar stack is right for every chat except the one being worked in, since
  * nothing broadcasts a directory at the end of a turn. The preview is here for the
  * same reason, and a lazily created DM has no other source at all: its directory
@@ -984,11 +985,6 @@ function nextActivity(
 }
 
 /**
- * The single place server messages change client state. Pure, so the whole
- * streaming lifecycle and every chat-switch race can be exercised without a
- * socket or a DOM.
- */
-/**
  * Where a failed Commit's files are now, by their current paths: a file renamed since
  * is matched by its old name too, so Reopen ticks it under the name the dialog lists.
  */
@@ -1036,6 +1032,11 @@ function followedNote(note: VaultNote, path: string): VaultNote {
 }
 
 
+/**
+ * The single place server messages change client state. Pure, so the whole
+ * streaming lifecycle and every chat-switch race can be exercised without a
+ * socket or a DOM.
+ */
 export function reduce(
   state: WorkspaceState,
   msg: ServerMessage,
@@ -1187,7 +1188,7 @@ export function reduce(
     }
 
     // The socket layer also reads it for click transport. Only whether the Reminders
-    // door can work is rendered state.
+    // door can work and the home room's folders are kept here.
     case 'host_capabilities': {
       const reminders = reduceReminders(state.reminders, msg)
       const folders = msg.homeFolders ?? []
@@ -1405,12 +1406,12 @@ export function reduce(
       return { ...state, notice, dirs }
     }
 
-    // Proof of life and nothing else. It changes no state; the socket layer above
-    // reads its arrival as "the connection is real" and resets its watchdog.
     // Read-only request responses are consumed by the requesting panel.
     case 'project_memory':
     case 'chat_summary':
     case 'agent_notes':
+    // Proof of life and nothing else. It changes no state; the socket layer above
+    // reads its arrival as "the connection is real" and resets its watchdog.
     case 'heartbeat':
       return state
 
@@ -1528,7 +1529,7 @@ export function reduce(
       }
     }
 
-    // The four vault messages are chatless like the roster, and taken out of the
+    // The vault messages are chatless like the roster, and taken out of the
     // union before the default branch below, which reads a chatId they do not carry.
     // A capability, pushed on connect beside the roster: the tab exists or it does not.
     case 'vault_status': {
@@ -1739,9 +1740,6 @@ export function reduce(
         outboundThreads: capRecord(state.outboundThreads, msg.draftId, msg, MAX_OUTBOUND_THREADS),
       }
 
-    // Reply-only as well, and its `chatId` is the panel's own thread rather than a
-    // chat this client is showing: the default below would file activity for a chat
-    // nothing has open. Keyed by the parent, which is what the panel is opened from.
     // The panel's own pick, echoed back to the client that made it. Reply-only and
     // chat-scoped to a thread nothing else shows, so it is taken out of the union
     // before the default branch treats it as transcript traffic.
@@ -1782,6 +1780,9 @@ export function reduce(
     case 'simulator_state':
       return { ...state, simulator: msg.state }
 
+    // Reply-only as well, and its `chatId` is the panel's own thread rather than a
+    // chat this client is showing: the default below would file activity for a chat
+    // nothing has open. Keyed by the parent, which is what the panel is opened from.
     case 'side_chat':
       return {
         ...state,

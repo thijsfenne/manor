@@ -7,13 +7,7 @@ import {
 } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
 
-/**
- * The routine contracts (step 1 of `.claude/plans/2026-08-12-routines.md`).
- *
- * These live here rather than in `packages/contracts` because that package has no
- * test runner of its own, and the server is the only place a schema is parsed at a
- * real boundary anyway.
- */
+/** The routine contracts. */
 
 const routine = {
   id: 'r1',
@@ -74,7 +68,7 @@ describe('UserMessageEventSchema', () => {
     expect(parsed).toMatchObject({ source: 'routine', routineId: 'routine_1', routineName: 'Morning brief' })
   })
 
-  it('knows only one source, so a made-up one is refused rather than rendered', () => {
+  it('knows a fixed set of sources, so a made-up one is refused rather than rendered', () => {
     const result = ThreadEventSchema.safeParse({
       id: 'e3',
       ts: 3,
@@ -120,11 +114,11 @@ describe('RoutineSchema', () => {
   })
 
   /**
-   * Non-empty name and prompt are SQL constraints only, the way every other chat-keyed
-   * rule in Manor is (`chats_dm_shape`, `chat_overrides_not_empty`). Asserted here so
-   * the split is a decision on record rather than something a later reader repairs.
+   * Non-empty name and prompt are checked by the store (`checkRoutineDraft`), not by
+   * the schema. Asserted here so the split is a decision on record rather than
+   * something a later reader repairs.
    */
-  it('leaves the non-empty rules to the database', () => {
+  it('leaves the non-empty rules to the store', () => {
     expect(RoutineSchema.safeParse({ ...routine, name: '', prompt: '' }).success).toBe(true)
   })
 

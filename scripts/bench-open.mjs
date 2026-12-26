@@ -7,9 +7,9 @@
  * and fast 10-chat switching across chats (small DM, long project thread, Session
  * with result cards, picture-heavy chat) and every other screen (Mail, Knowledge,
  * Files, Design, Scheduled, Agents, Sessions, Usage, Settings, and the Agent settings,
- * Design and Browser panels) — first open, warm, and after an app restart, quiet and under
- * repeatable heavy-load profiles. A screen is opened as a hand does it: the pointer reaches
- * the door 120 ms before the press.
+ * Design and Browser panels) — first open and warm, chats also after an app restart, quiet
+ * and under repeatable heavy-load profiles. A screen is opened as a hand does it: the pointer
+ * reaches the door 120 ms before the press.
  *
  * Also measures the start of the app, from the launch of the desktop process to the window,
  * the rail, the last chat and a still frame: with an empty profile, on the second start,
@@ -331,7 +331,7 @@ async function buildArtifacts() {
   execFileSync('pnpm', ['--filter', '@manor/desktop', 'build'], { cwd: REPO, stdio: 'inherit' })
 }
 
-/** Seeds a rich isolated house: SQLite DB, temp vault, temp git repo, PNG images, delivered HTML page, designs, routines. */
+/** Seeds a rich isolated house: SQLite DB, temp vault, temp git repo, PNG images, delivered HTML page, routines. */
 function seedFixture(runDir) {
   const dbPath = join(runDir, 'data', 'sqlite', 'manor.db')
   const vaultDir = join(runDir, 'vault')
@@ -1027,7 +1027,7 @@ async function startLoadProfile(kind, fixture) {
 
 /**
  * Installs a measurement harness inside the page for one user click/press, measuring:
- * - feedbackMs: press -> painted frame where pressed row is selected and header shows expectedHeader
+ * - feedbackMs: press -> painted frame where the header or stage shows expectedHeader
  * - firstPaintMs: press -> painted frame where expectedText is visible and no loading text appears
  * - completeMs: press -> painted frame where content + images are ready AND stays still afterwards
  * - cls: layout shift score after firstPaintMs
@@ -1155,16 +1155,9 @@ async function measureOpen(pageCdp, {
       if (!root) return false;
       const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
       const banner = dialog ? dialog.querySelector('h1, h2, header') : (root.querySelector('header, [role="banner"], h1, h2') || document.querySelector('header, [role="banner"]'));
-      const headerOk = !expectedHeader
+      return !expectedHeader
         || (banner !== null && (banner.textContent || '').includes(expectedHeader))
         || (root.innerText || '').includes(expectedHeader);
-      const selected = target.getAttribute('aria-current') === 'page'
-        || target.getAttribute('aria-pressed') === 'true'
-        || target.getAttribute('aria-selected') === 'true'
-        || target.dataset?.selected === 'true'
-        || target.className?.includes('bg-surface')
-        || headerOk;
-      return headerOk && selected;
     };
 
     let baseGeom = null;
@@ -1485,7 +1478,7 @@ async function typeText(pageCdp, ms) {
   }
 }
 
-/** The three cases in one chat, which is on screen and at its newest message. */
+/** The four cases in one chat, which is on screen and at its newest message. */
 async function motionCases(pageCdp, chat, prefix) {
   const out = {}
   const socket = new WebSocket(`${ORIGIN.replace('http', 'ws')}/ws`)

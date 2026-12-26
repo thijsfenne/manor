@@ -102,8 +102,8 @@ export const chatCommandOf = (message: {
 }
 
 /**
- * Why this command cannot run now, or undefined when it can. Mid-turn commands refuse:
- * Manor steers additions and does not queue, and a command is never an addition. Only
+ * Why this command cannot run now, or undefined when it can. Mid-turn commands refuse
+ * rather than queue: a command is never an addition to the running turn. Only
  * the read of the current goal applies at once, because reading changes nothing.
  */
 export const chatCommandRefusal = (command: ChatCommand, context: ChatCommandContext): string | undefined => {

@@ -2,7 +2,7 @@
  * THESIS: One quiet Sessions list makes open work and settled history legible: projects first, standalone Sessions below; it refuses a grouped card dashboard.
  * OWN-WORLD: Quiet House neutrals, flat edge-to-edge rows, muted metadata, persona accents, and rounded floating native chrome.
  * STORY: the user sees what needs attention, finds finished threads behind one line, and starts a project conversation on their Mac with one hand.
- * FIRST VIEWPORT: The Sessions title sits above active rows; one quiet Settled line ends the list beside the New session button at the bottom right and opens a sheet, searching lives in the Search tab. Compose keeps context through project and host-folder selection with native sheet motion.
+ * FIRST VIEWPORT: The Sessions title sits above active rows; one quiet Settled line ends the list beside the New session button at the bottom right and opens a sheet, searching lives in the Search tab. New session keeps context through project and host-folder selection with native sheet motion.
  * FORM: Operate, a messaging inbox.
  * FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
  */
@@ -387,7 +387,6 @@ function ActiveRow({
         <RoomMark entry={entry} />
         <Text numberOfLines={1} style={styles.projectName}>
           {entry.noProject === true ? 'No project' : entry.projectName || 'Project'}
-          {entry.viaThread === true ? <Text style={styles.viaThread}>{' via project thread'}</Text> : null}
         </Text>
         <Standing entry={entry} time={time} />
       </View>
@@ -513,7 +512,6 @@ const styles = StyleSheet.create({
     ...squircle,
   },
   threadName: { flex: 1, color: colors.text, fontFamily: fonts.sans, fontSize: 17, fontWeight: '500', letterSpacing: -0.2 },
-  viaThread: { color: colors.dim, fontFamily: fonts.sans, fontSize: 13 },
   sectionLabel: { color: colors.muted, fontFamily: fonts.sans, fontSize: 13, fontWeight: '500' },
   // As tall as the New session button beside it, and only as wide as its words.
   settledLine: {

@@ -221,7 +221,6 @@ export class BrowserHost {
     finally { this.onChanged() }
   }
 
-  /** Closes a tab's sign-in popup; its page shows again where it was. */
   fillPassword(loginId: string): void {
     const tab = this.active()
     if (tab === undefined) throw new Error('This chat has no browser tab to fill.')
@@ -261,6 +260,7 @@ export class BrowserHost {
     this.passwords?.answer(tabId, choice)
   }
 
+  /** Closes a tab's sign-in popup; its page shows again where it was. */
   cancelSignIn(tabId: string): void {
     const tab = this.tabs.find((open) => open.id === tabId)
     if (tab === undefined) throw new Error('That browser tab is not open.')

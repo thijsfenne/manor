@@ -81,7 +81,7 @@ export const SPRING_CHEVRON = { type: 'spring', duration: 0.4, bounce: 0.3 } as 
  * way to a row, and a sheet still settling when the click lands moved that row.
  *
  * The fill arrives well ahead of the growth, so the card is solid while it is still
- * opening. A sheet that fades for the whole 250ms reads as slow even though it is not.
+ * opening. A sheet that fades for the whole 200ms reads as slow even though it is not.
  */
 export const POPOVER_PRE_SCALE = 0.97
 export const POPOVER_CLOSING_SCALE = 0.99
@@ -91,7 +91,7 @@ export const POPOVER_TRAVEL = 12
 
 /**
  * The one curve in the house that is not `EASE_OUT`, and it earns it. `EASE_OUT` puts
- * 85% of the distance in the first third and spends the rest of the duration creeping
+ * 90% of the distance in the first third and spends the rest of the duration creeping
  * the last pixel home, which is right for something that has already arrived and only
  * has to settle. A twelve-pixel travel under it is over before the eye finds it, and
  * what is left reads as a panel that was already there twitching into place. This
@@ -118,8 +118,7 @@ export const POPOVER_OUT: Transition = { duration: 0.15, ease: 'easeIn', opacity
 
 /**
  * Two marks trading places in one slot. `transitions.dev`'s icon swap
- * (09-icon-swap) at its own scale and blur, on the popover's curve and a touch
- * quicker: a 16px mark has less distance to cover than a panel does.
+ * (09-icon-swap) at its own scale and blur, on the popover's curve.
  */
 export const ICON_SWAP: Transition = { duration: 0.2, ease: EASE_TRAVEL }
 export const ICON_SWAP_GONE = { opacity: 0, scale: 0.25, filter: 'blur(2px)' }

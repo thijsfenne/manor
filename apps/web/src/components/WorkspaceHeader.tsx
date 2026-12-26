@@ -78,10 +78,7 @@ interface WorkspaceHeaderProps {
    * stage is the way on from there, and a handle for a panel that cannot appear lies.
    */
   onToggleSidebar?: () => void
-  /**
-   * Opens the project's edit dialog. The chip is the only surface a project still
-   * has since the sidebar became the chat list, so managing one starts here.
-   */
+  /** Opens the project's edit dialog. */
   onEditProject?: () => void
   /**
    * Opens the persona form for the DM's recipient. Given, the identity block becomes
@@ -187,7 +184,7 @@ function PaneHeader(props: WorkspaceHeaderProps) {
       ) : null}
       {/* Only while the sidebar is away: with the panel open its own toggle is on
           screen, and two handles for one act is one too many. pointer-events-auto
-          for the same reason as the save button below. */}
+          because the overlay header lets clicks through. */}
       {!sidebarCollapsed || onToggleSidebar === undefined ? null : (
         <IconButton
           className="pointer-events-auto"
@@ -343,8 +340,8 @@ function Crumb({
         ) : section === 'design' ? (
           <Icon icon={PaintBoardIcon} size={17} className="flex-none text-muted" />
         ) : section === 'usage' ? (
-          // The same mark the sidebar row wears, so the two read as one place seen
-          // from two distances rather than as two features.
+          // The same mark the rail's Usage button wears with no reading, so the two
+          // read as one place seen from two distances rather than as two features.
           <Icon icon={DashboardSpeed02Icon} size={17} className="flex-none text-muted" />
         ) : null
       ) : null}

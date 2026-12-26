@@ -19,7 +19,7 @@ An agent that needs a login, pairing code or token calls `request_secret` and na
 
 ## Driving it with control-manor
 
-Preconditions: spike launched as `MANOR_VERIFY_INIT_SCRIPT=$PWD/.cursor/skills/verify-manor/stubs/desktop-browser.js node .cursor/skills/verify-manor/control-manor.mjs launch`, in a Smith DM or a Single Session. Marlow and Sage have no shell, so a command card is refused there; use it to prove `no-shell`.
+Preconditions: spike launched as `MANOR_VERIFY_INIT_SCRIPT=$PWD/.cursor/skills/verify-manor/stubs/desktop-browser.js node .cursor/skills/verify-manor/control-manor.mjs launch`, in a Smith DM or a Single Session. Every persona has a shell, so only `apps/server/test/secretRequests.test.ts` proves `no-shell`.
 
 - **Card.** `fill --composer --value "mock secret command"`, `press --key Enter`, `wait-settle`. Expect group `Mock API token` in `contentinfo` with `textbox "Mock API token"`, `Decline` and a disabled `Use once`.
 - **Use once.** `fill --role textbox --name "Mock API token" --value SENTINEL-spike`, `click --role button --name "Use once"`. Expect `Used once` and the JSON reply above.

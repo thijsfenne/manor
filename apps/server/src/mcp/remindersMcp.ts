@@ -245,7 +245,7 @@ function ready(state: RemindersState): RemindersState {
   return state
 }
 
-/** Every completed reminder, newest first. The source caches them until the store changes. */
+/** Every completed reminder, newest first. The RemCTL source caches them until the store changes. */
 async function completed(source: RemindersSource): Promise<Reminder[]> {
   const reminders: Reminder[] = []
   let offset: number | null = 0

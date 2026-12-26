@@ -1,10 +1,10 @@
 # Agent overview
 
-A DM's header shows the agent's face, name and role in a glass pill in the middle, with Back on the left and `Files` on the right. The pill opens the agent overview: a large face, the name and role, the `Name` and `Title` fields, the `Model` row, then `Files`, `Scheduled tasks`, `Skills` and `Connectors`.
+A DM's header shows the agent's face, name and role in a glass pill in the middle, with Back on the left and `Library` on the right. The pill opens the agent overview: a large face, the name and role, the `Name` and `Title` fields, the `Model` row, then `Library`, `Scheduled tasks`, `Skills` and `Connectors`.
 
 ## Sub-features
 
-- `dm-header` is the pill `Marlow, Chief of staff, overview` and the `Files` button.
+- `dm-header` is the pill `Marlow, Chief of staff, overview` and the `Library` button.
 - `overview` lists the rows above. `Scheduled tasks` reads `1 on`, `Skills` and `Connectors` read `1 on` for Marlow and `0 on` for Sage.
 - `identity-edit` saves Name and Title when a field is left. The fixture stores the edit and broadcasts the roster, so the header and the overview show the new value.
 - `face-edit` is the glass pencil `Edit Marlow's face` beside the overview's face. It opens the `Face` page with Colour, Shape, Finish and Tone tiles; a tap saves at once, and the fixture stores and broadcasts it, so the header face changes too.

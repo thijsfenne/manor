@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProjectIcon } from '@manor/contracts'
 import type { Inbox } from './state'
 
-/** One project-chat tile in the Ctrl+Tab switcher, wearing its room's mark and name. */
 /**
  * What the chat is doing, in the sidebar row's own precedence: a question
  * waiting on the user outranks a turn in flight, which outranks an unread answer.
@@ -10,6 +9,7 @@ import type { Inbox } from './state'
  */
 export type SwitcherStanding = 'waiting' | 'working' | 'done'
 
+/** One project-chat tile in the Ctrl+Tab switcher, wearing its room's mark and name. */
 export interface SwitcherItem {
   chatId: string
   title: string

@@ -117,7 +117,7 @@ describe('withTimeout', () => {
     await expect(withTimeout(Promise.resolve('read'), 25)).resolves.toBe('read')
   })
 
-  it('gives up on a page that never answers, so the shield and the actor line come down', async () => {
+  it('gives up on a page that never answers', async () => {
     vi.useFakeTimers()
     const stuck = withTimeout(new Promise<never>(() => {}), 25)
     const assertion = expect(stuck).rejects.toThrow('did not finish that action in time')

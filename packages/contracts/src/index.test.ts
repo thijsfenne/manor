@@ -51,7 +51,7 @@ test('Work acceptance retains its mode and complete runtime across the wire', ()
   assert.equal(ClientMessageSchema.safeParse({ ...base, mode: 'single', runtime: { driver: 'codex' } }).success, false)
 })
 
-test('effort and driver stay closed enums', () => {
+test('effort stays a closed enum, and claude stays a driver', () => {
   assert.equal(EffortSchema.parse('high'), 'high')
   assert.equal(DriverSchema.parse('claude'), 'claude')
   assert.equal(EffortSchema.safeParse('ludicrous').success, false)

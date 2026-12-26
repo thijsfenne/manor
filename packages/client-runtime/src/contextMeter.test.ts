@@ -198,7 +198,7 @@ describe('singleWorkContext', () => {
     expect(liveSessionContext([{ ...running, agentId: SINGLE_CHAT_VOICE.id, state: 'done' }])).toBeUndefined()
   })
 
-  it('carries only the selected persona’s latest estimate and clears it on compact', () => {
+  it('carries only the Single voice’s latest estimate and clears it on compact', () => {
     const measured: ThreadEvent = { ...result(SINGLE_CHAT_VOICE.id, 10_000), contextEstimate: estimate }
     expect(latestSessionContext([measured, result('sage', 90_000)]).estimate).toEqual(estimate)
     expect(latestSessionContext([measured, compacted()])).toEqual({})

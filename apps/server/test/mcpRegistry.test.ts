@@ -79,7 +79,7 @@ describe('the registry in the store', () => {
   })
 
   it('detaches a deleted server from every persona holding it', async () => {
-    // No foreign key does this: the attachment list is a jsonb column. Without it a
+    // No foreign key does this: the attachment list is a JSON field. Without it a
     // persona would keep an id nothing can resolve.
     const holder = agent([{ serverId: 'mcp_1', disabledTools: [] }])
     const store = createMemoryStore({ agents: [holder] })

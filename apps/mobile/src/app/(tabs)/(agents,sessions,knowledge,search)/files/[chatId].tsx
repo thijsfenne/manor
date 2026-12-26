@@ -1,6 +1,6 @@
 /*
- * THESIS: A DM's Files is the Mac's library for that agent, behind the chat or its agent overview, with the viewer for the quick look.
- * FIRST VIEWPORT: Back to the chat, the title Files, the All / Media / Files chips and this week's rows.
+ * THESIS: A DM's Library is the Mac's library for that agent, behind the chat or its agent overview, with the viewer for the quick look.
+ * FIRST VIEWPORT: Back to the chat, the title Library, the All / Media / Files chips and this week's rows.
  */
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import { useCallback } from 'react'

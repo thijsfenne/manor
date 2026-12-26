@@ -1,7 +1,7 @@
 import type { Traits } from "./traits";
 
 /**
- * Idle animation for the `blob` variant. See docs/motion-spec.md.
+ * Idle animation for the `blob` variant.
  *
  * `"hover"` animates one blobatar at a time, which is both the aesthetic answer
  * (ambient motion seen constantly is motion worth removing) and the performance
@@ -16,7 +16,7 @@ export type Animate = "hover" | "always";
  * `mo-expr` marks "wearing a non-idle expression" and exists for exactly one
  * reason: a transition takes its duration from the state it is heading *to*, so
  * the class is what lets adopting an expression and returning to idle run on
- * different clocks. It selects no pose of its own — the pose is eight custom
+ * different clocks. It selects no pose of its own — the pose is thirteen custom
  * properties, and this file never learns which expression is on.
  */
 export const rootClass = (mode: Animate, expressive?: boolean) =>
@@ -65,7 +65,7 @@ export function motionVars(t: Traits): Record<string, string> {
     // zero: a seed that draws 0.02 would simply never appear to look anywhere.
     //
     // Magnitude ships as its own variable alongside the signed one. The wrap
-    // layer (§4.7) foreshortens by *how far* the eyes travel, which is
+    // layer foreshortens by *how far* the eyes travel, which is
     // sign-independent, and CSS has no portable `abs()` to recover it — Safari
     // only got one in 17.2. Emitting both is four bytes against a fallback.
     "--mo-look-x": r2(lookX * (t.bool("motion.lookXFlip") ? -1 : 1)),
@@ -80,9 +80,3 @@ export function motionVars(t: Traits): Record<string, string> {
     "--mo-saccade-phase": ms(t.num("motion.saccadePhase", 0, saccade)),
   };
 }
-
-/** `--a:1;--b:2` — for the string API, which has no style object to hand. */
-export const serializeVars = (vars: Record<string, string>) =>
-  Object.entries(vars)
-    .map(([k, v]) => `${k}:${v}`)
-    .join(";");

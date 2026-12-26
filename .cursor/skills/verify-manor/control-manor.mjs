@@ -56,7 +56,7 @@ function readEntry(port) {
   }
 }
 
-// `pgids` is what the live server's sweep signals; it never reads the rest.
+// `pgids` is what the live server's sweep signals; it reads no other pid field.
 function saveEntry(entry) {
   const pgids = [entry.server?.pgid, entry.browser?.daemonPid, entry.browser?.browserPid].filter((pid) => Number.isInteger(pid) && pid > 1)
   writeFileSync(entryPath(entry.port), JSON.stringify({ ...entry, pgids }, null, 2) + '\n')
@@ -96,10 +96,11 @@ function staleNow(entry) {
 }
 
 /**
- * Stops the spike another Session left on `port` when it is stale: over a day old, or its
- * owning chat has no running turn. It goes through the spike's own marker (stopSpike), the
- * same as its cleanup, and asks again right before every signal, so an owner that resumed
- * meanwhile keeps its spike. A spike that is not stale stays, and the answer names its owner.
+ * Stops the spike another Session left on `port` when it is stale: over a day old, its
+ * checkout gone, or its owning chat without a running turn and the spike unused for 15
+ * minutes. It goes through the spike's own marker (stopSpike), the same as its cleanup, and
+ * asks again right before every signal, so an owner that resumed meanwhile keeps its spike.
+ * A spike that is not stale stays, and the answer names its owner.
  */
 async function reclaimStale(port) {
   const entry = readEntry(port)
@@ -244,8 +245,7 @@ function serverEnv(entry) {
   return {
     ...callerEnv(),
     ...blankedServerEnv(),
-    // The memory store sweeps `~/.manor/scratch` under its HOME at startup; on the real
-    // HOME that deletes every live chat's scratch folder. The spike gets its own.
+    // A HOME of its own, so what the spike reads or writes under `~` is never the real one.
     HOME: home,
     // Corepack caches pnpm under HOME; the spike HOME has none and its download fails.
     COREPACK_HOME: process.env.COREPACK_HOME ?? join(homedir(), '.cache/node/corepack'),

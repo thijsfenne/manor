@@ -10,8 +10,8 @@ import { withTiming, Easing, ReduceMotion } from 'react-native-reanimated'
  * A translate and a scale move the layer without ever taking it off full opacity, so
  * the material survives the entrance.
  *
- * The same trap in a different disguise as the one `EditsPill` documents: a plain
- * view between the glass and what it samples flattens it too. Fading is that view.
+ * A plain view between the glass and what it samples flattens it too. Fading is
+ * that view.
  */
 export function glassRise() {
   'worklet'

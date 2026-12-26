@@ -13,7 +13,7 @@ import { checkMcpDraft } from './mcp/draft.js'
 import { COMPOSIO_MCP_NAME } from './mcp/composioAttachment.js'
 import { reconcileComposioServer } from './mcp/composioRegistration.js'
 import { mcpEnvironmentKeys } from './mcp/httpHeaders.js'
-import { beginMcpOAuth, isOauthRequired, openLoginBrowser } from './mcp/oauth.js'
+import { beginMcpOAuth, isOauthRequired, openLoginBrowser, type McpOAuthResult } from './mcp/oauth.js'
 import type { DiscoveredSkill } from './skills/discovery.js'
 import { withSkillUsage, type SkillUsage } from './skills/usage.js'
 import type { Store } from './store.js'
@@ -50,6 +50,8 @@ interface ConnectionModuleOptions {
   setMcpServers: (servers: readonly McpServerConfig[]) => void
   skills?: () => readonly SkillConfig[]
   setSkills?: (skills: readonly SkillConfig[]) => void
+  /** How a login that Test started ended, for the chat cards waiting on the same row. */
+  onLogin?: (serverId: string, result: McpOAuthResult) => void
   probeMcpServer?: (draft: McpServerDraft) => Promise<{
     tools: string[]
     readOnlyTools: string[]
@@ -197,7 +199,10 @@ export class ConnectionModule {
           const url = mcpHttpUrl(server)
           if (isOauthRequired(error) && url !== undefined) {
             try {
-              await beginMcpOAuth(url, { open: openLoginBrowser })
+              await beginMcpOAuth(url, {
+                open: openLoginBrowser,
+                onResult: (result) => this.options.onLogin?.(server.id, result),
+              })
               reply({
                 type: 'notice',
                 kind: 'info',

@@ -31,7 +31,7 @@ function options(key: DaysKey, current: number | null, never: string | undefined
   ]
 }
 
-/** How long Manor keeps things before it tidies up. The hourly sweep reads these. */
+/** How long Manor keeps things before it tidies up. The hourly sweep reads all but the backup window. */
 export function StoragePage({ settings, archivedAt, notice, requestEvents, onSave, onDismissNotice }: {
   /** Null until the server's connect message lands; nothing is saved over unread settings. */
   settings: HouseSettings | null

@@ -59,7 +59,7 @@ interface HostModuleOptions {
  */
 const NO_VAULT = {
   status: 'unavailable',
-  message: 'This Manor has no vault: set MANOR_VAULT_DIR on the machine it runs on.',
+  message: 'This Manor has no vault: choose a Knowledge folder in Settings, or set MANOR_VAULT_DIR, on the machine it runs on.',
 } as const
 
 /**

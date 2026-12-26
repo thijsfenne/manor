@@ -266,9 +266,9 @@ function patchLine(line: string, sinceMs: number): RolloutPatch | undefined {
 }
 
 /**
- * Full patches for this turn, from the isolated rollout Manor already owns.
- * `codex exec --json` strips these down to path and operation; the rollout is the
- * only provider-scoped source that cannot absorb another chat's worktree changes.
+ * Full patches for this turn, from the isolated rollout Manor already owns, for a
+ * file change that arrived without contents. The rollout is the only
+ * provider-scoped source that cannot absorb another chat's worktree changes.
  * A format change fails closed to an empty list.
  */
 export async function readRolloutPatches(
@@ -301,9 +301,8 @@ export async function readRolloutPatches(
  * which model served it. Both come out of one tail read, because they live in the same
  * file and the read is the expensive part.
  *
- * `codex exec --json` reports only turn totals, which stack one copy of the prompt
- * per request the turn made and so cannot serve as a gauge. The CLI does record the
- * real reading, in the rollout file it keeps under the `CODEX_HOME` Manor owns:
+ * The CLI records the reading in the rollout file it keeps under the `CODEX_HOME`
+ * Manor owns:
  * `last_token_usage.input_tokens` is the prompt of the turn's final request, the
  * same number the Codex TUI divides by `model_context_window`. That window travels
  * with the reading so the ring and live compact use Codex's denominator, not ours.

@@ -422,8 +422,6 @@ const blankTurn = (turnId: string, agentId: string) => ({
 
 export interface ChatRuntime {
   readonly chatId: string
-  /** Reveal an explicit browser request once, shared across personas and retries. */
-  browserTargetMessageId?: string
   /** Serializes acceptance without waiting for execution or provider delivery. */
   acceptanceTail: Promise<unknown>
   queue: Promise<unknown>
@@ -533,7 +531,7 @@ export const PROVIDER_RECOVERY_NUDGE =
  * The one event a report-back attempt is sent. Never appended to the store: it is
  * scaffolding for the retry, not something the thread should carry forever, and the
  * transcript already shows the tool calls it is asking about. It renders through the
- * ordinary `system_note` path, which is why both drivers deliver it without knowing
+ * ordinary `system_note` path, which is why every driver delivers it without knowing
  * it exists.
  */
 const reportBackNudge = (quietRoutine: boolean): ThreadEvent => ({
@@ -703,7 +701,7 @@ export function usageFrom(events: readonly ThreadEvent[]): Record<string, Usage>
  * the provider changes there. A Claude model id handed to Codex is a label that lies
  * and an argv the CLI rejects, so "provider pinned, model not" resolves to the new
  * provider's own default and `pin.model` is the only thing that can override it.
- * Effort survives a provider switch on purpose: it is one shared five-level field by
+ * Effort survives a provider switch on purpose: it is one shared field by
  * design, not a per-provider id. The Grok driver clamps only what its selected model
  * cannot honour, and the client stops offering those values rather than storing a lie.
  *
@@ -1240,8 +1238,8 @@ export class TurnRunner {
      * `sideAgentFor` is the whole description of what a panel may do: no tools, no
      * MCP, no skills, no memory scope, and the model and effort the chat itself
      * carries. Nothing here strips anything, because nothing put it in; what remains
-     * on this path are the two capabilities the *room* grants rather than the config,
-     * the built-in browser and the images below.
+     * on this path is what the *room* grants rather than the config, such as the images
+     * below.
      */
     const aside = room?.kind === 'side'
     const files = trackTurnFileChanges(repoPaths, mapping, state, !aside)
@@ -1404,7 +1402,7 @@ export class TurnRunner {
         (server.name !== COMPUTER_MCP_NAME ||
           (server.command === CUA_DRIVER_PATH && server.tools.some((tool) => COMPUTER_TOOLS.includes(tool)))))
         .map((server) => ({ server, disabledTools: [] }))
-      : resolveAttachments(acting, registry)), [])
+      : resolveAttachments(acting, registry), runningOn), [])
     oauthDone()
     const takeUp = relayHandoff === true || relayPost !== undefined
     const unattended = room?.kind === 'run' || room?.kind === 'pair' || quietRoutine || returnTurn || takeUp
@@ -1456,17 +1454,18 @@ export class TurnRunner {
     // a Session's question to the user.
     const forwardTurn = threadTurn && threadReason === 'user'
     const allowGoal = turn.goal?.owner.id === agent.id || (single && turn.goalSession === true)
-    const interactionMcp = this.options.interactionMcp?.(chatId, acting, turnId, !unattended, {
+    // A side chat gets no interaction tools at all: it may not ask, draft or hand over a file.
+    const interactionMcp = aside ? undefined : this.options.interactionMcp?.(chatId, acting, turnId, !unattended, {
       driver: runningOn,
-      // Only the user can answer the card, so it stays out of unattended turns and side chats.
-      allowSecret: canApprove && !aside,
+      // Only the user can answer the card, so it stays out of unattended turns.
+      allowSecret: canApprove,
       ...(acting.allowedTools.includes('Bash') || repoPaths.length > 0 ? { commandCwd: repoPaths[0] ?? cwd } : {}),
       allowDraft: room?.kind !== 'pair',
       allowRelay,
       allowSubagents,
-      // Withheld where the user would not see the file, and from side chats, which are
-      // sealed from files. A quiet routine's file waits for its outcome (`heldFiles`).
-      allowDeliver: !aside && room?.kind !== 'pair',
+      // Withheld where the user would not see the file. A quiet routine's file waits
+      // for its outcome (`heldFiles`).
+      allowDeliver: room?.kind !== 'pair',
       // Offered on every DM turn so the prompt prefix holds; the call refuses a turn the user's message did not start.
       allowReact: room?.kind === 'dm',
       // Only the user's own message: never a reaction notice, a wake, a nudge or a routine.
@@ -1485,7 +1484,7 @@ export class TurnRunner {
       allowSessionStatus: allowGoal && threadPaths !== undefined && !threadTurn,
       ...(turn.instructionsInterview === true ? { allowInstructions: true } : {}),
       // Memory off keeps no lasting rule, so a chat persona offers it for its instructions instead.
-      ...(!agent.memoryScope && !single && !aside && canApprove && (room?.kind === 'dm' || room?.kind === 'group')
+      ...(!agent.memoryScope && !single && canApprove && (room?.kind === 'dm' || room?.kind === 'group')
         ? { allowInstructionsOffer: true } : {}),
       canApprove,
       ...(resolvedRelay === undefined ? {} : { relay: resolvedRelay }),
@@ -1520,14 +1519,14 @@ export class TurnRunner {
     const workMcp = offersWork
       ? this.options.workMcp?.(chatId, acting, turnId, allowWorkHandoff)
       : sessionProposes ? this.options.workMcp?.(chatId, acting, turnId, true, true) : undefined
-    // Built-ins are not persona registry choices. Both drivers receive the same
-    // resolved attachment and render it through their existing per-turn MCP config.
+    // Built-ins are not persona registry choices. Every driver receives the same
+    // resolved attachment and renders it through its existing per-turn MCP config.
     const builtInServers = [builtInMcp, interactionMcp, artifactMcp, routineMcp, canvasMcp, workMcp]
       .filter((attached) => attached !== undefined)
     const baseMcpServers = [...withoutShadowedConnectors(registeredMcp, builtInServers), ...builtInServers]
     if (chat.discarded) return undefined
     // Every persona's turn carries the household block in its prompt. Applied to the
-    // text, so both drivers deliver it through their own persona mechanism unchanged.
+    // text, so every driver delivers it through its own persona mechanism unchanged.
     // Once per turn as well: the drivers run with the CLI's own memory loading off,
     // so the linked folders' CLAUDE.md is read here and carried in the prompt.
     // Skipped entirely for a panel. Without a project there are no folder instructions
@@ -2096,10 +2095,7 @@ export class TurnRunner {
         }
         const targetContext = this.options.browserTargetContext
         // The desktop host may take up to its timeout to answer; Stop does not wait for it.
-        browserContext = await this.yieldToStop(state, () => targetContext(
-          browserSession, acting, chat.browserTargetMessageId !== prepared.browserTargetMessageId,
-        ), '')
-        if (!state.aborted) chat.browserTargetMessageId = prepared.browserTargetMessageId
+        browserContext = await this.yieldToStop(state, () => targetContext(browserSession, acting), '')
       } else if (browserRoom && builtInMcp !== undefined && this.options.browserTabsNote !== undefined && !state.aborted) {
         const tabsNote = this.options.browserTabsNote
         // Without @browser a browser session only knows which tabs are open.
@@ -2201,7 +2197,6 @@ export class TurnRunner {
           ...(turnInput.repoAccess === undefined ? {} : { repoAccess: turnInput.repoAccess }),
           ...(turnInput.mcpServers === undefined ? {} : { mcpServers: turnInput.mcpServers }),
         }
-        // Taken as the CLI starts, since Manor's MCP entry files are read when it spawns them.
         const prefix = offeredPrefix(turnInput)
         offeredNow = prefix.parts
         const before = turnInput.sessionId === undefined ? undefined : this.offeredParts.get(sessionKey(runningOn, turnInput.sessionId))

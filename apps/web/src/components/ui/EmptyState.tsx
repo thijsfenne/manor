@@ -11,7 +11,7 @@ type Glyph = Parameters<typeof Icon>[0]['icon']
  * Give `action` only when the view can really do it; no button beats a fake one.
  *
  * `compact` is the same picture one size down, for a section of a list or a narrow side
- * panel: only as tall as its words, so what follows stays near. It never outranks the
+ * panel: only as tall as what it holds, so what follows stays near. It never outranks the
  * heading above it, so its title and glyph are dim and its button is a quiet one. At that
  * size a second line would look the same as the title, so it has none.
  */

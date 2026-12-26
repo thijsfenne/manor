@@ -2,7 +2,7 @@
  * Which leftover verify run may be stopped to free a port, shared by verify-manor and
  * verify-manor-mobile (no dependencies, so both can import it). The maintainer's standing rule:
  * a run is stale when it is over a day old, when the chat that owns it no longer has a
- * running turn, or when the checkout it was started from is gone (nobody can use it or run
+ * running turn and nobody used it for 15 minutes, or when the checkout it was started from is gone (nobody can use it or run
  * its cleanup any more). A run whose owner has a turn right now is never stale, and live Manor
  * (43179) is never a run at all. Only the caller decides what to signal; this file only
  * judges and describes.

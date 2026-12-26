@@ -175,7 +175,7 @@ describe('Gmail outbound send', () => {
     expect(transport).not.toHaveBeenCalled()
   })
 
-  it('leaves failed SMTP delivery open for retry', async () => {
+  it('reports failed SMTP delivery as uncertain', async () => {
     const send = new ConfirmedOutboundSend(credentials, () => ({
       sendMail: vi.fn().mockRejectedValue(new Error('authentication failed')),
     }))

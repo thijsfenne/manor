@@ -156,7 +156,7 @@ function fileVerb(file: ChangedFile): string {
 }
 
 /**
- * Three verbs, because the driver knows three things. "Created" is a claim and is
+ * Four verbs, because the driver knows four things. "Created" is a claim and is
  * only made when the driver checked; "Wrote" is the honest word for a whole-file
  * write whose previous contents nobody handed us — it says what happened without
  * pretending to know whether the file was there first.

@@ -58,7 +58,7 @@ Each run leaves `results/<label>/<case>/<n>/`, with `result.json`, the transcrip
 
 ## What a run can reach
 
-Every run has its own home, memory, database and project folder under `/private/tmp`, inside a macOS sandbox. It can write only there and in the system's temporary folders. It cannot read the user's home folder, apart from the Manor checkout without its `.env`, the CLI and the sign-in. The network reaches the model's own hosts and nothing else, so no mail, message or push can leave. The sign-in is used through a link to the keychain, which is removed after the run and on Ctrl-C.
+Every run has its own home, memory, database and project folder under `/private/tmp`, inside a macOS sandbox. It can write only there, in the system's temporary folders and in the keychain folder. It cannot read the user's home folder, apart from the Manor checkout without its `.env`, Node, the CLI and the sign-in. The network reaches the model's own hosts and nothing else, so no mail, message or push can leave. The sign-in is used through a link to the keychain, which is removed after the run and on Ctrl-C.
 
 The runs share your sign-in. When it has to be refreshed while several run, one of them can fail to sign in; it counts as `invalid`.
 
@@ -68,5 +68,5 @@ Two files of a case run outside the sandbox, with your own rights, because you w
 
 - Delegated children, chat titles and the daily log do not use a model. A child gives the answer in `childReplies`.
 - Connectors are stand-ins, and web pages cannot be opened.
-- A conversation is put in as text. Tool calls of earlier turns are not in it.
+- A conversation is put in as text. Tool results of earlier turns are not in it.
 - The CLI is the installed one, which can be newer than the one the failure happened with.

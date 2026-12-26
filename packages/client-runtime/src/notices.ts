@@ -448,10 +448,9 @@ export function standsDone(
 /**
  * Filters a queue down to what has not been announced yet, remembering the rest.
  *
- * React runs a state updater more than once under StrictMode and may re-run one
- * whose render it threw away, so the queue these come from is allowed to hold a
- * duplicate. Sending is the part that has to happen exactly once, so the guard sits
- * here rather than at the point the notice is made.
+ * The queue these come from is allowed to hold a duplicate. Sending is the part
+ * that has to happen exactly once, so the guard sits here rather than at the point
+ * the notice is made.
  */
 export function unsentPings<T extends { key: string }>(pings: readonly T[], sent: Set<string>): T[] {
   // Long sessions would otherwise grow this forever. A key that is forgotten can only

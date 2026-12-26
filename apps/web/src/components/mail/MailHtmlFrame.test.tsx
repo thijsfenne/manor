@@ -147,7 +147,7 @@ describe('MailHtmlFrame', () => {
     expect(open).toHaveBeenCalledTimes(1)
   })
 
-  it('opens web and mail links from the page and swallows every other click', () => {
+  it('opens web links from the page and swallows other clicks', () => {
     render(<MailHtmlFrame html="<p>Hi</p>" later={false} paper={false} onFail={() => {}} />)
     const doc = showMail('<a id="web" href="https://example.com/a"><b>web</b></a><a id="dead">dead</a><a id="script" href="javascript:void 0">s</a>')
 

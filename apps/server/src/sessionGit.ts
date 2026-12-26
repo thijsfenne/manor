@@ -477,7 +477,7 @@ export async function commitCandidates(checkout: SessionCheckout, root: string):
  * their current content and leaves whatever else is staged where it was. A new file
  * is first made known to Git with an intent-to-add entry, which a failed commit takes
  * back out of the index. Hooks run, as they would for the user in a terminal; the
- * pre-commit hook tests the packages the commit touches, so this may wait minutes.
+ * pre-commit hook runs the tests the commit affects, so this may wait minutes.
  */
 export async function commitFiles(top: string, files: readonly string[], message: string): Promise<string> {
   const specs = files.map(literal)

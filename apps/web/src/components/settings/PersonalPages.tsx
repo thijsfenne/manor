@@ -176,7 +176,7 @@ const KEYBINDINGS: readonly { title: string; keys: readonly { keys: string; act:
   {
     title: 'Workspace',
     keys: [
-      { keys: '⌘1 – ⌘8', act: 'Open a rail destination, counted down the rail' },
+      { keys: '⌘1 – ⌘9', act: 'Open a rail destination, counted down the rail' },
       { keys: '⌘K', act: 'Search chats' },
       { keys: '⌘N', act: 'New Session' },
       { keys: '⌘D', act: 'Switch between the Agents and Sessions lists' },

@@ -70,7 +70,7 @@ export function ChatAgentsPanel({
 }: ChatAgentsPanelProps) {
   const nav = useRosterNav()
 
-  // The popover version starts at the list because it unmounts; this one never does.
+  // The popover version starts at the list because it unmounts; this one stays up.
   // Losing the socket is the moment its drilled view stops meaning anything, so it
   // steps back rather than sitting on a persona whose picks would be dropped.
   useEffect(() => {

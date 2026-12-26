@@ -103,8 +103,8 @@ const STOP_RULE = 'If you stop, open the report with "Your choice:" when the use
  * commit. In a worktree it approves the commit and, when the button showed a branch,
  * the merge into it, which Manor runs itself once the commit lands: it rebases the
  * branch, reruns the pre-commit hook and fast-forwards the linked folder, one Session
- * per folder at a time (`workMerge.ts`). The lead hears back only on a conflict or a
- * failing hook (`mergeTroubleRequest`). `unreviewed` lists commits the branches already
+ * per folder at a time (`workMerge.ts`). The lead hears back only when the rebase or the
+ * hook fails (`mergeTroubleRequest`). `unreviewed` lists commits the branches already
  * carried at the click; the approval never covers those, so their presence withholds the merge.
  */
 export function commitRequest(lead: string | undefined, worktrees: readonly ChatWorktree[], mergeInto: string | undefined, unreviewed: readonly string[], repos: WorkCompletion['repos'] = []): string {
@@ -616,7 +616,7 @@ export class WorkModule {
       if (!single && options.runtime !== undefined) throw new Error('Runtime selection requires Single mode.')
       if (!single) {
         if (!workHandoffHasLead(handoff)) {
-          // Same condition and wording as `workProposalMultipleBlock` in client-runtime, which the server does not import.
+          // Same condition and wording as `workProposalMultipleBlock` in client-runtime.
           throw new Error(this.options.agents().some((agent) => agent.placement !== 'chat')
             ? 'No Session persona leads this proposal, so it runs as Single.'
             : 'Add a session agent to run Multiple.')
@@ -1269,7 +1269,7 @@ export class WorkModule {
               if (latest) landedLive = false
               continue
             }
-            // The lead committed every repo of an approved merge: the rest is Manor's.
+            // Every repo of an approved merge is committed: the rest is Manor's.
             if (latest && finished && held.operation === 'merge' && held.status === 'pending' && seen.status !== 'complete' &&
                 (seen.committed?.length ?? 0) >= held.repos.length) {
               const queued = { ...held, committed: seen.committed, merge: { stage: 'queued' as const, verified: await committedTips(held) } }
@@ -1379,7 +1379,7 @@ export class WorkModule {
     })
     await this.options.broadcastDirectory().catch(() => undefined)
     if (request === undefined) {
-      // Reopened meanwhile: the earlier round reads Git now that this merge is over.
+      // No turn to run: Git is read now that this merge is over.
       const chatId = (await this.handoffFor(handoffId).catch(() => undefined))?.workChatId
       if (chatId !== undefined && chatId !== null) await this.reconcileCompletion(chatId).catch(() => undefined)
       else await this.pollWhileBlocked().catch(() => this.armPoll())

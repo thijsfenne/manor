@@ -18,7 +18,7 @@ const FALLBACK_COLUMNS = 4
  */
 const NOMINAL_COLUMN = 268
 
-/** Portrait-ish, which is what an unmeasured screenshot or article hero usually is. */
+/** Wider than tall, which is what an unmeasured screenshot or article hero usually is. */
 const FALLBACK_RATIO = 0.72
 /** The cap the card itself puts on a picture, so a tall one stops counting past it. */
 const MAX_IMAGE = 520

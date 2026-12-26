@@ -5,13 +5,13 @@ The house menu is the phone's room list. It sits behind the page in a drawer and
 ## Sub-features
 
 - `menu-open` opens the drawer from `Open menu`.
-- `menu-rooms` lists Agents, Sessions, Knowledge, Artifacts, Scheduled tasks and Plugins in the Mac rail's order. Usage is not a menu row; it is the pill in each tab root's header (`features/usage.md`). The current room wears its solid glyph.
+- `menu-rooms` lists the four tabs (Agents, Sessions, Knowledge, Search), then Artifacts, Scheduled tasks and Plugins. Usage is not a menu row; it is the pill in each tab root's header (`features/usage.md`). The current room wears its solid glyph.
 - `menu-replace` navigates by replacing the current room.
 - `menu-close` dismisses the drawer with `Close menu`.
 
 ## How to get to it (user POV)
 
-- On any room (Sessions by default), choose `Open menu`.
+- On any room (Agents by default), choose `Open menu`.
 - Choose a room label (`Agents`, `Knowledge`, …).
 - Tap the dimmed page (`Close menu`) to stay on the current room.
 
@@ -25,7 +25,7 @@ Preconditions:
 - **Go to Agents.** Run `tap --name "Agents"`. The room title is `Agents` and the direct chats with `Marlow`, `Sage`, and `Smith` are listed.
 - **Return to Sessions.** Run `tap --name "Open menu"` then `tap --name "Sessions"`. The inbox is showing again.
 - **Plugins.** Tap `Plugins`, then the `Connectors` / `Skills` / `Suggestions` tabs. The fixture serves Linear and an unavailable Figma, Humanizer (12 uses) and Retro, and one suggestion per group (Needs a decision, Watching, History).
-- **Knowledge and Artifacts follow the Mac.** The fixture starts with a vault and mymind, so both rows are listed. Run `kill -USR2 $(lsof -tiTCP:43182 -sTCP:LISTEN)` with the drawer open; both rows leave. Send `USR2` again and they come back. `fixture.log` prints `Vault and mymind absent` / `available` per flip.
+- **Artifacts follows the Mac.** The fixture starts with a vault and mymind, so it is listed. Run `kill -USR2 $(lsof -tiTCP:43182 -sTCP:LISTEN)` with the drawer open; the `Artifacts` row leaves and `Knowledge` stays. Send `USR2` again and it comes back. `fixture.log` prints `Vault and mymind absent` / `available` per flip.
 - **Proof.** Capture Agents after the replace. Run `screenshot --path .cursor/skills/verify-manor-mobile/evidence/house-menu/after-agents.png` and `snapshot --path .cursor/skills/verify-manor-mobile/evidence/house-menu/after-agents.hierarchy.xml`. Artifacts show `Agents` and `Marlow`, not the live household.
 
 ## Gotchas

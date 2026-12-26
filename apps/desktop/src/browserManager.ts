@@ -62,8 +62,8 @@ export const BROWSER_PROFILE_PARTITION = 'persist:manor-browser'
 /**
  * Nothing the host does may outlive the broker's own thirty-second answer budget.
  * Every neighbouring layer already has a clock; without one here a CDP command
- * against a blocked renderer never settles, and the shield stays raised over a page
- * nobody is driving while the panel goes on naming an agent whose turn ended.
+ * against a blocked renderer never settles and every later browser action in that
+ * chat queues behind it.
  */
 const ACTION_TIMEOUT_MS = 25_000
 const SEALED_PREVIEW = 'A page that received a secret has no preview.'
@@ -284,7 +284,7 @@ export class BrowserManager {
       this.touch(chatId, entry)
       await entry.host.endAgentUse()
     }
-    // A chat whose panel is shut keeps its parked tabs on the settled clock, so the turn's
+    // A chat whose panel is shut keeps its parked tabs, so the turn's
     // Show still reveals the page the agent left rather than a reload of its address.
     if (preview !== null && !preview.manual) await this.stopPreview(preview.subscriptionId)
     // Its tabs count against the cap again.
@@ -574,7 +574,7 @@ export class BrowserManager {
   }
 
   /**
-   * The only way out of remembered login state. Live tabs close first so no renderer
+   * Live tabs close first so no renderer
    * can repopulate cookies or storage while Chromium clears the shared profile.
    * Holds the writer lock so a second chat cannot open a host for the length of
    * the close-and-clear, and waits for every in-flight action to leave first.
@@ -866,7 +866,7 @@ export class BrowserManager {
     }
   }
 
-  /** Exclusive owner of the profile. No live renderer exists across this call. */
+  /** Exclusive owner of the profile. No host operation runs across this call. */
   private async withClear<T>(work: () => Promise<T>): Promise<T> {
     this.clearWaiters += 1
     let release!: () => void
@@ -922,6 +922,6 @@ export class BrowserManager {
   }
 
   private flush(): void {
-    warnOnFailure('[manor] could not persist DM browser tabs', () => this.tabMemory.save(this.persisted))
+    warnOnFailure('[manor] could not persist browser tabs', () => this.tabMemory.save(this.persisted))
   }
 }

@@ -1,6 +1,6 @@
 import type { RuntimeEvent, TurnHandle, TurnInput, VolatileBlock } from '@manor/contracts'
 import { describe, expect, it } from 'vitest'
-import { blockHeader, blockWithdrawal, createResumedContext } from '../src/drivers/resumedContext.js'
+import { blockHeader, blockWithdrawal, characterDigest, createResumedContext } from '../src/drivers/resumedContext.js'
 import { sage } from './helpers.js'
 
 const notes: VolatileBlock = { key: 'notes', text: '[Manor] Current notes.md:\n- Export ships next' }
@@ -31,6 +31,51 @@ const drain = async (turn: TurnHandle) => {
   for await (const _event of turn.events) { /* consumed by the turn runner */ }
 }
 const answered = (sessionId: string) => handle([{ type: 'result', text: 'Done.', sessionId }])
+
+describe('a persona edited while its process lives', () => {
+  const run = async (context: ReturnType<typeof createResumedContext>, next: TurnInput, startedWith?: string, events = answered('s1')) => {
+    const prepared = context(next, startedWith)
+    await drain(prepared.track(events, next.sessionId))
+    return prepared.contextBlock ?? ''
+  }
+
+  it('sends the edited persona once in the message, and again after a compaction', async () => {
+    const context = createResumedContext({ retainsCharacter: false })
+    const first = input([notes])
+    const startedWith = characterDigest(first.agent)
+    await run(context, first)
+    expect(await run(context, input([notes], 's1'), startedWith)).toBe('')
+    const edited = input([notes], 's1', 'You are Sage, and you answer in rhyme.')
+    const sent = await run(context, edited, startedWith)
+    expect(sent).toContain('answer in rhyme')
+    expect(sent).toContain(notes.text)
+    expect(await run(context, edited, startedWith)).toBe('')
+    context.forget('s1')
+    expect(await run(context, edited, startedWith)).toContain('answer in rhyme')
+  })
+
+  it('sends it again after the CLI compacted its own history during a turn', async () => {
+    const context = createResumedContext({ retainsCharacter: false })
+    const startedWith = characterDigest(input([]).agent)
+    const edited = input([notes], 's1', 'You are Sage, and you answer in rhyme.')
+    await run(context, edited, startedWith)
+    await run(context, edited, startedWith, handle([
+      { type: 'compaction', phase: 'start' }, { type: 'compaction', phase: 'end' }, { type: 'result', text: 'Done.', sessionId: 's1' },
+    ]))
+    const sent = await run(context, edited, startedWith)
+    expect(sent).toContain('answer in rhyme')
+    expect(sent).toContain(notes.text)
+  })
+
+  it('sends it again when the turn that carried it never answered, and when the edit is undone', async () => {
+    const context = createResumedContext({ retainsCharacter: false })
+    const startedWith = characterDigest(input([]).agent)
+    await run(context, input([]))
+    const edited = input([], 's1', 'You are Sage, and you answer in rhyme.')
+    await run(context, edited, startedWith, handle([]))
+    expect(await run(context, input([], 's1'), startedWith)).toContain(sage.character)
+  })
+})
 
 describe.each([false, true])('per-block context delivery (retainsCharacter %s)', (retainsCharacter) => {
   /** Prepares and runs one turn the way a driver does, and returns what it wrote. */

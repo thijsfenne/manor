@@ -19,7 +19,7 @@ export interface EffectContext extends UserInputContext {
 export interface EffectRequest extends EffectContext {
   /** Set only after validating a proxy-private continuation permit. */
   continuedExecution?: true
-  /** Set by the server for the first computer write of a turn: approval grants the desktop lease. */
+  /** Set by the server for a turn's first computer write on each engine: approval grants the desktop lease. */
   desktopLease?: true
   connector: { id: string; name: string }
   tool: string

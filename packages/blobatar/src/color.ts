@@ -1,7 +1,7 @@
 /**
  * Palette construction.
  *
- * Hue is the only value the seed controls. Lightness and chroma are authored
+ * Hue and tone are all the seed controls. Lightness and chroma are authored
  * constants, which is what makes every blobatar look like it came from the same
  * designer rather than from a random number generator.
  *
@@ -134,7 +134,7 @@ export function toHex(color: Oklch): string {
  * only way back into the color space from a palette that has already been
  * serialized.
  *
- * It exists because the tint (§ `hot` below) has to start from the colors that
+ * It exists because the tint (`tinted` below) has to start from the colors that
  * are actually on screen, not from the ramp that produced them: `BlobatarOptions.palette`
  * lets a consumer override `head` or `eye` outright, and a hot pair derived from
  * the ramp instead would tint toward a color the blobatar never wore.
@@ -166,7 +166,7 @@ export function fromHex(hex: string): Oklch {
  * Here rather than in CSS because a hot pose has to resolve to a *finished*
  * color before it reaches the stylesheet: the hot endpoint would otherwise be a
  * custom property that vanishes the instant an expression is cleared, snapping
- * the fill back to base while the rest of the pose eases out over 360ms. See
+ * the fill back to base while the rest of the pose eases out over 400ms. See
  * `heatTint` in `src/expression.ts`.
  *
  * Interpolating in OKLab means lerping cartesian `a`/`b`, not the polar `c`/`h`
@@ -224,8 +224,7 @@ export const HOT: Tint = { h: 27, l: 0.58, pull: 0.6, c: 0.18 };
 /**
  * The rest of the targets, kept here beside `HOT` rather than in `expression.ts`
  * so that the module that owns the guarantee owns the full set of endpoints it
- * has to hold for. `test/color.test.ts` iterates this list; a target added over
- * there and not here would be a tint nothing verifies.
+ * has to hold for.
  *
  * `pull` is the dial that keeps them apart as much as `h` is. `BLUSH` travels
  * only 0.4 of the way and lands pale — a shy blobatar that goes as red as an
@@ -235,7 +234,7 @@ export const ROSE: Tint = { h: 358, l: 0.72, pull: 0.55, c: 0.16 };
 export const BLUSH: Tint = { h: 12, l: 0.84, pull: 0.4, c: 0.1 };
 export const BILE: Tint = { h: 142, l: 0.66, pull: 0.6, c: 0.13 };
 
-/** Every target the suite has to hold the contrast guarantee across. */
+/** Every target the contrast guarantee has to hold across. */
 export const TINTS: [string, Tint][] = [
   ["hot", HOT],
   ["rose", ROSE],
@@ -244,7 +243,7 @@ export const TINTS: [string, Tint][] = [
 ];
 
 /**
- * A hair over the 4.5:1 the suite asserts.
+ * A hair over the 4.5:1 text floor.
  *
  * The margin is for 8-bit quantization and nothing else: the pair is authored in
  * OKLCh, serialized to hex, and read back out of that hex by anything checking
@@ -305,12 +304,8 @@ export function tinted(
 
   // Walked rather than assumed, in the exact terms that ship — the hexes, mixed
   // the way `mixHex` mixes them — because "both ends pass" does not imply "every
-  // point passes". It very nearly does here: holding the body's lightness makes
-  // the body's luminance almost constant along the mix, which leaves contrast
-  // monotone in the eye's and puts the minimum at an end. Almost, because
-  // reddening moves chroma and chroma moves luminance a little. Eleven samples
-  // catch that wobble; the loop normally exits on the first pass and pushes the
-  // eye endpoint further from the body when it does not.
+  // point passes". Eleven samples check it, and the loop pushes the eye endpoint
+  // further from the body when one fails.
   const dir = hotEye.l >= hotHead.l ? 1 : -1;
   const headHex = toHex(hotHead);
   for (let pass = 0; pass < 40; pass++) {
@@ -341,7 +336,7 @@ export function tinted(
  * This is the one place the seed is allowed to move lightness and chroma, not
  * just hue — a body vocabulary this varied looks monotonous in a single tone.
  * Letting the seed roam freely over L and C is what makes generated palettes
- * look generated, so instead it picks from six authored swatches: the same
+ * look generated, so instead it picks from ten authored swatches: the same
  * discipline as a designer handing you a set, rather than a slider.
  *
  * Thresholds are cumulative, so pale and mid tones dominate and the near-black
@@ -411,7 +406,7 @@ const FLOORS: [string, string, number][] = [
 
 export { FLOORS };
 
-/** The palette in OKLCh, before hex encoding. The test suite asserts against this. */
+/** The palette in OKLCh, before hex encoding. */
 export function ramp(
   hue: number,
   enforce = true,

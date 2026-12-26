@@ -58,7 +58,7 @@ interface InboxViewProps {
   hasDirectory: boolean
   /** A chat row is only selected while a chat is what the stage is showing. */
   showChatSelection: boolean
-  /** Which row has its delete confirm up, shared with the projects view above. */
+  /** Which row has its delete confirm up, shared with the chat list. */
   armed: string | null
   onArm: (key: string | null) => void
   onOpenChat: (chatId: string) => void
@@ -77,12 +77,12 @@ interface InboxViewProps {
   subagentGroups?: Record<string, SubagentGroup>
   /** The child whose view lies over a chat: its row is the active one, the chat's own is not. */
   activeSubagents?: Readonly<Record<string, string>>
-  /** Opens a parent with one child, or the whole list (null), in its Subagents panel. */
+  /** Opens a parent with one child, or the whole list (null), over the parent chat. */
   onOpenSubagent?: (parentChatId: string, toolCallId: string | null) => void
 }
 
 /**
- * Every chat in the house as one list, newest first, with the settled ones folded
+ * Sessions as one list, newest first, with the settled ones folded
  * away underneath. The panel's other view answers "where does this live"; this one
  * answers "what is still waiting for me", which is why nothing here is grouped by
  * project and why settling is the only act the row leads with.
@@ -465,7 +465,7 @@ export const inboxRowMenu = (
 ]
 
 /**
- * A chat still wanted: room above, conversation below, who is in it and where it
+ * A chat still wanted: conversation above, room below, who is in it and where it
  * stands on the right. The state at rest crossfades into the one act the row exists
  * for, in the same slot, so nothing moves under the pointer.
  *
@@ -559,7 +559,7 @@ export const LiveRow = memo(function LiveRow({
               )}
             </span>
 
-            {/* Archive is the right-click menu's and the hover card's, never a one-click
+            {/* Archive is the right-click menu's, never a one-click
                 button here: a stray click on it once archived an open Session. The
                 settle control keeps the slot's right edge, where it already sat. */}
             <span className="pointer-events-none absolute top-1/2 -right-1.5 flex h-11 w-7 -translate-y-1/2 items-center justify-end text-muted opacity-0 duration-150 ease-fade group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100 [@media(hover:none)]:opacity-100 motion-safe:transition-opacity">
@@ -613,7 +613,7 @@ export const LiveRow = memo(function LiveRow({
  * A chat that has been dealt with: one quiet line, and everything the live row shows
  * in two moved into the card that opens beside it. Compact on purpose, because this
  * list is history and history should not cost as much room as work. Settled and
- * archived wear the same row; only the hover act and the card's actions differ.
+ * archived wear the same row; the hover act, the actions and the title size differ.
  */
 export const QuietRow = memo(function QuietRow({
   entry,

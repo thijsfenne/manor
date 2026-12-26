@@ -50,6 +50,16 @@ const PAIRS: ReadonlyArray<readonly [keyof Palette, keyof Palette, number]> = [
 ]
 
 describe('colour themes', () => {
+  it('keeps code text and the skill and worktree tints readable', () => {
+    // The sheet states the dark set first, then the light one.
+    const read = (token: string) => [...styles.matchAll(new RegExp(`--color-${token}: (#[0-9a-f]{6});`, 'gi'))].map((found) => found[1] ?? '')
+    const code = read('surface-2')
+    const at = (token: string, on: readonly string[]) => read(token).map((color, mode) => contrast(color, on[mode] ?? ''))
+    for (const token of ['syntax-comment', 'syntax-keyword']) expect(Math.min(...at(token, code)), token).toBeGreaterThanOrEqual(4.5)
+    const page = [COLOR_THEMES.manor.dark.bg, COLOR_THEMES.manor.light.bg]
+    for (const token of ['skill', 'worktree']) expect(Math.min(...at(token, page)), token).toBeGreaterThanOrEqual(4.5)
+  })
+
   for (const theme of COLOR_THEME_IDS) {
     for (const mode of ['light', 'dark'] as const) {
       it(`${theme} ${mode} clears every contrast floor`, () => {

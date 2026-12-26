@@ -83,7 +83,7 @@ it('excludes an unrelated topic even when both answers end with the same offer',
   expect(JSON.stringify(messages)).not.toContain('dark')
 })
 
-it('ignores progress and tools and stops at a clear, a provider change or generated work', () => {
+it('ignores progress and notes and stops at a clear, a provider change or generated work', () => {
   const current = exchange('b')
   current.splice(1, 0,
     { type: 'agent_message', id: 'progress', ts: 1, turnId: 'b', agentId: 'sage', text: 'Stand by' },

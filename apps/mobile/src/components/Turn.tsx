@@ -89,13 +89,13 @@ import { colors, fonts, radius, spacing, squircle, transcriptMark, useScheme } f
 import { useWindowInsets } from '@/lib/windowInsets'
 import { serverMediaUri } from '@/lib/connection'
 
+/** Another screen stands over this transcript, so its turns keep their folds as they settle. */
+export const TranscriptCovered = createContext(false)
+
 /**
  * One persona's turn, read the way the Mac reads it: her face and name, the stable
  * turn status beside them, compact activity bundles, and what she said underneath.
  */
-/** Another screen stands over this transcript, so its turns keep their folds as they settle. */
-export const TranscriptCovered = createContext(false)
-
 export function Turn({
   turn,
   agents,
@@ -157,9 +157,9 @@ export function Turn({
   // reply back until it is whole; the typing dots at its foot say one is coming.
   const inlineUsers = turn.timeline.some((step) => step.kind === 'user')
   const streaming = inlineUsers || bubbleReplies ? [] : streamedMessages(turn.live)
+  const plan = pinPlan ? turn.todos ?? [] : []
   // A real failure keeps the one note that says why, except in a DM: there a broken turn
   // just ends and the user carries on by typing, so the reason moves into the trace.
-  const plan = pinPlan ? turn.todos ?? [] : []
   const traced = useMemo(() => {
     const noted = bubbleReplies && turn.note?.kind === 'error'
       ? { ...turn, traceNotes: [...turn.traceNotes ?? [], { key: `note:${turn.key}`, text: turn.note.text }] }
@@ -1574,7 +1574,7 @@ const styles = StyleSheet.create({
   actionRow: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg },
   actionRowPressed: { backgroundColor: colors.surface2 },
   actionLabel: { color: colors.text, fontFamily: fonts.sans, fontSize: 16 },
-  /* The header sits a step lighter than the rows under it, so the claim and its
+  /* The header sits a step apart from the rows under it, so the claim and its
      receipts read as two surfaces rather than one long list with a bold first line. */
   changedCard: { overflow: 'hidden', borderRadius: radius.lg, ...squircle, backgroundColor: colors.surface },
   changedHeader: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, backgroundColor: colors.surface2, paddingHorizontal: spacing.md },

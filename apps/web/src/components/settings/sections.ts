@@ -47,7 +47,7 @@ export type SettingsSection =
   | 'storage'
   | 'about'
 
-/** Where Settings is open: a page, and on Agents the persona in the detail (`new` for a blank form). */
+/** Where Settings is open: a page, and on Agents the persona in the detail. */
 export interface SettingsLocation {
   section: SettingsSection
   agentId?: string
@@ -139,8 +139,8 @@ export const isSettingsShortcut = (event: Pick<KeyboardEvent, 'key' | 'metaKey' 
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>
 
 /**
- * The workspace's own keys, which would act on the thread hidden under Settings and
- * break Back to app. ⌘S is among them; a page that saves on it claims it first.
+ * The workspace's own keys, which would act on the thread hidden under Settings.
+ * ⌘S is among them; a page that saves on it claims it first.
  */
 export function isWorkspaceShortcut(event: ShortcutEvent): boolean {
   if (doorShortcut(event) !== null || workspaceShortcut(event) !== null || rightPanelShortcut(event) !== null) return true

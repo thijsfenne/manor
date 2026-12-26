@@ -7,7 +7,7 @@ import type { WorkspaceState } from './workspaceState'
 /**
  * How many non-pinned threads stay warm in client memory for instant switching, and
  * the combined estimated byte ceiling across those dormant threads. Active, viewed,
- * running, waiting, pending, or side-paired threads are never evicted.
+ * running, waiting, or pending threads and their side pairs are never evicted.
  */
 export const MAX_DORMANT_THREADS = 2
 export const MAX_DORMANT_BYTES = 4 * 1024 * 1024
@@ -94,8 +94,9 @@ export function estimateThreadBytes(thread: Pick<ThreadState, 'events'>): number
 
 /**
  * Chats that should keep pulling earlier history stretches over the socket. Only
- * visible, pending, or explicitly background-loaded chats (and their open side chats)
- * fill in the background; leaving a chat pauses its fill without dropping what arrived.
+ * visible, pending, or explicitly background-loaded chats (with their open side chats)
+ * and retained ones fill in the background; leaving a chat pauses its fill without
+ * dropping what arrived.
  */
 export function activeFillChatIds(state: Pick<WorkspaceState, 'openChatId' | 'pendingChatId' | 'viewedChatIds' | 'retainedChatIds' | 'backgroundThreads' | 'sideChats'>): Set<string> {
   const active = new Set<string>()
@@ -269,7 +270,7 @@ function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): b
 /**
  * Keeps a socket connection aligned with client thread eviction and active viewing:
  * evicted threads are forgotten so a later reopen asks cleanly, and background
- * history fills run only for chats currently on screen or loading.
+ * history fills run only for chats on screen, retained or loading.
  */
 export function bindWorkspaceConnection(
   store: WorkspaceStore,

@@ -180,7 +180,7 @@ export interface Closure {
   at: string
 }
 
-/** The Suppressed form of an active line: Next becomes `none. Was: …`, every other marker stays. */
+/** The Suppressed form of an active line: Next becomes `none. Was: …`, and Source, Checked and Status record the close. */
 export function closedLine(raw: string, closure: Closure): string | undefined {
   const item = ITEM.exec(raw)
   if (item === null) return undefined

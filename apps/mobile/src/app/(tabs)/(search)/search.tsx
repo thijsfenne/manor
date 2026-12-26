@@ -217,7 +217,7 @@ export default function SearchScreen() {
   )
 }
 
-/** One result: the kind and age above, the title, then what matched underneath. */
+/** One result: the title and age, the kind and where it is, then what matched underneath. */
 function ResultRow({ result, author, onPress }: { result: SearchResult; author: string; onPress: () => void }) {
   if (result.kind === 'reminder') return null
   const kind = KIND[result.kind]

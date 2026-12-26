@@ -41,11 +41,7 @@ export function saveUsagePreferences(
   }
 }
 
-/**
- * The one live copy of the preferences. Usage can be mounted twice at once (the stage
- * view stays behind Settings' Usage & limits page), and two copies with their own
- * period would each ask for their own report and overwrite each other's.
- */
+/** The one live copy of the preferences. */
 const listeners = new Set<() => void>()
 let held: UsagePreferences | null = null
 

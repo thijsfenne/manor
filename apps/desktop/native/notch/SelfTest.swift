@@ -1,7 +1,7 @@
 import AppKit
 
 /// Holds the layout, the wire format and the view's hit test to fixed numbers. Run by
-/// `manor-notch --selftest`; prints the first failure and exits 1, or `ok`.
+/// `manor-notch --selftest`; prints the failures and exits 1, or `ok`.
 func runSelfTest() -> Int32 {
   var failures: [String] = []
   func expect(_ condition: Bool, _ what: String) { if !condition { failures.append(what) } }

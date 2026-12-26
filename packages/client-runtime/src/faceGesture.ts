@@ -7,7 +7,7 @@
  * leaves each eye's own motion alone, so it plays on top of a pose without knowing
  * about it.
  *
- * A face may never leave its slot, and the ten silhouettes fill it differently, so a
+ * A face may never leave its slot, and the silhouettes fill it differently, so a
  * gesture is sized per face rather than authored small enough for the largest. `fit`
  * measures the outline against the slot: a body with no room left first draws in a
  * little about its own middle, which reads as gathering itself and frees room on

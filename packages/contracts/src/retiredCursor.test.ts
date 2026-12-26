@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ClientMessageSchema, KNOWN_MODELS, MODELS, driverForModel, modelLabel, moveCursorRuntime, moveCursorRuntimes } from './index.js'
+import { ClientMessageSchema, MODELS, driverForModel, modelLabel, moveCursorRuntime, moveCursorRuntimes } from './index.js'
 
 test('a saved Cursor runtime lands on a Grok model and an effort that model runs', () => {
   const moved = (model: string, effort: string) => moveCursorRuntime({ driver: 'cursor', model, effort, speed: 'fast' })
@@ -49,5 +49,5 @@ test('a Cursor model keeps its label in history and is offered nowhere', () => {
     assert.equal(modelLabel('grok', model), label)
     assert.equal(driverForModel(model), undefined)
   }
-  assert.equal([...KNOWN_MODELS, ...Object.values(MODELS).flat().map((option) => option.value)].some((model) => model.startsWith('cursor-')), false)
+  assert.equal(Object.values(MODELS).flat().map((option) => option.value).some((model) => model.startsWith('cursor-')), false)
 })

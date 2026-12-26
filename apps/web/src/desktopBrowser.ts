@@ -4,7 +4,7 @@ import type { BrowserTabState, DesktopBrowserBridge, DesktopComputerBridge, Desk
 declare global {
   interface Window {
     /**
-     * One declaration for the whole preload, so both accessors below read the same
+     * One declaration for the whole preload, so every accessor below reads the same
      * shape. Optional members exist because the shell is packaged while the
      * renderer is served from the local server: an installed Manor.app that
      * predates this bridge runs today's page against yesterday's preload, and

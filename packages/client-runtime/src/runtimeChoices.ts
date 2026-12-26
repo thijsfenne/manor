@@ -22,8 +22,8 @@ import { EFFORTS, MODELS, PROVIDERS, chatEffortsFor, defaultModel, modelLabel, t
 
 /**
  * The rules behind the composer's runtime controls, kept out of the components
- * because two surfaces render them: one menu per persona while the chat is small,
- * and a folded roster panel once it is not. Two copies of "what does picking this
+ * because two surfaces render them: a menu when the chat has one persona, and a
+ * folded roster panel when it has several. Two copies of "what does picking this
  * mean" is how the two surfaces would quietly start disagreeing.
  */
 
@@ -202,7 +202,7 @@ export const activeEffort = (agent: AgentConfig, override: ChatOverride): Effort
  * The table itself lives in `@manor/contracts`, because the server measures against
  * it too: the note a routine posts when its thread crosses two thirds of the window
  * is decided where the run finishes, and two copies of these numbers would be two
- * things to keep in agreement. Every reader marks the result as an estimate.
+ * things to keep in agreement.
  *
  * Here rather than beside that table's other reader, so it reads the pin through the
  * same two rules every label does: a provider pinned without a model is that

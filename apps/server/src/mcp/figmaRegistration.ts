@@ -22,8 +22,8 @@ function isOauthRequired(error: unknown): boolean {
 /**
  * Keeps the derived Figma row pointing at the remote MCP URL, at every startup.
  *
- * A 401 is not a failure here. OAuth is the CLI's. Any other probe error is a
- * warning and is never a startup failure.
+ * A 401 is not a failure here: nobody has signed in yet. Any other probe error
+ * is a warning and is never a startup failure.
  */
 export async function reconcileFigmaServer(
   store: Store,

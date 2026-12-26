@@ -220,8 +220,8 @@ export interface ComposerProps {
  * rest it is one pill, the plus, the field and send. Focused, or holding anything to
  * send, it opens into a card: text on top, and under it the plus holding everything
  * that is not typing (`@` and `$` included), the model chip where one runtime
- * answers, and the one button that is send while nothing runs and stop while
- * something does. `@` names a persona or a file and `$` runs a
+ * answers, and the one button that is send, or stop while a turn runs and nothing
+ * is waiting to leave. `@` names a persona or a file and `$` runs a
  * skill, both reading the same rules as the Mac. The parent owns the draft and what
  * sending means, so the same composer opens a chat and continues one.
  *
@@ -534,7 +534,7 @@ export function Composer({
   /**
    * One photo, taken now. Its own row rather than a mode of the library picker,
    * because the two answer different intents: "the thing in front of me" and "the
-   * thing I already have". Permission is asked here and nowhere else, so a refusal
+   * thing I already have". Permission is asked at the press, so a refusal
    * says so instead of opening a black screen.
    */
   const takePhoto = async () => {
@@ -1024,7 +1024,7 @@ function PlusRow({ icon, label, hint, disabled = false, onPick }: PlusRowProps) 
   )
 }
 
-/** Where the draft lands, right of the `@`: "to" and the faces it reaches. */
+/** Where the draft lands, in the row under the field: "to" and the faces it reaches. */
 function Recipients({ recipients }: { recipients: AgentConfig[] | 'unknown' }) {
   const label =
     recipients === 'unknown'
@@ -1085,8 +1085,8 @@ const styles = StyleSheet.create({
      that flow would push the conversation up and scrim what it is meant to float
      over. Anchored to the top of the composer instead, so it lands on the chat. */
   overlay: { position: 'absolute', bottom: '100%', left: 0, marginBottom: spacing.sm },
-  /* The completion list is as wide as the composer it belongs to; the plus menu is
-     as wide as its longest row, because it is a menu and not a list of results. */
+  /* The completion list is as wide as the composer it belongs to; the plus menu has a
+     fixed, narrower width, because it is a menu and not a list of results. */
   menuOverlay: { right: 0 },
   plusOverlay: { width: 268 },
   contextOverlay: { left: 0, right: 0 },

@@ -38,15 +38,6 @@ import { DialogBoundary, retryableLazy } from './RecoveryBoundary'
 
 const FileViewer = retryableLazy(() => import('./agents/FileViewer').then((module) => module.FileViewer))
 
-/**
- * Files a persona handed over, under the answer of the turn that made them; pictures
- * are drawn as pictures instead (see `splitDeliveredFiles`) and never reach this. An HTML
- * page is drawn into the thread itself at the full column width, in a DM too; every
- * other file is a card with a preview (`DeliveredFileCard`), and cards of one turn sit
- * side by side in columns of one width. A card opens the file viewer over the turn's
- * cards: it draws Markdown, text, pictures, video and PDF, and gives any other file its
- * own card with Download and Open in default app.
- */
 /** Files a turn delivered before the user last spoke in it, where they landed: pictures drawn, the rest as cards. */
 export function DeliveredBlock({ files, color, agents, bubble = false }: {
   files: readonly DeliveredFile[]
@@ -63,6 +54,15 @@ export function DeliveredBlock({ files, color, agents, bubble = false }: {
   )
 }
 
+/**
+ * Files a persona handed over, under the answer of the turn that made them; pictures
+ * are drawn as pictures instead (see `splitDeliveredFiles`) and never reach this. An HTML
+ * page is drawn into the thread itself at the full column width, in a DM too; every
+ * other file is a card with a preview (`DeliveredFileCard`), and cards of one turn sit
+ * side by side in columns of one width. A card opens the file viewer over the turn's
+ * cards: it draws Markdown, text, pictures, video and PDF, and gives any other file its
+ * own card with Download and Open in default app.
+ */
 export function DeliveredFiles({ files }: { files: readonly DeliveredFile[] }) {
   const [viewing, setViewing] = useState<number | null>(null)
   if (files.length === 0) return null

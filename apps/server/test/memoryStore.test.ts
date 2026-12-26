@@ -42,9 +42,9 @@ describe('memoryStore', () => {
     expect(listed[0]?.lastMessageAt).toBe(new Date('2026-08-07T11:00:00Z').getTime())
   })
 
-  // What the sidebar's avatar stack is built from. Derived from the transcript in
-  // both stores — `chat_participants` groups the same thing in SQL — because a chat
-  // has personas in it whether or not their driver ever handed back a session.
+  // What the sidebar's avatar stack is built from. Derived from the transcript,
+  // because a chat has personas in it whether or not their driver ever handed back
+  // a session.
   it('names the personas that have worked in a chat, most recent first, once each', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-08-10T09:00:00Z'))
@@ -104,7 +104,7 @@ describe('memoryStore', () => {
     expect(await store.loadEvents(other.id)).toHaveLength(1)
   })
 
-  it('refuses to append to a chat that no longer exists, the way the foreign key does', async () => {
+  it('refuses to append to a chat that no longer exists', async () => {
     const { store, chat } = await seeded()
     await store.deleteChat(chat.id)
 
@@ -311,7 +311,7 @@ describe('memoryStore', () => {
     const created = await store.saveAgent({ ...nova, ...shape })
 
     expect(created.id).toBe('nova')
-    // Absent optionals stay absent, the way the null columns read.
+    // Absent optionals stay absent.
     expect('model' in created).toBe(false)
     expect('avatar' in created).toBe(false)
     expect('avatarShape' in created).toBe(false)
@@ -435,10 +435,8 @@ describe('memoryStore', () => {
     expect(await store.getSessions(chat.id, 'sage')).toEqual([])
   })
 
-  // Home-scope chats. Every rule below has a matching check constraint in
-  // `20260811210454_chats_dm_and_groups.sql`; they live here as well because the
-  // memory store is what `MANOR_STORE=memory` and every test runs against, and a
-  // laxer double is how a contract bug reaches production unseen.
+  // Home-scope chats. The store enforces these rules in code: the schema has no
+  // constraint for them.
   it('makes a DM with one member and a group with two, both outside any project', async () => {
     const { store } = await seeded()
 
@@ -451,7 +449,7 @@ describe('memoryStore', () => {
 
   it('answers a second DM request with the chat that already exists', async () => {
     // The sidebar creates a DM lazily on first send, so asking twice is the normal
-    // path and not an error: the database's partial unique index says the same.
+    // path and not an error.
     const { store } = await seeded()
 
     const first = await store.createChat({ kind: 'dm', memberIds: ['sage'] })
@@ -477,8 +475,7 @@ describe('memoryStore', () => {
     expect(await store.getChat(first.id)).toBeUndefined()
   })
 
-  // One case per guard, so removing any single rule fails exactly one of these.
-  it('refuses every chat shape the database would refuse', async () => {
+  it('refuses project, DM, group and pair shapes the rules forbid', async () => {
     const { store, project } = await seeded()
 
     await expect(store.createChat({})).rejects.toThrow('a project chat needs a project')
@@ -554,6 +551,13 @@ describe('memoryStore', () => {
     expect(listed.get(quiet.id)?.lastMessagePreview).toBeNull()
   })
 
+  it('keeps the line before a message that is only a picture', async () => {
+    const { store, chat } = await seeded()
+    await store.appendEvent(chat.id, { type: 'user_message', text: 'The invoice is in.', mentions: [] })
+    await store.appendEvent(chat.id, { type: 'user_message', text: '', mentions: [], images: [{ name: 'photo.png', dataUrl: 'data:image/png;base64,AA==' }] })
+    expect((await store.listChats()).find((entry) => entry.id === chat.id)?.lastMessagePreview).toBe('The invoice is in.')
+  })
+
   it('replaces a stored event in place without adding a row', async () => {
     const { store, chat } = await seeded()
     const note = await store.appendEvent(chat.id, { type: 'system_note', kind: 'info', text: 'Compacting the live session…' })
@@ -600,7 +604,7 @@ describe('memoryStore', () => {
     expect(await store.loadChatWorktrees(chat.id)).toEqual([])
   })
 
-  it('cascades worktree rows when the chat is deleted, the way the foreign key does', async () => {
+  it('cascades worktree rows when the chat is deleted', async () => {
     const { store, chat } = await seeded()
     await store.replaceChatWorktrees(chat.id, [
       {

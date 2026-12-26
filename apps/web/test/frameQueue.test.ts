@@ -91,7 +91,7 @@ const wireUp = () => {
       state = batch.reduce((current, msg) => reduce(current, msg), state)
     },
     frames.scheduler,
-    // The same rule `useWorkspace` passes.
+    // The turn-end half of the rule `useWorkspace` passes.
     (msg) => msg.type === 'turn_state' && msg.state !== 'running',
   )
   return {

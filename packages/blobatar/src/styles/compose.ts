@@ -170,7 +170,6 @@ export function compose(bands: Band[], fit: Fit, chosen: Shape[] = []) {
  * What a composed `layout` returns.
  *
  * `shape` is a `string` here rather than a union of names, because which names
- * are possible is a property of the band table and not of the composer. The
- * public `blob` entry narrows this to the package major's known vocabulary.
+ * are possible is a property of the band table and not of the composer.
  */
 export type Layout = ReturnType<ReturnType<typeof compose>["layout"]>;

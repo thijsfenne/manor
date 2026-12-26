@@ -6,10 +6,10 @@ export interface PersonaColorOption {
 }
 
 /**
- * The colours a persona is offered, in order. The first eight are the hues a project
- * picks from, so a room and an agent never sit beside each other in two shades of
- * nearly the same blue; the six after them fill the gaps between those hues on the
- * wheel, so no two faces share one. Not a set anyone is held to: the form keeps a custom swatch, and a
+ * The colours a persona is offered, in order. The first eight, Teal aside, are also
+ * project colours, so a room and an agent share those hues exactly; the six after
+ * them fill the gaps between those hues on the wheel, so no two faces share one.
+ * Not a set anyone is held to: the form keeps a custom swatch, and a
  * character brings its own clay colour along, which is offered as itself.
  */
 export const PERSONA_COLOR_OPTIONS: readonly PersonaColorOption[] = [

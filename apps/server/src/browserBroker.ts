@@ -62,12 +62,12 @@ interface ChatLock {
 /**
  * Routes a browser tool call to the one connected Electron renderer. The renderer
  * is deliberately the host rather than the server process: it is the only process
- * that can reach Electron's isolated WebContentsView without exposing CDP.
+ * that can reach Electron's isolated webview guests without exposing CDP.
  *
  * It is also the arbiter. One chat's browser session is a single shared surface, so
  * two personas in one room take it in turns: the second call waits for the first to
- * settle and then fails by name rather than interleaving two half-finished actions
- * on the same page.
+ * settle, or fails by name if that takes too long, rather than interleaving two
+ * half-finished actions on the same page.
  */
 export class BrowserBroker {
   private host: BrowserHostSocket | null = null

@@ -4,6 +4,7 @@ import { readOffModels, readSingleRuntime } from '../../runtimeChoices'
 import type { DirBrowse, Notice } from '../../state'
 import { useRequest, type RequestEvents } from '../../useRequest'
 import { draftMark, sameMark, type ProjectMarkChoice } from '../../projectAppearance'
+import { DiscardModal } from '../DiscardModal'
 import { draftOf, emptyDraft, normaliseProjectColor, ProjectDialog, type ProjectDraft } from './ProjectDialog'
 
 /**
@@ -55,7 +56,8 @@ interface ProjectDialogHostProps {
  * The project form and the whole life of one opening of it, opened by the sidebar's
  * New project and by a project row's Edit and Delete entries. Mounted only
  * while a dialog is open and keyed on which project it is about, so every opening
- * starts from a freshly seeded draft instead of the last one's leftovers.
+ * starts from a freshly seeded draft instead of the last one's leftovers. Escape and
+ * the backdrop ask before they drop an edited form; Cancel is the explicit no and does not.
  */
 export function ProjectDialogHost({
   dialog,
@@ -77,7 +79,8 @@ export function ProjectDialogHost({
   const [draft, setDraft] = useState<ProjectDraft>(() =>
     dialog.mode === 'create' || editing === undefined ? emptyDraft : draftOf(editing),
   )
-  const [openedMark] = useState(() => draftMark(draft))
+  const [opened] = useState(draft)
+  const [asking, setAsking] = useState(false)
   const request = useRequest(requestEvents)
   const editingId = dialog.mode === 'edit' ? dialog.projectId : undefined
 
@@ -90,6 +93,11 @@ export function ProjectDialogHost({
     request.cancel()
     onCloseDirs()
     onClose()
+  }
+  const leave = () => {
+    // Compared by content, so an edit undone by hand has nothing to lose.
+    if (request.pending || JSON.stringify(draft) === JSON.stringify(opened)) close()
+    else setAsking(true)
   }
 
   useEffect(() => {
@@ -120,7 +128,7 @@ export function ProjectDialogHost({
     // Sent only when it changed since the dialog opened: an untouched icon whose file went
     // missing must not refuse a rename, nor may it undo a choice made meanwhile on another device.
     const mark = draftMark(draft)
-    const changed = !sameMark(mark, openedMark)
+    const changed = !sameMark(mark, draftMark(opened))
     request.start(
       (requestId) => onUpdateProject(
         dialog.projectId,
@@ -138,32 +146,37 @@ export function ProjectDialogHost({
 
   const offer = editingId === undefined ? undefined : repoIcons[editingId]
   return (
-    <ProjectDialog
-      mode={dialog.mode}
-      draft={draft}
-      onDraft={(next) => {
-        onDismissNotice()
-        setDraft(next)
-      }}
-      dirs={dirs}
-      notice={notice}
-      busy={request.pending}
-      onListDirs={onListDirs}
-      onSubmit={submitDraft}
-      onCancel={close}
-      onClose={close}
-      {...(offer == null ? {} : { repoIconOffer: offer })}
-      {...(editing?.repoIconSrc === undefined ? {} : { repoIconSrc: editing.repoIconSrc })}
-      {...(dialog.mode === 'edit'
-        ? {
-            initialArmed: dialog.armDelete === true,
-            // The deleted-from-under-us effect above sees the row vanish and closes.
-            onDelete: () => request.start(
-              (requestId) => onDeleteProject(dialog.projectId, requestId),
-              { onAck: finish },
-            ),
-          }
-        : {})}
-    />
+    <>
+      <ProjectDialog
+        mode={dialog.mode}
+        draft={draft}
+        onDraft={(next) => {
+          onDismissNotice()
+          setDraft(next)
+        }}
+        dirs={dirs}
+        notice={notice}
+        busy={request.pending}
+        onListDirs={onListDirs}
+        onSubmit={submitDraft}
+        onCancel={close}
+        onClose={leave}
+        {...(offer == null ? {} : { repoIconOffer: offer })}
+        {...(editing?.repoIconSrc === undefined ? {} : { repoIconSrc: editing.repoIconSrc })}
+        {...(dialog.mode === 'edit'
+          ? {
+              initialArmed: dialog.armDelete === true,
+              // The deleted-from-under-us effect above sees the row vanish and closes.
+              onDelete: () => request.start(
+                (requestId) => onDeleteProject(dialog.projectId, requestId),
+                { onAck: finish },
+              ),
+            }
+          : {})}
+      />
+      {!asking ? null : (
+        <DiscardModal onKeep={() => setAsking(false)} onDiscard={close}>This project has edits that are not saved yet. Leaving drops them.</DiscardModal>
+      )}
+    </>
   )
 }

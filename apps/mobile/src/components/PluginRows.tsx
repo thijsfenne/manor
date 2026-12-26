@@ -8,7 +8,7 @@ import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/Text'
 import { colors, fonts, radius, spacing, squircle } from '@/theme'
 
-/** Sorts connectors, skills and apps the way every read-only list on the phone shows them. */
+/** Sorts connectors and skills the way every read-only list on the phone shows them. */
 export const byName = (left: { name: string }, right: { name: string }) =>
   left.name.localeCompare(right.name, undefined, { sensitivity: 'base' })
 

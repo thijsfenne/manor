@@ -33,7 +33,7 @@ describe('the workspace header', () => {
     expect(html).toContain('cursor-zoom-in')
   })
 
-  // A DM has no agents panel, so the face in the header is the one way to her form.
+  // A DM has no agents panel, so the face in the header opens her form.
   it('makes the DM recipient a handle on her Agent settings', () => {
     const html = renderToStaticMarkup(
       <WorkspaceHeader
@@ -64,7 +64,7 @@ describe('the workspace header', () => {
     )
 
     expect(html).toContain('Development and architecture')
-    // The composer owns the DM's runtime; the header repeats none of it.
+    // The name block has no model line: the DM's model sits at the top bar's far end.
     expect(html).not.toContain('text-meta text-dim')
     // Name and role grow evenly up to their own width: a short one is never cut, two long ones split the room.
     expect(html).toContain('auto-cols-[minmax(0,max-content)] grid-flow-col')

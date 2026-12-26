@@ -158,7 +158,7 @@ export function RoutineDetail({
             size="compact"
             className="inline-flex items-center gap-1.5"
             disabled={!routine.enabled || running}
-            title={routine.endState !== null ? 'It already ran once. Edit it and give it a new time to schedule it again.' : !routine.enabled ? 'Turn it on before running it.' : undefined}
+            title={routine.endState !== null ? 'This task has ended. Edit it and give it a new time to schedule it again.' : !routine.enabled ? 'Turn it on before running it.' : undefined}
             onClick={() => onRunNow(routine.id)}
           >
             <Icon icon={PlayIcon} size={13} />

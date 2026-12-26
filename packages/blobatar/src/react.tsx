@@ -3,7 +3,7 @@
  *
  * Upstream ships this file as the deprecated `blobatar/react` subpath and
  * re-exports it from `@blobatar/react`. Manor folds the two into this one
- * entry point; the component below is unchanged from 2.3.1.
+ * entry point.
  */
 
 import { useId, useMemo, type ImgHTMLAttributes, type SVGProps } from "react";
@@ -43,8 +43,7 @@ export type BlobatarProps = {
    * Named for what the value is rather than for what the library does with it.
    * A blobatar always stands for somebody, and that somebody has a name; `seed`
    * describes the hashing step, which is this module's business and not the
-   * call site's. Internally it is still a seed, and the docs that are about
-   * derivation still call it one — see `CONTEXT.md`.
+   * call site's. Internally it is still a seed.
    */
   name: string;
 } & BlobatarOptions &

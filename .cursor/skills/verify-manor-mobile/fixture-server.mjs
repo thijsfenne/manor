@@ -13,7 +13,7 @@ import { createPdfPreviewer } from '../../../apps/server/src/pdfPreview.ts'
 import { WebSocketServer } from 'ws'
 
 /**
- * Exportknop's question in the Manor thread: two questions with descriptions, so the
+ * Exportknop's question in the Manor thread: three questions, one with descriptions, so the
  * answer card runs past its height and its scroll fade shows.
  */
 const EXPORT_QUESTIONS = [
@@ -603,7 +603,7 @@ const marlowPageTurn = pageTurn('wp', now - 5_000, 'agent-marlow', 'Show me the 
 const TRACE_PICTURES = ['icon-tinted', 'icon', 'splash-icon', 'favicon', 'icon-dark', 'icon-tinted']
 const tracePictures = new Map(TRACE_PICTURES.map((name, index) => [`/media/trace/${index}/fixture`, appImage(name)]))
 
-// A Session briefed from Smith's DM, led by Wren, whose second result waits for Accept.
+// A Session briefed from Smith's DM, led by Wren, whose second result waits for Confirm.
 const handoff = {
   id: 'handoff-export', sourceChatId: 'chat-dm-smith', sourceTurnId: 'turn-brief', workChatId: 'chat-session-export',
   projectId: 'project-manor', projectName: 'Manor', title: 'Export a chat as Markdown',
@@ -670,7 +670,7 @@ const replaced = {
 }
 directory.workHandoffs.push(...proposals, replaced)
 
-// The Notities thread started six Sessions: a proposal and a Ready result, which keep their
+// The Notities thread started eight Sessions: a proposal and a Ready result, which keep their
 // cards, and working and finished ones, which stand as rows in the thread's Session list.
 const notesSession = (id, title, minutesAgo, extra = {}) => ({
   id, sourceChatId: 'chat-thread-notes', sourceTurnId: `turn-${id}`, workChatId: `chat-${id}`,
@@ -820,7 +820,7 @@ const snapshots = {
     note('b2', 2, 'Cmd+E exports the open chat.', { workHandoffId: blockedMerge.id, workHandoffVersion: 2 }),
     note('r4', 1, 'Export now names the file after the chat title.\nThere is no test for an empty chat yet.', { workHandoffId: handoff.id, workHandoffVersion: 4 }),
     ...chatter('s', 'agent-smith', 0.5, 3),
-    // Web links read as sources: pills inline, site icons as Sources bullets, a globe where a site has none.
+    // Web links read as sources: an icon inline, site icons as Sources bullets, a globe where a site has none.
     { id: 'ws1', ts: now - 12_000, type: 'user_message', text: 'Welke bronnen heb je?', mentions: [] },
     { id: 'ws2', ts: now - 10_000, type: 'agent_message', agentId: 'agent-smith', turnId: 'turn-ws', messageId: 'ws-m1', text: [
       'Vooral E. coli en virussen ([Columbia-studie](https://www.cuimc.columbia.edu/news/x), [Healio](https://www.healio.com/news/x)). '
@@ -1040,8 +1040,6 @@ const snapshots = {
       { id: 'ti-e4', ts: ts - 15_999, type: 'turn_result', turnId: 'turn-ti4', agentId },
     ]
   })(),
-  // Three mail cards in three turns: an open draft with a Cc line, Sent with the
-  // persona's confirmation below it, and Discarded last, so the folds fill the first screen. Send and Discard are only acked here.
   // Six pages, one per turn, oldest first: each its own file and link, for the frames' memory.
   'chat-delivered-pages': [
     ['week-overview.html', undefined, 'Show me the week as a chart.', 'Here is the week at a glance.'],
@@ -1053,6 +1051,8 @@ const snapshots = {
   ].flatMap(([name, viewport, ask, say], index) =>
     pageTurn(`dp${index + 1}`, now - (12 - index * 2) * 60_000, '__single__', ask, say, deliveredPage(3 + index, name, viewport))),
   'chat-delivered-files': fileCardTurn('df', now - 9 * 60_000, '__single__'),
+  // Three mail cards in three turns: an open draft with a Cc line, Sent with the
+  // persona's confirmation below it, and Discarded last, so the folds fill the first screen. Send and Discard are only acked here.
   'chat-mail-drafts': (() => {
     const agentId = '__single__'
     const mail = (id, extra) => ({ draftId: id, channel: 'gmail', to: 'info@example.com', from: 'you@example.com', subject: 'Portfolio', body: 'Hi, here is the portfolio link you asked for.', ...extra })
@@ -1345,7 +1345,7 @@ snapshots['chat-notes-pdf'] = (() => {
 // an Accept card and two Confirmed rows that follow each other, then their next message.
 // A linked folder, so the Stilte proposal shows its Worktree checkbox beside Reject.
 projects.push({ id: 'project-stilte', name: 'Stilte', icon: 'book', color: '#7A9CC6', repoPaths: ['/tmp/manor-mobile-verify/Stilte'], threadChatId: 'chat-thread-stilte' })
-directory.chats.push(chat({ id: 'chat-secret-token', projectId: 'project-manor', title: 'Token nodig', preview: 'Deploy de site.', minutesAgo: 2 }))
+directory.chats.push({ ...chat({ id: 'chat-secret-token', projectId: 'project-manor', title: 'Token nodig', preview: 'Deploy de site.', minutesAgo: 2 }), mode: 'single' })
 directory.chats.push({ ...chat({ id: 'chat-thread-stilte', projectId: 'project-stilte', title: 'Stilte', preview: 'Staat klaar.', minutesAgo: 1 }), mode: 'single' })
 const stilteSession = (id, title, minutesAgo, extra = {}) => notesSession(id, title, minutesAgo, {
   sourceChatId: 'chat-thread-stilte', projectId: 'project-stilte', projectName: 'Stilte', ...extra,
@@ -1905,7 +1905,7 @@ const roster = {
       isCos: true,
       mentionAllowlist: ['agent-sage'],
       avatarShape: 'round',
-      // One persona per face finish, Smith on the default clay; Marlow answers, so his fur also works.
+      // One persona per face finish but glass, Smith on the default clay; Marlow answers, so his fur also works.
       avatarFinish: 'fluffy',
       dmOnly: false,
     },
@@ -2022,7 +2022,7 @@ const listings = new Map([
 //          Manor thread (about 8 MB whole, as large as a busy project thread), each shaped like
 //          real turns (tool calls, diffs, usage). `Scrollproef` is a project thread of 120 turns
 //          with code, tables, pictures and cards mixed, ending on a proposal, to time scrolling.
-//   faces  the same house plus one agent per face shape in each finish (45 rows in the Agents
+//   faces  the same house plus one agent per face shape in each finish (60 rows in the Agents
 //          list, named `Triangle fluffy` and so on, all in one yellow), to judge the faces.
 //   limited  what a phone paired to one agent receives: only Marlow and Marlow's DM, told
 //          by a `device_scope` frame first, as the Mac sends it to such a device.
@@ -2683,7 +2683,7 @@ const http = createServer((request, response) => {
     return
   }
   // Site icons as the Mac's proxy serves them: the site's own /favicon.ico, or 404. Only
-  // the sites the sources message cites are fetched, so this is no proxy to anything else.
+  // the sites in `ICON_SITES` are fetched, so this is no proxy to anything else.
   const icon = new URL(request.url ?? '/', 'http://fixture')
   if (icon.pathname === '/media/favicon') {
     const site = icon.searchParams.get('site') ?? ''
@@ -2878,11 +2878,11 @@ server.on('connection', (socket, request) => {
       })
       return
     }
-    // A project with a linked folder offers its repo icon; one without offers none.
     if (message.type === 'get_link_titles') {
       send(socket, { type: 'link_titles', titles: message.urls.map((url) => ({ url, title: LINK_TITLES.get(url) ?? null })) })
       return
     }
+    // A project with a linked folder offers its repo icon; one without offers none.
     if (message.type === 'find_repo_icon') {
       send(socket, { type: 'repo_icon', projectId: message.projectId, requestId: message.requestId, icon: repoIconOffer(projects.find((candidate) => candidate.id === message.projectId)) })
       return
@@ -3017,11 +3017,11 @@ server.on('connection', (socket, request) => {
       }, 3_000)
       return
     }
-    // Accept on the result card: a stale version is refused, the current one goes
+    // Confirm on the result card: a stale version is refused, the current one goes
     // pending and lands as committed three seconds later, as the server would observe.
     if (message.type === 'confirm_work_goal' && message.handoffId === handoff.id) {
       if (message.version !== handoff.version) {
-        send(socket, { type: 'notice', kind: 'error', text: 'This result has changed. Read the current result before accepting it.', ...(message.requestId ? { requestId: message.requestId } : {}) })
+        send(socket, { type: 'notice', kind: 'error', text: 'This result has changed. Read the current result before confirming it.', ...(message.requestId ? { requestId: message.requestId } : {}) })
         return
       }
       handoff.goalConfirmedAt = Date.now()

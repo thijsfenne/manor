@@ -1326,7 +1326,7 @@ describe('live sessions', () => {
     const { child, driver, write, requests, rekeys, firstEvents, spawns } = await parkedSession()
     await firstEvents
     await write(shellDone('shell-1', 'npm run build -- --token held-secret'))
-    const second = driver.startTurn(turnInput(sage, {
+    const second = driver.startTurn(turnInput({ ...sage, character: 'You are Sage, edited meanwhile.' }, {
       live: true, sessionId: 'thread-1', mcpServers: capabilityServer('fresh-secret'),
       catchUp: [{ id: 'evt_000009', ts: 9, type: 'user_message', text: 'Background work you started has ended.', mentions: [], source: 'background_wake' }],
       isFullCatchUp: false,
@@ -1340,6 +1340,8 @@ describe('live sessions', () => {
     expect(start?.id).toBeGreaterThanOrEqual(100)
     const text = JSON.stringify(start?.params['input'])
     expect(text).toContain('Background work you started has ended.')
+    // The process keeps the persona it started with, so the edit travels in the message.
+    expect(text).toContain('You are Sage, edited meanwhile.')
     expect(text).toContain('Background command completed (exit 0): npm run build')
     expect(text).toContain('built in 3s')
     await write(JSON.stringify({ id: start?.id, result: { turn: { id: 'turn-2' } } }),

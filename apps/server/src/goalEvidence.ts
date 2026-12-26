@@ -380,9 +380,9 @@ export function goalEvidenceBlock(input: {
         ? 'When a phone change shows nowhere on the phone (screen output, gestures, native code), start no Simulator: run its tests and pass the reason in notVisible instead. '
         : '') + ask
   }
-  // A picture proves what it shows, so a change said to show nowhere needs a check.
+  // A picture proves what it shows, so a deleted file or a change said to show nowhere needs a check.
   const unproven = input.changes.filter((change) => !after(input.checksAt, change.changedAt) &&
-    (notVisible(change) || !after(input.screenshotsTakenAt, change.changedAt)))
+    (change.deleted === true || notVisible(change) || !after(input.screenshotsTakenAt, change.changedAt)))
   if (unproven.length === 0) return undefined
   return `The goal is not marked reached: ${names(unproven)} changed after the last successful test, typecheck, build or script run in this Session. ` +
     `Run the check that proves the current code, then call goal_reached again. ${ask}`

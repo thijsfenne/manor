@@ -12,7 +12,7 @@
  * The WebSocket framing is hand-rolled because `ws` is not a dependency of
  * @manor/web. It handles what a browser actually
  * sends for a chat app: single-frame masked text, ping, and close. Fragmented
- * or >64KiB client frames are not supported and would need a real ws library.
+ * client frames are not supported and would need a real ws library.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { readdirSync, statSync } from 'node:fs'
@@ -75,7 +75,7 @@ const agents = [
     description: 'Engineer. Code, systems, anything that needs a file read.',
     isCos: false,
   },
-  // Five more, so the composer crosses the facepile threshold (> 3 personas) without
+  // Five more, so the composer's facepile drops its names (> 3 personas) without
   // anyone having to fill the Agents form five times. Two of them are deliberately
   // awkward: Juno has no model at all and Rook wears one the curated list has never
   // heard of, which are the two model rows that only exist for real rosters.
@@ -169,7 +169,7 @@ const REPLIES = {
 
 // repoPaths and lastMessageAt are not decoration: the client validates every frame
 // against ServerMessageSchema and drops whatever fails, so one missing field here
-// means no directory at all — an endless "Loading the house…" beside a roster that
+// means no directory at all — an endless "Loading the workspace…" beside a roster that
 // arrived fine. Keep these rows in step with ProjectSchema and ChatSchema.
 const projects = [
   { id: 'client-work', name: 'Client work', icon: 'briefcase', color: '#7AA2F7', repoPaths: [] },
@@ -231,7 +231,7 @@ const chatOverrides = new Map()
 const now = () => Date.now()
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Canned history, so a snapshot is chat-specific rather than three empty rooms. */
+/** Canned history, so a snapshot is chat-specific rather than empty rooms. */
 function seed(chatId, agentId, ask, answer) {
   const thread = threadOf(chatId)
   const turnId = randomUUID()
@@ -321,7 +321,7 @@ function appendEvent(chatId, event) {
 }
 
 /**
- * The two fields the real server derives per listing rather than storing: the one
+ * Two fields the real server derives per listing rather than storing: the one
  * line the sidebar previews, and who is in the chat. Invited beats spoken, so a dm
  * or a group answers with its members and a project chat with whoever has talked.
  */
@@ -337,7 +337,7 @@ const listedChats = () =>
       ...chat,
       // Required by ChatSchema and never set here: the whole directory is dropped
       // by the client when one field is missing, which reads as an endless
-      // "Loading the house…" beside a roster that arrived fine.
+      // "Loading the workspace…" beside a roster that arrived fine.
       settledAt: chat.settledAt ?? null,
       archivedAt: chat.archivedAt ?? null,
       createdAt: chat.createdAt ?? chat.lastMessageAt,
@@ -739,8 +739,7 @@ function handleClientMessage(socket, raw) {
 
     // Reading and saving those files, in memory. Enough to drive the panel's whole
     // edit flow: a file it has never heard of is unavailable, a save with the wrong
-    // precondition comes back stale, and `Manor/README.md` is deliberately read only
-    // so the disabled Edit button has something to be disabled about.
+    // precondition comes back stale, and `Manor/README.md` is deliberately read only.
     case 'read_repo_file': {
       const content = repoFileContents[msg.path]
       sendTo(socket, {
@@ -884,9 +883,8 @@ function handleClientMessage(socket, raw) {
         color: draft.color,
         character: draft.character.trim(),
         driver: draft.driver,
-        // Always echoed, never left to the client's schema default: matchesDraft is
-        // how the dialog learns a save landed, and a field the roster omits reads
-        // back as 'high' and disagrees with every other choice forever.
+        // Always echoed, never left to the client's schema default: an effort the
+        // roster omits reads back as 'high'.
         effort: typeof draft.effort === 'string' ? draft.effort : 'high',
         allowedTools: [...draft.allowedTools],
         memoryScope: draft.memoryScope === true,
@@ -904,6 +902,7 @@ function handleClientMessage(socket, raw) {
       if (at === -1) agents.push(saved)
       else agents[at] = saved
       broadcastRoster()
+      if (typeof msg.requestId === 'string') sendTo(socket, { type: 'ack', requestId: msg.requestId })
       return
     }
 

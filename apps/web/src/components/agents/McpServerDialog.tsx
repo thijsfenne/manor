@@ -34,7 +34,7 @@ interface McpServerDialogProps {
 
 /**
  * One registry entry. Saving starts the server once and asks it for its tools, so a
- * row here always describes something that actually runs on this machine; that is
+ * row here always describes a server that answered when it was saved; that is
  * also why saving is slower than the other dialogs and says so.
  */
 export function McpServerDialog({

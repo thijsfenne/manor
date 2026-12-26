@@ -30,7 +30,7 @@ interface ChatSwitcherProps {
 }
 
 /**
- * The Cmd+Tab strip, centred over the stage. It is not a dialog: it lives only
+ * The Ctrl+Tab strip, centred over the stage. It is not a dialog: it lives only
  * while Ctrl is held, traps no focus, and dims nothing, so the chat underneath
  * stays fully readable and the release of the key is the commit. A click still
  * chooses directly, the way macOS lets you point at an icon mid-hold.

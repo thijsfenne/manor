@@ -53,7 +53,7 @@ async function materializeOne(store: SkillBundleSource, skill: SkillConfig, cach
     }
     await writeFile(path.join(temporary, COMPLETE), `${revision}\n`)
     // Cache only. An unmarked target is an interrupted materialisation and safe to
-    // replace; source-of-truth bytes remain in private Storage.
+    // replace; source-of-truth bytes remain in the store.
     await rm(target, { recursive: true, force: true })
     await rename(temporary, target)
     return target

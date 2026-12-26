@@ -12,7 +12,7 @@ The composer is a Lexical editor at the foot of every chat. Send (or Enter) deli
 
 ## How to get to it (user POV)
 
-- DM: click an agent in `Agents navigation` (e.g. `Marlow Chief of staff`). Placeholder `Ask anything…`
+- DM: click an agent in `Agents navigation` (e.g. `Marlow Chief of staff`). Placeholder `Message Marlow`
 - Session: Sessions door, `New session`. Placeholder `Ask anything…` (Multiple too; a project thread says `Reply…`).
 
 ## Driving it with control-manor

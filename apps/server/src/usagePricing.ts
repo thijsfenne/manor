@@ -6,7 +6,7 @@
  * and a cache write. This module turns that document into a price list and prices a
  * turn against it. It reads no file and no network; `usageRates.ts` does that.
  *
- * Manor records neither the request speed nor a discount, so every turn is priced at
+ * Manor does not price by request speed or discount, so every turn is priced at
  * the standard tier.
  */
 

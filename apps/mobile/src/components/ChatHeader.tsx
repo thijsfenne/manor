@@ -47,7 +47,7 @@ interface ChatHeaderProps {
    * title, with no badge, since the badge would only repeat the name beside it.
    */
   projectThread?: boolean
-  /** The provider behind the line under the title, as its mark: a DM's or a Single Session's, or nothing. */
+  /** The provider behind the line under the title, as its mark: a Single Session's, or nothing. */
   driver?: DriverName
   /** Who has a seat in the chat, most recent first. Empty until someone has spoken. */
   agentIds: readonly string[]
@@ -93,12 +93,6 @@ interface ChatHeaderProps {
   }
 }
 
-/**
- * The chat's own header, drawn over the transcript rather than above it: back on the
- * left, the title with where the chat lives under it, and on the right the faces of
- * everyone in the room and, for a chat with a folder, the folder itself. The scrim
- * behind it is what lets the transcript slide under without going unread.
- */
 /** The dot is a picture, so the button says the same in words; the base name stays the handle. */
 function sessionsLabel(dot: SessionsDot | null): string {
   const base = 'Sessions of this project'
@@ -108,6 +102,12 @@ function sessionsLabel(dot: SessionsDot | null): string {
   return base
 }
 
+/**
+ * The chat's own header, drawn over the transcript rather than above it: back on the
+ * left, the title with where the chat lives under it, and on the right the faces of
+ * everyone in the room. The scrim behind it is what lets the transcript slide under
+ * without going unread.
+ */
 export function ChatHeader({ title, subtitle, project, projectThread = false, driver, agentIds: participants, agents, pair, onBack, onAgents, onSubagents, subagentsRunning = 0, onSessions, sessionsDot = null, onProject, onSettle, dm, scrollY }: ChatHeaderProps) {
   // Only personas who still exist get a face; a room of deleted ones shows the bot mark.
   const agentIds = knownAgentIds(agents, participants)

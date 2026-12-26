@@ -26,5 +26,5 @@ Each Session's spike is registered in `~/.manor/spikes/<port>.json` with the cha
 
 Two isolation rules live in `launch`, do not bypass them with a hand-started server:
 
-- The server runs with `HOME=/tmp/manor-electron-spike/home`. The memory store sweeps `~/.manor/scratch` under its HOME at startup; on the real HOME that deletes every live chat's scratch folder.
+- The server runs with `HOME=<dataDir>/home`, under `/tmp`. The memory store sweeps `~/.manor/scratch` under its HOME at startup; on the real HOME that deletes every live chat's scratch folder.
 - Every key named in `apps/server/.env` is passed in empty, which wins over the file. Mail, calendar, Composio, Supabase and the vault path never reach the spike, so a drafted mail's Submit cannot send from the maintainer's account.

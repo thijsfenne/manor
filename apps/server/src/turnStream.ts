@@ -31,7 +31,7 @@ export type TurnOutcome =
       usage?: Usage
       contextTokens?: number
       contextWindow?: number
-      /** Known compaction threshold; only Claude reports one. See the runtime result event. */
+      /** Known compaction threshold; Claude and Antigravity report one. See the runtime result event. */
       autoCompactTokens?: number
       reportedModel?: string
       observedSpeed?: 'fast'
@@ -53,7 +53,7 @@ export type TurnOutcome =
        * meant the report-back nudge never fired for it.
        */
       reportedAfterTools: boolean
-      /** Manor intentionally ended this attempt after an accepted asynchronous handoff. */
+      /** Manor intentionally ended this attempt: an accepted asynchronous handoff or a repeated call. */
       completedByTool?: boolean
       /** Successful explicit memory reads observed during this driver attempt. */
       memoryReads: MemoryRead[]

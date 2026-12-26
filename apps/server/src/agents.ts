@@ -9,9 +9,10 @@ import { PERSONA_TOOLS, type AgentConfig } from '@manor/contracts'
 export const INFRASTRUCTURE_COLOR = '#8B7EC8'
 
 /**
- * Seed data for `createMemoryStore`, and nothing else. The live roster comes from
- * the stored roster via `Store.loadRoster()`; this copy exists so tests and
- * `MANOR_STORE=memory` have a working household in an in-memory database.
+ * Seed data for `createMemoryStore` and `scripts/seed-bench-server.ts`, and nothing
+ * else. The live roster comes from the stored roster via `Store.loadRoster()`; this
+ * copy exists so tests and `MANOR_STORE=memory` have a working household in an
+ * in-memory database.
  *
  * Expect drift, by design. The live roster was seeded from this list once and
  * has moved on since (personas added, tools granted, characters rewritten in the

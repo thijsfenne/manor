@@ -79,7 +79,7 @@ export interface AgentSettingsProps {
   /**
    * The agent's DM, where the editor sits beside it: its compacted conversation is the
    * Memory page's Summary, its tasks are the Scheduled tasks page and what was attached
-   * to it or made in it is the Files page. Absent in Settings, where the agent has no DM.
+   * to it or made in it is the Library page. Absent in Settings, where the agent has no DM.
    */
   dm?: {
     chatId: string
@@ -245,7 +245,7 @@ export function AgentSettings(props: AgentSettingsProps) {
       break
     case 'subagents':
       footnote = subagents.problem ?? null
-      body = <SubagentsSection agentId={agent.id} driver={draft.driver} policy={subagentPolicy} own={subagents.own} onChange={subagents.change} />
+      body = <SubagentsSection agentId={agent.id} policy={subagentPolicy} own={subagents.own} onChange={subagents.change} />
       break
     case 'routines':
       footnote = 'These also show on the Scheduled tasks page.'
@@ -264,7 +264,7 @@ export function AgentSettings(props: AgentSettingsProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {header}
-      {/* Memory, Files and a DM's tasks bring their own bar and scroll, edge to edge. */}
+      {/* Memory, Library and a DM's tasks bring their own bar and scroll, edge to edge. */}
       {page === 'memory' || page === 'files' || (page === 'routines' && dm !== undefined)
         ? <div className="flex min-h-0 flex-1 flex-col">{body}</div>
         : <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pt-[18px] pb-5 [&>*]:shrink-0">{body}</div>}

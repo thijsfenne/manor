@@ -199,7 +199,7 @@ describe('PasswordAutofill', () => {
       await expect(autofill.agentLookup(contents)).rejects.toThrow(/too short/)
     })
 
-    it('does not count a fill the page had no password field for', async () => {
+    it('rejects a fill the page had no password field for', async () => {
       const { autofill, store, page, guestAnswers } = await fixture()
       const saved = store.save('https://example.com', 'sam', PASSWORD)
       const contents = page('https://example.com/login')
@@ -308,7 +308,7 @@ describe('a secret card fill', () => {
     expect(autofill.sealed(contents)).toBe(false)
   })
 
-  it('refuses a moved page, a replaced page, a short value and a page that took nothing', async () => {
+  it('refuses a moved page, a replaced page and a page that took nothing', async () => {
     const { autofill, page, guestAnswers } = await fixture()
     const contents = page('https://example.com/login')
     guestAnswers(contents, true)

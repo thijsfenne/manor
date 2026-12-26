@@ -133,7 +133,7 @@ describe('resetLabel', () => {
 })
 
 describe('byCardOrder', () => {
-  it('puts the multi-window providers first regardless of probe order', () => {
+  it('puts the cards in their fixed order regardless of probe order', () => {
     const grok: ProviderUsage = { provider: 'grok', status: 'ok', fetchedAt: 1_000, windows: [] }
     const antigravity: ProviderUsage = { provider: 'antigravity', status: 'ok', fetchedAt: 1_000, windows: [] }
     const sorted = [antigravity, codex, grok, claude].sort(byCardOrder).map((usage) => usage.provider)

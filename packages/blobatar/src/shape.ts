@@ -1,10 +1,8 @@
 /**
- * The single primitive.
+ * The first primitive.
  *
  * |x/a|^n + |y/b|^n = 1 covers most of the part vocabulary: n=2 is an ellipse
- * (a round head), n≈4 a squircle (head, background), n→large a rectangle
- * (brows, mouth lines). One shape function, one continuous knob, so "head
- * shape" is a numeric trait rather than a set of hand-drawn alternatives.
+ * (a round head), n≈4 a squircle (head, background), n→large a rectangle.
  */
 
 export interface Superellipse {
@@ -33,7 +31,7 @@ const r2 = (v: number) => {
  * polyline keeps each shape at ~130 bytes of path data.
  */
 export function superellipse({ cx, cy, rx, ry, n = 4, rot = 0 }: Superellipse): string {
-  // Above n≈5.55 the control offset exceeds the radius, and the curve bulges
+  // Above n≈5.2 the control offset exceeds the radius, and the curve bulges
   // outside the bounding box instead of squaring off — an inflated-looking
   // corner rather than a sharper one. Clamping k trades exactness at the 45°
   // point for a shape that always stays within its stated bounds; past that
@@ -67,20 +65,12 @@ export function superellipse({ cx, cy, rx, ry, n = 4, rot = 0 }: Superellipse): 
 }
 
 /**
- * A quadratic arc, stroked — used only for smiles and frowns, where a closed
- * superellipse would need a boolean subtraction to get the same read.
- */
-export function arc(cx: number, cy: number, w: number, depth: number): string {
-  return `M${r2(cx - w)} ${r2(cy)}Q${r2(cx)} ${r2(cy + depth)} ${r2(cx + w)} ${r2(cy)}`;
-}
-
-/**
  * An organic closed curve: radii sampled around a circle, joined by a closed
  * Catmull-Rom spline converted to cubic Béziers.
  *
  * The superellipse handles everything symmetric; this handles everything that
  * needs to look hand-drawn. `radii` are multipliers of the base radius, one per
- * vertex, so a seed perturbing them by ±15% produces the lopsided pebble shapes
+ * vertex, so a seed perturbing them by ±16% produces the lopsided pebble shapes
  * without any noise function — the vertex count alone controls how lumpy it is.
  *
  * Catmull-Rom rather than a Bézier fit because it interpolates its points

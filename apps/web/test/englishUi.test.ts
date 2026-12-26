@@ -54,10 +54,10 @@ describe('English interface copy', () => {
       'Translate these strings into English. Keep user-authored text and comments out of the detector.').toEqual([])
   }, 15_000)
 
-  it('keeps project thread copy English on the otherwise Dutch native interface', () => {
+  it('keeps project thread copy English on the native interface', () => {
     expect(sources(resolve(root, 'apps/mobile/src')).flatMap((file) =>
       violations(readFileSync(file, 'utf8'), relative(root, file), nativeProjectWords))).toEqual([])
-    // These two surfaces contain thread state labels; the rest of the native app remains Dutch.
+    // These two surfaces contain thread state labels.
     for (const file of ['apps/mobile/src/app/(tabs)/(sessions)/sessions.tsx', 'apps/mobile/src/components/WorkDecisionDock.tsx']) {
       expect(violations(readFileSync(resolve(root, file), 'utf8'), file, nativeStates)).toEqual([])
     }

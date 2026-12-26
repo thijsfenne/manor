@@ -278,7 +278,7 @@ function RoutineListRow({ routine, now, onOpen }: { routine: Routine; now: numbe
         />
         <span className="min-w-0 flex-1 truncate text-label font-medium text-text">{routine.name}</span>
       </span>
-      {/* The schedule, never the status: a row that said "Ran 09:14" would
+      {/* The schedule, never when it last ran: a row that said "Ran 09:14" would
           repeat what the transcript beside it is already showing. */}
       <span className="w-full truncate pl-4 text-[13px] text-dim">
         {routine.enabled ? describeSchedule(routine) : `${routineOffLabel(routine)}, ${describeSchedule(routine)}`}
@@ -305,9 +305,7 @@ interface RoutineDetailProps {
 /**
  * One routine at panel width: what it is, whether it is on, and what it has done.
  *
- * Deliberately not the workspace detail view, which is a two-column page at 1180px;
- * squeezing that into 400 would be a rebuild of it rather than a reuse. Editing is
- * the shared dialog, so the fields themselves still live in exactly one place.
+ * Editing is the shared dialog, so the fields themselves live in exactly one place.
  */
 function RoutineDetail({
   routine,
@@ -367,7 +365,7 @@ function RoutineDetail({
               : routine.enabled
                 ? undefined
                 : routine.endState !== null
-                  ? 'It already ran once. Edit it and give it a new time to schedule it again.'
+                  ? 'This task has ended. Edit it and give it a new time to schedule it again.'
                   : 'Turn it on before running it.'
           }
           onClick={onRunNow}

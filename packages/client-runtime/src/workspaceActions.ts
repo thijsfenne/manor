@@ -245,11 +245,11 @@ function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T
 
 /**
  * Every running dot goes dark, for one socket that just came up. A turn that ended
- * while the client was offline was announced to nobody, and only the open chat asks
- * for a snapshot on reconnect, so a background chat's dot would spin forever until
+ * while the client was offline was announced to nobody, and only the chats on screen
+ * ask for a snapshot on reconnect, so a background chat's dot would spin forever until
  * someone clicked it. Clearing converges the other way instead: a turn genuinely
- * still in flight re-lights its own dot on its next delta or turn_state, and the
- * open chat's comes back with the snapshot's activeTurn, and the reconnect directory
+ * still in flight re-lights its own dot on its next delta or turn_state, a chat on
+ * screen gets its back with the snapshot's activeTurn, and the reconnect directory
  * lights every turn the server still runs (`relightRunning`). The documents a socket
  * owes start over too (`unheard`), so its first readings are not taken for news.
  */
@@ -300,7 +300,7 @@ export function clearChatSelection(state: WorkspaceState): WorkspaceState {
  * The phone left this chat's screen for one that shows no chat. Only while the chat is
  * still the selection: a chat pushed over it has already taken the selection and keeps
  * it. Without this the chat stays "viewed" from the inbox, so it never shows unread,
- * a run ending in it is settled as read, and every reconnect asks for it whole.
+ * a run ending in it is settled as read, and every reconnect asks for it again.
  */
 export function leaveChat(state: WorkspaceState, chatId: string): WorkspaceState {
   return (state.pendingChatId ?? state.openChatId) === chatId ? clearChatSelection(state) : state
@@ -356,10 +356,8 @@ function sameChatIds(left: ReadonlySet<string>, right: ReadonlySet<string>): boo
 
 /**
  * A message just left for a chat. It shows immediately and stays until the durable
- * event for it arrives, because the server only writes a user message down when its
- * turn runs: sent into a busy chat, it would otherwise be invisible for as long as
- * the turn ahead of it takes. Chats never opened have no transcript to add to, and
- * their sidebar dot already tells that story.
+ * event for it arrives. Chats never opened have no transcript to add to, and their
+ * sidebar dot already tells that story.
  */
 export function sendingUserMessage(
   state: WorkspaceState,
@@ -437,7 +435,7 @@ export function askThreadInBackground(state: WorkspaceState, chatId: string): Wo
 }
 
 /**
- * Asks for a subagent's child thread for the Subagents panel. A panel thread, so its
+ * Asks for a subagent's child thread for the subagent view. A side thread, so its
  * snapshot never takes the stage, and held while its parent exists even after the
  * directory stops listing the child.
  */

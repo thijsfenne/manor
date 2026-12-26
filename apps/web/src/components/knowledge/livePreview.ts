@@ -6,6 +6,7 @@ import { tags } from '@lezer/highlight'
 import { calloutTitle, calloutTone } from '../../vaultNotes'
 import { caretAtoms, noteCaretExtensions, pendingItem } from './noteCaret'
 import { noteEditingExtensions } from './noteEditing'
+import { COLUMN_WIDTH } from './noteColumn'
 import { blockGap, frontmatterRange, inFrontmatter, wikilinksIn, type Wikilink } from './noteSyntax'
 import { tablePreviewField, tablePreviewTheme } from './tablePreview'
 
@@ -44,8 +45,8 @@ const MARKER_NODES = new Set(['HeaderMark', 'EmphasisMark', 'StrikethroughMark',
 
 /**
  * One indent step for a list item, and the width of the slot its marker hangs in.
- * Padding, never margin: the height map counts padding. Every marker (disc, number,
- * checkbox, and the source on the caret's line) ends `MARK_GAP_EM` before the text,
+ * Padding, never margin: the height map counts padding. Every marker (disc, number
+ * and checkbox) ends `MARK_GAP_EM` before the text,
  * so the text of all three list kinds starts on one edge.
  */
 const LIST_INDENT_EM = 1.5
@@ -240,8 +241,8 @@ function buildFrom(
   visible: readonly { from: number; to: number }[],
   editing: Set<number>,
 ): { decorations: DecorationSet; atoms: DecorationSet } {
-  // Collected rather than streamed into a RangeSetBuilder, because two passes produce
-  // these and only one of them walks the document in order. `Decoration.set` sorts.
+  // Collected rather than streamed into a RangeSetBuilder, because several passes
+  // produce these, so they arrive out of order. `Decoration.set` sorts.
   const ranges: Range<Decoration>[] = []
   const atoms: Range<Decoration>[] = []
   const hide = (range: Range<Decoration>) => {
@@ -285,8 +286,8 @@ function buildFrom(
           if (opener === null) return
           const type = opener[1] as string
           ranges.push(toneLine(type).range(line.from))
-          // From just past the last `>` so this never overlaps the QuoteMark the walk
-          // above already replaced; two replacements over one character is an error.
+          // From just past the last `>` so this never overlaps the QuoteMark the marker
+          // pass below replaces; two replacements over one character is an error.
           // The space after it goes with the QuoteMark too.
           const marker = opener[0].lastIndexOf('>')
           const tokenFrom = line.from + marker + 1 + (/[ \t]/.test(opener[0].charAt(marker + 1)) ? 1 : 0)
@@ -403,8 +404,8 @@ function buildFrom(
   }
 
   // A done item stays readable but steps back, on every line including the caret's.
-  // The parser sees an ordinary list item; what makes it a task is the token at the
-  // head of the line, so this reads lines rather than nodes.
+  // What makes it a task is the token at the head of the line, so this reads lines
+  // rather than nodes.
   for (const number of visibleLines(state, visible)) {
     const line = state.doc.line(number)
     const task = TASK.exec(line.text)
@@ -663,7 +664,7 @@ const theme = EditorView.theme({
     caretColor: 'var(--color-text)',
   },
   // Prose keeps its reading measure; block tables may use the whole note pane.
-  '.cm-line': { padding: '0', maxWidth: '46rem', marginLeft: 'auto', marginRight: 'auto' },
+  '.cm-line': { padding: '0', maxWidth: COLUMN_WIDTH, marginLeft: 'auto', marginRight: 'auto' },
   // Padding, never margin. CodeMirror's height map is built from each line's
   // offsetHeight, which counts padding and ignores margin; a margined line therefore
   // measures short, the map drifts, and every click below it lands further down the
@@ -740,7 +741,7 @@ const theme = EditorView.theme({
     fontVariantLigatures: 'none',
     fontSize: '0.875em',
   },
-  // One fixed height whether it shows the rule or its `---`, so the caret never jolts it.
+  // One fixed height, so the room around the rule is known.
   '.cm-manor-hr': { boxSizing: 'border-box', height: `${RULE_LINE_PX}px`, fontSize: `${RULE_LINE_PX}px`, lineHeight: `${RULE_LINE_PX}px`, color: 'var(--color-muted)' },
   '.cm-manor-hr-rule': {
     display: 'inline-block',

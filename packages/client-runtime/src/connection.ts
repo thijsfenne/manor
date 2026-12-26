@@ -16,11 +16,7 @@ import {
 export type ConnectionStatus = 'connecting' | 'live' | 'offline'
 
 export interface ConnectionAuth {
-  /**
-   * Read before every attempt. The phone answers with a promise that refreshes an
-   * expired token first, so a return after the token's hour does not open with a
-   * token the server is bound to refuse.
-   */
+  /** Read before every attempt. */
   getToken: () => string | null | Promise<string | null>
   onRejected?: () => void
 }
@@ -238,9 +234,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The server links stored images by path on its own origin. Web in Electron loads
- * from a file URL and the phone from anywhere, so the link is made absolute against
- * the socket's server before any surface sees it.
+ * The server links stored images by path on its own origin. The phone is not on that
+ * origin, so the link is made absolute against the socket's server before any surface
+ * sees it.
  */
 export function withMediaOrigin(message: ServerMessage, socketUrl: string): ServerMessage {
   const handoffs = message.type === 'directory' ? message.workHandoffs : message.type === 'directory_patch' ? message.workHandoffs.changed : []

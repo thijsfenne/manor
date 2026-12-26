@@ -23,8 +23,8 @@ import { useMinuteClock } from '../useMinuteClock'
 import { preloadUsage } from '../preloadScreens'
 
 /**
- * How much of each subscription is left, for the whole house, as the sidebar's
- * footer row and the dialog behind it. The reading itself — percentages, heat,
+ * How much of each subscription is left, for the whole house, as the rail's
+ * rings and the dialog behind them. The reading itself — percentages, heat,
  * reset labels, card order — is shared with the mobile app and lives in
  * `@manor/client-runtime/usage`; what is here is only how the web draws it.
  *
@@ -44,7 +44,7 @@ interface UsagePanelProps {
   onOpenDetails: () => void
   /** The dialog came on screen, so the readings it shows should be fresh. */
   onOpened: () => void
-  /** True while that view is the one on screen, so the row reads as the current place. */
+  /** True while that view is the one on screen, so the button reads as the current place. */
   active?: boolean
   /** Injected so the reset arithmetic is testable without freezing a real clock. */
   now?: () => number

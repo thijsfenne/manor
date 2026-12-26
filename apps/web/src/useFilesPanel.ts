@@ -22,11 +22,11 @@ export const FILES_MAX_WIDTH = 2_400
 /**
  * The browser's floor is a phone-width page, a real thing to want beside a chat, and
  * its ceiling is the window rather than a number, because "as wide as this screen
- * allows" is what reading a site next to a conversation actually means. The shared
- * right-panel width below borrows this floor, the tightest any panel tolerates.
+ * allows" is what reading a site next to a conversation actually means. Every
+ * right-rail panel below borrows this floor, the tightest any panel tolerates.
  */
 // 375 is the page, not the track: the card gives the gutter it floats in back and
-// another 16 to the well the native view sits in, so the phone-width floor the
+// another 16 to the well the page sits in, so the phone-width floor the
 // paragraph above promises is only true if the track carries all three.
 export const BROWSER_MIN_WIDTH = CHAT_STAGE_MIN_WIDTH + DOCK_PANEL_GAP + 16
 // A page opens at a narrow tablet layout rather than its phone one, and still docks
@@ -47,13 +47,14 @@ interface PanelSizeOptions {
   label: string
 }
 
+/** Where the diff opens: a stacked diff reads well here, and dragged past 900 it offers Split. */
+export const DIFF_DEFAULT_WIDTH = 720
+
 /**
  * A side chat is a conversation, so it opens at the width the roster already
  * found cramped and can be dragged to the same ceiling the files panel has. No
  * expand: covering the parent chat is the opposite of what this panel is for.
  */
-/** Where the diff opens: a stacked diff reads well here, and dragged past 900 it offers Split. */
-export const DIFF_DEFAULT_WIDTH = 720
 export const SIDE_DEFAULT_WIDTH = 432
 export const SIDE_MAX_WIDTH = 880
 
@@ -130,8 +131,8 @@ export function expandPanel(expandedKey: string, chatId: string) {
 }
 
 /**
- * Whether one panel is covering the whole stage. Kept per panel even though the
- * width is shared: expanding Files is not a reason to open the browser over the chat.
+ * Whether one panel is covering the whole stage. Kept per panel: expanding Files
+ * is not a reason to open the browser over the chat.
  */
 export function usePanelExpanded(expandedKey: string, chatId?: string) {
   const [expanded, setExpanded] = useState(() => readStoredFlag(expandedKey))

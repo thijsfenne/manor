@@ -33,7 +33,7 @@ export function FilesSheet({ open, onClose, projectName, files, preview, live, a
 
   // Opening the sheet is what asks for the listing, so the same ref rule as the
   // browser's read: the handler's identity changes with every render of the screen
-  // above, and one `git ls-files` per render is a request storm nobody asked for.
+  // above, and a `git ls-files` per render is a request storm nobody asked for.
   const askList = useRef(onList)
   useEffect(() => {
     askList.current = onList

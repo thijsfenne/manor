@@ -76,7 +76,7 @@
      multipliers that each answer a different question. --radius-scale is how round the
      house is and applies everywhere; --corner-scale is shape compensation and only moves
      where squircles land. Tailwind's own steps are restated rather than extended so one
-     knob moves all of them; `chip`, `panel` and `composer` are the three sizes the app
+     knob moves all of them; `chip`, `panel` and `composer` are among the sizes the app
      draws that the default scale has no name for. Px, not rem, because this codebase
      states every size in px and a radius that tracked the browser's font setting while
      its box did not would drift. */
@@ -264,7 +264,7 @@
   --color-lang-media: #f472b6;
 
   /* Source code follows the GitHub Dark grammar rather than the house chrome. */
-  --color-syntax-comment: #6a737d;
+  --color-syntax-comment: #788592;
   --color-syntax-keyword: #f97583;
   --color-syntax-string: #9ecbff;
   --color-syntax-number: #79b8ff;
@@ -333,7 +333,7 @@
 
   /* Ambient motion that loops, where neither end is an arrival: it eases out of the
      start and into the finish in equal measure, so a cycle has no beat to count. The
-     three above all describe something getting somewhere and would put a landing in
+     four above all describe something getting somewhere and would put a landing in
      the middle of a loop. */
   --ease-drift: cubic-bezier(0.3, 0.7, 0.3, 1);
 
@@ -515,7 +515,7 @@
    * needs the desktop app's own Chromium to see.
    *
    * A plain arc is filled as a rounded rectangle and never takes that path. 4px is the
-   * arc that lands on the squircle it replaces, at both box sizes, so the box looks the
+   * arc that lands on the squircle it replaces, so the box looks the
    * same. A new small box with an opaque border and a corner over half its size needs
    * the same opt-out.
    */
@@ -601,16 +601,14 @@
  * which is why no component had to learn a second set of class names.
  *
  * Every value here was solved rather than picked, against the ratio the same pair
- * scores in dark. The theme clears WCAG AA on 208 of the 209 foreground/background
- * pairs the app can render, and regresses on none of them. The holdout is `dim` on
- * a user bubble, where dark manages 2.61 and this manages 4.13.
+ * scores in dark.
  */
 .mail-paper,
 :root[data-theme='light'] {
   /* The canvas sits close to white, but white cards on it still read (1.06:1 plus
      their shadow). Every fill is darker than the canvas, never lighter: surface-2
      1.07 on it, hover a step deeper, the selected fill (`user-bg`) 1.13. The user's own
-     bubble stays the darkest fill (1.19) and an agent's sits well above it (1.07),
+     bubble is darker still (1.19) and an agent's sits well above it (1.07),
      so who spoke reads before what was said. */
   --color-bg: #f7f8fa;
   --color-surface: #ffffff;
@@ -658,8 +656,8 @@
   --color-on-primary: #ffffff;
 
   --color-control: #3d4451;
-  --color-skill: #7c4ddb;
-  --color-worktree: #7c4ddb;
+  --color-skill: #7646d6;
+  --color-worktree: #7646d6;
 
   /* Darkened until each clears AA both on a surface and on the 15% wash of itself
      that a diff row paints behind it. The dark values are far too luminous to read
@@ -686,8 +684,8 @@
   --color-lang-shell: #565b66;
   --color-lang-media: #be185d;
 
-  --color-syntax-comment: #6a737d;
-  --color-syntax-keyword: #d73a49;
+  --color-syntax-comment: #646d76;
+  --color-syntax-keyword: #cf222e;
   --color-syntax-string: #032f62;
   --color-syntax-number: #005cc5;
   --color-syntax-type: #6f42c1;
@@ -695,7 +693,7 @@
   --color-syntax-property: #005cc5;
   --color-syntax-operator: #24292e;
 
-  /* A light room needs a thinner veil: 80% black over a white page reads as a
+  /* A light room needs a thinner veil: dark's black over a white page reads as a
      blackout, and the dialog's own shadow is doing the separating anyway. */
   --color-scrim: rgb(24 26 31 / 32%);
 
@@ -1069,13 +1067,13 @@ pre,
 }
 
 /*
- * The sidebar's project card arriving and leaving. A few percent of scale out of the
+ * A hover card arriving and leaving. A few percent of scale out of the
  * edge nearest its row, not a slide: the card opens under a pointer that is already
  * reading, so it may announce itself but must never be waited for. Leaving is quicker
  * and shallower than arriving, because a card being dismissed has already been read.
  * One shot each way, and the row unmounts it when the exit has run.
  */
-@keyframes project-card-in {
+@keyframes hover-card-in {
   from {
     opacity: 0;
     transform: scale(0.96);
@@ -1087,7 +1085,7 @@ pre,
   }
 }
 
-@keyframes project-card-out {
+@keyframes hover-card-out {
   from {
     opacity: 1;
     transform: scale(1);
@@ -1381,13 +1379,13 @@ input:focus-visible + .checkbox-box {
 }
 
 /*
- * Anything in the sidebar that folds: a project's chats, the Routines nav, Settled. The
+ * Anything in the sidebar that folds: a project's chats, Settled. The
  * list grows out of the header rather than appearing beside it, so the row above
  * stays put and everything below is pushed by the thing that actually arrived.
  * Same grid-track collapse the inbox rows use, for the same reason: it needs no
  * measured height, so a project with three chats and one with thirty open at the
- * same speed. Drawn here rather than per section, because three sidebar folds
- * that each time themselves are three folds that drift apart.
+ * same speed. Drawn here rather than per section, because folds
+ * that each time themselves are folds that drift apart.
  *
  * `0fr` only collapses because the child hides its overflow. A grid item's
  * automatic minimum size is its content until `overflow` stops being visible, and
@@ -1616,7 +1614,7 @@ input:focus-visible + .checkbox-box {
  * A pasted brief cut back to the first few lines, with the way out sitting on the
  * fade. The height is stated in `lh` rather than pixels so the cut always lands
  * between two lines, at whatever `--msg-size` the column happens to be reading at:
- * the side panel runs two points smaller than the stage and would otherwise slice
+ * the side panel runs smaller than the stage and would otherwise slice
  * a line in half.
  *
  * `max-content` is the open state, and `interpolate-size` is the only reason it

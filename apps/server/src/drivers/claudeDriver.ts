@@ -41,7 +41,7 @@ import { describeTool, errorText, redactToolActivity, subagentLaunch, subagentOu
 import { editsFromToolInput, withEditOrigins } from './edits.js'
 import { collectGeneratedImages } from './generatedImages.js'
 import { CLAUDE_COMPACT_COMMAND, compactTurnInput } from './sessionCompact.js'
-import { createResumedContext, type PreparedContext } from './resumedContext.js'
+import { characterDigest, createResumedContext, type PreparedContext } from './resumedContext.js'
 import {
   DEFAULT_BACKGROUND_HOLD_MS,
   backgroundCapNote,
@@ -74,7 +74,7 @@ export interface ClaudeDriverOptions {
   command?: string
   /** Overall cap for one turn; see `resolveTurnTimeouts` for the two clocks. */
   timeoutMs?: number
-  /** Longest silence tolerated between two runtime events. */
+  /** Longest silence tolerated between two lines of CLI output. */
   idleTimeoutMs?: number
   /** Time for a finished CLI to exit before its result settles without it. */
   resultGraceMs?: number
@@ -160,7 +160,7 @@ const isCodexSubagentTool = (tool: string): boolean =>
  * Manor's own tools inline. The first two ship together or not at all: no-wait alone
  * drops a pending server's inline tools from the first request. Both are CLI switches
  * outside the documented surface, so run `pnpm check:claude-lazy-mcp` after a CLI
- * update. Rejected options are in the memory folder's project_manor_performance.md decision card.
+ * update.
  */
 export const LAZY_MCP_ENV = {
   CLAUDE_CODE_MCP_STARTUP_WAIT_MS: '0',
@@ -382,8 +382,9 @@ export function buildArgs(input: TurnInput): string[] {
     // Switching off setting sources also switches off the CLI's memory loading, so a
     // linked folder's CLAUDE.md would go unread. That is restored deliberately and
     // narrowly in `projectMemory.ts`, which reads the memory files of the linked
-    // folders only and puts them in the persona's prompt. Do not re-enable a setting
-    // source to get memory back; it brings the ~84k tokens with it.
+    // folders and the global Claude config and puts them in the persona's prompt.
+    // Do not re-enable a setting source to get memory back; it brings the ~84k tokens
+    // with it.
     ...CLAUDE_ISOLATION_ARGS,
   ]
   if (input.agent.model !== undefined) args.push('--model', input.agent.model)
@@ -417,8 +418,8 @@ export function buildArgs(input: TurnInput): string[] {
   if (input.repoPaths.length === 0) {
     // An attachment is delivered as a file path, so a persona holding no Read cannot
     // see what was sent to her. The grant is exactly as wide as the attachment: one
-    // tool, only on turns that carry one. The linked-folder branch below passes no
-    // `--tools` at all and therefore already has it.
+    // tool, only on turns that carry one. The linked-folder branch below has it too:
+    // it passes no `--tools`, or this same list on a read-only turn.
     // `LAZY_MCP_ENV` defers every attached tool outside `alwaysLoad`, and ToolSearch
     // is the only way to load one, so attached servers bring it along. It grants
     // nothing: the attachment already decided access.
@@ -1329,6 +1330,8 @@ interface ClaudeProcess {
   readonly agentId: string
   readonly model: string | undefined
   readonly effort: AgentConfig['effort']
+  /** The persona it started with, which it keeps for life (`characterDigest`). */
+  readonly startedWith: string
   stderr: string
   inputOpen: boolean
   reportsCommands: boolean
@@ -1374,7 +1377,7 @@ export const CLAUDE_INSTALLER_URL = 'https://claude.ai/install.sh'
 /**
  * Wraps the subscription-authenticated `claude` CLI in print mode. One process per
  * turn, prompt on stdin, `stream-json` on stdout, except where background work keeps
- * it alive as a live session past its turn. Nothing outside this file may touch the CLI.
+ * it alive as a live session past its turn.
  */
 export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
   // Not a constant: the CLI can be installed while the server is up, and a bare name
@@ -1546,7 +1549,9 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
     },
 
     startTurn(input: TurnInput): TurnHandle {
-      const context = prepareContext(input)
+      const parked = live.get(liveKey(input.threadId, input.agent.id))?.proc
+      const attaches = parked !== undefined && parked.parser.sessionId === input.sessionId
+      const context = prepareContext(input, attaches ? parked.startedWith : undefined)
       return context.track(runTurn(
         input,
         composeCatchUp({
@@ -2015,6 +2020,7 @@ export function createClaudeDriver(options: ClaudeDriverOptions): Driver {
           agentId: input.agent.id,
           model: input.agent.model,
           effort: input.agent.effort,
+          startedWith: characterDigest(input.agent),
           stderr: '',
           inputOpen: spawned.stdin != null,
           reportsCommands: false,

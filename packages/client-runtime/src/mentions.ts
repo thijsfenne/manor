@@ -305,7 +305,7 @@ export function matchSkills(skills: readonly SkillConfig[], query: string): Skil
 }
 
 /**
- * Below this many characters the menu offers personas only. A roster is a handful of
+ * Below this many characters the menu offers no files. A roster is a handful of
  * names and stays readable under an empty query; a repo is thousands of files and
  * would bury them.
  */

@@ -387,14 +387,14 @@ function display(panelPath: string, index: ListingIndex): string {
  * A line count small enough to sit in a pill. Under a thousand it is the number
  * itself, because "+912" is as short as any abbreviation and exact; past that the
  * magnitude is the answer and the last two digits are noise nobody reads off a
- * floating badge. Dutch decimal comma, since that is the language the phone speaks.
+ * floating badge.
  */
 export function compactCount(total: number): string {
   if (total < 1000) return String(total)
   if (total < 1_000_000) {
     const thousands = total / 1000
-    return `${thousands.toFixed(thousands < 10 ? 1 : 0).replace('.', ',').replace(',0', '')}K`
+    return `${thousands.toFixed(thousands < 10 ? 1 : 0).replace('.0', '')}K`
   }
   const millions = total / 1_000_000
-  return `${millions.toFixed(millions < 10 ? 1 : 0).replace('.', ',').replace(',0', '')}M`
+  return `${millions.toFixed(millions < 10 ? 1 : 0).replace('.0', '')}M`
 }

@@ -121,7 +121,7 @@ interface MailDraftsOptions {
   runtime?: MailAgentRuntime
   /** The mailbox's own address, which the reply is sent from. */
   account: () => string
-  /** The plain-text thread, from the cache when it holds it. */
+  /** The thread, from the cache when it holds it. */
   thread: (threadId: string) => Promise<MailThread>
 }
 

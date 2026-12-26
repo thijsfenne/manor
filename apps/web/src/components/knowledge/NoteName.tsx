@@ -44,9 +44,9 @@ export interface NoteTitleProps {
 }
 
 /**
- * The note's name as its large title, edited in place. One line: Enter, a paste with
- * line breaks or leaving the field commits it through the panel's rename, and Enter
- * then carries on into the body. A refused name shows why and the old one comes back.
+ * The note's name as its large title, edited in place. One line: Enter or leaving the
+ * field commits it through the panel's rename, and Enter then carries on into the
+ * body. A refused name shows why and the old one comes back.
  */
 export function NoteTitle({ path, busy, error, onSubmit, onDismissError, focusRequest, onFocusHandled, onEnter }: NoteTitleProps & {
   path: string

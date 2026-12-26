@@ -31,14 +31,14 @@ interface GroupDialogProps {
   onClose: () => void
 }
 
+const NO_REQUEST_EVENTS: RequestEvents = { subscribe: () => () => undefined }
+
 /**
  * Who is in a group, both ways: the same list makes one and changes one, because
  * adding and removing a persona is the same act as picking the first two and a
  * second dialog would drift from this one. A blank name leaves the title to the
- * server, which names a group after the personas in it.
+ * server, which names the group from its opening message.
  */
-const NO_REQUEST_EVENTS: RequestEvents = { subscribe: () => () => undefined }
-
 export function GroupDialog({ mode, agents, members, title, notice = null, requestEvents = NO_REQUEST_EVENTS, onSubmit, onDelete, onClose }: GroupDialogProps) {
   const [armed, setArmed] = useState(false)
   return (

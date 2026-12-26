@@ -15,7 +15,7 @@ import { mailMcpDraft } from './mailAttachment.js'
  * no longer exists, and the connector fails at spawn with a message about a missing
  * file rather than anything resembling "your mail server moved".
  *
- * So the rows are derived, not authored. If a catalog account is absent nothing
+ * So the rows are derived, not authored. If the row is absent nothing
  * happens here, because registering a connection stays the user's decision; if it is
  * present it is corrected to this runtime and re-probed, so the stored tool list
  * and schema cost describe the code on disk rather than the code that was on disk
@@ -41,6 +41,8 @@ export function derivedRowDraft(existing: McpServerConfig, derived: McpServerDra
   return {
     ...derived,
     id: existing.id,
+    // The user's own choice in Settings, which a re-point must not reset.
+    effectPolicy: existing.effectPolicy,
     // The runtime key belongs to the runtime that derived the row, never to the user. Kept
     // from a row the desktop app's own server derived, it made a checkout server's probe
     // fail on a key it does not have, so the row stayed on the app's binary (2026-12-04).

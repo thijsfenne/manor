@@ -97,9 +97,8 @@ describe('readRolloutTurn', () => {
   })
 
   /**
-   * `codex exec --json` never names the model, so this file is the only place the
-   * driver can learn what actually answered — the question a persona cannot be asked,
-   * because Manor replaces its whole system prompt and it will guess instead.
+   * This file records what actually answered each turn — the question a persona cannot
+   * be asked, because Manor replaces its whole system prompt and it will guess instead.
    */
   it('reads the model of the turn, alongside its context, from one pass', async () => {
     await writeRollout('11', 'thread-model', [

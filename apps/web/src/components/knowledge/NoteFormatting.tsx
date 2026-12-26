@@ -103,7 +103,7 @@ export interface FormatToolbarProps {
    */
   menuPlace?: MenuPlace
   quote: readonly QuoteAction[]
-  /** The link field, while it is open. `text` is there when an existing link is edited. */
+  /** The link field, while it is open. `text` is there when the caret sits in an existing link. */
   linkDraft: LinkDraftView | null
   onTurnInto: (kind: BlockKind) => void
   onToggle: (mark: InlineMark) => void

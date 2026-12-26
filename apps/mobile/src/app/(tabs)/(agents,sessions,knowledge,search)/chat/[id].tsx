@@ -358,7 +358,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
     () => sessionLiveOf({ activity: workspace.activity, subagents: workspace.subagents, backgroundWork: workspace.backgroundWork }),
     [workspace.activity, workspace.subagents, workspace.backgroundWork],
   )
-  // A project thread (2026-10-10) lists its open sessions in the bar and holds their
+  // A project thread (2026-10-10) lists its open sessions and holds their
   // questions; a session it started asks and confirms there.
   const projectThread = chatId !== undefined && isProjectThread(workspace, chatId)
   // Without streamed text: the docks, the question card and Stop read structure only.
@@ -459,7 +459,6 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       : null,
     [projectThread, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
   )
-  // The Sessions button's one dot: the user is needed, a Session finished unseen, or one runs.
   // The thread's `@` also names its own Sessions, open ones first.
   const sessionMentions = useMemo(
     () => projectThread && chatId !== undefined
@@ -470,6 +469,7 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
       : undefined,
     [projectThread, workspace.projects, workspace.chats, workspace.workHandoffs, workspace.activity, workspace.subagents, workspace.backgroundWork, workspace.houseSettings, chatId],
   )
+  // The Sessions button's one dot: the user is needed, a Session finished unseen, or one runs.
   const sessionsMark = useMemo(() => sessionOverview === null ? null : sessionsDot(sessionOverview), [sessionOverview])
   // A thread that stops being a project thread (its project deleted elsewhere) has no overview to show.
   if (overviewOpen && sessionOverview === null) setOverviewOpen(false)
@@ -1329,14 +1329,14 @@ function ChatContent({ chatId }: { chatId: string | undefined }) {
               onReject={rejectWork}
               onReveal={(rowKey) => {
                 // The phone has no diff: a Session's own Ready row leads to its card in the
-                // briefing DM, where Request changes writes and the result reads in full.
+                // briefing chat, where Request changes writes and the result reads in full.
                 const source = sessionReady?.key === rowKey ? workspace.workHandoffs.find((handoff) => handoff.id === sessionReady.handoffId)?.sourceChatId : undefined
                 if (source === undefined) revealRow(rowKey)
                 else router.push({ pathname: '/chat/[id]', params: { id: source } })
               }}
               onRequestChanges={(row) => {
                 // The card comes into the composer's place to take what should change; a
-                // Session's own Ready row writes it on the card in the briefing DM.
+                // Session's own Ready row writes it on the card in the briefing chat.
                 openWorkChanges(row.handoffId)
                 const source = sessionReady?.key === row.key ? workspace.workHandoffs.find((handoff) => handoff.id === row.handoffId)?.sourceChatId : undefined
                 if (source !== undefined) router.push({ pathname: '/chat/[id]', params: { id: source } })
